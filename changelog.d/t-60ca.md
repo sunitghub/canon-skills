@@ -1,0 +1,1 @@
+- Fixed: on Windows the Cockpit now switches a session to the Close model when the close begins, and a close resumed in a new session starts on the Close model. The daemon matched sprint's `close.started` project (`C:/Users/…`, Git Bash form) to its own root (`C:\Users\…`) by exact spelling, so the close never counted (t-60ca).
