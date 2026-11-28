@@ -281,6 +281,8 @@ n0="$(starts)"; pre evaluator
 assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"; assert_eq "$n0" "$(starts)"; nothing_written "evaluator, check-evidence"
 set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; code=$?; set -e
 assert_eq 0 "$code"   # check-evidence is the evaluators' alone: the reviewer still goes out (mutation t-40a9)
+set +e; out="$("$SPRINT" gate-prompt "$id" evaluator2 --check 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"   # ...both evaluators (mutation t-40a9)
 rm -f "$t/evidence/x.log"
 n0="$(starts)"; pre evaluator
 assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; assert_eq "$((n0 + 1))" "$(starts)"
