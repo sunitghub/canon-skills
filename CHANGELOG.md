@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.1] - 2026-11-28
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Fixed: on Windows the Cockpit now switches a session to the Close model when the close begins, and a close resumed in a new session starts on the Close model. The daemon matched sprint's `close.started` project (`C:/Users/…`, Git Bash form) to its own root (`C:\Users\…`) by exact spelling, so the close never counted (t-60ca).
+
 ## [0.91.0] - 2026-11-28
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
