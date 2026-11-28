@@ -24,7 +24,7 @@ Close	validate <id|path>	Check a ticket's artifacts against the schema: file:lin
 Close	manual-qa <id> --by "<who>" --step "<what>|pass|fail|n/a" ...	Record the user's testing in evidence/manual-qa.md
 Close	wrapup-row <id> <gate> ran|skipped "<notes>"	Write one Wrapup Gates row and its event
 Close	close-hint <id>	Why a closed sprint's close was slow (silent if not)
-Gates	gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2>	A gate's prompt, passed verbatim (stderr: model, next step); refused until earlier steps are done
+Gates	gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check]	A gate's prompt (stderr: model, next step); refused until earlier steps are done; --check: refusal only
 Gates	gate-model <id> <reviewer|evaluator|speccheck>	The model to dispatch that gate with
 Gates	second-eval <id>	The second evaluator's model, or skip: <reason>
 Gates	run-id	An evaluator run-id, <epoch-seconds>-<number>

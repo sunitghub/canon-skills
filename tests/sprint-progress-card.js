@@ -69,7 +69,7 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
 
   // the newest event decides, whatever order the snapshot lists them in; an event with no usable ts counts as oldest
   {
-    const st = sprintProgress(NODES, [{ kind: 'gate.started', ts: '2026-11-19T10:05:00.000Z', data: { role: 'reviewer' } }, { kind: 'plan.approved', ts: '2026-11-19T10:01:00.000Z', data: {} }, { kind: 'sprint.completed', ts: 'not a time', data: {} }]);
+    const st = sprintProgress(NODES, [{ kind: 'gate.started', ts: '2026-11-19T10:05:00.000Z', data: { role: 'reviewer' } }, { kind: 'plan.approved', ts: '2026-11-19T10:01:00.000Z', data: {} }, { kind: 'sprint.started', ts: 'not a time', data: {} }]);
     ok('the newest event by ts decides, not the list order', st.cur === 'reviewer' && st.tone === 'amber', st);
     ok('a missing or non-array event list is "Not started"', sprintProgress(NODES, null).status === 'Not started' && sprintProgress(NODES, [null, {}]).tone === 'idle');
   }
@@ -193,7 +193,8 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     const rs = rowStates(NODES, evts(close));
     // the whole table, written out (not derived from rowStates): each row's own state after the t-pnu4 close
     const want = { start: 'done', plan: 'done', 'spec-check': 'notrun', 'approve-plan': 'done', build: 'done', 'your-test': '', 'code-simplifier': 'done',
-      'code-reviewer': '', 'doc-audit': 'skipped', 'skill-eval': '', 'break-it': '', reviewer: 'done', 'security-review': 'done', 'mutation-test': '', 'test-stamp': '', eval: 'done', close: '' };
+      'code-reviewer': '', 'doc-audit': 'skipped', 'skill-eval': '', 'break-it': '', reviewer: '',   // t-40a9: the re-run reviewer is running
+      'security-review': 'done', 'mutation-test': '', 'test-stamp': '', eval: 'done', close: '' };
     ok('each row\'s own state after the close, row by row', Object.entries(want).every(([id, st]) => rs[id] && rs[id].state === st), Object.fromEntries(Object.entries(rs).map(([k, v]) => [k, v.state])));
     const before = rowStates(NODES, evts([['sprint.started']]));
     ok('before any close event: nothing past Start is done, Spec check not yet "not run"', Object.entries(before).every(([id, v]) => v.state === (id === 'start' ? 'done' : '')), before);
@@ -247,8 +248,11 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ok('reportFacts reads the verdict word and the Model line', facts.verdict === 'gaps' && facts.model === 'sonnet', facts);
     ok('reportFacts: bold YES under the heading, pass: prefix, nothing', reportFacts('## Verdict\n\n**YES** fine').verdict === 'yes' && reportFacts('## Verdict\n\npass: all hold').verdict === 'pass' && reportFacts('no verdict here').verdict === '');
     const art = { reports: { speccheck: { verdict: 'ready', model: 'sonnet' }, reviewer: { verdict: 'yes', model: 'gpt-6-luna' }, evaluator: { verdict: 'pass', model: 'claude-sonnet-5-5' } } };
-    const rs = rowStates(NODES, events([['plan.approved'], ['gate.started', { role: 'speccheck' }], ['gate.started', { role: 'reviewer' }], ['gate.started', { role: 'evaluator' }]]), art);
+    const rs = rowStates(NODES, events([['plan.approved']]), art);
     ok('a report with a verdict marks Spec check, Reviewer and Evaluator done, with the report\'s model', rs['spec-check'].state === 'done' && rs.reviewer.state === 'done' && rs.eval.state === 'done' && rs.reviewer.model === 'gpt-6-luna', rs);
+    // t-40a9: a report never ends a run that started after it and has not finished
+    const rr = rowStates(NODES, events([['plan.approved'], ['gate.started', { role: 'speccheck' }], ['gate.started', { role: 'reviewer' }], ['gate.started', { role: 'evaluator' }]]), art);
+    ok('a report does not end a newer started run of its gate', rr['spec-check'].state === '' && rr.reviewer.state === '' && rr.eval.state === '' && rr.eval.runs === 1, rr);
     ok('a spec check that never logged its start reads done from its report, not "not run"', rowStates(NODES, events([['plan.approved']]), art)['spec-check'].state === 'done');
     ok('an evaluator report other than pass is failed', rowStates(NODES, events([['plan.approved']]), { reports: { evaluator: { verdict: 'fail' } } }).eval.state === 'failed');
     ok('no report and no event: not run / empty, as before', rowStates(NODES, events([['plan.approved']]), {})['spec-check'].state === 'notrun' && rowStates(NODES, events([['plan.approved']]), {}).reviewer.state === '');
@@ -394,6 +398,34 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ok('no sprint.started: no line', setupLine(undefined, presets, pipe) === '' && !progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: '' }).includes('spc-setup'));
     const h = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: "Economy · canon's <b>" });
     ok('the line is first, escaped, with where each is set', /^<div class="spc-live"[^>]*><div class="spc-setup" title="Model tiers preset \(Admin › Model tiers\) · pipeline template \(Factory › Pipeline\)">Economy · canon&#39;s &lt;b&gt;<\/div><div class="spc-status">/.test(h), h.slice(0, 260));
+  }
+
+  // t-40a9 (criteria 2-3, hand-computed): sprint complete logs close.confirmed and removed-node rows after sprint.completed, and a gate's
+  // re-run is running until its own finish. Protects the Cockpit rail's Sprint progress card at close (Windows VM run t-sho6).
+  {
+    const at = s => `2026-11-28T20:06:${String(s).padStart(2, '0')}.000Z`;
+    const ev = (kind, s, data) => ({ kind, ts: at(s), data: { ticket: 't-1', ...data } });
+    const rowCls = (html, id) => (new RegExp(`<li class="spc-row([^"]*)" data-spc-row="${id}"`).exec(html) || [])[1];
+    const grpCls = (html, g) => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(html) || [])[1];
+    const draw = evs => progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows: rowStates(NODES, evs) });
+    const closed = [ev('sprint.started', 1), ev('plan.approved', 2), ev('close.started', 3), ev('gate.finished', 4, { role: 'evaluator', verdict: 'pass' }),
+      ev('sprint.completed', 23), ev('close.confirmed', 25, { tier: 'normal' }), ev('wrapup.gate_finished', 26, { gate: 'mutation-test', result: 'removed' })];
+    const st = sprintProgress(NODES, closed);
+    ok('a close.confirmed and a removed row after sprint.completed: Closed, green, no current row', st.closed === true && st.tone === 'green' && st.status === 'Closed' && st.cur === '', st);
+    const cc = rowCls(draw(closed), 'close');
+    ok('...drawn, the Close row is done and not current', / done\b/.test(cc) && !/ cur\b/.test(cc), cc);
+    const reopened = sprintProgress(NODES, [ev('sprint.completed', 10), ev('sprint.started', 20)]);
+    ok('a sprint.started after the completion (reopened) is not closed', reopened.closed === false && reopened.tone !== 'green', reopened);
+    const rerun = [ev('plan.approved', 0), ev('gate.started', 1, { role: 'evaluator' }), ev('gate.finished', 10, { role: 'evaluator', verdict: 'fail' }), ev('gate.started', 20, { role: 'evaluator' })];
+    const r2 = rowStates(NODES, rerun).eval;
+    ok('an evaluator re-run after a fail is running, run 2', r2.state === '' && r2.runs === 2, r2);
+    const g2 = grpCls(draw(rerun), 'close');
+    ok('...and its Close gates group is current, not failed', / grp-cur\b/.test(g2) && !/ grp-fail\b/.test(g2), g2);
+    ok('...its pass then ends it done', rowStates(NODES, [...rerun, ev('gate.finished', 30, { role: 'evaluator', verdict: 'pass' })]).eval.state === 'done');
+    ok('a fail report never ends a started run with no finish', rowStates(NODES, [ev('plan.approved', 0), ev('gate.started', 20, { role: 'evaluator' })], { reports: { evaluator: { verdict: 'fail' } } }).eval.state === '');
+    ok('a pass report with no gate event still reads done (t-e371)', rowStates(NODES, [ev('plan.approved', 0)], { reports: { evaluator: { verdict: 'pass' } } }).eval.state === 'done');
+    const rv = rowStates(NODES, [ev('plan.approved', 0), ev('gate.started', 5, { role: 'reviewer' }), ev('gate.finished', 10, { role: 'reviewer', verdict: 'YES' }), ev('gate.started', 20, { role: 'reviewer' })]).reviewer;
+    ok('a reviewer re-run is running, not a stale done, run 2', rv.state === '' && rv.runs === 2, rv);
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

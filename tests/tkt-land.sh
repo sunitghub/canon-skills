@@ -272,7 +272,7 @@ grep -q t597f-probe "$P/.claude/subagent-runs.jsonl" || fail "t-597f: subagent-l
 # row, the learnings row, a HANDOFF note) belong in the main checkout. gate-snapshot pre says where; sprint complete and --finish refuse
 # one written in the worktree, naming it (a tracked edit stopped git's remove; an ignored one, like canon's DECISIONS.md, was deleted).
 echo '# Acceptance' > ".tickets/$id/acceptance.md"   # gate-snapshot pre digests it (a real ticket always has one)
-out="$(cd "$WT" && "$SPRINT" gate-snapshot pre "$P/.tickets/$id/gate-snapshot.txt" --role reviewer 2>&1)" || fail "t-8bd8: gate-snapshot pre failed: $out"
+out="$(cd "$WT" && "$SPRINT" gate-snapshot pre "$P/.tickets/$id/gate-snapshot.txt" --role speccheck 2>&1)" || fail "t-8bd8: gate-snapshot pre failed: $out"
 assert_contains "$out" "this is a land worktree: write the close's DECISIONS.md row, LEARNINGS.md row and any HANDOFF.md note in $P/"
 (cd "$WT" && "$SPRINT" gate-snapshot post "$P/.tickets/$id/gate-snapshot.txt" >/dev/null 2>&1) || true; rm -f "$P/.tickets/$id/gate-snapshot.txt"*
 rc=0; out="$("$SPRINT" gate-snapshot pre "$W/gs-main.txt" --role reviewer 2>&1)" || rc=$?; "$SPRINT" gate-snapshot post "$W/gs-main.txt" >/dev/null 2>&1 || true

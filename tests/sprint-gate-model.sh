@@ -29,7 +29,7 @@ cd "$project"
 git commit -q --allow-empty -m init
 id="$("$SPRINT" start "Gate models" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"
-signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [x] Plan approved\n\n## Approach\nx\n' "$1" > "$t/plan.md"; }
+signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [ ] Plan approved\n\n## Approach\nx\n' "$1" > "$t/plan.md"; pin_plan "$t/plan.md"; }
 reg() { mkdir -p "$CANON_HOME/cockpit"; printf '%s' "$1" > "$CANON_HOME/cockpit/model-tiers.json"; }
 gm() { "$SPRINT" gate-model "$id" "$1" 2>&1 || echo "EXIT $?"; }
 snap() { "$ROOT/tools/gate-snapshot.sh" pre "$t/gate-snapshot.txt" --role "$1" | grep 'dispatch' || true; "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null; }
@@ -37,6 +37,7 @@ MODELS='"models":{"anthropic":[{"id":"claude-sonnet-5-5","alias":"sonnet"},{"id"
 
 # 1. Admin's pick per agent: claude (its alias), copilot (as is) from COCKPIT_AGENT or COPILOT_CLI=1, pi none
 signoff "Tier: normal | Risk: x"
+close_ready "$t"   # t-40a9: gate-snapshot pre refuses a reviewer or evaluator gate-prompt would refuse
 reg '{"defaults":{"reviewer":{"claude":"claude-opus-5-5","copilot":"claude-sonnet-5.5"},"evaluator":{"claude":"claude-sonnet-5-5","copilot":"gpt-6-luna"},"speccheck":{"claude":"claude-sonnet-5-5","copilot":"claude-haiku-5.5"}},'"$MODELS"'}'
 assert_eq "model: opus (Admin Reviewer default, claude)" "$(gm reviewer)"
 assert_eq "model: sonnet (Admin Evaluator default, claude)" "$(gm evaluator)"
@@ -84,7 +85,7 @@ assert_eq "" "$(grep dispatch <<<"$out" || true)"
 # a failed lookup is said, not silent: gate-snapshot beside a sprint that fails
 mkdir "$W/tools"; for f in "$ROOT"/tools/*; do ln -s "$f" "$W/tools/"; done
 rm "$W/tools/sprint" "$W/tools/gate-snapshot.sh"; cp "$ROOT/tools/gate-snapshot.sh" "$W/tools/"
-printf '#!/usr/bin/env bash\necho "registry unreadable" >&2; exit 1\n' > "$W/tools/sprint"; chmod +x "$W/tools/sprint"
+printf '#!/usr/bin/env bash\n[[ "$1" == gate-prompt ]] && exit 0\necho "registry unreadable" >&2; exit 1\n' > "$W/tools/sprint"; chmod +x "$W/tools/sprint"
 out="$("$W/tools/gate-snapshot.sh" pre "$t/gate-snapshot.txt" --role reviewer | grep dispatch || true)"; "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 assert_eq "gate-snapshot: dispatch canon-reviewer: no model line (sprint gate-model failed: registry unreadable); look it up as complete.md \"Model tier for gates\" says" "$out"
 
@@ -140,7 +141,9 @@ assert_contains "$(cat "$ROOT/agents/canon-evaluator.md")" "starts the line with
 # t-597f: protects every close gate dispatch from a land worktree (no .tickets/ of its own: the main checkout's, t-cd06). The docs'
 # relative `.tickets/<id>/gate-snapshot.txt` works there, `pre` names each role's report as an absolute path in the main checkout, and a
 # report written relative to the worktree (a stray .tickets/) stops `post` and `sprint complete` with the files named.
+sed -i.bak '/^demo: true$/d' "$t/ticket.md"; rm -f "$t/ticket.md.bak"   # t-40a9: pre walks the pipeline; Lite has no reviewer
 git commit -q --allow-empty -m wt; LW="$W/land-wt"; git worktree add -q "$LW" -b "land/$id"
+"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1 || fail "t-40a9: the test-sh stamp at the land commit failed"
 main_t="$(cd "$project/.tickets/$id" && pwd -P)"
 for pair in reviewer:review-notes.md evaluator:eval-report.md evaluator2:eval-report-2.md speccheck:spec-review.md; do
   r="${pair%%:*}"; out="$(cd "$LW" && "$SPRINT" gate-snapshot pre ".tickets/$id/gate-snapshot.txt" --role "$r" 2>&1)" || fail "t-597f: pre --role $r from a land worktree failed: $out"

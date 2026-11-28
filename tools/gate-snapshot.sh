@@ -145,9 +145,24 @@ print_gate_prompt() {
   echo "gate-snapshot: prompt: sprint gate-prompt $(basename "$tdir") $role (pass its output to the gate verbatim)"
 }
 
+# refuse_unready_gate — t-40a9: a reviewer or evaluator that `sprint gate-prompt` would refuse is refused here too, before the snapshot, the
+# gate scope and gate.started are written: the progress card read a refused evaluator as running (Windows VM, t-sho6). The rule is
+# gate-prompt's own (`--check`), asked from this checkout as gate-prompt is; a file outside a ticket folder is not a gate.
+refuse_unready_gate() {
+  local tdir
+  [[ "$role" =~ ^(reviewer|evaluator|evaluator2)$ ]] || return 0
+  tdir="$(cd "$(dirname "$file")" 2>/dev/null && pwd -P)" || return 0
+  [[ "$(basename "$(dirname "$tdir")")" == .tickets && -f "$tdir/ticket.md" && -f "$tdir/plan.md" ]] || return 0
+  "$SCRIPT_DIR/sprint" gate-prompt "$(basename "$tdir")" "$role" --check || {
+    echo "gate-snapshot: pre refused: the $role must not start yet (nothing recorded); fix what gate-prompt names above, then run pre again" >&2
+    exit 1
+  }
+}
+
 spec_docs() { cat "$(dirname "$file")/acceptance.md" "$(dirname "$file")/plan.md" 2>/dev/null | digest; }   # the two files the spec check grades
 
 if [[ "$mode" == pre ]]; then
+  refuse_unready_gate
   stash="$(git -C "$root" stash create 2>/dev/null || true)"
   stash_note=""
   # `git stash create` exits 0 but prints a message such as "f: needs merge" while paths are unmerged: only a real commit is a recovery hash

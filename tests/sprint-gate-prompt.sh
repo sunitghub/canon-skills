@@ -248,4 +248,36 @@ mkdir -p "$W/oldgo"; printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo
 set +e; out="$(SPRINT_CHECK_BIN="$W/oldgo/canon-go" "$SPRINT" gate-prompt "$id" evaluator 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "has no walk (run canon update)"
 gp speccheck; assert_eq 0 "$code"   # the first gate walks nothing
+
+# 11. t-40a9: gate-snapshot pre asks the same rule (gate-prompt --check) before it writes anything: a refused gate never reads as started
+# on the rail card (Windows VM t-sho6: Evaluator current while gate-prompt refused it). Protects sprint complete's gate dispatch.
+starts() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"gate.started"' | grep -cF "\"ticket\":\"$id\"" || true; }
+pre() { set +e; out="$("$ROOT/tools/gate-snapshot.sh" pre "$t/gate-snapshot.txt" --role "$1" 2>&1)"; code=$?; set -e; }
+nothing_written() { [[ ! -e "$t/gate-snapshot.txt" && ! -e "$t/gate-snapshot.txt.scope" ]] || fail "t-40a9: a refused pre ($1) wrote its snapshot or scope"
+  [[ -z "$(ls -A "$CANON_GATE_SCOPE_DIR" 2>/dev/null)" ]] || fail "t-40a9: a refused pre ($1) registered a gate scope"; }
+rm -f "$t/gate-snapshot.txt" "$t/gate-snapshot.txt.scope"
+set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"; assert_eq "" "$out"   # ready: --check prints nothing
+mv "$t/evidence/test-sh.log" "$W/ts"
+for r in evaluator evaluator2; do
+  n0="$(starts)"; pre "$r"
+  assert_eq 1 "$code"; assert_contains "$out" "missed: test-stamp"; assert_contains "$out" "gate-snapshot: pre refused: the $r must not start yet"
+  assert_eq "$n0" "$(starts)"; nothing_written "$r"
+done
+set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "gate-prompt: the binding evaluator must not run yet"
+mv "$W/ts" "$t/evidence/test-sh.log"
+drop doc-audit; n0="$(starts)"; pre reviewer
+assert_eq 1 "$code"; assert_contains "$out" "missed: doc-audit"; assert_eq "$n0" "$(starts)"; nothing_written reviewer
+cp "$W/acc.saved" "$acc"
+printf 'not a stamped log\n' > "$t/evidence/x.log"   # the walk passes; check-evidence refuses
+n0="$(starts)"; pre evaluator
+assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"; assert_eq "$n0" "$(starts)"; nothing_written "evaluator, check-evidence"
+rm -f "$t/evidence/x.log"
+n0="$(starts)"; pre evaluator
+assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; assert_eq "$((n0 + 1))" "$(starts)"
+[[ -f "$t/gate-snapshot.txt" && -f "$t/gate-snapshot.txt.scope" ]] || fail "t-40a9: a ready pre wrote no snapshot or scope"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
+set +e; out="$("$SPRINT" gate-prompt "$id" evaluator x 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "[--check]"   # only --check is a third word
 echo "sprint-gate-prompt: ok"

@@ -8857,8 +8857,9 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
         await openRail(page, id, {
+          // t-40a9: no gate events for the gates whose reports stand in (an unfinished gate.started would make its row running)
           sprint: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
-            ev('gate.started', { role: 'reviewer', attempt: '1' }, at('30'), id), ev('wrapup.gate_finished', { gate: 'doc-audit', result: 'ran' }, at('50'), id)],
+            ev('wrapup.gate_finished', { gate: 'doc-audit', result: 'ran' }, at('50'), id)],
           files: {
             'spec-review.md': '# Spec check: x\n\nModel: sonnet (Admin Spec check default, claude)\n\n## Verdict\nREADY — fine.\n',
             'review-notes.md': '# Review Notes\n\nModel: gpt-6-luna (Admin Reviewer default, copilot)\n\n## Verdict\n\nYES\n',
@@ -8877,6 +8878,22 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('.spc-status')).toHaveText('Closing');
         await expect(card(page)).not.toContainText('wrapup.');
         await expect(card(page)).not.toContainText('gate_finished');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-40a9: sprint complete logs close.confirmed (and removed-node rows) after sprint.completed; the rail still reads Closed (Windows VM t-sho6)
+    test('a close.confirmed after sprint.completed leaves the card Closed, Close done', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '40a9');
+      const at = ss => `2026-11-28T20:06:${ss}.000Z`;
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id), ev('close.started', {}, at('03'), id),
+          ev('gate.finished', { role: 'evaluator', verdict: 'pass' }, at('04'), id), ev('sprint.completed', {}, at('23'), id),
+          ev('close.confirmed', { tier: 'normal' }, at('25'), id), ev('wrapup.gate_finished', { gate: 'mutation-test', result: 'removed' }, at('26'), id)] });
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'green');
+        await expect(card(page).locator('.spc-row[data-spc-row="close"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('.spc-row.cur')).toHaveCount(0);
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }

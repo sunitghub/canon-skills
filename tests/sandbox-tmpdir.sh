@@ -56,7 +56,7 @@ out="$(sb "$SPRINT" approve "$id" 2>&1)" || fail "sprint approve failed in the s
 assert_contains "$out" "pinned ## Approach"
 
 snap=".tickets/$id/gate-snapshot.txt"
-out="$(sb "$SPRINT" gate-snapshot pre "$snap" --role reviewer 2>&1)" || fail "sprint gate-snapshot pre failed in the sandbox: $out"
+out="$(sb "$SPRINT" gate-snapshot pre "$snap" --role speccheck 2>&1)" || fail "sprint gate-snapshot pre failed in the sandbox: $out"
 out="$(sb "$SPRINT" gate-snapshot post "$snap" 2>&1)" || fail "sprint gate-snapshot post failed in the sandbox: $out"
 assert_contains "$out" "post ok"
 

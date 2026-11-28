@@ -2166,13 +2166,41 @@ _gate_prompt_model() {
   printf '\t%s\n' "${floor:-claude-sonnet-5} (definition floor)"
 }
 
+# _gate_ready <id> <role> <ticket dir> <root> <label> — t-40a9: the one rule for "this gate may run now", asked by gate-prompt and, through
+# `gate-prompt --check`, by gate-snapshot pre before it writes gate.started (a refused gate must never read as started). A gate waits for
+# the steps before it (t-a4e8: the reviewer for the wrapup rows, not the nodes dispatched with it; the evaluator for every earlier ON step,
+# the full-suite stamp included) and an evaluator for check-evidence. Refusal: the reason on stderr, exit 1. Ready: check-evidence's
+# output (evaluators) on stdout, for the prompt.
+_gate_ready() {
+  local id="$1" role="$2" tdir="$3" root="$4" label="$5" at=eval wout wrc=0 ev rc=0
+  [[ "$role" != speccheck ]] || return 0
+  [[ "$role" != reviewer ]] || at=reviewer
+  wout="$(_walk "$root" "$tdir" --at "$at")" || wrc=$?
+  if (( wrc == 1 )); then
+    echo "gate-prompt: the $label must not run yet: do each missed step first, then run gate-prompt again:" >&2
+    printf '%s\n' "$wout" >&2; return 1
+  elif (( wrc != 0 )); then
+    echo "gate-prompt: the $label must not run: the pipeline walk could not check the steps before it: $wout" >&2; return 1
+  fi
+  [[ "$role" == evaluator || "$role" == evaluator2 ]] || return 0
+  ev="$(cmd_check_evidence "$id" 2>&1)" || rc=$?
+  if (( rc != 0 )); then
+    echo "gate-prompt: sprint check-evidence $id refuses, so the evaluator must not run yet; fix what it names, then run gate-prompt again:" >&2
+    printf '%s\n' "$ev" >&2
+    return 1
+  fi
+  printf '%s\n' "$ev"
+}
+
 # sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> — t-63c6: the gate's whole dispatch prompt, printed by canon so the
 # session passes it verbatim. On the Windows Copilot run (t-pnu4) a session-written prompt lost a different protocol input each time (the
 # report heading, the verdict line, the Model line), and each loss cost a full gate run. The protocol file owns the report's shape: the
 # prompt names it and the report's first line only. stdout is the prompt; stderr is the dispatch line and the step after the gate.
 cmd_gate_prompt() {
-  local id="${1:-}" role="${2:-}" tdir root repo branch title harness file name marker label m mline proto ev rc=0
-  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2>"
+  local id="${1:-}" role="${2:-}" check=0 tdir root repo branch title harness file name marker label m mline proto ev
+  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check]"
+  [[ $# -le 2 || ( $# -eq 3 && "$3" == --check ) ]] || { echo "$usage" >&2; exit 1; }
+  [[ "${3:-}" != --check ]] || check=1
   [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator|evaluator2)$ ]] || { echo "$usage" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"
   [[ -f "$tdir/ticket.md" && -f "$tdir/plan.md" ]] || { echo "gate-prompt: no ticket $id with a plan.md here." >&2; echo "$usage" >&2; exit 1; }
@@ -2191,31 +2219,12 @@ cmd_gate_prompt() {
   if [[ -f "$root/skills/sprint/reference/$file" ]]; then proto="skills/sprint/reference/$file"
   elif [[ "$harness" == copilot ]]; then proto=".agents/skills/sprint/reference/$file"
   else proto=".claude/skills/sprint/reference/$file"; fi
-  # t-a4e8: a gate waits for the steps before it (the reviewer for the wrapup rows, not the nodes dispatched with it; the evaluator for
-  # every earlier ON step, the full-suite stamp included), so one dispatched out of order is refused here, on every harness (t-6x4z 8:07).
-  if [[ "$role" != speccheck ]]; then
-    local at=eval wout wrc=0
-    [[ "$role" != reviewer ]] || at=reviewer
-    wout="$(_walk "$root" "$tdir" --at "$at")" || wrc=$?
-    if (( wrc == 1 )); then
-      echo "gate-prompt: the $label must not run yet: do each missed step first, then run gate-prompt again:" >&2
-      printf '%s\n' "$wout" >&2; exit 1
-    elif (( wrc != 0 )); then
-      echo "gate-prompt: the $label must not run: the pipeline walk could not check the steps before it: $wout" >&2; exit 1
-    fi
-  fi
+  ev="$(_gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
+  [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
   m="$(_gate_prompt_model "$id" "$role")" || exit 1
   mline="${m#*$'\t'}"; m="${m%%$'\t'*}"
   local mhint="Put this Model line in your report as given:"
   [[ "$m" != @session ]] || mhint="Put this Model line in your report, with your own model id in place of <your model id>:"
-  if [[ "$role" == evaluator || "$role" == evaluator2 ]]; then
-    ev="$(cmd_check_evidence "$id" 2>&1)" || rc=$?
-    if (( rc != 0 )); then
-      echo "gate-prompt: sprint check-evidence $id refuses, so the evaluator must not run yet; fix what it names, then run gate-prompt again:" >&2
-      printf '%s\n' "$ev" >&2
-      exit 1
-    fi
-  fi
   echo "You are canon's $label for ticket $id ($title). Repo: $repo, branch $branch."
   echo
   echo "Follow $proto for this ticket."

@@ -188,9 +188,15 @@ assert_eq "2026-10-19.jsonl 2026-10-20.jsonl" "$(cd "$MH/events" && printf '%s '
 G="$W/gates"; mkproj "$G"; gid="$(cd "$G" && "$TKT" create "Gated")"; gt="$G/.tickets/$gid"
 printf '# A\n\n- [x] c\n' > "$gt/acceptance.md"; printf '# P\n' > "$gt/plan.md"; sed -i.bak 's/^eval_fail_count: 0$/eval_fail_count: 2/' "$gt/ticket.md"; rm -f "$gt/ticket.md.bak"
 git -C "$G" add -A; git -C "$G" -c user.email=t@t -c user.name=t commit -qm gated
-(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role reviewer >/dev/null)
+# t-40a9: this ticket is not close-ready, so a reviewer pre is refused (gate-prompt --check) and writes nothing; the spec check has no
+# readiness rule, so it carries the event's fields here. Protects the rail card: a refused gate never reads as started (Windows VM, t-sho6).
+rc=0; out="$(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role reviewer 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "gate-prompt: the advisory reviewer must not run yet"; assert_contains "$out" "gate-snapshot: pre refused"
+assert_eq "" "$(cat "$EV"/*.jsonl 2>/dev/null | grep '"kind":"gate.started"' || true)"
+[[ ! -e "$gt/gate-snapshot.txt" && ! -e "$gt/gate-snapshot.txt.scope" ]] || fail "t-40a9: a refused pre wrote its snapshot or scope file"
+(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role speccheck >/dev/null)
 docs="$(cat "$gt/acceptance.md" "$gt/plan.md" | shasum -a 256 | cut -c1-12)"
-assert_contains "$(event_line gate.started "$gid")" '"data":{"attempt":"3","docs":"'"$docs"'","role":"reviewer","ticket":"'"$gid"'"}'
+assert_contains "$(event_line gate.started "$gid")" '"data":{"attempt":"3","docs":"'"$docs"'","role":"speccheck","ticket":"'"$gid"'"}'
 assert_contains "$(event_line gate.started "$gid")" '"source":"gate-snapshot"'
 rc=0; (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role judge >/dev/null 2>&1) || rc=$?
 assert_eq 2 "$rc"
@@ -216,8 +222,9 @@ printf '# Spec check: x\n\n## Verdict\nGAPS — criterion 2 has no Test Plan lin
 (cd "$G" && "$ROOT/tools/subagent-log.sh" --agent-id spec-x --agent-type speccheck --ticket "$gid" --tokens 900 --minutes 1 --model claude-sonnet-5 >/dev/null)
 assert_contains "$(event_line gate.finished "$gid")" '"role":"speccheck","ticket":"'"$gid"'","tokens":"900","verdict":"GAPS"'
 # t-864c: the second evaluator is a gate role too (platform-lib.sh GATE_ROLES): its verdict is eval-report-2.md's line, never eval-report.md's
-(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role evaluator2 >/dev/null)
-assert_contains "$(event_line gate.started "$gid")" '"role":"evaluator2"'
+n0="$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"   # t-40a9: not close-ready, so the second evaluator is refused, nothing written
+rc=0; (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role evaluator2 >/dev/null 2>&1) || rc=$?
+assert_eq 1 "$rc"; assert_eq "$n0" "$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"
 printf 'evaluator-run-id: 1-9\n\nfail: criterion 2 has no test\n' > "$gt/eval-report-2.md"
 (cd "$G" && "$ROOT/tools/subagent-log.sh" --agent-id 123-9 --agent-type evaluator2 --ticket "$gid" --tokens 800 --minutes 1 >/dev/null)
 assert_contains "$(event_line gate.finished "$gid")" '"role":"evaluator2","ticket":"'"$gid"'","tokens":"800","verdict":"fail"'   # eval-report.md says partial
@@ -273,7 +280,7 @@ assert_contains "$(event_line gate.rejected "$gid")" '"reason":"stale_evidence",
 # run from a subfolder, each gate tool still names the project root; a snapshot outside any ticket emits nothing; a verdict
 # that is not one of the known words reads unknown; a non-numeric eval_fail_count counts as 0
 mkdir -p "$G/src/deep"
-(cd "$G/src/deep" && "$ROOT/tools/gate-snapshot.sh" pre "../../.tickets/$gid/gate-snapshot.txt" --role evaluator >/dev/null)
+(cd "$G/src/deep" && "$ROOT/tools/gate-snapshot.sh" pre "../../.tickets/$gid/gate-snapshot.txt" --role speccheck >/dev/null)
 assert_contains "$(event_line gate.started "$gid")" "\"project\":\"$G\""
 printf '# Review\n\n## Verdict\n\nMaybe\n' > "$gt/review-notes.md"
 (cd "$G/src/deep" && "$ROOT/tools/subagent-log.sh" --agent-id reviewer-y --agent-type reviewer --ticket "$gid" >/dev/null)
@@ -286,7 +293,7 @@ n0="$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"
 (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre "$W/loose-snapshot.txt" --role reviewer >/dev/null)
 assert_eq "$n0" "$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"
 sed -i.bak 's/^eval_fail_count: 2$/eval_fail_count: lots/' "$gt/ticket.md"; rm -f "$gt/ticket.md.bak"
-(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role reviewer >/dev/null)
+(cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role speccheck >/dev/null)
 assert_contains "$(event_line gate.started "$gid")" '"attempt":"1"'
 for tool in pre log review evidence; do
   case $tool in

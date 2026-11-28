@@ -81,6 +81,9 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
   const latest = evs.length ? evs[evs.length - 1] : null;
+  // t-40a9: sprint complete logs close.confirmed (and removed-node rows) after sprint.completed: a completion newer than the newest start is closed
+  const done = [...evs].reverse().find(e => e.kind === 'sprint.completed'), began = [...evs].reverse().find(e => e.kind === 'sprint.started');
+  if (done && (!began || evs.indexOf(done) > evs.indexOf(began))) return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true };
   const d = (latest && latest.data) || {};
   // t-985c: a status with no row of its own (a manual_qa refusal, the QA record) keeps the rows already passed done
   const reachedEv = [...evs].reverse().find(e => rowOf(e, ids, mode, nodes, planWritten));
@@ -113,8 +116,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       else r = { cur, tone: 'red', status: `${d.verdict || 'no verdict'}` };
       break;
     case 'close.confirmed': r = { cur, tone: 'blue', status: 'Closing' }; break;
-    case 'sprint.completed': return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true };
-    default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above
+    default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', status: `Needs you · ${r.status}` };
   return { ...r, reached: r.cur ? '' : reached, closed: false };
@@ -150,6 +152,8 @@ export function rowStates(nodes, events, artifacts = {}) {
   const rep = (artifacts && artifacts.reports) || {}, wrap = (artifacts && artifacts.wrapup) || {};
   // t-e371: a gate whose report holds a verdict ran, even when the session never logged it (Copilot relays write no event)
   const byReport = role => { const f = rep[role]; return f && f.verdict ? f : null; };
+  // t-40a9: a gate whose newest gate.started has no gate.finished after it is running: an older run's finish or report never ends its row
+  const running = r => { const s = last('gate.started', role(r)), f = last('gate.finished', role(r)); return !!s && (!f || evs.indexOf(s) > evs.indexOf(f)); };
   // t-3df9: the model a row ran on: the gate event's, else its report's Model line; Build from implement.started, Close from the Close switch
   const modelOf = id => {
     const role = GATE_ROLE[id];
@@ -175,6 +179,7 @@ export function rowStates(nodes, events, artifacts = {}) {
     let state = '';
     if (id === 'start') state = last('sprint.started') ? 'done' : '';
     else if (id === 'plan' || id === 'approve-plan') state = last('plan.approved') ? 'done' : '';
+    else if (GATE_ROLE[id] && running(GATE_ROLE[id])) state = '';
     else if (id === 'spec-check') state = last('gate.finished', role('speccheck')) || byReport('speccheck') ? 'done' : (last('plan.approved') && !last('gate.started', role('speccheck')) ? 'notrun' : '');
     else if (id === 'build') state = closeBegan ? 'done' : '';
     else if (id === 'your-test') { const e = last('manual_qa.recorded'); state = !e ? '' : d(e).result === 'fail' ? 'failed' : 'done'; }
