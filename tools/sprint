@@ -2615,8 +2615,8 @@ cmd_token_spend() {
 # newest 7 day files): from this ticket's last close.started to its sprint.completed. It prints only when the close passed its tier's
 # target (high-risk 60 min, every other tier 30; CANON_CLOSE_TARGET_HIGH / _NORMAL), a stamp ran more than once, or a gate was rejected:
 #   close: [<N> min (<tier> target <T>): ]<name> stamped <n>x[ (<f> failed)], <role> refused <n>x (<reason>), <role> <n> run(s)
-# Gate events must name this project; evidence.stamped may come from a scratch clone (its project is the clone), so it is matched by
-# ticket alone. A malformed line is skipped; no log or no close.started prints nothing; it never fails the close. (The gates' token
+# Gate events must name this project; evidence.stamped is matched by ticket alone (a clone stamp named the clone until t-e1c5, which
+# names the ticket's project; older logs still hold the clone's path). A malformed line is skipped; no log or no close.started prints nothing; it never fails the close. (The gates' token
 # ratio was the first idea and was dropped: 2-10x on nearly every close, 1.4x on the 3 h t-eeb5 one.)
 _close_hint() {
   local id="$1" root tier="${3:-}" evdir f hi lo target

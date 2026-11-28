@@ -141,4 +141,12 @@ assert_eq "400" "$(code "$B/sprint/t-AAAA")"
 assert_eq "307" "$(code --path-as-is "$B/tickets/../../x")"
 assert_eq "404" "$(code "$B/nope")"
 
+# t-e1c5: the rail's test-stamp row ends on evidence.stamped, read from /api/v1/events, which keeps only this project's events: a clean-clone
+# stamp names the project (evidence.sh) and is served; one naming the clone's own folder is not (the Windows VM's grey row, t-sho6)
+printf '{"schema":1,"id":"00000000000000e1","ts":"2026-11-02T10:00:00.000Z","kind":"evidence.stamped","source":"evidence","project":"%s","data":{"ticket":"t-aaaa","name":"test-sh","exit":"0","seconds":"9"}}\n{"schema":1,"id":"00000000000000e2","ts":"2026-11-02T10:01:00.000Z","kind":"evidence.stamped","source":"evidence","project":"%s","data":{"ticket":"t-aaaa","name":"test-sh","exit":"0","seconds":"9"}}\n' \
+  "$PROJECT" "$T/clone-of-project" > "$T/home/events/2026-11-02.jsonl"
+stamps="$(curl -s "$B/events?limit=500")"
+assert_contains "$stamps" '"id":"00000000000000e1"'
+[[ "$stamps" != *00000000000000e2* ]] || fail "api-v1: an evidence.stamped naming another folder was served for this project"
+
 echo "PASS: api-v1"

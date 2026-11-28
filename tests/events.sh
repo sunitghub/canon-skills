@@ -332,6 +332,17 @@ assert_eq 2 "$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')"
 echo dirty >> "$A/.gitignore"; git -C "$A" add .gitignore; rc=0; (cd "$A" && "$ROOT/tools/evidence.sh" stamp "$aid" suite -- true >/dev/null 2>&1) || rc=$?
 assert_eq 125 "$rc"   # a dirty tracked tree refuses: nothing ran, no event
 assert_eq 2 "$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')"
+assert_contains "$(event_line evidence.stamped "$aid")" "\"project\":\"$A\""   # in the project: the project (unchanged)
+# t-e1c5: the close's full-suite stamp runs in a plain clone with CANON_TICKETS_DIR=<project>/.tickets; its event names the project, not
+# the clone, or the card's events read (scoped to the board's project) drops it and the test-stamp row never ends (Windows VM t-sho6).
+git -C "$A" checkout -q -- .gitignore; git -C "$A" reset -q
+git clone -q "$A" "$W/act-clone"
+rc=0; (cd "$W/act-clone" && CANON_TICKETS_DIR="$A/.tickets" "$ROOT/tools/evidence.sh" stamp "$aid" test-sh -- true >/dev/null 2>&1) || rc=$?; assert_eq 0 "$rc"
+assert_eq 3 "$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')"
+assert_contains "$(event_line evidence.stamped "$aid")" '"name":"test-sh"'
+assert_contains "$(event_line evidence.stamped "$aid")" "\"project\":\"$A\""
+[[ "$(cat "$EV"/*.jsonl)" != *"$W/act-clone"* ]] || fail "t-e1c5: a clone stamp's event named the clone"
+[[ -f "$A/.tickets/$aid/evidence/test-sh.log" ]] || fail "t-e1c5: the clone stamp's log is not in the project's ticket folder"
 
 # 9. t-985c: the Sprint progress card's close.started (the first `sprint pre-gate-check` of a sprint only: a re-run must not move the
 # card back from a later gate) and manual_qa.recorded (fail if any step failed). Protects the close's first step and the person's QA record.

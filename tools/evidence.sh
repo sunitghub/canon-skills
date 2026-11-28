@@ -267,8 +267,11 @@ if [[ "$mode" == stamp ]]; then
   printf 'exit %s\n' "$rc" >> "$tmp"
   chmod 644 "$tmp"; mv -f "$tmp" "$log"; trap - EXIT   # mktemp makes it 0600; the other logs are 0644
   echo "evidence: wrote $log (HEAD ${head_sha:0:7}, exit $rc)" >&2
-  # t-9113: one event per written stamp (the command ran, whatever its exit), so the activity log can count reruns; observer-only
-  canon_event evidence.stamped evidence "$root" "ticket=$id" "name=$name" "exit=$rc" "seconds=$secs"
+  # t-9113: one event per written stamp (the command ran, whatever its exit), so the activity log can count reruns; observer-only.
+  # t-e1c5: a stamp from a plain clone (CANON_TICKETS_DIR set) names the project that owns the ticket, not the clone's temp folder:
+  # the card's events read keeps only the board's project and its worktrees, so the clone's test-sh stamp never ended its row
+  proj="$root"; [[ -z "${CANON_TICKETS_DIR:-}" ]] || proj="$(cd "$tdir/.." 2>/dev/null && pwd -P)" || proj="$root"
+  canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$rc" "seconds=$secs"
   exit "$rc"
 fi
 
