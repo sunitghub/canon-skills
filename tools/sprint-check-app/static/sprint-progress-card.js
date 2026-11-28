@@ -82,8 +82,8 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
   const latest = evs.length ? evs[evs.length - 1] : null;
   // t-40a9: sprint complete logs close.confirmed (and removed-node rows) after sprint.completed: a completion newer than the newest start is closed
-  const done = [...evs].reverse().find(e => e.kind === 'sprint.completed'), began = [...evs].reverse().find(e => e.kind === 'sprint.started');
-  if (done && (!began || evs.indexOf(done) > evs.indexOf(began))) return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true };
+  const completed = [...evs].reverse().find(e => e.kind === 'sprint.completed'), started = [...evs].reverse().find(e => e.kind === 'sprint.started');
+  if (completed && (!started || evs.indexOf(completed) > evs.indexOf(started))) return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true };
   const d = (latest && latest.data) || {};
   // t-985c: a status with no row of its own (a manual_qa refusal, the QA record) keeps the rows already passed done
   const reachedEv = [...evs].reverse().find(e => rowOf(e, ids, mode, nodes, planWritten));
