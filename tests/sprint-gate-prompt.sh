@@ -266,13 +266,21 @@ for r in evaluator evaluator2; do
 done
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "gate-prompt: the binding evaluator must not run yet"
+set +e; out="$("$SPRINT" gate-prompt "$id" speccheck --check 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"; assert_eq "" "$out"   # the spec check runs before the close: no walk, though the stamp is missing (mutation t-40a9)
 mv "$W/ts" "$t/evidence/test-sh.log"
+for bad in --checkx --foo "--check extra"; do   # only the exact word --check, as the third and last (mutation t-40a9)
+  set +e; out="$("$SPRINT" gate-prompt "$id" evaluator $bad 2>&1)"; code=$?; set -e
+  assert_eq 1 "$code"; assert_contains "$out" "[--check]"
+done
 drop doc-audit; n0="$(starts)"; pre reviewer
 assert_eq 1 "$code"; assert_contains "$out" "missed: doc-audit"; assert_eq "$n0" "$(starts)"; nothing_written reviewer
 cp "$W/acc.saved" "$acc"
 printf 'not a stamped log\n' > "$t/evidence/x.log"   # the walk passes; check-evidence refuses
 n0="$(starts)"; pre evaluator
 assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"; assert_eq "$n0" "$(starts)"; nothing_written "evaluator, check-evidence"
+set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"   # check-evidence is the evaluators' alone: the reviewer still goes out (mutation t-40a9)
 rm -f "$t/evidence/x.log"
 n0="$(starts)"; pre evaluator
 assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; assert_eq "$((n0 + 1))" "$(starts)"
