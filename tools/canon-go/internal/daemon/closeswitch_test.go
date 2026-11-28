@@ -283,6 +283,11 @@ func TestCloseBeganInWindowsPathForm(t *testing.T) {
 	if !s.closeBeganIn(root, "t-ab12") {
 		t.Fatal(`close.started in C:/Users/u/Meal-Split did not count for root C:\Users\u\Meal-Split`)
 	}
+	logSprintEvent(t, "implement.started", "C:/Users/u/Meal-Split", "t-ab12") // another kind never decides
+	logSprintEvent(t, "sprint.started", "C:/Users/u/Meal-Split", "t-cd34")    // another ticket's sprint never resets
+	if !s.closeBeganIn(root, "t-ab12") {
+		t.Fatal("another kind's or another ticket's later event reset the close")
+	}
 	logSprintEvent(t, "sprint.started", "C:/Users/u/Meal-Split", "t-ab12")
 	if s.closeBeganIn(root, "t-ab12") {
 		t.Fatal("a newer sprint.started in the other spelling did not reset the close")
