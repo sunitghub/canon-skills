@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-28-2026 14:53
+learnings-sweep last run: 11-28-2026 17:13
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-28 | [t-40a9](.tickets/t-40a9/learnings.md) | A card that folds "the newest event decides" breaks when a writer logs bookkeeping after the terminal event (close.confirmed after sprint.completed) or logs a start before the gate is allowed (gate.started before gate-prompt's check): give terminal events precedence and run the readiness rule before any start is written | UNPROMOTED |
 | 2026-11-28 | [t-60ca](.tickets/t-60ca/learnings.md) | An event's `project` is spelled by its writer's shell (Git Bash `C:/…` vs the daemon's `C:\…`): compare by folder with `common.SamePath`, never `==`; on macOS, a temp dir's `/var` vs `/private/var` is a free second spelling to test it without the VM. | UNPROMOTED |
 | 2026-11-28 | [t-e7f6](.tickets/t-e7f6/learnings.md) | `toLocaleString({dateStyle, timeStyle})` differs by engine (WebKit joins with "at", Chromium with a comma): build a shown date from its date and time halves, and tag the test `@webkit`, since only the WebKit board-spec pass caught it. | UNPROMOTED |
 | 2026-11-28 | [t-e371](.tickets/t-e371/learnings.md) | A "written exactly once" source guard that lists files (grep -l) cannot fail on a second copy inside the same file; count occurrences, and revert-prove it with a duplicate in a scratch copy. | UNPROMOTED |
