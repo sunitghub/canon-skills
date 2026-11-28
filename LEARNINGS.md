@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-28-2026 15:20
+learnings-sweep last run: 11-28-2026 14:53
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-28 | [t-60ca](.tickets/t-60ca/learnings.md) | An event's `project` is spelled by its writer's shell (Git Bash `C:/…` vs the daemon's `C:\…`): compare by folder with `common.SamePath`, never `==`; on macOS, a temp dir's `/var` vs `/private/var` is a free second spelling to test it without the VM. | UNPROMOTED |
 | 2026-11-28 | [t-e7f6](.tickets/t-e7f6/learnings.md) | `toLocaleString({dateStyle, timeStyle})` differs by engine (WebKit joins with "at", Chromium with a comma): build a shown date from its date and time halves, and tag the test `@webkit`, since only the WebKit board-spec pass caught it. | UNPROMOTED |
 | 2026-11-28 | [t-e371](.tickets/t-e371/learnings.md) | A "written exactly once" source guard that lists files (grep -l) cannot fail on a second copy inside the same file; count occurrences, and revert-prove it with a duplicate in a scratch copy. | UNPROMOTED |
 | 2026-11-27 | [t-f172](.tickets/t-f172/learnings.md) | A read-only break-it agent returns leads, not findings: the lead re-ran all 7 and reproduced 5; one 'fix' contradicted a pinned earlier decision (t-6278's Latest bound), which only the full test package surfaced, so run the whole package before keeping a break-it fix. | UNPROMOTED |
