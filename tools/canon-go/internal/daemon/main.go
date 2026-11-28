@@ -5076,16 +5076,25 @@ func seedModelTiers() string {
 // ticket after its newest sprint.started, so a close from an earlier sprint of the ticket never counts. An event's project is the folder
 // its writer ran in: the session's project, or the worktree the ticket's sprint is bound to. Day files are read newest first; the first
 // that holds either kind for the ticket decides (its last such line). The log is append-only data any local writer can add to: it only
-// moves the stage, the model typed still comes from plan.md or Admin and passes common.ModelValueRe.
+// moves the stage, the model typed still comes from plan.md or Admin and passes common.ModelValueRe. t-60ca: the project matches by
+// folder (common.SamePath), not spelling: sprint under Git Bash writes C:/Users/... while the daemon's root is C:\Users\....
 func (s *server) closeBeganIn(root, ticket string) bool {
-	projects := map[string]bool{root: true}
+	folders := []string{root}
 	if wt := s.boundWorktreeIn(root, ticket); wt != "" {
-		projects[wt] = true
+		folders = append(folders, wt)
+	}
+	ours := func(project string) bool {
+		for _, f := range folders {
+			if common.SamePath(project, f) {
+				return true
+			}
+		}
+		return false
 	}
 	for _, path := range events.DayFiles(events.Home()) {
 		last := ""
 		_ = events.EachIn(path, func(ev events.Event) {
-			if (ev.Kind == "sprint.started" || ev.Kind == "close.started") && ev.Data["ticket"] == ticket && projects[ev.Project] {
+			if (ev.Kind == "sprint.started" || ev.Kind == "close.started") && ev.Data["ticket"] == ticket && ours(ev.Project) {
 				last = ev.Kind
 			}
 		})

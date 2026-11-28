@@ -267,6 +267,57 @@ func TestCloseBeganInBoundWorktree(t *testing.T) {
 	}
 }
 
+// t-60ca: sprint under Git Bash writes close.started with project C:/Users/..., the daemon's root is C:\Users\...: the same folder, so
+// the close counts; a newer sprint.started in either spelling resets it; another folder never counts. The paths do not exist here, so
+// common.SamePath compares their keys. Protects the Close-model switch on Windows.
+func TestCloseBeganInWindowsPathForm(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	root := `C:\Users\u\Meal-Split`
+	s := newServer(config{token: bootTok, projectRoot: t.TempDir(), stateDir: t.TempDir()})
+	logSprintEvent(t, "sprint.started", "C:/Users/u/Meal-Split", "t-ab12")
+	logSprintEvent(t, "close.started", "C:/Users/u/Other", "t-ab12")
+	if s.closeBeganIn(root, "t-ab12") {
+		t.Fatal("another folder's close.started counted")
+	}
+	logSprintEvent(t, "close.started", "C:/Users/u/Meal-Split", "t-ab12")
+	if !s.closeBeganIn(root, "t-ab12") {
+		t.Fatal(`close.started in C:/Users/u/Meal-Split did not count for root C:\Users\u\Meal-Split`)
+	}
+	logSprintEvent(t, "sprint.started", "C:/Users/u/Meal-Split", "t-ab12")
+	if s.closeBeganIn(root, "t-ab12") {
+		t.Fatal("a newer sprint.started in the other spelling did not reset the close")
+	}
+}
+
+// t-60ca: the stage a spawn or resume takes (sessionModel, main.go's copilot and claude spawn) is close when close.started was logged
+// under another spelling of the root (here the unresolved temp dir, a symlink on macOS: /var -> /private/var). Protects a close resumed
+// in a new session starting on the Close model.
+func TestSessionModelCloseOtherSpelling(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	raw := t.TempDir()
+	root, err := filepath.EvalSymlinks(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root == raw {
+		t.Skip("the temp dir has no second spelling on this machine")
+	}
+	dir := filepath.Join(root, ".tickets", "t-ab12")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan := "# Plan\n\n## Sign-off\nTier: normal | Build model: sonnet | Close model: opus\n\n- [x] Plan approved\nApproved: sha256:abc 2026-11-14T00:00:00Z\n\n## Approach\n1. do it\n"
+	if err := os.WriteFile(filepath.Join(dir, "plan.md"), []byte(plan), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(config{token: bootTok, projectRoot: root, stateDir: t.TempDir()})
+	logSprintEvent(t, "sprint.started", raw, "t-ab12")
+	logSprintEvent(t, "close.started", raw, "t-ab12")
+	if m, stage, _ := s.sessionModel(root, "t-ab12", "claude"); stage != "close" || m != "opus" {
+		t.Fatalf("close.started under %s: %s on %q, want close on opus for root %s", raw, stage, m, root)
+	}
+}
+
 // hasEventLine: one line of the log holds every part (a field matched anywhere in the day's log proves nothing about one event).
 func hasEventLine(log string, parts ...string) bool {
 	for _, l := range strings.Split(log, "\n") {
