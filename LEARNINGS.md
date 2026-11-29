@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-28-2026 18:33
+learnings-sweep last run: 11-28-2026 20:23
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-29 | [t-0fd8](.tickets/t-0fd8/learnings.md) | A tool that runs git in a copy must unset GIT_DIR and its kin after reading the caller's repo: an exported GIT_DIR turned the copy's checkout on the caller and detached its HEAD (found only by break-it); and a stub that refuses two things at once cannot isolate either guard | UNPROMOTED |
 | 2026-11-28 | [t-e1c5](.tickets/t-e1c5/learnings.md) | An event's project must be the project the record belongs to, not the folder the command ran in: a clean-clone stamp named its temp clone and the board's project-scoped read dropped it, leaving the card's row grey | UNPROMOTED |
 | 2026-11-28 | [t-40a9](.tickets/t-40a9/learnings.md) | A card that folds "the newest event decides" breaks when a writer logs bookkeeping after the terminal event (close.confirmed after sprint.completed) or logs a start before the gate is allowed (gate.started before gate-prompt's check): give terminal events precedence and run the readiness rule before any start is written | UNPROMOTED |
 | 2026-11-28 | [t-60ca](.tickets/t-60ca/learnings.md) | An event's `project` is spelled by its writer's shell (Git Bash `C:/…` vs the daemon's `C:\…`): compare by folder with `common.SamePath`, never `==`; on macOS, a temp dir's `/var` vs `/private/var` is a free second spelling to test it without the VM. | UNPROMOTED |
@@ -82,5 +83,4 @@ learnings-sweep last run: 11-28-2026 18:33
 | 2026-11-18 | [t-7db9](.tickets/t-7db9/learnings.md) | A check that classifies staged paths must read them with --no-renames: rename detection shows only a moved file's new path, so code moved into .tickets/ would pass as a record. | `promoted → standards/efficiency-notes.md` |
 | 2026-11-18 | [t-cd57](.tickets/t-cd57/learnings.md) | A rule that offers an action (Import results, keyed on a file the PR keeps) must stop holding once the action is done; the reviewer caught it staying true after the import (P-072 recurrence). | `dismissed (covered: tools/sprint-check-app/CLAUDE.md)` |
 | 2026-11-18 | [t-00d3](.tickets/t-00d3/learnings.md) | A format rule that is really a style (bold in a DECISIONS row) refused a correct cloud close and forced a local re-run; validate the lines canon parses by their meaning, not their styling (t-c2de schema). | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-18 | [t-99d2](.tickets/t-99d2/learnings.md) | A rule repeated in seven tools and seven docs (`merge-base HEAD origin/main`) failed every master repo at once; one owner command (`sprint base-ref`) plus a grep test keeps it from growing back. Test the fallback routes separately, or equivalent routes hide each other (71 survivors). | `dismissed (covered: standards/efficiency.md)` |
 <!-- canon:learnings:END -->
