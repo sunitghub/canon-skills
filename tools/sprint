@@ -1679,9 +1679,10 @@ MQA_RULE="Ask the person what they tested and saw; the steps and the name are th
 _mqa_record_cmds() {
   printf '%s' "sprint manual-qa $1 --step \"<what they tested>|pass\" [--step ...] (their words; --by defaults to git user.name); if they chose to skip it: sprint manual-qa $1 --waived-by \"<their name>\" --reason \"<their words>\""
 }
-# _mqa_agent_name <name> — true when the name is an agent or model word (whole words, any case): a smell, not proof
+# _mqa_agent_name <name> — true when the name is an agent or model word (whole words, any case, a version suffix such as
+# Claude3 or GPT4o included): a smell, not proof. Checked on the name as typed, before _mqa_clean cuts it
 _mqa_agent_name() {
-  grep -Eq '(^|[^a-z0-9])(claude|copilot|codex|gpt|gemini|haiku|sonnet|opus|agent|assistant|model|ai|llm)([^a-z0-9]|$)' <<< "$(printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z')"
+  grep -Eq '(^|[^a-z0-9])(claude|copilot|codex|gpt|gemini|haiku|sonnet|opus|agent|assistant|model|ai|llm)([0-9][0-9a-z.]*)?([^a-z0-9]|$)' <<< "$(printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z')"
 }
 _mqa_refuse() { echo "sprint manual-qa: $*" >&2; echo "$MQA_RULE" >&2; exit 1; }
 
@@ -1691,7 +1692,7 @@ cmd_manual_qa() {
   local usage='usage: sprint manual-qa <ticket-id> [--by "<who>"] --step "<what>|pass" [--step "<what>|fail|n/a" ...]
        sprint manual-qa <ticket-id> --waived-by "<who>" --reason "<their words>"   (the person chose to skip the check)
   --by defaults to the project'"'"'s git user.name.'
-  local id="${1:-}" by="" waived="" reason="" raw what res n=0 pass=0 fail=0 tdir edir target tmp root sha when mline row byline result
+  local id="${1:-}" by="" by_set=0 waived="" reason="" raw what res n=0 pass=0 fail=0 tdir edir target tmp root sha when mline row byline result
   local -a rows=()
   case "$id" in -h|--help) printf '%s\n%s\n' "$usage" "$MQA_RULE"; exit 0 ;; esac
   [[ -n "$id" ]] || { echo "$usage" >&2; echo "$MQA_RULE" >&2; exit 1; }
@@ -1700,7 +1701,7 @@ cmd_manual_qa() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       -h|--help) printf '%s\n%s\n' "$usage" "$MQA_RULE"; exit 0 ;;
-      --by) [[ $# -ge 2 ]] || _mqa_refuse "--by needs a name"; by="$2"; shift 2 ;;
+      --by) [[ $# -ge 2 ]] || _mqa_refuse "--by needs a name"; by="$2"; by_set=1; shift 2 ;;
       --waived-by) [[ $# -ge 2 ]] || _mqa_refuse "--waived-by needs the name of the person who waived the check"; waived="$2"; shift 2 ;;
       --reason) [[ $# -ge 2 ]] || _mqa_refuse "--reason needs the person's words"; reason="$2"; shift 2 ;;
       --step)
@@ -1721,32 +1722,32 @@ cmd_manual_qa() {
   local waiver_cmd="sprint manual-qa $id --waived-by \"<the person's name>\" --reason \"<their words>\""
   root="$(worktree_root 2>/dev/null)" || root="$(project_root)"
   if [[ -n "$waived" ]]; then
-    [[ -z "$by" && $n -eq 0 ]] || _mqa_refuse "--waived-by records a waiver alone: no --by or --step with it"
+    (( ! by_set && n == 0 )) || _mqa_refuse "--waived-by records a waiver alone: no --by or --step with it"
     by="$(_mqa_clean "$waived" 80)"; reason="$(_mqa_clean "$reason" 200)"
     [[ -n "$by" ]] || _mqa_refuse "--waived-by needs the name of the person who waived the check"
     [[ -n "$reason" ]] || _mqa_refuse "a waiver needs --reason \"<the person's words>\""
-    _mqa_agent_name "$by" && _mqa_refuse "--waived-by names an agent ($by): only the person waives their check; ask them"
+    _mqa_agent_name "$waived" && _mqa_refuse "--waived-by names an agent ($by): only the person waives their check; ask them"
     rows=("| $reason | waived |"); n=1; result=waived; byline="Waived by"
   else
     [[ -n "$reason" ]] && _mqa_refuse "--reason goes with --waived-by"
-    if [[ -z "$by" ]]; then
+    if (( ! by_set )); then
       by="$(git -C "$root" config user.name 2>/dev/null || true)"
       [[ -n "$by" ]] || _mqa_refuse "no --by and no git user.name here: ask the person for their name, then --by \"<their name>\""
       _mqa_agent_name "$by" && _mqa_refuse "git user.name here is an agent name ($by): ask the person for their name, then --by \"<the person's name>\""
     fi
-    by="$(_mqa_clean "$by" 80)"
+    raw="$by"; by="$(_mqa_clean "$by" 80)"
     [[ -n "$by" ]] || _mqa_refuse "--by needs a name"
-    _mqa_agent_name "$by" && _mqa_refuse "--by names an agent ($by): only the person records what they tested. If they chose to skip the check: $waiver_cmd"
+    _mqa_agent_name "$raw" && _mqa_refuse "--by names an agent ($by): only the person records what they tested. If they chose to skip the check: $waiver_cmd"
     (( n > 0 )) || _mqa_refuse "at least one --step is required: what the person tested by hand, and its result"
     result="$( (( fail > 0 )) && echo fail || echo pass)"; byline="By"
   fi
   tdir="$(_mqa_dir "$id")"
-  [[ -d "$tdir" && ! -L "$tdir" ]] || { echo "sprint manual-qa: no ticket folder for $id here" >&2; exit 1; }
+  [[ -d "$tdir" && ! -L "$tdir" ]] || _mqa_refuse "no ticket folder for $id here"
   edir="$tdir/evidence"
-  [[ ! -L "$edir" ]] || { echo "sprint manual-qa: $edir is a symlink: refused" >&2; exit 1; }
+  [[ ! -L "$edir" ]] || _mqa_refuse "$edir is a symlink: refused"
   target="$edir/manual-qa.md"
-  [[ ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] || { echo "sprint manual-qa: $target is not a plain file: refused" >&2; exit 1; }
-  wt_write_ok "$target" "$edir/.manual-qa.$$" || exit 1   # t-f7e6: the folders above the ticket folder too
+  [[ ! -L "$target" && ( ! -e "$target" || -f "$target" ) ]] || _mqa_refuse "$target is not a plain file: refused"
+  wt_write_ok "$target" "$edir/.manual-qa.$$" || { echo "$MQA_RULE" >&2; exit 1; }   # t-f7e6: the folders above the ticket folder too
   sha="$(git -C "$root" rev-parse HEAD 2>/dev/null)" || sha=unknown
   when="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   mline="$(machine_line 2>/dev/null)" && [[ -n "$mline" ]] || mline="$(uname -srm 2>/dev/null)" || mline=unknown

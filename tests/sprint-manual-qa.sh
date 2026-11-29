@@ -34,7 +34,7 @@ refused "$ID" --by A --bogus; assert_contains "$out" "unknown argument"
 refused "$ID" --by "  " --step "x|pass"; assert_contains "$out" "--by"
 steps=(); for i in $(seq 61); do steps+=(--step "s$i|pass"); done
 refused "$ID" --by A "${steps[@]}"; assert_contains "$out" "at most 60"
-mq t-zzzz --by A --step "x|pass"; assert_eq 1 "$code"; assert_contains "$out" "no ticket folder"
+mq t-zzzz --by A --step "x|pass"; assert_eq 1 "$code"; assert_contains "$out" "no ticket folder"; assert_contains "$out" "the steps and the name are theirs"
 ln -s "$WORK" "$ED"; refused "$ID" --by A --step "x|pass"; assert_contains "$out" "symlink"; rm "$ED"
 mkdir -p "$ED"; ln -s "$WORK/elsewhere" "$MQ"; refused "$ID" --by A --step "x|pass"; assert_contains "$out" "not a plain file"
 [[ ! -e "$WORK/elsewhere" ]] || fail "manual-qa wrote through a symlink"; rm "$MQ"; rmdir "$ED"
@@ -43,14 +43,15 @@ RULE="Ask the person what they tested and saw; the steps and the name are theirs
 refused "$ID" --by A --step "x|maybe"; assert_contains "$out" "$RULE"   # every refusal ends with the rule
 for h in --help -h; do mq "$h"; assert_eq 0 "$code"; assert_contains "$out" "usage: sprint manual-qa"; assert_contains "$out" "$RULE"; done
 mq "$ID" --help; assert_eq 0 "$code"; assert_contains "$out" "--waived-by"
-for agent in Claude "claude code" COPILOT "GPT-5" "Gemini" "Haiku 5.5" "Sonnet" "opus" "the agent" "AI assistant" "Model" "an LLM" "Codex (user said ok)"; do
+for agent in Claude3 GPT4o "Sonnet4.5" "$(printf 'x%.0s' {1..78}) claude" Claude "claude code" COPILOT "GPT-5" "Gemini" "Haiku 5.5" "Sonnet" "opus" "the agent" "AI assistant" "Model" "an LLM" "Codex (user said ok)"; do
   refused "$ID" --by "$agent" --step "x|pass"; assert_contains "$out" "names an agent"; assert_contains "$out" "--waived-by"; assert_contains "$out" "$RULE"
   refused "$ID" --waived-by "$agent" --reason "skip"; assert_contains "$out" "names an agent"
 done
-for person in Claudette Maile Gaia "Opusz Kowal" "Sunit Joshi"; do   # letters inside a name are not the word
-  mq "$ID" --by "$person" --step "x|pass"; assert_eq 0 "$code"; assert_contains "$(sed -n 3p "$MQ")" "By: $person on"; rm -f "$MQ"
+for person in Claudette Maile Gaia "Opusz Kowal" "Sunit Joshi" "$(printf 'x%.0s' {1..73}) Claudette"; do   # letters inside a name are not the word
+  mq "$ID" --by "$person" --step "x|pass"; assert_eq 0 "$code"; assert_contains "$(sed -n 3p "$MQ")" "By: ${person:0:80}"; rm -f "$MQ"
 done
 mq "$ID" --step "x|pass"; assert_eq 0 "$code"; assert_contains "$(sed -n 3p "$MQ")" "By: t on"; rm -f "$MQ"   # --by defaults to git user.name
+refused "$ID" --by "" --step "x|pass"; assert_contains "$out" "--by needs a name"   # an empty --by is refused, never the default
 git config user.name ""; refused "$ID" --step "x|pass"; assert_contains "$out" "ask the person for their name"
 git config user.name "Claude"; refused "$ID" --step "x|pass"; assert_contains "$out" "git user.name here is an agent name"
 git config user.name t
