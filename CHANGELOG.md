@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.5] - 2026-11-29
+
+- Fixed: the close checklist and wrapup name each wrapup gate's file (`skills/wrapup/gates/simplifier.md`, `skills/wrapup/gates/reviewer.md`, `skills/doc-audit/SKILL.md`), not just its id, so a harness without Claude Code's `code-simplifier` plugin (Copilot, Codex, pi) runs the gate instead of skipping it as a missing skill; "not loaded" is never a skip reason (t-4e27).
+
 ## [0.91.4] - 2026-11-29
 
 - New: `sprint evidence stamp <id> test-sh --clean-copy -- <test command>` stamps the close's full suite in a clean copy of HEAD that canon makes and removes itself (the project's node_modules linked in, a junction on Windows), so no agent hand-builds the clone recipe; cleanup unlinks first and leaves the copy, printing its path, on any doubt. The checklist, `sprint next` and `check-evidence` name it. Changed: the install zip no longer carries CHANGELOG.md (no installed tool reads it; the release notes are on GitHub), 4604 → 4325 KB (t-0fd8).
