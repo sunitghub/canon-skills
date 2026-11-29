@@ -57,10 +57,11 @@
     {
       "title": "cockpit in board (t-ddc8) > cross-project Sessions row (t-2d2e) > Terminal shortcut (t-57ab): the prefix then m opens a Terminal tab in the active project @webkit",
       "browsers": [
+        "chromium",
         "webkit"
       ],
       "ticket": "t-8aa6",
-      "reason": "failed 1 of 5 (webkit) on main 327cdd19 alone and 2 of 5 on t-2906's branch (2026-11-02; .tickets/t-2906/evidence/history/flake-terminal-shortcut-on-main.log, -on-branch.log); the Cockpit Terminal shortcut, not in the code t-2906 changes"
+      "reason": "failed 1 of 5 (webkit) on main 327cdd19 alone and 2 of 5 on t-2906's branch (2026-11-02; .tickets/t-2906/evidence/history/flake-terminal-shortcut-on-main.log, -on-branch.log); the Cockpit Terminal shortcut, not in the code t-2906 changes; chromium too (2026-11-29, t-89b1): failed 2 of 3 alone on base 7bdbaa4e and 6 of 6 on HEAD 66215996, both only with \"apiRequestContext.get: Target page, context or browser has been closed\" from a route still in flight at teardown (.tickets/t-89b1/evidence/history/flake-terminal-shortcut-on-base.log, -on-head.log); the test ends without page.unrouteAll"
     },
     {
       "title": "cockpit in board (t-ddc8) > cross-project Sessions row (t-2d2e) > split view (t-416c): the divider drags, clamps, answers the keyboard and resets on a double click @webkit",
