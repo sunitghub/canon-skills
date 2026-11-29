@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.8] - 2026-11-29
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Fixed: a Copilot CLI session or gate never runs on a model the account does not have. When Admin > Model tiers has read Copilot's models, a pick missing from that list is replaced by the newest one on the account in the same family (else Sonnet, Opus, Haiku; never a Haiku evaluator), and the Cockpit and the gate line say so (`claude-opus-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5.5`); saved picks are not changed. The seed's Copilot Plan default is now Claude Sonnet 5.5 and Opus left the fallback list, so a fresh install launches on every Copilot plan. If you saved an Opus pick before, click **Read Copilot's models** once. Restart the daemon after updating (t-ae76).
+
 ## [0.91.7] - 2026-11-29
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
