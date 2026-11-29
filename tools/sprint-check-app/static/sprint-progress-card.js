@@ -63,7 +63,7 @@ function rowOf(e, ids, mode, nodes, planWritten) {
       if (role === 'speccheck') return 'approve-plan';
       if (role === 'reviewer') return ids[ids.indexOf('reviewer') + 1] || '';
       return d.verdict === 'pass' ? 'close' : ROLE_NODE[role] || '';
-    case 'close.confirmed': return 'close';
+    case 'close.confirmed': return '';   // t-37c7: the yes (sprint confirm-close, before the close) moves no row
     case 'wrapup.gate_started': return ids.includes(String(d.gate || '')) ? String(d.gate) : '';
     default: return '';
   }
@@ -104,10 +104,15 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'wrapup.gate_started': case 'wrapup.gate_finished': r = { cur, tone: 'blue', status: 'Closing' }; break;   // t-e371: never the kind
     case 'close.started': r = { cur, tone: 'blue', status: 'Closing' }; break;
     case 'gate.started': r = { cur, tone: 'amber', status: `Running${attemptOf(d)}` }; break;   // the row names the step (user, t-985c)
-    case 'gate.rejected':
+    case 'gate.rejected': {
+      // t-37c7: a premature sprint complete (role sprint, before any close event) keeps the row it reached, red; after the close
+      // began, and for manual_qa, it stays on no row with the head line (t-985c)
+      const closeBegan = evs.some(e => e.kind === 'close.started' || e.kind.startsWith('wrapup.') || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
+      const keep = !cur && String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closeBegan;
       // manual_qa comes from check-evidence (role evaluator) and sprint complete (role sprint): either way the next step is the person's
-      r = { cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
+      r = { cur: keep ? reached : cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
       break;
+    }
     // t-a238: a waiver is the person's choice to skip the check, never shown as a recorded check
     case 'manual_qa.recorded':
       if (d.result === 'fail') r = { cur: '', tone: 'red', status: 'Manual check failed' };
@@ -120,7 +125,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       else if (d.verdict === 'pass') r = { cur, tone: 'blue', status: 'Ready to close' };
       else r = { cur, tone: 'red', status: `${d.verdict || 'no verdict'}` };
       break;
-    case 'close.confirmed': r = { cur, tone: 'blue', status: 'Closing' }; break;
+    case 'close.confirmed': r = { cur: reached, tone: 'blue', status: 'Close confirmed' }; break;   // t-37c7: the row already reached stays current
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', status: `Needs you · ${r.status}` };
@@ -257,7 +262,7 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
       case 'close.started': put(firstClosing(nodes, mode), e); break;
       case 'wrapup.gate_started': put(String(d.gate || ''), e); break;
       case 'gate.started': put(ROLE_NODE[String(d.role || '')], e); break;
-      case 'close.confirmed': put('close', e); break;
+      case 'sprint.completed': put('close', e); break;   // t-37c7: Close is dated by its end, never by the yes (close.confirmed)
       default: break;
     }
   }

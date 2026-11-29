@@ -38,7 +38,7 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ['reviewer refused', [['gate.rejected', { role: 'reviewer', reason: 'stale' }]], {}, 'reviewer', 'red', ['Close refused', 'stale']],
     ['evaluator refused', [['gate.rejected', { role: 'evaluator', reason: 'stale' }]], {}, 'eval', 'red', ['Close refused', 'stale']],
     ['evaluator passed', [['gate.finished', { role: 'evaluator', verdict: 'pass' }]], {}, 'close', 'blue', ['Ready to close']],
-    ['close confirmed', [['close.confirmed']], {}, 'close', 'blue', ['Closing']],
+    ['close confirmed (t-37c7: the yes keeps Build)', [['plan.approved'], ['close.confirmed']], {}, 'build', 'blue', ['Close confirmed']],
     ['closed', [['plan.approved'], ['sprint.completed']], {}, '', 'green', ['Closed']],
     ['needs you while building', [['plan.approved']], { needsYou: true }, 'build', 'red', ['Needs you', 'Implementing']],
     ['needs you does not wake an idle card', [], { needsYou: true }, '', 'idle', ['Not started']],
@@ -124,7 +124,20 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     const cleared = sprintProgress(NODES, events([['gate.rejected', { role: 'evaluator', reason: 'manual_qa' }], ['manual_qa.recorded', { result: 'pass' }]]));
     ok('...and the QA record clears it', cleared.tone === 'blue' && cleared.status === 'Manual check recorded', cleared);
     const other = sprintProgress(NODES, events([['plan.approved'], ['gate.rejected', { role: 'sprint', reason: 'integrity' }]]));
-    ok('another role=sprint refusal: Close refused + reason', other.cur === '' && other.status === 'Close refused: integrity', other);
+    // t-37c7 (user 11-29, amends t-985c before the close only): a premature sprint complete keeps Build current, red
+    ok('a role=sprint refusal before the close keeps Build current: Close refused + reason', other.cur === 'build' && other.tone === 'red' && other.status === 'Close refused: integrity', other);
+    const conf = sprintProgress(NODES, events([['plan.approved'], ['close.confirmed'], ['gate.rejected', { role: 'sprint', reason: 'missed: pre-gate' }]]));
+    ok('t-37c7: the yes, then a premature complete: Build current, red', conf.cur === 'build' && conf.tone === 'red' && conf.status === 'Close refused: missed: pre-gate', conf);
+    const late = sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['gate.rejected', { role: 'sprint', reason: 'integrity' }]]));
+    ok('t-37c7: a role=sprint refusal after the close began stays on no row (t-985c)', late.cur === '' && late.status === 'Close refused: integrity', late);
+    const began = sprintProgress(NODES, events([['plan.approved'], ['close.confirmed'], ['close.started']]));
+    ok('t-37c7: close.started after the yes: the first closing row is current', began.cur === firstClosing(NODES, 'normal') && began.status === 'Closing', began);
+    const mid = sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['close.confirmed']]));
+    ok('t-37c7: the yes during the close keeps the closing row', mid.cur === firstClosing(NODES, 'normal') && mid.status === 'Close confirmed', mid);
+    const evp = sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }], ['gate.finished', { role: 'evaluator', verdict: 'pass' }], ['close.confirmed']]));
+    ok('t-37c7: the yes after an evaluator pass keeps Close current', evp.cur === 'close' && evp.status === 'Close confirmed', evp);
+    const tm = events([['plan.approved'], ['close.confirmed'], ['sprint.completed']]);
+    ok('t-37c7: close.confirmed dates no row; sprint.completed dates Close', stepStartTimes(NODES, tm.slice(0, 2)).close === undefined && stepStartTimes(NODES, tm).close === Date.parse(tm[2].ts), stepStartTimes(NODES, tm));
     const rec = sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }], ['gate.rejected', { role: 'sprint', reason: 'manual_qa' }], ['manual_qa.recorded', { result: 'pass' }]]));
     ok('the QA record clears the refusal: blue, recorded', rec.cur === '' && rec.tone === 'blue' && rec.status === 'Manual check recorded', rec);
     const bad = sprintProgress(NODES, events([['manual_qa.recorded', { result: 'fail' }]]));
