@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.6] - 2026-11-29
+
+- Changed: `sprint complete` refuses until the person's yes to "Ready to close" is recorded for this sprint with the new `sprint confirm-close <id>`, and the refusal prints the question to ask (VM t-sho6: a Copilot session closed twice without asking). A request that names the close up front counts as the yes; a cloud issue's step 5 runs the command (the sent issue is the yes); the board's Test & close and the manual-after-merge close are unchanged. `close.confirmed` now marks that yes, not the close itself (`sprint.completed` does). A sprint mid-close when you update is refused once and names the command (t-c9fb).
+- Changed: the `Session context:` advice (run /clear, then `sprint continue`) prints over 350k tokens, up from 150k (t-c9fb).
+
 ## [0.91.5] - 2026-11-29
 
 - Fixed: the close checklist and wrapup name each wrapup gate's file (`skills/wrapup/gates/simplifier.md`, `skills/wrapup/gates/reviewer.md`, `skills/doc-audit/SKILL.md`), not just its id, so a harness without Claude Code's `code-simplifier` plugin (Copilot, Codex, pi) runs the gate instead of skipping it as a missing skill; "not loaded" is never a skip reason (t-4e27).
