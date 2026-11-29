@@ -267,7 +267,7 @@ _gate_agents_check() {
 # at a 449k peak). Over SESSION_CONTEXT_MAX tokens (the last assistant usage record's input + cache read + cache write in
 # this session's transcript, found as _gate_agents_check finds it) prints the size and the cheaper path. Advice only:
 # silent outside Claude Code, with no transcript or no usage record; never changes an exit code.
-SESSION_CONTEXT_MAX=350000   # t-c9fb: the user raised it from 150000 (2026-11-29)
+SESSION_CONTEXT_MAX=350000   # t-c9fb: at 150000 it fired mid-close on ordinary sessions, where a /clear costs more than it saves
 _session_context_check() {
   [[ -n "${CLAUDECODE:-}" && -n "${CLAUDE_CODE_SESSION_ID:-}" ]] || return 0
   local id="$1" when="$2" cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" t rec n=0 f v
@@ -1453,13 +1453,16 @@ _eval_override_has_dated_waiver() {
 cmd_confirm_close() {
   local id="${1:-}" cur rc=0 tdir _tier
   [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint confirm-close <ticket-id>" >&2; exit 2; }
-  cur="$("$TKT_BIN" current 2>/dev/null)" || rc=$?
+  cur="$("$TKT_BIN" current 2>&1)" || rc=$?
+  if (( rc > 1 )); then echo "$cur" >&2; exit "$rc"; fi
   (( rc == 0 )) || { echo "sprint confirm-close: no active sprint (nothing recorded)" >&2; exit 1; }
   cur="$(awk '{print $1}' <<< "$cur")"
   [[ "$cur" == "$id" ]] || { echo "sprint confirm-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"
   _tier="$(_signoff_tier "$tdir/plan.md")"
   canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"}
+  # canon_event never fails a caller; this record gates the close, so read it back (no board binary, unwritable log: say so)
+  event_since_start "$id" close.confirmed || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
   echo "Close confirmed: $id. Next: sprint complete"
 }
 

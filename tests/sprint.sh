@@ -580,11 +580,14 @@ cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed "$fresh_id")
 [[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-c9fb: a fresh yes in the same setup was refused (the two cases above prove nothing)"
 rm -rf "$cf_h"
 cf_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cF '"kind":"close.confirmed"' || true; }
-cf_n="$(cf_all)"
+cf_n="$(cf_all)"; W_NOBIN="$(mktemp -d)"
 rc=0; cf_out="$("$SPRINT" confirm-close bogus 2>&1)" || rc=$?; [[ "$rc" != 0 ]] || fail "confirm-close bogus exited 0"
 rc=0; cf_out="$("$SPRINT" confirm-close "$id" 2>&1)" || rc=$?; [[ "$rc" != 0 ]] || fail "confirm-close of a non-active ticket exited 0"
 assert_contains "$cf_out" "$id is not the active sprint ($fresh_id is; nothing recorded)"
 [[ "$(cf_all)" == "$cf_n" ]] || fail "a refused confirm-close wrote close.confirmed"
+rc=0; cf_out="$(SPRINT_CHECK_BIN="$W_NOBIN/none" "$SPRINT" confirm-close "$fresh_id" 2>&1)" || rc=$?   # reviewer: a lost write is not a yes
+[[ "$rc" == 1 ]] || fail "t-c9fb: confirm-close with no board binary exited $rc: $cf_out"; assert_contains "$cf_out" "the yes was not recorded"
+[[ "$(cf_all)" == "$cf_n" ]] || fail "confirm-close with no board binary wrote close.confirmed"; rm -rf "$W_NOBIN"
 assert_contains "$("$SPRINT" confirm-close "$fresh_id")" "Close confirmed: $fresh_id. Next: sprint complete"
 [[ "$(cc_count "$fresh_id")" == 1 ]] || fail "confirm-close did not write exactly one close.confirmed"
 cat > ".tickets/$fresh_id/summary.md" <<'EOF'
