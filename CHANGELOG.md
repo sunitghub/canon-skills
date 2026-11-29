@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.9] - 2026-11-29
+
+- Changed: every save you start from a button or a confirm in the board and the Cockpit shows the standard busy spinner until it answers. A confirm that saves (a Pipeline template, Remove model, Restart or Stop daemon, Delete the activity log, Deregister, Skill-eval Run, Kill or Reap a session, turning on version history for a sprint) stays open with its OK button spinning, and Cancel, Escape and a click outside wait; buttons that saved with no sign (Model tiers, Set up CI gate, headless Run, Discard, Save, worktree Unlock, GitHub merge, take back and Commit and push, Add project, Resume, Dismiss, Skill-eval Use, the theme folder, the Pipeline switches, arrows and Reset) spin until the board answers. Selects, checkboxes and drag follow in t-7c38 (t-89b1).
+
 ## [0.91.8] - 2026-11-29
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
