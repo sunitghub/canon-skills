@@ -65,6 +65,8 @@ assert_contains "$(sed -n 3p "$MQ")" "Waived by: Sunit Joshi on"; assert_eq "| t
 ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "waived by Sunit Joshi: trust the 375px measurement"; [[ "$out" != *" pass)"* ]] || fail "a waiver read as a pass: $out"
 printf '| x | pass |\n' >> "$MQ"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # a waiver mixed with steps
 sed -i.bak '3s/^Waived by:/By:/' "$MQ"; rm -f "$MQ.bak"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # a waived row under By:
+mq "$ID" --waived-by Sunit --reason ok; sed -i.bak '$s/.*/| x | pass |/' "$MQ"; rm -f "$MQ.bak"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # Waived by: over a pass row
+mq "$ID" --waived-by Sunit --reason ok; printf '| y | waived |\n' >> "$MQ"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # two waived rows
 rm -f "$MQ"
 rmdir "$ED"
 

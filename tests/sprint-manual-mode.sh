@@ -94,4 +94,12 @@ assert_eq 1 "$code"; assert_contains "$out" "Manual mode is refused: the plan's 
 mq "$ID" --waived-by Sunit --reason "skip it"   # t-a238: the close's own manual gate takes the waiver (it reaches the tier check)
 set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "Manual mode is refused: the plan's Tier is high-risk"
+# t-a238: past the tier check (normal; this repo is not canon's), the record decides: a waiver or a pass gets past _gate_manual, an all-n/a record does not
+printf '# Plan\n\n## Sign-off\nTier: normal | Risk: x\n' > "$TD/plan.md"
+close_out() { set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e; }
+for rec in "--waived-by Sunit --reason skip" "--by Sunit --step a|pass"; do
+  # shellcheck disable=SC2086
+  mq "$ID" $rec; close_out; [[ "$out" != *"is a Manual ticket (manual: true)"* && "$out" != *"Manual mode is refused"* ]] || fail "_gate_manual refused a fresh record ($rec): $out"
+done
+mq "$ID" --by Sunit --step "a|n/a"; close_out; assert_eq 1 "$code"; assert_contains "$out" "the user's testing is not recorded"
 printf 'sprint-manual-mode: ok\n'
