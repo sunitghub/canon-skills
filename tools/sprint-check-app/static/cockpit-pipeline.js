@@ -3,6 +3,7 @@
 // page never builds the file: it sends an op and the board writes canon-config/pipeline.yaml from the ids the reader listed.
 // Declarations only; initPipeline() is run by cockpit-main.js with the other modules' load-time code.
 import { esc, escAttr, toast, cockpitConfirm } from './cockpit-core.js';
+import { withBusy } from './busy.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
 import { TAG, MODES, label, progressCardHtml, skippedBy } from './sprint-progress-card.js';
@@ -113,12 +114,14 @@ async function pickTemplate(sel) {
 
 // t-2087: nothing is saved straight away when the change picks a template or would create the file: a confirm says what is
 // written and how to share it; Cancel sends nothing and redraws the project's state (the switch, arrow or choice goes back).
-function confirmWrite(body, t) {
+// t-89b1: the write runs inside the confirm (its OK button spins until the board answers), or, when nothing is confirmed,
+// under withBusy on the control that started it.
+function confirmWrite(body, t, action, ctl) {
   const share = `It is saved in ${FILE}; commit it so teammates and cloud sessions use it.`;
-  if (t) return cockpitConfirm({ title: `Use ${t.name}?`, okLabel: `Use ${t.name}`, focusCancel: true, code: `git add ${FILE}`,
+  if (t) return cockpitConfirm({ title: `Use ${t.name}?`, okLabel: `Use ${t.name}`, focusCancel: true, code: `git add ${FILE}`, action,
     body: (pipeData.template === '' ? `This replaces the project's own pipeline changes with ${t.name}. ` : '') + share });
-  if (pipeData.exists || body.op === 'reset') return Promise.resolve(true);
-  return cockpitConfirm({ title: 'Save the pipeline?', okLabel: 'Save', code: `git add ${FILE}`, body: `This change creates ${FILE}. ${share}` });
+  if (pipeData.exists || body.op === 'reset') return (ctl ? withBusy(ctl, '', action) : action()).then(() => true);
+  return cockpitConfirm({ title: 'Save the pipeline?', okLabel: 'Save', code: `git add ${FILE}`, body: `This change creates ${FILE}. ${share}`, action });
 }
 
 function render(d) {
@@ -152,20 +155,22 @@ function render(d) {
   }
 }
 
-async function send(body, okMsg, focusSel, tpl) {
+async function send(body, okMsg, focusSel, tpl, ctl) {
   if (pipeBusy || !pipePid) return;
-  if (!(await confirmWrite(body, tpl))) { render(pipeData); return; }
-  if (pipeBusy || !pipePid) return;   // the confirm waited: another change may have started, or the project gone
-  pipeBusy = true; $('fac-pipe-card').classList.add('pl-busy'); focusAfter = focusSel || '';
   const pid = pipePid;
   let res = null;
-  try {
-    const r = await fetch('/api/pipeline?project=' + encodeURIComponent(pid), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    res = await r.json().catch(() => null);
-    if (!res) res = { ok: false, error: 'The board answered ' + r.status + '.' };
-  } catch (e) { res = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
-  pipeBusy = false; $('fac-pipe-card').classList.remove('pl-busy');
-  if (pid !== pipePid) return;   // the project changed meanwhile
+  const post = async () => {
+    if (pipeBusy || pid !== pipePid) return;   // the confirm waited: another change may have started, or the project changed
+    pipeBusy = true; $('fac-pipe-card').classList.add('pl-busy'); focusAfter = focusSel || '';
+    try {
+      const r = await fetch('/api/pipeline?project=' + encodeURIComponent(pid), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      res = await r.json().catch(() => null);
+      if (!res) res = { ok: false, error: 'The board answered ' + r.status + '.' };
+    } catch (e) { res = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
+    pipeBusy = false; $('fac-pipe-card').classList.remove('pl-busy');
+  };
+  if (!(await confirmWrite(body, tpl, post, ctl))) { render(pipeData); return; }
+  if (!res || pid !== pipePid) return;   // nothing was sent, or the project changed meanwhile
   if (res.ok) {
     pipeData = res; render(res); toast(okMsg);
   } else {
@@ -177,7 +182,7 @@ async function send(body, okMsg, focusSel, tpl) {
 export function initPipeline() {
   document.addEventListener('DOMContentLoaded', () => {
     $('fac-pipe-project').addEventListener('change', () => loadPipeline(false));
-    $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default."));
+    $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default.", '', null, $('fac-pipe-reset')));
     $('fac-pipe-tpl').addEventListener('change', e => { if (e.target.name === 'fac-pipe-tpl') pickTemplate(e.target); });
     $('fac-pipe-why-t').addEventListener('click', () => showWhy(!pipeWhy));
     $('fac-pipe-prev').innerHTML = '<span class="pl-prev-k">Preview a ticket</span><span class="pl-prev-seg">'
@@ -194,7 +199,7 @@ export function initPipeline() {
       const tg = e.target.closest('[data-pl-tg]');
       if (tg && pipeData && pipeData.nodes) {
         const id = tg.dataset.plTg, n = pipeData.nodes.find(x => x.id === id);
-        if (n) send({ op: 'toggle', id, on: !n.on }, n.on ? `${label(id)} removed: saved in ${FILE}.` : `${label(id)} runs again: saved in ${FILE}.`, `[data-pl-tg="${CSS.escape(id)}"]`);
+        if (n) send({ op: 'toggle', id, on: !n.on }, n.on ? `${label(id)} removed: saved in ${FILE}.` : `${label(id)} runs again: saved in ${FILE}.`, `[data-pl-tg="${CSS.escape(id)}"]`, null, tg);
         return;
       }
       const mv = e.target.closest('[data-pl-mv]');
@@ -202,7 +207,7 @@ export function initPipeline() {
         const [id, dir] = mv.dataset.plMv.split(':'), ids = pipeData.nodes.filter(n => n.group === 'wrapup').map(n => n.id), i = ids.indexOf(id), j = i + Number(dir);
         if (i < 0 || j < 0 || j >= ids.length) return;
         [ids[i], ids[j]] = [ids[j], ids[i]];
-        send({ op: 'order', wrapup: ids }, `Wrapup order saved in ${FILE}.`, `[data-pl-mv="${CSS.escape(id)}:${dir}"]`);
+        send({ op: 'order', wrapup: ids }, `Wrapup order saved in ${FILE}.`, `[data-pl-mv="${CSS.escape(id)}:${dir}"]`, null, mv);
       }
     });
   });

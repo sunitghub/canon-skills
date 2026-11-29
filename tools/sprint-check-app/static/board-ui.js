@@ -1,3 +1,4 @@
+import { withBusy } from './busy.js';
 import { handleMarkdownEnter, handleTabIndent } from './editor.js';
 import { KEY as THEME_KEY, derive, effectiveMode, readChoice, setVars, themeById, themeFor, loadUserThemes } from './theme-data.js';
 import { POLL_MS, fetchVersion, loadData, loadIfStale, pollData, state } from './board-core.js';
@@ -514,11 +515,11 @@ export function initUi() {
   })();
 
   // Set up CI gate — one click writes .github/workflows/canon-gate.yml (refuse-on-exists).
-  document.getElementById('btn-ci-setup')?.addEventListener('click', async () => {
+  document.getElementById('btn-ci-setup')?.addEventListener('click', async e => {
     try {
-      const res = await fetch('/api/ci-workflow', {
+      const res = await withBusy(e.currentTarget, 'Writing\u2026', () => fetch('/api/ci-workflow', {   // t-89b1
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-      }).then(r => r.json());
+      }).then(r => r.json()));
       if (res.ok) {
         showToast('✓ Wrote ' + res.path + ' — add an ANTHROPIC_API_KEY secret + push to enable PR grading', 'warn');
       } else if (res.reason === 'exists') {

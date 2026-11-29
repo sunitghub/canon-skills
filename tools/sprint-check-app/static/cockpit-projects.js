@@ -282,16 +282,22 @@ async function trackChanges(id,name,btn,opts){
   const body='Keeps a full history of this folder\u2019s files on this computer, so you can go back to earlier versions. It needs Git installed. Nothing is uploaded and your files stay exactly as they are. Agents can run here without it.'
     +(synced?' Note: this folder is in '+synced+'. Sync services can damage this history — consider moving the project out of '+synced+' first.':'')
     +(opts.why?' '+opts.why:'');
-  if(!(await cockpitConfirm({title:'Turn on version history for “'+name+'”?', body, okLabel:'Turn on', cancelLabel:opts.why?'Not now':'Cancel'}))) return false;
-  try{
-    const call=async()=>{
-      const r=await fetch('/api/track-changes?project='+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
-      return { r, res: await r.json().catch(()=>({})) };
-    };
-    const { r, res } = await (btn ? withBusy(btn,'',call) : call());   // no label: the spinner alone keeps the button its width
-    if(res&&res.ok){ toast('✓ '+name+' now keeps a version history'); load(); return true; }
-    toast((res&&res.error)?res.error:'Could not turn on version history (HTTP '+r.status+')');
-  }catch(e){ toast('Request failed'); }
+  const call=async()=>{
+    const r=await fetch('/api/track-changes?project='+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+    return { r, res: await r.json().catch(()=>({})) };
+  };
+  // t-89b1: from the card the card's button spins; from a sprint's ensureGit (no button) the confirm's OK spins until it answers
+  let out=null, failed=false;
+  const title='Turn on version history for “'+name+'”?', cancelLabel=opts.why?'Not now':'Cancel';
+  if(btn){
+    if(!(await cockpitConfirm({title, body, okLabel:'Turn on', cancelLabel}))) return false;
+    try{ out=await withBusy(btn,'',()=>call()); }catch(e){ failed=true; }   // no label: the spinner alone keeps the button its width
+  }else if(!(await cockpitConfirm({title, body, okLabel:'Turn on', cancelLabel, busyLabel:'Turning on\u2026',
+    action:async()=>{ try{ out=await call(); }catch(e){ failed=true; } }}))) return false;
+  if(failed||!out){ toast('Request failed'); return false; }
+  const { r, res } = out;
+  if(res&&res.ok){ toast('✓ '+name+' now keeps a version history'); load(); return true; }
+  toast((res&&res.error)?res.error:'Could not turn on version history (HTTP '+r.status+')');
   return false;
 }
 
@@ -394,8 +400,10 @@ async function submitAdd(){
   err.textContent='';
   if(!path){err.textContent='Path is required.';return;}
   try{
-    const r=await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,description})});
-    const res=await r.json();
+    const res=await withBusy(document.getElementById('add-submit'),'Adding\u2026',async()=>{
+      const r=await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path,description})});
+      return r.json();
+    });
     if(!res.ok){err.textContent=res.error||'Could not add project.';return;}
     const nm=(res.project&&res.project.name)||'project';
     closeAdd();
@@ -406,12 +414,12 @@ async function submitAdd(){
 }
 
 async function dereg(id,name){
-  if(!(await cockpitConfirm({title:'Deregister “'+name+'”?', body:'This removes it from the Cockpit list only — your project files are not touched.', okLabel:'Deregister', danger:true}))) return;
-  try{
-    await fetch('/api/projects/'+encodeURIComponent(id),{method:'DELETE'});
-    if(openTabs.some(t=>t.id===id)) closeTab(id); // close its tab if open
-    toast('Deregistered '+name);load();
-  }catch(e){toast('Could not deregister.');}
+  let failed=false;
+  if(!(await cockpitConfirm({title:'Deregister “'+name+'”?', body:'This removes it from the Cockpit list only — your project files are not touched.', okLabel:'Deregister', danger:true, busyLabel:'Deregistering\u2026',
+    action:async()=>{ try{ await fetch('/api/projects/'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){ failed=true; } }}))) return;
+  if(failed){ toast('Could not deregister.'); return; }
+  if(openTabs.some(t=>t.id===id)) closeTab(id); // close its tab if open
+  toast('Deregistered '+name);load();
 }
 // t-4700: `#open=<id>` deep-links straight into a project's tab — used by
 // `sprint-check` so it opens the project instead of the bare landing page.

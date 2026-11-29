@@ -4,6 +4,7 @@
 // before the first paint; this module keeps it in step and tells every open board. The themes and their colours live
 // in theme-data.js (t-4fa5): Canon Dark/Light are today's CSS, a third-party theme sets its derived variables on <html>.
 import { esc, toast } from './cockpit-core.js';
+import { withBusy } from './busy.js';
 import { THEMES, KEY, CACHE_KEY, MODES, readChoice, effectiveMode, themeById, themeFor, derive, cacheFor, setVars,
   loadUserThemes, userThemeList, lowContrast } from './theme-data.js';
 
@@ -96,10 +97,12 @@ function refresh() {
     if (pop && !pop.hidden) render();
   });
 }
-async function openFolder() {
+async function openFolder(btn) {
   try {
-    const r = await fetch('/api/themes/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-    const res = await r.json();
+    const res = await withBusy(btn, 'Opening\u2026', async () => {   // t-89b1
+      const r = await fetch('/api/themes/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      return r.json();
+    });
     if (!res.ok) { toast(res.error || "Couldn't open the themes folder"); return; }
     if (res.created) refresh();
   } catch (e) { toast("Couldn't reach the board"); }
@@ -121,7 +124,7 @@ export function initTheme() {
     refresh();
     btn.addEventListener('click', () => setOpen(pop.hidden));
     pop.addEventListener('click', e => {
-      if (e.target.closest('[data-open]')) { openFolder(); return; }
+      const ob = e.target.closest('[data-open]'); if (ob) { openFolder(ob); return; }
       const m = e.target.closest('[data-mode]');
       const c = e.target.closest('[data-id]');
       if (m) choice.mode = m.dataset.mode;

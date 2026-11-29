@@ -6,19 +6,37 @@ import { closeTabMenu } from './cockpit-tabs.js';
 
 // esc/escAttr live in html-escape.js (shared with the board); re-exported so importers keep one path.
 import { esc, escAttr } from './html-escape.js';
+import { withBusy } from './busy.js';
 export { esc, escAttr };
 export function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600);}
 
 // ── Reusable canon-styled confirm (t-5849) ─────────────────────────────────
 // Replaces native confirm()/prompt(). Returns a Promise<bool> (true=OK).
-// opts: {title, body, okLabel, cancelLabel, danger, okOnly, code, focusCancel}.
-let _ccResolve=null;
-function _ccClose(val){
-  const s=document.getElementById('cconfirm');
-  if(!s.classList.contains('show')) return;
-  s.classList.remove('show');
+// opts: {title, body, okLabel, cancelLabel, danger, okOnly, code, focusCancel, action, busyLabel}.
+// t-89b1: with `action` (async), OK keeps the dialog open and runs it under withBusy on OK (Cancel disabled; Escape, Enter
+// and a scrim click wait), then closes: the promise resolves true, or rejects with what the action threw.
+let _ccResolve=null, _ccReject=null, _ccAction=null, _ccBusyLabel='', _ccBusy=false;
+function _ccHide(){
+  document.getElementById('cconfirm').classList.remove('show');
   document.removeEventListener('keydown',_ccKey,true);
-  const r=_ccResolve; _ccResolve=null;
+  const r=_ccResolve, j=_ccReject; _ccResolve=_ccReject=_ccAction=null;
+  return [r,j];
+}
+async function _ccRun(){
+  _ccBusy=true;
+  const cancel=document.getElementById('cc-cancel');
+  cancel.disabled=true;
+  let failed=false, err;
+  try{ await withBusy(document.getElementById('cc-ok'),_ccBusyLabel,_ccAction); }catch(e){ failed=true; err=e; }
+  _ccBusy=false; cancel.disabled=false;
+  const [r,j]=_ccHide();
+  if(failed){ if(j) j(err); } else if(r) r(true);
+}
+function _ccClose(val){
+  if(_ccBusy) return;   // the action is running: nothing closes the dialog under it
+  if(!document.getElementById('cconfirm').classList.contains('show')) return;
+  if(val && _ccAction){ _ccRun(); return; }
+  const [r]=_ccHide();
   if(r) r(val);
 }
 function _ccKey(e){
@@ -29,7 +47,9 @@ function _ccKey(e){
 }
 export function cockpitConfirm(opts){
   opts=opts||{};
+  if(_ccBusy) return Promise.resolve(false);   // t-89b1: a save is running in the dialog; never swap it out from under it
   if(_ccResolve){ const prev=_ccResolve; _ccResolve=null; prev(false); }  // resolve any orphaned prior confirm
+  _ccAction=typeof opts.action==='function'?opts.action:null; _ccBusyLabel=opts.busyLabel||'Saving\u2026';
   const s=document.getElementById('cconfirm');
   document.getElementById('cc-title').textContent=opts.title||'Are you sure?';
   document.getElementById('cc-body').textContent=opts.body||'';
@@ -45,7 +65,7 @@ export function cockpitConfirm(opts){
   s.classList.add('show');
   (opts.focusCancel&&!opts.okOnly?cancel:ok).focus();
   document.addEventListener('keydown',_ccKey,true);
-  return new Promise(res=>{ _ccResolve=res; });
+  return new Promise((res,rej)=>{ _ccResolve=res; _ccReject=rej; });
 }
 
 // ── Help/tour overlay (t-c5e7) ────────────────────────────────────────────

@@ -2,6 +2,7 @@
 // (send-issue, github-status, import-results, merge-pr --check / --yes, take-back); this module adds no logic of its
 // own beyond choosing which button a card shows. A ticket with runs: github (and its github: link, no merged: line) is
 // out on GitHub: it shows in In progress (board-helpers.js effectiveStatus) with a GitHub chip and one stage button instead of Start.
+import { withBusy } from './busy.js';
 import { state, docSlug } from './board-core.js';
 import { cockpitState, openTerminalPane } from './board-cockpit.js';
 import { esc, escAttr, isWindowsBrowser } from './board-helpers.js';
@@ -190,12 +191,12 @@ export function bindGithubCardButtons(root) {
   root.querySelectorAll('.card-gh-dismiss').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const t = state.tickets.find(x => x.id === b.dataset.id);
-    if (t) dismissFinish(t);
+    if (t) dismissFinish(t, b);
   }));
   root.querySelectorAll('.card-gh-takeback').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const t = state.tickets.find(x => x.id === b.dataset.id);
-    if (t) takeBack(t);
+    if (t) takeBack(t, b);
   }));
 }
 
@@ -604,7 +605,9 @@ async function checkAndMerge(t, pr) {
   }, open.gen);
   const choice = await open;
   if (!choice || !choice.ok) return;
-  try { await postJSON(ghApi(t.id, 'merge'), prB); }
+  // t-89b1: the dialog has closed; the card's Check & merge button spins until the board has started the merge
+  const mb = document.querySelector(`.card-gh-btn[data-id="${CSS.escape(t.id)}"][data-gh-action="merge"]`);
+  try { await withBusy(mb, 'Merging\u2026', () => postJSON(ghApi(t.id, 'merge'), prB)); }
   catch (e) { showToast(`Could not start the merge: ${e.message || e}`, 'block'); return; }
   return followMerge(t, prB, true);
 }
@@ -704,9 +707,9 @@ export async function finishStep(t, target) {
 }
 
 // t-607a: the card's dismiss: the Finish step is hidden for this ticket (a ticket field, so a reload keeps it).
-async function dismissFinish(t) {
+async function dismissFinish(t, btn) {
   let res;
-  try { res = await postJSON(ghApi(t.id, 'finish-dismiss'), {}); }
+  try { res = await withBusy(btn, '', () => postJSON(ghApi(t.id, 'finish-dismiss'), {})); }
   catch (e) { res = { ok: false, output: String(e.message || e) }; }
   if (!res.ok) { showToast(`Could not dismiss: ${res.output || 'see the board log'}`, 'block'); return; }
   await loadData();
@@ -725,7 +728,7 @@ async function stopMerge(t) {
 }
 
 // ── Take back ───────────────────────────────────────────────────────────────────────────────────────────────────────
-async function takeBack(t) {
+async function takeBack(t, btn) {
   const p = ghParts(t);
   const v = await openDialog({
     title: `Take ${t.id} back from GitHub?`,
@@ -735,7 +738,7 @@ async function takeBack(t) {
   });
   if (!v || !v.ok) return;
   let res;
-  try { res = await postJSON(ghApi(t.id, 'take-back'), { close_issue: !!v.checked }); }
+  try { res = await withBusy(btn, 'Taking back\u2026', () => postJSON(ghApi(t.id, 'take-back'), { close_issue: !!v.checked })); }
   catch (e) { res = { ok: false, output: String(e.message || e) }; }
   if (!res.ok) { await openDialog({ title: 'Could not take it back', body: 'Nothing was changed.', pre: res.output || '' }); return; }
   statusById.delete(t.id);
@@ -803,7 +806,7 @@ export function bindGithubPickerRows(box, tab, onPick) {
   box.querySelectorAll('.ck-gh-takeback').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const t = state.tickets.find(x => x.id === b.dataset.id);
-    if (t) takeBack(t);   // t-6f51: the card's own dialog; nothing else takes a ticket back
+    if (t) takeBack(t, b);   // t-6f51: the card's own dialog; nothing else takes a ticket back
   }));
   bindPlaceRow();
   swapPlaceRow();   // an answer that landed while the picker was still building its rows
@@ -1077,7 +1080,7 @@ async function showCommitPush(t, tab, gen) {
     let res;
     const body = chosen.length ? { files: chosen, message: msg } : {};
     if (originTip) body.origin = originTip;
-    try { res = await postJSON(ghApi(t.id, 'commit-push'), body); }
+    try { res = await withBusy(document.getElementById('ck-gh-cp-go'), 'Pushing\u2026', () => postJSON(ghApi(t.id, 'commit-push'), body)); }   // t-89b1
     catch (e) { res = { ok: false, output: String(e.message || e) }; }
     if (gen !== ghPanelGen) return;
     if (!res.ok) {

@@ -1,3 +1,4 @@
+import { withBusy } from './busy.js';
 import { DEBUG, LIVE_EDITABLE_SLUGS, availableDocTypes, docSlug, loadData, state } from './board-core.js';
 import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, ticketTags, age, effectiveStatus, esc, escAttr, titleCase, typeBadge } from './board-helpers.js';
 import { ckRowState, fetchDoc, findTicketById, postWrite, readiness, renderBoard } from './board-render.js';
@@ -299,11 +300,12 @@ function renderModalHeadless(t) {
       }
     });
   });
-  document.getElementById('m-headless-run').addEventListener('click', () => {
+  document.getElementById('m-headless-run').addEventListener('click', e => {
     const input = document.getElementById('m-headless-baseref');
     const baseRef = input.value.trim();
     if (!baseRef) { input.focus(); return; }
-    postWrite(`/api/ticket/${encodeURIComponent(t.id)}/headless-run`, { base_ref: baseRef, confirm: true }, 'start the headless run')
+    // t-89b1: busy (and disabled) until the board answers, so a second click cannot start a second run
+    withBusy(e.currentTarget, 'Starting\u2026', () => postWrite(`/api/ticket/${encodeURIComponent(t.id)}/headless-run`, { base_ref: baseRef, confirm: true }, 'start the headless run'))
       .then(res => {
         if (!res.ok) return; // t-1940: the reason is toasted; a refused start used to vanish silently
         renderHeadlessStatus(t.id, res.data);
@@ -405,7 +407,7 @@ export function renderModalDocs(t) {
   document.getElementById('btn-ticket-prev')?.addEventListener('click', () => navigateTicket(-1));
   document.getElementById('btn-ticket-next')?.addEventListener('click', () => navigateTicket(1));
 
-  document.getElementById('btn-save-top')?.addEventListener('click', () => saveEdit(t));
+  document.getElementById('btn-save-top')?.addEventListener('click', e => withBusy(e.currentTarget, 'Saving\u2026', () => saveEdit(t)));   // t-89b1
   document.getElementById('btn-cancel-top')?.addEventListener('click', () => exitEditMode(t));
 
   // Re-inject the persistent check tip (innerHTML wipe removes it) — not on a live

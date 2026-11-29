@@ -1,3 +1,4 @@
+import { withBusy } from './busy.js';
 import { DOC_TYPES, LIVE_EDITABLE_SLUGS, docFileFor, docSlug, state } from './board-core.js';
 import { MACHINES_VIEW, renderMachinesPane } from './board-machines.js';
 import { LITE_LABEL, displayTicketId, divergenceInfo, esc, hydrateFeatureRefs, md, normalizeTicketLineId } from './board-helpers.js';
@@ -808,9 +809,9 @@ export function refreshModalActions(t) {
   document.getElementById('m-actions').innerHTML = locked ? '' : `
     <button class="btn b-danger" id="act-discard" title="Move this ticket to Discarded when the work is abandoned or no longer needed.">Discard ticket ✕</button>
   `;
-  document.getElementById('act-discard')?.addEventListener('click', () => {
+  document.getElementById('act-discard')?.addEventListener('click', e => {
     if (confirm('Discard this ticket? Use Discard only when the work is abandoned or no longer needed.')) {
-      moveCard(t, 'cancelled');
+      withBusy(e.currentTarget, 'Discarding\u2026', () => moveCard(t, 'cancelled'));   // t-89b1
     }
   });
 }

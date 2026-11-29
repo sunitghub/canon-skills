@@ -320,7 +320,7 @@ export async function renderCockpitWorktree(t) {
         + `the current conversation in a different directory. `
         + `A currently-running session keeps its directory until it ends.`;
       if (!await appDialog({ title: "Unlock this ticket's worktree?", body: msg, okLabel: 'Unlock' })) return;
-      const unlockErr = await unlockTicketWorktree(t.id);
+      const unlockErr = await withBusy(unlockBtn, 'Unlocking\u2026', () => unlockTicketWorktree(t.id));   // t-89b1
       if (unlockErr) { await appDialog({ title: 'Could not unlock', body: unlockErr, okOnly: true }); return; }
       // Lock cleared → drop the stale pre-selection, re-render (picker + t-e5ff
       // bubble re-evaluate), and refresh the terminal panel to the new state.

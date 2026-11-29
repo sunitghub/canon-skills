@@ -1,6 +1,7 @@
 // t-565f: the Cockpit shell's admin code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initAdmin(), which cockpit-main.js runs in order once every module has loaded.
 import { cockpitConfirm, esc, escAttr, fillVersions, toast } from './cockpit-core.js';
+import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { scratchIcon, TICKET_ID_RE, _projKey, dismissInterrupted, fmtDur, interrupted, intrProj, intrSince, renderSessionSurfaces, resumeInterrupted, sessionTime, sessionView, setLastSessions, ticketTitle } from './cockpit-sessions.js';
 import { openSessionInTab, openTabs } from './cockpit-tabs.js';
@@ -49,7 +50,7 @@ export function renderAdminSessions(views){
   box.querySelectorAll('.ad-end').forEach(b=>b.addEventListener('click',()=>confirmEnd(views[+b.dataset.i],b.dataset.end)));
   box.querySelectorAll('.intr-btn[data-id]').forEach(b=>b.addEventListener('click',()=>{
     const e=interrupted.find(x=>x.id===b.dataset.id); if(!e) return;
-    if(b.dataset.act==='resume') resumeInterrupted(e); else dismissInterrupted(e.id);
+    if(b.dataset.act==='resume') withBusy(b,'Resuming\u2026',()=>resumeInterrupted(e)); else withBusy(b,'Dismissing\u2026',()=>dismissInterrupted(e.id));
   }));
 }
 
@@ -234,7 +235,7 @@ function mtRender(){
     editing.querySelector('.mt-cancel').addEventListener('click',()=>mtCancelEdit());
     editing.querySelector('.mt-save').addEventListener('click',()=>mtSaveEdit());
   }
-  grid.querySelector('.mt-add-card').addEventListener('click',()=>mtAddModel());
+  grid.querySelector('.mt-add-card').addEventListener('click',e=>mtAddModel(e.currentTarget));
   mtRenderSources(); mtRenderProposal(); mtRenderAlert(); mtRenderMove(); mtRenderLegacy();
 }
 
@@ -276,19 +277,19 @@ function mtRenderPresets(){
   el.innerHTML=h;
   el.querySelector('#mt-preset-sel').onchange=e=>{ mtPresetPend=e.target.value; mtRender(); };
   el.querySelector('#mt-preset-save').onclick=()=>{ mtPresetSaving=true; mtRender(); const i=document.getElementById('mt-preset-name'); if(i) i.focus(); };
-  const del=el.querySelector('#mt-preset-del'); if(del) del.onclick=async()=>{ mtData.my_presets=(mtData.my_presets||[]).filter(p=>p.id!==shown.id); if(await mtSave()) toast('Preset deleted'); mtRender(); };
+  const del=el.querySelector('#mt-preset-del'); if(del) del.onclick=async()=>{ mtData.my_presets=(mtData.my_presets||[]).filter(p=>p.id!==shown.id); if(await withBusy(del,'Deleting\u2026',()=>mtSave())) toast('Preset deleted'); mtRender(); };
   const ok=el.querySelector('#mt-preset-name-ok'); if(ok) ok.onclick=async()=>{
     const name=document.getElementById('mt-preset-name').value.trim(); if(!name) return;
     const picks={}; for(const st of (mtOpts.steps||[])){ picks[st.id]={}; for(const ag of mtAgentsListed()) picks[st.id][ag]=(mtData.defaults[st.id]||{})[ag]||''; }
     mtData.my_presets=[...(mtData.my_presets||[]),{id:'p'+Date.now().toString(36),name,picks}];
-    if(await mtSave()){ mtPresetSaving=false; mtRender(); toast('Saved preset '+name); } else mtRender();   // a refused save: mtSave already reloaded what the board holds
+    if(await withBusy(ok,'Saving\u2026',()=>mtSave())){ mtPresetSaving=false; mtRender(); toast('Saved preset '+name); } else mtRender();   // a refused save: mtSave already reloaded what the board holds
   };
   const nx=el.querySelector('#mt-preset-name-x'); if(nx) nx.onclick=()=>{ mtPresetSaving=false; mtRender(); };
   const c=el.querySelector('#mt-preset-cancel'); if(c) c.onclick=()=>{ mtPresetPend=''; mtRender(); };
   const a=el.querySelector('#mt-preset-apply'); if(a) a.onclick=async()=>{
     for(const [st,per] of Object.entries(pend.picks||{})) for(const ag of mtAgentsListed()) if(ag in per){ mtData.defaults[st]=mtData.defaults[st]||{}; mtData.defaults[st][ag]=per[ag]; }
     mtPresetPend=''; mtPresetLast=pend.id;
-    if(await mtSave()) toast('Applied '+pend.name);
+    if(await withBusy(a,'Applying\u2026',()=>mtSave())) toast('Applied '+pend.name);
     mtRender();   // a refused save: mtSave already reloaded the saved picks
   };
 }
@@ -359,7 +360,7 @@ async function mtSaveEdit(){
   if('alias' in v) model.alias=v.alias;
   model.input_price=price(v.input_price); model.output_price=price(v.output_price);
   mtEditing=null;
-  if(await mtSave()){ mtRender(); toast('Saved'); }
+  if(await withBusy(card.querySelector('.mt-save'),'Saving\u2026',()=>mtSave())){ mtRender(); toast('Saved'); }
 }
 
 async function mtSetDefault(sel){
@@ -372,7 +373,7 @@ async function mtSetDefault(sel){
 
 const MT_ID_RE=/^[A-Za-z0-9._-]+$/; // mirrors main.go's modelIDRe
 
-async function mtAddModel(){
+async function mtAddModel(btn){
   mtData.models[mtProvider]=mtData.models[mtProvider]||[];
   const id=mtSlugify('new-model',mtData.models[mtProvider]);
   const entry={id,name:'New Model',desc:'',reasoning:[],input_price:0,output_price:0};
@@ -384,7 +385,7 @@ async function mtAddModel(){
     entry.alias=mtSlugify('new-model',mtData.models[mtProvider],'alias');
   }
   mtData.models[mtProvider].push(entry);
-  if(await mtSave()){ mtStartEdit(id); } else await mtLoad();
+  if(await withBusy(btn,'Adding\u2026',()=>mtSave())){ mtStartEdit(id); } else await mtLoad();
 }
 
 // t-d40b: a model that is not legacy and holds an alias or a default is not removed until the user says which model
@@ -412,12 +413,12 @@ function mtRenderAlert(){
   const ub=mtUnbound();
   if(!ub.length){ el.innerHTML=''; return; }
   el.innerHTML=`<div class="mt-alert" role="status"><b>${ub.length} alias${ub.length>1?'es':''} unbound: ${ub.map(esc).join(', ')}</b><p>No active model answers to ${ub.length>1?'these aliases':'this alias'}, so the per-ticket Gate model dropdown does not offer ${ub.length>1?'them':'it'} and a gate falls back to the model its agent definition names.</p><div class="mt-alert-acts">${ub.map(a=>{ const m=mtLineModel(a); return m?`<button type="button" class="b-neutral" data-bind="${escAttr(a)}">Bind ${esc(a)} \u2192 ${esc(m.name)}</button>`:`<span>${esc(a)}: no ${esc(a)} model in the registry; add one first.</span>`; }).join('')}</div></div>`;
-  el.querySelectorAll('[data-bind]').forEach(b=>b.addEventListener('click',()=>mtBind(b.dataset.bind)));
+  el.querySelectorAll('[data-bind]').forEach(b=>b.addEventListener('click',()=>mtBind(b.dataset.bind,b)));
 }
-async function mtBind(alias){
+async function mtBind(alias,btn){
   const m=mtLineModel(alias); if(!m) return;
   m.alias=alias;
-  if(await mtSave()){ mtRender(); toast('Alias '+alias+' now points at '+m.name); }
+  if(await withBusy(btn,'Binding\u2026',()=>mtSave())){ mtRender(); toast('Alias '+alias+' now points at '+m.name); }
 }
 function mtRenderLegacy(){
   const el=document.getElementById('mt-legacy'); if(!el) return;
@@ -425,14 +426,14 @@ function mtRenderLegacy(){
   if(!old.length){ el.innerHTML=''; return; }
   el.innerHTML=`<details class="mt-legacy"><summary>Legacy \u00b7 ${old.length}</summary><p>Replaced by a newer model. A ticket that pins one of these ids still runs; they just no longer appear in the pickers or as a default.</p><div class="mt-legacy-grid">${old.map(m=>`<div class="mt-card legacy" data-id="${escAttr(m.id)}"><div class="mt-card-top"><span class="mt-card-name">${esc(m.name)}</span></div><div class="mt-card-id">${esc(m.id)}</div><div class="mt-card-price"><span>Input/MTok</span><span>$${esc(m.input_price)}</span></div><div class="mt-card-price"><span>Output/MTok</span><span>$${esc(m.output_price)}</span></div><div class="mt-card-actions"><button type="button" class="mt-restore b-neutral">Restore</button><a class="b-danger">Remove</a></div></div>`).join('')}</div></details>`;
   el.querySelectorAll('.mt-card').forEach(card=>{
-    card.querySelector('.mt-restore').addEventListener('click',()=>mtRestore(card.dataset.id));
+    card.querySelector('.mt-restore').addEventListener('click',e=>mtRestore(card.dataset.id,e.currentTarget));
     card.querySelector('.b-danger').addEventListener('click',()=>mtRemoveModel(card.dataset.id));
   });
 }
-async function mtRestore(id){
+async function mtRestore(id,btn){
   const m=(mtData.models[mtProvider]||[]).find(x=>x.id===id); if(!m) return;
   delete m.legacy;
-  if(await mtSave()){ mtRender(); toast('Restored '+m.name); }
+  if(await withBusy(btn,'Restoring\u2026',()=>mtSave())){ mtRender(); toast('Restored '+m.name); }
 }
 async function mtMove(action,body){
   try{
@@ -451,10 +452,10 @@ function mtRenderMove(){
   const others=mtActive(mtProvider).filter(x=>x.id!==m.id&&!(m.alias&&x.alias));
   el.innerHTML=`<div class="mt-move" role="group" aria-label="Move before removing ${escAttr(m.name)}"><b>${esc(m.name)} holds ${esc(held.join(' and '))}.</b><p>${others.length?'Pick the model that takes over before it goes. A ticket that pins this id keeps running.':'No other '+esc(MT_PROVIDER_LABEL[mtProvider])+' model can take '+(m.alias?'the alias':'it')+', so it stays. Add a model first.'}</p><div class="mt-move-acts">${others.length?`<select aria-label="Move to">${others.map(x=>`<option value="${escAttr(x.id)}">${esc(x.name)}</option>`).join('')}</select><button type="button" class="mt-move-retire b-neutral">Move, keep in Legacy</button><button type="button" class="mt-move-remove b-danger-main">Move and remove</button>`:''}<button type="button" class="mt-move-cancel b-close">Cancel</button></div></div>`;
   const to=()=>el.querySelector('select').value;
-  const go=async(action,body,msg)=>{ if(await mtMove(action,body)){ mtRender(); toast(msg); } };
+  const go=async(btn,action,body,msg)=>{ if(await withBusy(btn,'Moving\u2026',()=>mtMove(action,body))){ mtRender(); toast(msg); } };
   const rt=el.querySelector('.mt-move-retire'), rm=el.querySelector('.mt-move-remove');
-  if(rt) rt.addEventListener('click',()=>go('retire',{old:m.id,new:to()},m.name+' moved to Legacy'));
-  if(rm) rm.addEventListener('click',()=>go('remove',{id:m.id,move_to:to()},'Removed '+m.name));
+  if(rt) rt.addEventListener('click',()=>go(rt,'retire',{old:m.id,new:to()},m.name+' moved to Legacy'));
+  if(rm) rm.addEventListener('click',()=>go(rm,'remove',{id:m.id,move_to:to()},'Removed '+m.name));
   el.querySelector('.mt-move-cancel').addEventListener('click',()=>{ mtMoving=null; mtRender(); });
 }
 // t-d40b: these calls only exist in a board built after this page. An older board answers 404 (plain text, not JSON), which must not read as
@@ -492,18 +493,18 @@ function mtRenderSources(){
   el.innerHTML=`<div class="mt-sources"><header><h3>Sources</h3><span class="mt-tag">checked only when you press Refresh</span><button type="button" class="mt-rf-all b-primary"${mtBusy?' disabled':''}>${mtBusy?'<span class="spin" aria-hidden="true"></span>Checking\u2026':'\u21bb Refresh all'}</button></header>${srcs.map(row).join('')}<div class="mt-src-add"><input type="text" id="mt-src-url" placeholder="https://\u2026 a docs page that lists models and prices" aria-label="Source URL"><select id="mt-src-kind" aria-label="Source type"><option value="anthropic">Docs page \u00b7 Anthropic</option><option value="openai">Docs page \u00b7 OpenAI</option></select><button type="button" class="mt-src-addbtn b-neutral">+ Add source</button></div></div>`;
   el.querySelector('.mt-rf-all').addEventListener('click',()=>mtRefresh(-1));
   el.querySelectorAll('.mt-src-rf').forEach(b=>b.addEventListener('click',()=>mtRefresh(Number(b.dataset.i))));
-  el.querySelectorAll('.mt-src-rm').forEach(b=>b.addEventListener('click',()=>mtRemoveSource(Number(b.dataset.i))));
-  el.querySelector('.mt-src-addbtn').addEventListener('click',mtAddSource);
+  el.querySelectorAll('.mt-src-rm').forEach(b=>b.addEventListener('click',()=>mtRemoveSource(Number(b.dataset.i),b)));
+  el.querySelector('.mt-src-addbtn').addEventListener('click',e=>mtAddSource(e.currentTarget));
 }
-async function mtAddSource(){
+async function mtAddSource(btn){
   const inp=document.getElementById('mt-src-url'), url=inp.value.trim();
   if(!/^https:\/\//.test(url)){ inp.value=''; inp.placeholder='Use an https:// address'; return; }
   mtData.sources=(mtData.sources||[]).concat([{url,kind:'docs',provider:document.getElementById('mt-src-kind').value}]);
-  if(await mtSave()){ mtRender(); toast('Source added'); }
+  if(await withBusy(btn,'Adding\u2026',()=>mtSave())){ mtRender(); toast('Source added'); }
 }
-async function mtRemoveSource(i){
+async function mtRemoveSource(i,btn){
   mtData.sources=(mtData.sources||[]).filter((_,k)=>k!==i); mtStatus={};
-  if(await mtSave()) mtRender();
+  if(await withBusy(btn,'',()=>mtSave())) mtRender();
 }
 async function mtRefresh(index){
   if(mtBusy) return;
@@ -536,7 +537,7 @@ function mtRenderProposal(){
   el.innerHTML=`<div class="mt-prop" role="group" aria-label="Refresh proposal"><header><b>${none?'Nothing new found':[mtProp.add.length?mtProp.add.length+' new model'+(mtProp.add.length===1?'':'s'):'',mtProp.retire.length?mtProp.retire.length+' to retire':''].filter(Boolean).join(', ')}</b><span class="mt-tag">nothing is saved until you apply</span></header>${addRows}${retRows}${cur}<footer><span>Adding comes first, so a model exists before anything moves to it. A ticket that pins a model id is never changed. Saved to this machine's registry, not the tracked seed.</span><button type="button" class="mt-prop-dismiss b-close">Dismiss</button>${none?'':`<button type="button" class="mt-prop-apply b-primary"${n?'':' disabled'}>Apply ${n} selected</button>`}</footer></div>`;
   el.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('change',()=>{ mtSel[b.dataset.sel]=b.checked; if(b.dataset.sel.startsWith('a:')&&!b.checked) mtSel['r:'+b.dataset.sel.slice(2)]=false; mtRenderProposal(); }));
   el.querySelector('.mt-prop-dismiss').addEventListener('click',()=>{ mtProp=null; mtRenderProposal(); });
-  const ap=el.querySelector('.mt-prop-apply'); if(ap) ap.addEventListener('click',mtApply);
+  const ap=el.querySelector('.mt-prop-apply'); if(ap) ap.addEventListener('click',()=>withBusy(ap,'Applying\u2026',()=>mtApply()));
 }
 function mtApplyCount(){
   if(!mtProp) return 0;
@@ -567,9 +568,10 @@ async function mtApply(){
 async function mtRemoveModel(id){
   const m=(mtData.models[mtProvider]||[]).find(x=>x.id===id); if(!m) return;
   if(!m.legacy&&(MT_ALIASES.includes(m.alias)||mtHeld(mtProvider,m).some(h=>!h.startsWith('the alias ')))){ mtMoving=id; mtRender(); const g=document.getElementById('mt-move'); if(g) g.scrollIntoView({block:'nearest'}); return; }
-  const ok=await cockpitConfirm({title:'Remove model?',body:'Removes "'+id+'" from the registry. Any ticket whose Gate model: still names it keeps that value as a hand-edit override.',okLabel:'Remove',danger:true});
-  if(!ok) return;
-  if(await mtMove('remove',{id})) mtRender();
+  let moved=false;
+  const ok=await cockpitConfirm({title:'Remove model?',body:'Removes "'+id+'" from the registry. Any ticket whose Gate model: still names it keeps that value as a hand-edit override.',okLabel:'Remove',danger:true,busyLabel:'Removing\u2026',
+    action:async()=>{ moved=await mtMove('remove',{id}); }});
+  if(ok&&moved) mtRender();
 }
 // t-ffb9: never assume the request succeeded — disable during the round
 // trip, then set checked/disabled from the actual response (or the next
@@ -600,13 +602,18 @@ async function _cockpitLiveSessionCount(){
 }
 async function restartDaemon(){
   const n=await _cockpitLiveSessionCount();
-  if(n>0 && !(await cockpitConfirm({title:'Restart the Cockpit daemon?', body:n+' active agent session'+(n===1?'':'s')+' across all projects will be ended.', okLabel:'Restart', danger:true}))) return;
-  try{
-    const r=await fetch('/api/cockpit-restart',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:n>0})});
-    const res=await r.json();
-    toast(res&&res.restarted ? '✓ Daemon restarted' : (res&&res.running ? 'Daemon still running (older build?)' : "Couldn't restart daemon"));
-  }catch(e){ toast("Couldn't reach the board"); }
+  // t-89b1: the restart runs inside the confirm when sessions are live, else under the Restart button's spinner
+  if(n>0){ if(!(await cockpitConfirm({title:'Restart the Cockpit daemon?', body:n+' active agent session'+(n===1?'':'s')+' across all projects will be ended.', okLabel:'Restart', danger:true, busyLabel:'Restarting\u2026', action:()=>daemonPost('restart',n)}))) return; }
+  else await withBusy(document.getElementById('ad-restart'),'Restarting\u2026',()=>daemonPost('restart',n));
   setTimeout(loadAdmin,600);
+}
+async function daemonPost(what,n){
+  try{
+    const r=await fetch(what==='restart'?'/api/cockpit-restart':'/api/cockpit-stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:n>0})});
+    const res=await r.json();
+    if(what==='restart') toast(res&&res.restarted ? '✓ Daemon restarted' : (res&&res.running ? 'Daemon still running (older build?)' : "Couldn't restart daemon"));
+    else toast(res&&res.stopped ? '✓ Daemon stopped' : (res&&res.running===false ? 'Daemon was not running' : "Couldn't stop daemon"));
+  }catch(e){ toast("Couldn't reach the board"); }
 }
 // t-a30c: same shape as restartDaemon, minus the relaunch — the daemon comes
 // back on its own next time a cockpit tab is opened (ensure_cockpit). Unlike
@@ -616,12 +623,7 @@ async function restartDaemon(){
 async function stopDaemon(){
   const n=await _cockpitLiveSessionCount();
   const body=n>0 ? (n+' active agent session'+(n===1?'':'s')+' across all projects will be ended.') : 'The daemon will exit. It restarts automatically next time a cockpit tab is opened.';
-  if(!(await cockpitConfirm({title:'Stop the Cockpit daemon?', body, okLabel:'Stop', danger:true}))) return;
-  try{
-    const r=await fetch('/api/cockpit-stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({force:n>0})});
-    const res=await r.json();
-    toast(res&&res.stopped ? '✓ Daemon stopped' : (res&&res.running===false ? 'Daemon was not running' : "Couldn't stop daemon"));
-  }catch(e){ toast("Couldn't reach the board"); }
+  if(!(await cockpitConfirm({title:'Stop the Cockpit daemon?', body, okLabel:'Stop', danger:true, busyLabel:'Stopping\u2026', action:()=>daemonPost('stop',n)}))) return;
   setTimeout(loadAdmin,600);
 }
 // ── Admin > Integrity (t-2af0): read-only. GET /api/integrity; "Check again" re-reads getcanon.dev (?refresh=1). No write route.
@@ -797,15 +799,14 @@ async function lgVerify(quiet){
 }
 async function lgDelete(){
   const st=lgState||{};
-  const ok=await cockpitConfirm({title:'Delete the activity log?',body:'This removes '+lgPlural(st.days||0,'day')+(st.oldest?' ('+st.oldest+' to '+st.newest+')':'')+' and the seal file from this computer. It cannot be undone. A new log starts with a note that this one was deleted.',okLabel:'Delete',danger:true,focusCancel:true});
-  if(!ok) return;
-  const {j}=await lgCall('/api/admin/logging/delete',{confirm:'delete'});
-  if(j&&j.ok) toast('Activity log deleted');
-  else toast((j&&j.error)||"Couldn't reach the board \u2014 nothing deleted");
-  lgLoad();
+  const ok=await cockpitConfirm({title:'Delete the activity log?',body:'This removes '+lgPlural(st.days||0,'day')+(st.oldest?' ('+st.oldest+' to '+st.newest+')':'')+' and the seal file from this computer. It cannot be undone. A new log starts with a note that this one was deleted.',okLabel:'Delete',danger:true,focusCancel:true,busyLabel:'Deleting\u2026',
+    action:async()=>{ const {j}=await lgCall('/api/admin/logging/delete',{confirm:'delete'});
+      if(j&&j.ok) toast('Activity log deleted');
+      else toast((j&&j.error)||"Couldn't reach the board \u2014 nothing deleted"); }});
+  if(ok) lgLoad();
 }
-async function lgReveal(){
-  const {j}=await lgCall('/api/admin/logging/reveal',{});
+async function lgReveal(e){
+  const {j}=await withBusy(e.currentTarget,'Opening\u2026',()=>lgCall('/api/admin/logging/reveal',{}));
   if(!(j&&j.ok)) toast((j&&j.error)||"Couldn't open the folder");
 }
 document.addEventListener('DOMContentLoaded',()=>{

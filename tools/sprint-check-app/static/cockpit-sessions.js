@@ -1,6 +1,7 @@
 // t-565f: the Cockpit shell's sessions code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initSessions(), which cockpit-main.js runs in order once every module has loaded.
 import { esc, escAttr, toast } from './cockpit-core.js';
+import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { fmtUptime, renderAdminSessions } from './cockpit-admin.js';
 import { _removeTab, activeTab, boardActive, openSessionInTab, openTabs, renderTabs } from './cockpit-tabs.js';
@@ -141,7 +142,7 @@ function fillInterrupted(box,list,pid){
   if(resumable.length>1){
     const all=el('button','intr-btn b-accent','Resume all');
     all.dataset.act='resume-all';
-    all.addEventListener('click',async()=>{ for(const e of resumable) await resumeInterrupted(e); });
+    all.addEventListener('click',()=>withBusy(all,'Resuming\u2026',async()=>{ for(const e of resumable) await resumeInterrupted(e); }));
     head.append(all);
   }
   box.append(head);
@@ -156,7 +157,7 @@ function fillInterrupted(box,list,pid){
     row.append(what);
     if(e.resumable===true){
       const b=el('button','intr-btn b-accent','Resume'); b.dataset.act='resume';
-      b.addEventListener('click',()=>resumeInterrupted(e)); row.append(b);
+      b.addEventListener('click',()=>withBusy(b,'Resuming\u2026',()=>resumeInterrupted(e))); row.append(b);
     }
     const d=el('button','intr-btn b-neutral','Dismiss'); d.dataset.act='dismiss';
     d.title='Hides it here \u2014 Admin keeps it until you dismiss it there.';

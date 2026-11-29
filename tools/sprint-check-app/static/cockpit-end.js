@@ -81,28 +81,31 @@ function sessionName(v){
 export async function confirmEnd(v,mode){
   const name=sessionName(v), where=(v.projName||v.name)+' \u00b7 '+v.agent;
   const scratchNote=' Uncommitted changes stay in the folder and are noted in HANDOFF.md ## Scratch.';
+  // t-89b1: the re-check and the end request run inside the confirm, whose OK spins until the daemon answers
+  let msg='';
+  const action=async()=>{
+    // Re-check after the confirm: the session may have ended, or started working or asking, while the dialog was open.
+    const { answered, rows } = await fetchSessions();
+    if(!answered){ msg='Couldn\u2019t check \u201c'+name+'\u201d with the Cockpit daemon; nothing was ended.'; return; }
+    const now=rows.map(sessionView).find(x=>x.sid===v.sid);
+    if(!now){ msg='\u201c'+name+'\u201d has already ended.'; return; }
+    if(mode==='reap'&&!canReap(now)){ msg='Can\u2019t reap \u201c'+name+'\u201d now: '+reapWhyNot(now).toLowerCase()+'.'; return; }
+    const r=await sendEnd(now,mode);
+    if(r.status===200||r.status===202){
+      let note='';
+      try{ note=JSON.parse(r.text).note_error||''; }catch(e){}
+      msg=mode==='kill' ? 'Killed \u201c'+name+'\u201d.'+(note?' '+note:'') : 'Reaping \u201c'+name+'\u201d: saving, then ending.';
+      if(now.scratch) closeScratchChip(now);
+    } else msg=r.status===0 ? r.text : 'Didn\u2019t '+(mode==='kill'?'kill':'reap')+' \u201c'+name+'\u201d: '+(r.text.trim()||('error '+r.status));
+  };
   const ok=mode==='kill'
-    ? await cockpitConfirm({title:'Kill \u201c'+name+'\u201d?', okLabel:'Kill', danger:true, focusCancel:true,
+    ? await cockpitConfirm({title:'Kill \u201c'+name+'\u201d?', okLabel:'Kill', danger:true, focusCancel:true, busyLabel:'Killing\u2026', action,
         body:'Ends '+where+' now, without saving.'+(v.scratch?scratchNote:' Anything the agent hasn\u2019t written down is lost.')})
-    : await cockpitConfirm({title:'Reap \u201c'+name+'\u201d now?', okLabel:'Reap now',
+    : await cockpitConfirm({title:'Reap \u201c'+name+'\u201d now?', okLabel:'Reap now', busyLabel:'Reaping\u2026', action,
         body:v.scratch ? 'Ends '+where+' now, as the idle reaper would.'+scratchNote
           : 'Asks '+where+' to save its state, then ends it \u2014 what the idle reaper would do'+(v.reapIn!==null?' in '+fmtDur(v.reapIn):'')+'.'});
   if(!ok) return;
-  // Re-check after the confirm: the session may have ended, or started working or asking, while the dialog was open.
-  const { answered, rows } = await fetchSessions();
-  if(!answered){ toast('Couldn\u2019t check \u201c'+name+'\u201d with the Cockpit daemon; nothing was ended.'); return; }
-  const now=rows.map(sessionView).find(x=>x.sid===v.sid);
-  if(!now){ toast('\u201c'+name+'\u201d has already ended.'); pollSessions(); return; }
-  if(mode==='reap'&&!canReap(now)){ toast('Can\u2019t reap \u201c'+name+'\u201d now: '+reapWhyNot(now).toLowerCase()+'.'); pollSessions(); return; }
-  const r=await sendEnd(now,mode);
-  let msg;
-  if(r.status===200||r.status===202){
-    let note='';
-    try{ note=JSON.parse(r.text).note_error||''; }catch(e){}
-    msg=mode==='kill' ? 'Killed \u201c'+name+'\u201d.'+(note?' '+note:'') : 'Reaping \u201c'+name+'\u201d: saving, then ending.';
-    if(now.scratch) closeScratchChip(now);
-  } else msg=r.status===0 ? r.text : 'Didn\u2019t '+(mode==='kill'?'kill':'reap')+' \u201c'+name+'\u201d: '+(r.text.trim()||('error '+r.status));
-  toast(msg);
+  if(msg) toast(msg);
   pollSessions();
 }
 

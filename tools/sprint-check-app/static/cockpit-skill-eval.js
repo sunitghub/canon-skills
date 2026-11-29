@@ -1,6 +1,7 @@
 // t-565f: the Cockpit shell's skill-eval code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initSkillEval(), which cockpit-main.js runs in order once every module has loaded.
 import { cockpitConfirm, esc, escAttr } from './cockpit-core.js';
+import { withBusy } from './busy.js';
 import { _normPath } from './cockpit-sessions.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
@@ -202,7 +203,7 @@ export function seRender(){
   el.innerHTML=h;
   el.querySelector('.se-browse').addEventListener('click',()=>seToggleBrowse());
   el.querySelector('.se-hidden')?.addEventListener('change',e=>{ se.hidden=e.target.checked; seLoad(se.cwd); });
-  el.querySelector('.se-use')?.addEventListener('click',()=>seUse());
+  el.querySelector('.se-use')?.addEventListener('click',e=>seUse(e.currentTarget));
   el.querySelector('.se-run')?.addEventListener('click',()=>seRun());
   el.querySelector('.se-trust')?.addEventListener('change',e=>{ se.trust=e.target.checked; seRender(); });
   upHelpSync();
@@ -234,12 +235,13 @@ function seToggleBrowse(){
   if(se.open){ const proj=getProjects().find(p=>p.id===upProjectId); se.cwd=se.cwd||(proj?proj.path:''); }
   seRender();
 }
-async function seUse(){
+async function seUse(btn){
   if(!se.cwd) return;
-  se.dir=se.cwd; se.open=false; se.err=''; se.check=null; se.run=null; se.trust=false;
+  // t-89b1: the check runs under the Use button's spinner; the panel moves on once it answers
+  const dir=se.cwd;
+  const r=await withBusy(btn,'Checking\u2026',()=>seJson('/api/skill-eval/check?project='+encodeURIComponent(upProjectId),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({skill_dir:dir})}));
+  se.dir=dir; se.open=false; se.err=''; se.check=null; se.run=null; se.trust=false;
   clearInterval(sePoll); sePoll=null;
-  seRender();
-  const r=await seJson('/api/skill-eval/check?project='+encodeURIComponent(upProjectId),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({skill_dir:se.dir})});
   if(!r.ok){ se.err=r.error||'Could not check that folder.'; se.dir=''; seRender(); return; }
   se.check=r;
   try{
@@ -262,15 +264,16 @@ async function seRun(){
   const model=modelEl?modelEl.value:'claude-haiku-4-5-20251001';
   const label=modelEl&&modelEl.selectedOptions[0]?modelEl.selectedOptions[0].textContent:model;
   const name=se.dir.split(/[\\/]/).pop();
+  let r=null;
   const ok=await cockpitConfirm({
     title:'Run plugin eval on '+name+'?',
     body:'Runs each eval case twice, with and without the skill, on Claude '+label+' using your signed-in account. Estimated up to $3 at list price; on a subscription this counts against your plan usage. Read-only — nothing in the project is modified.',
-    okLabel:'Run',
+    okLabel:'Run', busyLabel:'Starting\u2026',
+    action:async()=>{ r=await seJson('/api/skill-eval/run?project='+encodeURIComponent(upProjectId),{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({skill_dir:se.dir,model,confirm_cost:true,allow_trust:se.trust,max_cost_usd:3})}); },
   });
   if(!ok) return;
   se.err='';
-  const r=await seJson('/api/skill-eval/run?project='+encodeURIComponent(upProjectId),{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({skill_dir:se.dir,model,confirm_cost:true,allow_trust:se.trust,max_cost_usd:3})});
   if(!r.ok && !r.busy){ se.err=r.error||'Could not start the run.'; seRender(); return; }
   se.run={status:'running'}; seRender(); seStartPoll();
 }

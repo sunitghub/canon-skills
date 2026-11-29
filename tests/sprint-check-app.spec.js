@@ -1278,6 +1278,24 @@ test.describe('board modal', () => {
     }
   });
 
+  // t-89b1: Protects the board's Set up CI gate button: busy (spinner, Writing…) until POST /api/ci-workflow answers. The route is stubbed:
+  // nothing is written to the project.
+  test('busy state: Set up CI gate spins until the board answers (t-89b1)', async ({ page }) => {
+    let release; const held = new Promise(r => { release = r; });
+    await page.route('**/api/ci-workflow', async r => { await held; return r.fulfill({ json: { ok: false, reason: 'exists', path: '.github/workflows/canon-gate.yml' } }); });
+    await page.goto(BASE);
+    await page.waitForLoadState('networkidle');
+    const btn = page.locator('#btn-ci-setup');
+    await btn.click();
+    await expect(btn).toHaveAttribute('aria-busy', 'true');
+    await expect(btn).toHaveText('Writing…');
+    await expect(btn).toBeDisabled();
+    release();
+    await expect(page.locator('#drop-toast')).toContainText('already exists');
+    await expect(btn).not.toHaveAttribute('aria-busy', 'true');
+    await expect(btn).toBeEnabled();
+  });
+
   test('Research doc type available in + button and shows tab when present', async ({ page }) => {
     const title = `Research tab test ${Date.now()}`;
     let createdId = '';
@@ -5809,6 +5827,25 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const { id, ...msg } = calls[0];
       expect(id).toBeTruthy();
       expect(msg).toEqual({ source: 'canon-cockpit-shell', type: 'end-session', session: 'e3', ticket: 's-k2m9', project_root: '/tmp/proj-a', mode: 'kill' });
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+
+    // t-89b1: Protects a session's Kill: the re-check and the relay request run inside the confirm, whose OK spins until the daemon answers.
+    test('t-89b1: busy state: Kill keeps its confirm open with OK spinning until the daemon answers @webkit', async ({ page }) => {
+      let release; const held = new Promise(r => { release = r; });
+      const calls = await stubRelay(page, () => held.then(() => ({ status: 200, text: '{"ok":true,"mode":"kill"}' })));
+      await openShell(page, endRows());
+      await page.evaluate(async () => (await import('/static/cockpit-sessions.js')).pollSessions());
+      await agentRow(page, 'Scratch session').click({ button: 'right' });
+      await menuItems(page).nth(2).click();
+      await page.locator('#cc-ok').click();
+      await expect(page.locator('#cc-ok')).toHaveAttribute('aria-busy', 'true');
+      await expect(page.locator('#cc-ok')).toHaveText('Killing…');
+      await expect(page.locator('#cconfirm')).toHaveClass(/show/);
+      await expect.poll(() => calls.length).toBe(1);
+      release();
+      await expect(page.locator('#toast')).toHaveText('Killed “Scratch session”.');
+      await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
@@ -15148,6 +15185,22 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
 
   // t-f5fa reviewer Act On 1: a refused Save as preset (the board answers ok:false, e.g. a 21st preset) leaves every saved preset in
   // place (the page reloads what the board holds; it once dropped the last saved one); Delete removes exactly the shown preset.
+  // t-89b1: Admin's Model tiers buttons saved with no sign. Protects Apply (and every withBusy-wrapped Model tiers save): busy until the save answers.
+  test('busy state: preset Apply spins until the save answers (t-89b1)', async ({ page }) => {
+    const posts = await openModelTiers(page);
+    let release; const held = new Promise(r => { release = r; });
+    await page.route('**/api/admin/model-tiers', async r => { if (r.request().method() === 'POST') await held; return r.fallback(); });
+    await page.locator('#mt-preset-sel').selectOption('eco');
+    await page.locator('#mt-preset-apply').click();
+    await expect(page.locator('#mt-preset-apply')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#mt-preset-apply')).toHaveText('Applying…');
+    await expect(page.locator('#mt-preset-apply')).toBeDisabled();
+    release();
+    await expect.poll(() => posts.length).toBe(1);
+    await expect(page.locator('#mt-preset-box')).toHaveCount(0);
+    await expect(page.locator('#mt-preset-sel')).toHaveValue('eco');
+  });
+
   test('Model tiers presets: a refused save keeps your presets; Delete removes the shown one (t-f5fa)', async ({ page }) => {
     const mine = [{ id: 'pa', name: 'Team A', picks: { plan: { claude: 'm-haiku' } } }, { id: 'pb', name: 'Team B', picks: { plan: { claude: 'm-sonnet' } } }];
     FIXTURE.my_presets = mine;
@@ -22935,6 +22988,62 @@ test.describe('Logbook Handoff: Recent activity (t-eecb)', () => {
 // t-3a58: the Cockpit's Factory > Pipeline tab. Prod path: a person opens Factory, picks Pipeline, and switches a node off or moves a wrapup
 // gate; the page sends an op to POST /api/pipeline (the board writes canon-config/pipeline.yaml) and draws the reply. The routes here are
 // a small stateful stand-in for the board (the Go tests and tests/pipeline-api.sh run the real ones).
+// t-89b1: cockpitConfirm's `action` (every Cockpit confirm-then-save). Protects the contract every caller relies on: without an action OK
+// closes at once and resolves true; with one, OK runs it under the busy spinner and nothing closes the dialog under it (Cancel is
+// disabled; Escape, Enter and a scrim click wait); it resolves true once the action settles, or closes and rejects when it throws.
+test.describe('busy state: the confirm action (t-89b1)', () => {
+  const start = (page, opts) => page.evaluate(async o => {
+    const { cockpitConfirm } = await import('/static/cockpit-core.js');
+    let rel; window.__held = new Promise(r => { rel = r; }); window.__release = rel; window.__ran = 0; window.__res = 'pending';
+    const action = o.mode === 'none' ? undefined
+      : o.mode === 'throw' ? async () => { window.__ran++; throw new Error('boom'); }
+      : async () => { window.__ran++; await window.__held; };
+    cockpitConfirm({ title: 'Act?', okLabel: 'Go', action }).then(v => { window.__res = v; }, e => { window.__res = 'rejected:' + e.message; });
+  }, opts);
+  const res = page => page.evaluate(() => window.__res);
+  async function openCockpit(page) { await page.goto(BASE + '/cockpit'); await page.waitForLoadState('networkidle'); }
+
+  test('without an action, OK closes at once and resolves true', async ({ page }) => {
+    await openCockpit(page);
+    await start(page, { mode: 'none' });
+    await page.locator('#cc-ok').click();
+    await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
+    await expect.poll(() => res(page)).toBe(true);
+    await expect(page.locator('#cc-ok')).not.toHaveAttribute('aria-busy', 'true');
+  });
+
+  test('with an action, Cancel, Escape, Enter and a scrim click wait until it settles; then it closes and resolves true', async ({ page }) => {
+    await openCockpit(page);
+    await start(page, { mode: 'held' });
+    await page.locator('#cc-ok').click();
+    await expect(page.locator('#cc-ok')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#cc-ok')).toHaveText('Saving…');
+    await expect(page.locator('#cc-ok')).toBeDisabled();
+    await expect(page.locator('#cc-cancel')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await page.locator('#cconfirm').click({ position: { x: 4, y: 4 } });
+    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
+    expect(await page.evaluate(() => window.__ran)).toBe(1);   // Enter did not run it twice
+    expect(await res(page)).toBe('pending');
+    await page.evaluate(() => window.__release());
+    await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
+    await expect.poll(() => res(page)).toBe(true);
+    await expect(page.locator('#cc-ok')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#cc-ok')).toHaveText('Go');
+    await expect(page.locator('#cc-cancel')).toBeEnabled();
+  });
+
+  test('an action that throws closes the dialog and rejects with its error', async ({ page }) => {
+    await openCockpit(page);
+    await start(page, { mode: 'throw' });
+    await page.locator('#cc-ok').click();
+    await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
+    await expect.poll(() => res(page)).toBe('rejected:boom');
+    await expect(page.locator('#cc-cancel')).toBeEnabled();
+  });
+});
+
 test.describe('Factory Pipeline (t-3a58)', () => {
   const RSN = { start: 'Always runs: every sprint starts with a ticket and a plan.', plan: 'Always runs: the plan is the contract the gates grade.',
     'approve-plan': 'Always runs: no code before the user approves the plan.', build: "Always runs: it is the sprint's own work.",
@@ -23386,6 +23495,28 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     expect(b.log.filter(c => c[0] === 'POST')[1][2]).toEqual({ op: 'template', id: 'canon-default' });
     await expect(page.locator('[data-pl-row="reviewer"]')).not.toHaveClass(/off/);
     await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('canon-default');
+  });
+
+  // t-89b1: a confirmed template saved with no sign it was working. Protects Factory > Pipeline's template pick under a slow board: the
+  // confirm stays open, its OK spins (withBusy) and Cancel waits until POST /api/pipeline answers; then it closes on the saved state.
+  test('busy state: a confirmed template keeps the confirm open with OK spinning until the save answers (t-89b1)', async ({ page }) => {
+    const b = await board(page);
+    let release; const held = new Promise(r => { release = r; });
+    await page.route('**/api/pipeline**', async r => { if (r.request().method() === 'POST') await held; return r.fallback(); });
+    await open(page);
+    await page.locator('#fac-pipe-tpl input[value="lean-close"]').click();
+    await expect(page.locator('#cc-ok')).toHaveText('Use Lean close');
+    await page.locator('#cc-ok').click();
+    await expect(page.locator('#cc-ok')).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#cc-ok')).toHaveText('Saving…');
+    await expect(page.locator('#cc-ok')).toBeDisabled();
+    await expect(page.locator('#cc-cancel')).toBeDisabled();
+    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
+    release();
+    await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
+    await expect(page.locator('#cc-ok')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('lean-close');
+    expect(b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'lean-close' }]);
   });
 
   test('picking a template over custom changes asks first; Cancel sends nothing and puts the choices back', async ({ page }) => {
