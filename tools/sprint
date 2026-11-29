@@ -1602,7 +1602,7 @@ _manual_merged_problem() {
     echo "acceptance.md has unchecked items other than [manual] criteria"; return
   fi
   _manual_qa_state "$id"
-  [[ "$MQA_STATE" == fresh && ( "$MQA_PASS" -gt 0 || "$MQA_WAIVED" == 1 ) ]] || { echo "the person's test is not recorded (manual-qa.md is ${MQA_STATE}${MQA_MSG:+: $MQA_MSG}$([[ "$MQA_STATE" == fresh ]] && echo ', with no pass step')): ask the person, then sprint manual-qa $id --step \"<what they tested>|pass\" [--step ...] (their words; --by defaults to git user.name); if they chose to skip it: sprint manual-qa $id --waived-by \"<their name>\" --reason \"<their words>\""; return; }
+  [[ "$MQA_STATE" == fresh && ( "$MQA_PASS" -gt 0 || "$MQA_WAIVED" == 1 ) ]] || { echo "the person's test is not recorded (manual-qa.md is ${MQA_STATE}${MQA_MSG:+: $MQA_MSG}$([[ "$MQA_STATE" == fresh ]] && echo ', with no pass step')): ask the person, then $(_mqa_record_cmds "$id")"; return; }
 }
 
 # _complete_manual_merged <id> [<active id>] — t-788f: the close of a Manual cloud ticket merged here. One local gate, the person's test
@@ -1675,6 +1675,10 @@ _mqa_clean() {
 
 # t-a238: the record is the person's: an agent asks what they tested and saw, and never writes a check it did not see
 MQA_RULE="Ask the person what they tested and saw; the steps and the name are theirs."
+# _mqa_record_cmds <id> — the two ways to record the person's check, for every hint that asks for it
+_mqa_record_cmds() {
+  printf '%s' "sprint manual-qa $1 --step \"<what they tested>|pass\" [--step ...] (their words; --by defaults to git user.name); if they chose to skip it: sprint manual-qa $1 --waived-by \"<their name>\" --reason \"<their words>\""
+}
 # _mqa_agent_name <name> — true when the name is an agent or model word (whole words, any case): a smell, not proof
 _mqa_agent_name() {
   grep -Eq '(^|[^a-z0-9])(claude|copilot|codex|gpt|gemini|haiku|sonnet|opus|agent|assistant|model|ai|llm)([^a-z0-9]|$)' <<< "$(printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z')"
@@ -1865,7 +1869,7 @@ _gate_manual() {
   _manual_qa_state "$id"
   if [[ "$MQA_STATE" != fresh || ( "$MQA_PASS" -eq 0 && "$MQA_WAIVED" != 1 ) ]]; then
     echo "Sprint $id cannot close: it is a Manual ticket (manual: true) and the user's testing is not recorded (manual-qa.md is ${MQA_STATE}${MQA_MSG:+: $MQA_MSG}$( [[ "$MQA_STATE" == fresh ]] && echo ': no step passed' ))."
-    echo "Ask the person what they tested and what they saw, then record it: sprint manual-qa $id --step \"<what they tested>|pass\" [--step ...] (their words; --by defaults to git user.name); if they chose to skip it: sprint manual-qa $id --waived-by \"<their name>\" --reason \"<their words>\""
+    echo "Ask the person what they tested and what they saw, then record it: $(_mqa_record_cmds "$id")"
     return 1
   fi
 }
@@ -1954,7 +1958,7 @@ cmd_check_evidence() {
     echo "             \`node tests/board-spec-guard.js <the run's --out dir>/board-spec-*-run*.json\` at HEAD (the run log becomes covered)"
     echo "  unstamped  stamp it, or move a history or off-tree log into a subfolder of evidence/ (never scanned)"
     if (( mbad )); then
-      echo "  manual-qa  ask the person what they tested by hand and what they saw, then record it: sprint manual-qa $id --step \"<what they tested>|pass\" [--step ...] (their words; --by defaults to git user.name); if they chose to skip it: sprint manual-qa $id --waived-by \"<their name>\" --reason \"<their words>\""
+      echo "  manual-qa  ask the person what they tested by hand and what they saw, then record it: $(_mqa_record_cmds "$id")"
       echo "             (stale: the code changed after they tested: ask them to re-test; failing: fix the work, or record the corrected result)"
     fi
     _gate_reject "$id" "$(dirname "$edir")" evaluator "$( (( mbad )) && echo manual_qa || echo stale_evidence )"
