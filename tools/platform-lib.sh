@@ -8,6 +8,31 @@ _is_windows() {
   return 1
 }
 
+# t-0fd8: moved from tools/skills/project.sh, one copy for skills.sh and the clean-copy stamp (tools/evidence-copy.sh).
+# Create a directory symlink (Unix) or junction (Windows — no elevated rights needed).
+_create_dir_link() {
+  local target="$1" link="$2"
+  if _is_windows; then
+    # mklink /J fails if a junction already exists — remove before recreating
+    # MSYS_NO_PATHCONV: without it, Git Bash mangles the /c flag into a Windows
+    # path, so cmd.exe opens interactively instead of running the command.
+    [ -d "$link" ] && MSYS_NO_PATHCONV=1 cmd.exe /c rmdir "$(cygpath -w "$link")" > /dev/null 2>&1 || true
+    MSYS_NO_PATHCONV=1 cmd.exe /c mklink /J "$(cygpath -w "$link")" "$(cygpath -w "$target")" > /dev/null
+  else
+    ln -sfn "$target" "$link"
+  fi
+}
+
+# Remove a directory symlink (Unix) or junction (Windows) without touching contents.
+_remove_dir_link() {
+  local link="$1"
+  if _is_windows; then
+    MSYS_NO_PATHCONV=1 cmd.exe /c rmdir "$(cygpath -w "$link")" > /dev/null 2>&1
+  else
+    rm "$link"
+  fi
+}
+
 # t-7ab9 (t-fff4's test wrapper, moved here): a function named like the command, on purpose. macOS mktemp ignores TMPDIR for `mktemp -d`
 # and bare `mktemp` and writes under the per-user folder (getconf DARWIN_USER_TEMP_DIR), which Claude Code's sandbox refuses, so a sandboxed
 # session could not run sprint start/approve or a gate snapshot. With TMPDIR set those two forms get a template inside it (its trailing /

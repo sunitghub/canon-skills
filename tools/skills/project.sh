@@ -6,20 +6,6 @@ set -euo pipefail
 # shellcheck source=tools/skills/lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Create a directory symlink (Unix) or junction (Windows — no elevated rights needed).
-_create_dir_link() {
-  local target="$1" link="$2"
-  if _is_windows; then
-    # mklink /J fails if a junction already exists — remove before recreating
-    # MSYS_NO_PATHCONV: without it, Git Bash mangles the /c flag into a Windows
-    # path, so cmd.exe opens interactively instead of running the command.
-    [ -d "$link" ] && MSYS_NO_PATHCONV=1 cmd.exe /c rmdir "$(cygpath -w "$link")" > /dev/null 2>&1 || true
-    MSYS_NO_PATHCONV=1 cmd.exe /c mklink /J "$(cygpath -w "$link")" "$(cygpath -w "$target")" > /dev/null
-  else
-    ln -sfn "$target" "$link"
-  fi
-}
-
 # Return the target of a directory symlink/junction, or empty string if not one.
 _read_dir_link() {
   local link="$1"
@@ -30,16 +16,6 @@ _read_dir_link() {
       2>/dev/null | tr -d '\r\n' | cygpath -u -f - 2>/dev/null || true
   else
     readlink "$link"
-  fi
-}
-
-# Remove a directory symlink (Unix) or junction (Windows) without touching contents.
-_remove_dir_link() {
-  local link="$1"
-  if _is_windows; then
-    MSYS_NO_PATHCONV=1 cmd.exe /c rmdir "$(cygpath -w "$link")" > /dev/null 2>&1
-  else
-    rm "$link"
   fi
 }
 
