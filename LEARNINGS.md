@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-29-2026 08:53
+learnings-sweep last run: 11-29-2026 11:36
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-29 | [t-ae76](.tickets/t-ae76/learnings.md) | A Copilot model pick valid in the registry can still be missing from the account: every --model canon passes must check the saved account list at the one owner (`CopilotStageModel`), and the seed must hold only models every plan carries; the mutation sweep then showed a "same model, so Off" rule should instead skip that model while picking | UNPROMOTED |
 | 2026-11-29 | [t-a238](.tickets/t-a238/learnings.md) | A close-gate test that runs a refusal ordered first (the high-risk tier check) never reaches the check it claims to cover: every `_gate_manual` record mutant survived until a normal-tier close proved the waiver got past it; break-it also showed a cap applied before a deny-list check lets a long name hide the word (check the input as typed). | UNPROMOTED |
 | 2026-11-29 | [t-c9fb](.tickets/t-c9fb/learnings.md) | A record that becomes a hard gate must be read back after the write: `canon_event` never fails its caller, so with no board binary `confirm-close` reported a yes it never wrote and the close looped on its own advice (reviewer catch); the read-back then exposed two suites that ran with no board binary in the clean-copy stamp | UNPROMOTED |
 | 2026-11-29 | [t-4e27](.tickets/t-4e27/learnings.md) | A gate named only by its id reads as a missing skill on a harness that lacks a same-named plugin (`code-simplifier`), and the agent skips it: name each gate with the file that holds its protocol, and reject "not loaded" as a skip reason | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 11-29-2026 08:53
 | 2026-11-19 | [t-b775](.tickets/t-b775/learnings.md) | Pick the covering suites by grepping tests for the literal you change (or run scripts/test.sh once first): two pins outside the chosen set failed the first full-suite stamp | `dismissed (covered: standards/efficiency.md)` |
 | 2026-11-19 | [t-9831](.tickets/t-9831/learnings.md) | A scripted edit (Python str.replace) whose target did not match wrote nothing and said nothing, three times in one session: assert the target matched exactly once | `promoted → standards/efficiency-notes.md` |
 | 2026-11-19 | [t-ab7e](.tickets/t-ab7e/learnings.md) | A canon changelog fragment written after the evaluator graded is not a late-doc path (changelog.d/ is outside the stale-eval exemptions): write it with the code, before the evaluator, or it moves to the release commit | `promoted → skills/sprint/reference/complete.md` |
-| 2026-11-19 | [t-5ef8](.tickets/t-5ef8/learnings.md) | A new board fetch must be added to board-core.js READ_RE: stubbed rail specs cannot see a project tab reading the default project, only tests/sprint-check-api-scoping.js can (RECURRENCE: t-1780, t-d254) | `promoted → tools/sprint-check-app/CLAUDE.md` |
 <!-- canon:learnings:END -->
