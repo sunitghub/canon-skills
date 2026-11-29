@@ -34,9 +34,8 @@ Confirm to proceed." A broad "continue"/"finish" is not approval.
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
      (`mutant-sweep --check` first), triage survivors; then
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
-   - **Evidence** (`test-stamp`): in a clone of the final commit run
-     `CANON_TICKETS_DIR=<project>/.tickets sprint evidence stamp <id> test-sh -- <project test command>`
-     (canon: `scripts/test.sh`). Late fix: stamp the `--only` command `sprint check-evidence`'s `hint:` prints.
+   - **Evidence** (`test-stamp`): `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
+     (canon: `scripts/test.sh`; it stamps a clean copy of HEAD and removes it). Late fix: stamp the `--only` command `sprint check-evidence`'s `hint:` prints.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`); `eval_fail_count` below 3; snapshot
    pre (`--role evaluator`); `Agent` with `subagent_type: "canon-evaluator"`; post (before fix commits):
    - Line 1 `evaluator-run-id: <epoch>-<n>`: run `sprint run-id`; skew over 300 s → discard, re-dispatch.

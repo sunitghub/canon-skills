@@ -1880,7 +1880,7 @@ cmd_check_evidence() {
   fi
   if (( bad )); then
     echo "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."
-    echo "  stale      re-stamp at HEAD (sprint evidence stamp, from a plain clone for the full suite; a hint: line under it names a narrower stamp)"
+    echo "  stale      re-stamp at HEAD (sprint evidence stamp; for the full suite add --clean-copy; a hint: line under it names a narrower stamp)"
     echo "  exit=N     fix the failure and re-stamp; for a full board spec failing only on new flakes, list them, then stamp"
     echo "             \`node tests/board-spec-guard.js <the run's --out dir>/board-spec-*-run*.json\` at HEAD (the run log becomes covered)"
     echo "  unstamped  stamp it, or move a history or off-tree log into a subfolder of evidence/ (never scanned)"

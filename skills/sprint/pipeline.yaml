@@ -146,7 +146,7 @@ nodes:
     prompt: skills/sprint/reference/complete-checklist.md
     skip_on: manual
     produces: evidence.test-sh
-    note: "no fresh full-suite log: in a clone of HEAD run CANON_TICKETS_DIR=<project>/.tickets sprint evidence stamp <id> test-sh -- <project test command> (complete-checklist.md step 3)"
+    note: "no fresh full-suite log: run sprint evidence stamp <id> test-sh --clean-copy -- <project test command> (complete-checklist.md step 3)"
   - id: eval
     kind: agent
     order: 100

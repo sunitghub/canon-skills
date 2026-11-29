@@ -44,7 +44,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -55,6 +55,8 @@ LATE_STAMPS="mutant-sweep test-sh board-spec"   # t-c923: the costly stamps; one
 full_re='^\$ (bash )?(\./)?scripts/test\.sh( --jobs [1-9][0-9]{0,2})?$'
 only_re='^\$ (bash )?(\./)?scripts/test\.sh( --jobs [1-9][0-9]{0,2})?( --only [A-Za-z0-9._/-]+)+$'
 mode="${1-}"
+# t-0fd8: `stamp <id> <name> --clean-copy -- <command...>` stamps in a clean copy of HEAD, made and removed by evidence-copy.sh
+if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then exec bash "$SCRIPT_DIR/evidence-copy.sh" "$2" "$3" "${@:5}"; fi
 [[ "$mode" == stamp || "$mode" == check || "$mode" == scope-audit || "$mode" == neutral ]] || usage
 shift
 id=""

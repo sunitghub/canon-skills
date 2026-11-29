@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# evidence-copy.sh — t-0fd8: `sprint evidence stamp <id> <name> --clean-copy -- <command...>` (evidence.sh hands it over). Stamps the
+# command in a clean copy of this checkout's HEAD, so a close's full-suite stamp needs no hand-made clone (the Windows VM's agent wrote
+# one with Remove-Item -Recurse -Force, t-sho6). The copy is `git clone --shared` at the caller's exact HEAD sha in a fresh mktemp
+# folder holding canon's marker file, with the project's node_modules linked in when there is one (a junction on Windows). The stamp
+# itself is this install's unchanged `evidence.sh stamp`, run inside the copy with CANON_TICKETS_DIR set: its guards, log and event keep
+# one owner. Cleanup removes the link without recursing, checks the link is gone and the project's node_modules is intact, and only then
+# deletes the exact marked folder; on any doubt it leaves the folder and prints its path (the worst outcome is a leftover temp folder).
+# Exit: the stamp's; 125 a refusal before anything ran (a relative .tickets argument); 2 a usage or repository error.
+set -euo pipefail
+
+_SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$_SOURCE" ]; do
+  _DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
+  _SOURCE="$(readlink "$_SOURCE")"
+  [[ "$_SOURCE" != /* ]] && _SOURCE="$_DIR/$_SOURCE"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
+source "$SCRIPT_DIR/ticket-root.sh"
+source "$SCRIPT_DIR/platform-lib.sh"   # _is_windows, _is_dir_link, _create_dir_link, _remove_dir_link
+
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> --clean-copy -- <command...>" >&2; exit 2; }
+refuse() { echo "evidence: $*" >&2; exit 125; }
+die() { echo "evidence: $*" >&2; exit 2; }
+
+[[ $# -ge 4 && "$3" == -- && "$1" =~ ^t-[a-z0-9]{4}$ && "$2" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || usage
+id="$1" name="$2"; shift 3
+
+# a relative .tickets path in the command resolves inside the copy, and what it writes is deleted with it (a board-spec --out)
+for a in "$@"; do
+  for v in "$a" "${a#*=}"; do
+    [[ ! "$v" =~ ^(\./)*\.tickets(/|$) ]] || refuse "'$a' names .tickets relative to the clean copy, which is deleted after the stamp: use the absolute path (\$PWD/${v#./}); nothing was run"
+  done
+done
+
+root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
+sha="$(git -C "$root" rev-parse --verify -q HEAD)" || die "this repository has no commit yet"
+tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # evidence.sh's own rule: an inherited value wins; a land worktree's is the main checkout's
+tdir="$(cd "$tdir" 2>/dev/null && pwd -P)" || die "no tickets folder at ${CANON_TICKETS_DIR:-$(tickets_dir)}"
+[[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
+
+# what the copy does not have: tracked changes, outside the evidence-neutral paths (evidence.sh neutral is their one owner)
+neutral=()
+while IFS= read -r p; do [[ -n "$p" ]] && neutral+=("$p"); done < <("$SCRIPT_DIR/evidence.sh" neutral)
+git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null |
+  while IFS= read -r p; do echo "evidence: not tested (the clean copy has HEAD ${sha:0:7}, not this change): $p" >&2; done
+
+D="" link="" nm="" probe=""
+cleanup() {
+  trap - EXIT INT TERM
+  [[ -n "$D" ]] || return 0
+  if [[ -n "$link" ]]; then
+    _remove_dir_link "$link" >/dev/null 2>&1 || true
+    if [[ -e "$link" || -L "$link" ]] || { [[ -n "$probe" ]] && [[ ! -e "$nm/$probe" && ! -L "$nm/$probe" ]]; }; then
+      echo "evidence: left the clean copy at $D: its node_modules link was not removed cleanly (remove that link without recursing, then the folder)" >&2
+      return 0
+    fi
+  fi
+  if [[ "$D" == /*/* && -d "$D" && ! -L "$D" && -f "$D/.canon-clean-copy" ]] && rm -rf -- "$D" 2>/dev/null && [[ ! -e "$D" ]]; then return 0; fi
+  echo "evidence: left the clean copy at $D (not removed: its marker is gone or the delete failed)" >&2
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+D="$(mktemp -d "${TMPDIR:-/tmp}/canon-clean-copy.XXXXXX")" || die "could not make a temp folder"
+[[ "$D" == /*/* && -d "$D" && ! -L "$D" ]] || { bad="$D"; D=""; die "mktemp gave '$bad', not a new absolute folder; nothing was copied"; }
+D="$(cd "$D" && pwd -P)"
+: > "$D/.canon-clean-copy"
+
+git clone -q --shared --no-checkout "$root" "$D/repo" 2>/dev/null || die "could not clone $root into $D/repo"
+git -C "$D/repo" -c advice.detachedHead=false checkout -q --detach "$sha" 2>/dev/null || die "could not check out $sha in the clean copy"
+[[ "$(git -C "$D/repo" rev-parse HEAD)" == "$sha" ]] || die "the clean copy is not at $sha"
+
+# node_modules: this checkout's, else the project's (a land worktree has none of its own)
+nm="$root/node_modules"; [[ -d "$nm" ]] || nm="$(dirname "$tdir")/node_modules"
+if [[ -d "$nm" ]]; then
+  nm="$(cd "$nm" && pwd -P)"
+  if _is_windows && { [[ -z "$(cygpath -w "$nm" 2>/dev/null)" ]] || [[ -z "$(cygpath -w "$D/repo/node_modules" 2>/dev/null)" ]]; }; then
+    echo "evidence: not linking node_modules into the clean copy: its path could not be converted for Windows; the command runs without it" >&2
+  else
+    for f in "$nm"/* "$nm"/.[!.]*; do [[ -e "$f" || -L "$f" ]] && { probe="${f##*/}"; break; }; done   # one entry to see survive cleanup
+    if _create_dir_link "$nm" "$D/repo/node_modules" >/dev/null 2>&1 && _is_dir_link "$D/repo/node_modules"; then
+      link="$D/repo/node_modules"
+    else
+      echo "evidence: could not link node_modules into the clean copy; the command runs without it" >&2
+    fi
+  fi
+fi
+
+echo "evidence: stamping $name in a clean copy of HEAD ${sha:0:7} at $D/repo (removed afterwards)" >&2
+set +e
+(cd "$D/repo" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
+rc=$?
+set -e
+exit "$rc"

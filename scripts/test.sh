@@ -139,6 +139,7 @@ tests=(
   "$ROOT/tests/machine-load-unit.sh"
   "$ROOT/tests/run-board-spec-isolation.sh"
   "$ROOT/tests/evidence.sh"
+  "$ROOT/tests/evidence-clean-copy.sh"
   "$ROOT/tests/work-beat.sh"
   "$ROOT/tests/folder-guard.sh"
   "$ROOT/tests/sprint-check-evidence.sh"
