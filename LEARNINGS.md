@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-29-2026 16:37
+learnings-sweep last run: 11-29-2026 17:12
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-29 | [t-37c7](.tickets/t-37c7/learnings.md) | When an event moves earlier in the flow (t-c9fb moved close.confirmed to the start of the close), every reader that mapped it to a position is wrong at once: grep its readers (card rowOf, times, docs) in the same change; and a rule with several "began" signals needs a case per signal, not just the first (the sweep found 23 survivors) | UNPROMOTED |
 | 2026-11-29 | [t-89b1](.tickets/t-89b1/learnings.md) | A check that builds from HEAD (release-zip-slim) passes the commit that breaks it and blocks the one that fixes it; and a full board spec exits 2 when anything writes the canon tree mid-run (a new ticket counts), which no guard stamp can cover: file tickets after the run | UNPROMOTED |
 | 2026-11-29 | [t-ae76](.tickets/t-ae76/learnings.md) | A Copilot model pick valid in the registry can still be missing from the account: every --model canon passes must check the saved account list at the one owner (`CopilotStageModel`), and the seed must hold only models every plan carries; the mutation sweep then showed a "same model, so Off" rule should instead skip that model while picking | UNPROMOTED |
 | 2026-11-29 | [t-a238](.tickets/t-a238/learnings.md) | A close-gate test that runs a refusal ordered first (the high-risk tier check) never reaches the check it claims to cover: every `_gate_manual` record mutant survived until a normal-tier close proved the waiver got past it; break-it also showed a cap applied before a deny-list check lets a long name hide the word (check the input as typed). | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 11-29-2026 16:37
 | 2026-11-19 | [t-985c](.tickets/t-985c/learnings.md) | A list the UI reads only through the API (v1SprintKinds) needs its own pinning test; and a row-layout change needs every row shape rendered (the Manual Close row broke) | `promoted → tools/sprint-check-app/CLAUDE.md` |
 | 2026-11-19 | [t-d2ab](.tickets/t-d2ab/learnings.md) | An outcome named in a criterion (write_error) needs a test that forces it; the evaluator failed attempt 1 with two surviving mutants | `dismissed (covered: skills/sprint/reference/start.md)` |
 | 2026-11-19 | [t-b775](.tickets/t-b775/learnings.md) | Pick the covering suites by grepping tests for the literal you change (or run scripts/test.sh once first): two pins outside the chosen set failed the first full-suite stamp | `dismissed (covered: standards/efficiency.md)` |
-| 2026-11-19 | [t-9831](.tickets/t-9831/learnings.md) | A scripted edit (Python str.replace) whose target did not match wrote nothing and said nothing, three times in one session: assert the target matched exactly once | `promoted → standards/efficiency-notes.md` |
 <!-- canon:learnings:END -->
