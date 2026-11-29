@@ -20,7 +20,7 @@ LV="$(go env GOVERSION)"   # the local Go: pins equal to it need no download in 
 printf 'module canon\n\ngo 1.21\n\ntoolchain %s\n' "$LV" > "$M/go.mod"; : > "$M/go.sum"
 printf 'package main\n\nvar version, commit, daemonKey string\n\nfunc main() { println(version, commit, daemonKey) }\n' > "$M/cmd/canon-go/main.go"
 for d in internal/artifact internal/board internal/daemon internal/common internal/events internal/machine internal/term internal/settings internal/transcript internal/walk; do printf 'package x\n' > "$M/$d/x.go"; done
-# the manifest already holds the older programs' lines (as canon's does): older trees fetch those, so every run keeps them
+# the manifest starts with the older programs' lines (as canon's did): a release drops them (t-e064: each tree carries its own copy)
 OLDLINES="$(printf '0123456789ab windows-amd64 %064d\n0123456789ab sprint-check-windows-amd64 %064d\n0123456789ab darwin-arm64 %064d' 1 2 3)"
 printf '# header\n%s\n' "$OLDLINES" > "$R/tools/cockpit-daemon.sha256"
 git -C "$R" init -q -b main; git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm seed
@@ -73,12 +73,13 @@ for a in --help -h --dryrun; do
   [ "$(cksum < "$R/tools/cockpit-daemon.sha256")" = "$man0" ] || fail "release-daemon $a: changed the manifest"
 done
 
-# 1. a first release creates one release with the five assets, verifies them, and appends the manifest lines (the older lines stay)
+# 1. a first release creates one release with the five assets, verifies them, and writes the header plus this key's lines only (t-e064)
 run; [[ "$rc" == 0 ]] || fail "first publish failed ($rc): $out"
 assert_eq "THIRD-PARTY-NOTICES.md canon-go-darwin-amd64 canon-go-darwin-arm64 canon-go-linux-amd64 canon-go-linux-arm64 canon-go-windows-amd64.exe " "$(assets "canon-go-$k")"
 assert_eq "canon-go-$k" "$(ls "$FAKE_GH")"   # t-b62a, t-bdb0: no other release
 m="$R/tools/cockpit-daemon.sha256"
-assert_eq 8 "$(grep -vc '^#' "$m")"; assert_eq "$OLDLINES" "$(grep -v '^#' "$m" | sed -n 1,3p)"   # the older lines, kept and first
+assert_eq 5 "$(grep -vc '^#' "$m")"; assert_eq '# header' "$(grep '^#' "$m")"   # t-e064: the header stays, the older keys' lines go
+! grep -qF '0123456789ab' "$m" || fail "a release must drop the older keys' lines (t-e064): $(cat "$m")"
 for t in $T5; do grep -q "^$k canon-go-$t [0-9a-f]\{64\}\$" "$m" || fail "manifest lacks the line for canon-go-$t"; done
 want="$(shasum -a 256 "$FAKE_GH/canon-go-$k/canon-go-windows-amd64.exe" | awk '{print $1}')"; grep -q "^$k canon-go-windows-amd64 $want\$" "$m" || fail "the manifest hash is not the published asset's hash"
 # each Unix asset is built for its own target (a wrong GOOS/GOARCH would publish another platform's binary under this name) and carries
@@ -130,7 +131,7 @@ printf '# header\n%s\n' "$OLDLINES" > "$m"
 # 5. a download that does not match what was built stops the run before the manifest is touched
 rm -rf "${FAKE_GH:?}"/*; export FAKE_GH_SERVE_BAD=1; run; unset FAKE_GH_SERVE_BAD
 [[ "$rc" == 1 ]] || fail "a tampered download must stop the run: $out"; assert_eq "$(printf '# header\n%s' "$OLDLINES")" "$(cat "$m")"
-# 6. the newest line is last: a re-release with new source appends the new key's lines at the end; the older keys' lines stay
+# 6. a re-release with new source leaves only the new key's lines (t-e064: the previous key's tree carries its own copy)
 rm -rf "${FAKE_GH:?}"/*; run; [[ "$rc" == 0 ]] || fail "publishing to an empty release store failed ($rc): $out"
 echo "// v2" >> "$M/internal/board/x.go"; git -C "$R" "${ident[@]}" commit -qam "board v2"
 k2="$(key canon-go)"; run; [[ "$rc" == 0 ]] || fail "re-release failed: $out"
@@ -139,8 +140,8 @@ k2="$(key canon-go)"; run; [[ "$rc" == 0 ]] || fail "re-release failed: $out"
 assert_eq "$dk" "$(bash -c 'source "$1/tools/src-key.sh"; canon_src_key "$1" daemon' _ "$R")"
 grep -qaF "$dk" "$FAKE_GH/canon-go-$k2/canon-go-windows-amd64.exe" || fail "a board-only release changed the stamped daemon key"
 assert_eq "$k2 canon-go-windows-amd64" "$(grep ' canon-go-windows-amd64 ' "$m" | tail -1 | awk '{print $1" "$2}')"
-assert_eq 2 "$(grep -c ' canon-go-windows-amd64 ' "$m")"   # the old key's line stays (older installs still resolve it), the new one is last
-assert_eq "$OLDLINES" "$(grep -v '^#' "$m" | sed -n 1,3p)"
+assert_eq 1 "$(grep -c ' canon-go-windows-amd64 ' "$m")"   # t-e064: only the new key's line
+! grep -q "^$k " "$m" || fail "a re-release must drop the previous key's lines (t-e064): $(cat "$m")"
 # 7. dirty source is refused, as before
 echo "// dirty" >> "$M/internal/board/x.go"; run; [[ "$rc" == 1 ]] || fail "a dirty source must stop the release (rc=$rc): $out"; assert_contains "$out" "uncommitted changes"
 # 8. every go build in the release script carries -trimpath (without it the bytes depend on the checkout path; tests/build-zip-go-package.sh guards the stamping, this guards the flag)

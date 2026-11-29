@@ -5,8 +5,9 @@
 #   canon-go  macOS + Linux (4 targets) and Windows amd64   release canon-go-<key>, assets canon-go-<os>-<arch>[.exe]
 # canon-go is one program (tools/canon-go/cmd/canon-go) holding the board and the daemon (t-bdb0); its key is tools/src-key.sh's
 # `canon-go` key (the hash of the daemon and board part keys), and every build stamps the daemon part's key (-X main.daemonKey) so a
-# board-only release does not mark a running daemon stale. Manifest lines are `<key> canon-go-<target> <sha256>`, appended: the lines
-# of the older cockpit-daemon-* and sprint-check-* releases stay, because older trees still fetch those (never deleted) assets.
+# board-only release does not mark a running daemon stale. Manifest lines are `<key> canon-go-<target> <sha256>`; the manifest holds
+# only the released key's lines (t-e064): every reader takes it from its own tree (an older install or tag keeps its own copy, and the
+# published assets are never deleted), and each old key's five lines grew the install zip past its cap.
 # Every build uses -trimpath -buildvcs=false, so the same source gives the same bytes at any checkout path. A release that exists
 # keeps its assets (a published asset is never overwritten); missing ones are added. No build carries VERSION (t-0859): the
 # binaries read it from the install at run time, so a version bump leaves every key's bytes unchanged. A release that already
@@ -113,13 +114,7 @@ record() { # <key> <target> <tag> <asset> <existed 0|1>
 for t in $UNIX_TARGETS; do record "$key" "canon-go-$t" "canon-go-$key" "canon-go-$t" "$ex"; done
 record "$key" canon-go-windows-amd64 "canon-go-$key" canon-go-windows-amd64.exe "$ex"
 
-# Replace any earlier line for the same key and target, then append: the newest line for a target is the last one.
-tmpm="$MANIFEST.new"; cp "$MANIFEST" "$tmpm"
-while read -r k t _; do
-  [ -n "$k" ] || continue
-  grep -v "^$k $t " "$tmpm" > "$tmpm.2" || true; mv "$tmpm.2" "$tmpm"
-done <<EOF
-$final
-EOF
-printf '%s' "$final" >> "$tmpm"; mv "$tmpm" "$MANIFEST"
+# t-e064: the header, then this key's lines only (older keys' lines are dropped; their trees carry their own copy)
+tmpm="$MANIFEST.new"
+{ grep '^#' "$MANIFEST" || true; printf '%s' "$final"; } > "$tmpm"; mv "$tmpm" "$MANIFEST"
 echo "release-daemon: published canon-go-$key and updated tools/cockpit-daemon.sha256; commit it, run scripts/check-binaries-released.sh --download, then push to public"
