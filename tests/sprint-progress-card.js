@@ -136,6 +136,15 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ok('t-37c7: the yes during the close keeps the closing row', mid.cur === firstClosing(NODES, 'normal') && mid.status === 'Close confirmed', mid);
     const evp = sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }], ['gate.finished', { role: 'evaluator', verdict: 'pass' }], ['close.confirmed']]));
     ok('t-37c7: the yes after an evaluator pass keeps Close current', evp.cur === 'close' && evp.status === 'Close confirmed', evp);
+    // t-37c7 (reviewer + sweep): each way the close begins ends the pre-close rule; manual_qa and other roles never take it
+    for (const [why, ev] of [['a wrapup gate', ['wrapup.gate_started', { gate: 'doc-audit' }]], ['a reviewer gate', ['gate.started', { role: 'reviewer' }]], ['an evaluator gate', ['gate.finished', { role: 'evaluator', verdict: 'fail' }]], ['a second eval', ['gate.started', { role: 'evaluator2' }]]]) {
+      const x = sprintProgress(NODES, events([['plan.approved'], ev, ['gate.rejected', { role: 'sprint', reason: 'integrity' }]]));
+      ok(`t-37c7: a role=sprint refusal after ${why} stays on no row`, x.cur === '' && x.status === 'Close refused: integrity', x);
+    }
+    const mq = sprintProgress(NODES, events([['plan.approved'], ['gate.rejected', { role: 'sprint', reason: 'manual_qa' }]]));
+    ok('t-37c7: manual_qa before the close keeps t-985c (no row, its own status)', mq.cur === '' && mq.status === 'Waiting on you: record your manual check', mq);
+    const or = sprintProgress(NODES, events([['plan.approved'], ['gate.rejected', { role: 'other', reason: 'integrity' }]]));
+    ok('t-37c7: only role sprint keeps the row', or.cur === '', or);
     const tm = events([['plan.approved'], ['close.confirmed'], ['sprint.completed']]);
     ok('t-37c7: close.confirmed dates no row; sprint.completed dates Close', stepStartTimes(NODES, tm.slice(0, 2)).close === undefined && stepStartTimes(NODES, tm).close === Date.parse(tm[2].ts), stepStartTimes(NODES, tm));
     const rec = sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }], ['gate.rejected', { role: 'sprint', reason: 'manual_qa' }], ['manual_qa.recorded', { result: 'pass' }]]));

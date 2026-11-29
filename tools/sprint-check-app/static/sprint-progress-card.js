@@ -50,6 +50,11 @@ export function firstClosing(nodes, mode) {
   return n ? n.id : '';
 }
 
+// t-37c7: the close began: close.started, a wrapup gate, or a reviewer/evaluator gate event (one owner for the fold and the rows)
+function closeBeganIn(evs) {
+  return evs.some(e => e.kind === 'close.started' || e.kind.startsWith('wrapup.') || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
+}
+
 // the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached
 function rowOf(e, ids, mode, nodes, planWritten) {
   const d = (e && e.data) || {}, role = String(d.role || '');
@@ -107,8 +112,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'gate.rejected': {
       // t-37c7: a premature sprint complete (role sprint, before any close event) keeps the row it reached, red; after the close
       // began, and for manual_qa, it stays on no row with the head line (t-985c)
-      const closeBegan = evs.some(e => e.kind === 'close.started' || e.kind.startsWith('wrapup.') || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
-      const keep = !cur && String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closeBegan;
+      const keep = String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closeBeganIn(evs);
       // manual_qa comes from check-evidence (role evaluator) and sprint complete (role sprint): either way the next step is the person's
       r = { cur: keep ? reached : cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
       break;
@@ -157,7 +161,7 @@ export function rowStates(nodes, events, artifacts = {}) {
   const last = (kind, ok = () => true) => { for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === kind && ok(d(evs[i]))) return evs[i]; return null; };
   const count = (kind, ok) => evs.filter(e => e.kind === kind && ok(d(e))).length;
   const role = r => x => String(x.role || '') === r;
-  const closeBegan = !!(last('close.started') || evs.some(e => e.kind.startsWith('wrapup.') || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String(d(e).role || '')))));
+  const closeBegan = closeBeganIn(evs);
   const out = {};
   const rep = (artifacts && artifacts.reports) || {}, wrap = (artifacts && artifacts.wrapup) || {};
   // t-e371: a gate whose report holds a verdict ran, even when the session never logged it (Copilot relays write no event)
