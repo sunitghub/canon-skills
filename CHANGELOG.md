@@ -6,6 +6,13 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.7] - 2026-11-29
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Changed: `sprint manual-qa` records only the person's own check: `--by` now defaults to the project's git user.name (so an agent never types a name), a name that is an agent or model word (Claude, Copilot, GPT, Sonnet, agent, AI, …, with a version suffix such as Claude3 or GPT4o) is refused, an empty `--by ""` is refused rather than defaulted, and every refusal and `--help` says "Ask the person what they tested and saw; the steps and the name are theirs." The close docs say the steps come only from the person's message and the QA "Tested locally" box needs their words or automated evidence (VM t-sho6: an agent recorded steps the person never reported).
+- New: `sprint manual-qa <id> --waived-by "<person>" --reason "<their words>"` records the person's choice to skip the manual check as a waiver, never a pass: Manual closes and `check-evidence` accept it, and `check-evidence`, the close line, the Sprint progress card ("Manual check waived by <person>"), the evaluator and `summary.md` say waived. The `manual_qa.recorded` event now carries `by`; restart the daemon after updating (t-a238).
+
 ## [0.91.6] - 2026-11-29
 
 - Changed: `sprint complete` refuses until the person's yes to "Ready to close" is recorded for this sprint with the new `sprint confirm-close <id>`, and the refusal prints the question to ask (VM t-sho6: a Copilot session closed twice without asking). A request that names the close up front counts as the yes; a cloud issue's step 5 runs the command (the sent issue is the yes); the board's Test & close and the manual-after-merge close are unchanged. `close.confirmed` now marks that yes, not the close itself (`sprint.completed` does). A sprint mid-close when you update is refused once and names the command (t-c9fb).
