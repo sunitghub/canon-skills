@@ -26,28 +26,39 @@ die() { echo "evidence: $*" >&2; exit 2; }
 [[ $# -ge 4 && "$3" == -- && "$1" =~ ^t-[a-z0-9]{4}$ && "$2" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || usage
 id="$1" name="$2"; shift 3
 
-# a relative .tickets path in the command resolves inside the copy, and what it writes is deleted with it (a board-spec --out)
-for a in "$@"; do
-  for v in "$a" "${a#*=}"; do
-    [[ ! "$v" =~ ^(\./)*\.tickets(/|$) ]] || refuse "'$a' names .tickets relative to the clean copy, which is deleted after the stamp: use the absolute path (\$PWD/${v#./}); nothing was run"
-  done
-done
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
 sha="$(git -C "$root" rev-parse --verify -q HEAD)" || die "this repository has no commit yet"
+prefix="$(git rev-parse --show-prefix 2>/dev/null || true)"   # the caller's subfolder: the command runs there in the copy, as a plain stamp would
 tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # evidence.sh's own rule: an inherited value wins; a land worktree's is the main checkout's
 tdir="$(cd "$tdir" 2>/dev/null && pwd -P)" || die "no tickets folder at ${CANON_TICKETS_DIR:-$(tickets_dir)}"
 [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
+[[ "${TMPDIR:-/tmp}" == /* ]] || die "TMPDIR '${TMPDIR}' is not an absolute path, so the clean copy would land inside this checkout; nothing was copied"
+
+# .tickets in the command resolves inside the copy, and what it writes is deleted with it (a board-spec --out): any argument naming
+# .tickets in any spelling or case is refused unless it holds the project's own tickets path (break-it t-0fd8: ./, ../, -o, a 2nd =)
+for a in "$@"; do
+  low="$(printf '%s' "$a" | tr '[:upper:]' '[:lower:]')"
+  [[ "$low" != *.tickets* || "$low" == *"$(printf '%s' "$tdir" | tr '[:upper:]' '[:lower:]')"* ]] ||
+    refuse "'$a' names .tickets inside the clean copy, which is deleted after the stamp: use the project's absolute path ($tdir/...); nothing was run"
+done
+
+# the copy's git must be the copy's: an exported GIT_DIR (or its kin) would point the clone's checkout at this checkout (break-it t-0fd8
+# detached the caller's HEAD); the caller's repo, HEAD and prefix are read above, before this
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
 # what the copy does not have: tracked changes, outside the evidence-neutral paths (evidence.sh neutral is their one owner)
 neutral=()
 while IFS= read -r p; do [[ -n "$p" ]] && neutral+=("$p"); done < <("$SCRIPT_DIR/evidence.sh" neutral)
-git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null |
-  while IFS= read -r p; do echo "evidence: not tested (the clean copy has HEAD ${sha:0:7}, not this change): $p" >&2; done
+if changed="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null)"; then
+  while IFS= read -r p; do [[ -z "$p" ]] || echo "evidence: not tested (the clean copy has HEAD ${sha:0:7}, not this change): $p" >&2; done <<< "$changed"
+else
+  echo "evidence: could not list this checkout's changes (git diff failed); the clean copy has HEAD ${sha:0:7} only" >&2
+fi
 
 D="" link="" nm="" probe=""
 cleanup() {
-  trap - EXIT INT TERM
+  trap - EXIT INT TERM HUP QUIT
   [[ -n "$D" ]] || return 0
   if [[ -n "$link" ]]; then
     _remove_dir_link "$link" >/dev/null 2>&1 || true
@@ -62,6 +73,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP    # a closed terminal: wait for the running stamp, then clean up (break-it t-0fd8: untrapped, the copy went under it)
+trap 'exit 131' QUIT
 
 D="$(mktemp -d "${TMPDIR:-/tmp}/canon-clean-copy.XXXXXX")" || die "could not make a temp folder"
 [[ "$D" == /*/* && -d "$D" && ! -L "$D" ]] || { bad="$D"; D=""; die "mktemp gave '$bad', not a new absolute folder; nothing was copied"; }
@@ -90,7 +103,8 @@ fi
 
 echo "evidence: stamping $name in a clean copy of HEAD ${sha:0:7} at $D/repo (removed afterwards)" >&2
 set +e
-(cd "$D/repo" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
+run="$D/repo/$prefix"; [[ -d "$run" ]] || run="$D/repo"
+(cd "$run" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
 rc=$?
 set -e
 exit "$rc"
