@@ -102,7 +102,15 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 			fmt.Fprintln(stderr, "usage: canon-go stage-model <step> <agent> <seed model-tiers.json>")
 			return 2, true
 		}
-		if m := common.AdminStageModel(common.LoadModelTiers(common.ModelTiersUserFile(), args[3]), args[1], args[2]); m != "" {
+		doc := common.LoadModelTiers(common.ModelTiersUserFile(), args[3])
+		m := common.AdminStageModel(doc, args[1], args[2])
+		if args[2] == "copilot" { // t-ae76: the account's list (when read) decides; the note says what was substituted
+			var note string
+			if m, note = common.CopilotStageModel(doc, args[1], common.CopilotAccountIDs()); note != "" {
+				fmt.Fprintln(stderr, note)
+			}
+		}
+		if m != "" {
 			fmt.Fprintln(stdout, m)
 		}
 		return 0, true

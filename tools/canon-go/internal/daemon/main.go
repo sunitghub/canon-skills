@@ -5120,7 +5120,18 @@ func (s *server) sessionModel(root, ticket, agent string) (model, stage, source 
 	if v := s.signoffModelIn(root, ticket, stage); v != "" {
 		return v, stage, "ticket " + label + " model"
 	}
-	if id := common.AdminStageModel(common.LoadModelTiers(common.ModelTiersUserFile(), seedModelTiers()), stage, agent); id != "" {
+	doc := common.LoadModelTiers(common.ModelTiersUserFile(), seedModelTiers())
+	if agent == "copilot" { // t-ae76: never a model the account's list (when read) lacks
+		id, note := common.CopilotStageModel(doc, stage, common.CopilotAccountIDs())
+		if note != "" {
+			return id, stage, "Admin " + label + " default: " + note
+		}
+		if id != "" {
+			return id, stage, "Admin " + label + " default"
+		}
+		return "", stage, ""
+	}
+	if id := common.AdminStageModel(doc, stage, agent); id != "" {
 		return id, stage, "Admin " + label + " default"
 	}
 	return "", stage, ""

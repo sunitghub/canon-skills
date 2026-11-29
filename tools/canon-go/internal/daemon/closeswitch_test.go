@@ -336,3 +336,51 @@ func hasEventLine(log string, parts ...string) bool {
 	}
 	return false
 }
+
+// t-ae76: a Copilot session never starts or switches on a model its account's saved list lacks; the substitute and why go into the
+// source implement.started records. Protects the Cockpit's Run sprint and its Build/Close /model switch under Copilot CLI.
+func TestSessionModelCopilotAccountList(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	cockpit := filepath.Join(home, "cockpit")
+	if err := os.MkdirAll(cockpit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tiers := `{"defaults":{"plan":{"claude":"claude-opus-5-5","copilot":"claude-opus-5.5"},"build":{"claude":"claude-sonnet-5-5","copilot":"claude-haiku-5.5"}}}`
+	if err := os.WriteFile(filepath.Join(cockpit, "model-tiers.json"), []byte(tiers), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, ".tickets", "t-ab12")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(config{token: bootTok, projectRoot: root, stateDir: t.TempDir()})
+	// no list read: the pick as saved
+	if m, _, src := s.sessionModel(root, "t-ab12", "copilot"); m != "claude-opus-5.5" || strings.Contains(src, "not on this") {
+		t.Fatalf("no list: %q (%s)", m, src)
+	}
+	if err := os.WriteFile(filepath.Join(cockpit, "copilot-models.json"), []byte(`{"models":[{"id":"claude-sonnet-5.5"},{"id":"claude-haiku-5.5"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, stage, src := s.sessionModel(root, "t-ab12", "copilot")
+	if stage != "plan" || m != "claude-sonnet-5.5" || !strings.Contains(src, "claude-opus-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5.5") {
+		t.Fatalf("off-list plan pick: %s on %q (%s)", stage, m, src)
+	}
+	if args := strings.Join(agentSpawnArgs("copilot", "t-ab12", false, false, "sid", m, ""), " "); !strings.Contains(args, "--model claude-sonnet-5.5") {
+		t.Fatalf("spawn args: %s", args)
+	}
+	if m, _, _ := s.sessionModel(root, "t-ab12", "claude"); m != "claude-opus-5-5" { // Claude Code's pick is never the Copilot account's business
+		t.Fatalf("claude plan: %q", m)
+	}
+	// approved: the Build switch reads the same rule (an on-list pick is unchanged)
+	if err := os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n\n## Sign-off\nTier: normal\n\n- [x] Plan approved\nApproved: sha256:abc 2026-11-14T00:00:00Z\n\n## Approach\n1. do it\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m, stage, src := s.sessionModel(root, "t-ab12", "copilot"); stage != "build" || m != "claude-haiku-5.5" || strings.Contains(src, "not on this") {
+		t.Fatalf("on-list build pick: %s on %q (%s)", stage, m, src)
+	}
+}

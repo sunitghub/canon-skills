@@ -1,7 +1,11 @@
 package common
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -270,4 +274,85 @@ func MyPresetsProblem(doc map[string]any, reserved []string) string {
 		}
 	}
 	return ""
+}
+
+// CopilotModelsFile is Copilot CLI's own model list as Admin's "Read Copilot's models" saved it (t-aba6), beside the person's registry.
+func CopilotModelsFile() string {
+	return filepath.Join(filepath.Dir(ModelTiersUserFile()), "copilot-models.json")
+}
+
+// CopilotAccountIDs (t-ae76) are the model ids of that saved list; nil when it is absent, unreadable or empty: the account is then unknown,
+// and canon never runs `copilot --acp` itself to learn it (each read leaves a session folder).
+func CopilotAccountIDs() []string {
+	b, err := os.ReadFile(CopilotModelsFile())
+	if err != nil {
+		return nil
+	}
+	var list struct {
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(b, &list) != nil {
+		return nil
+	}
+	var ids []string
+	for _, m := range list.Models {
+		if ModelIDRe.MatchString(m.ID) && CopilotGroup(m.ID) != "" {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+// CopilotStageModel (t-ae76) is Copilot CLI's --model for one step: Admin's pick (AdminStageModel), unless the account's list (ids, from
+// CopilotAccountIDs) is known and lacks it. Then the newest model on the account in the pick's family, else in sonnet, opus, haiku order,
+// that the step allows (TierPickProblem: never a Haiku evaluator); none gives "" (Copilot's own default; Off for the Second eval). A Second eval on the
+// Evaluator's model is Off (""), as in a preset. note names the substitution; "" when there was none. Saved picks are never rewritten.
+func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note string) {
+	pick := AdminStageModel(doc, step, "copilot")
+	if pick == "" || ids == nil || slices.Contains(ids, pick) {
+		return pick, ""
+	}
+	// the floors only: the two evaluators' pairing is checked below against the substitutes, not the saved picks
+	floors := map[string]any{}
+	for k, v := range doc {
+		floors[k] = v
+	}
+	defaults, _ := doc["defaults"].(map[string]any)
+	fd := map[string]any{}
+	for s, per := range defaults {
+		if s != "evaluator" && s != "evaluator2" {
+			fd[s] = per
+		}
+	}
+	floors["defaults"] = fd
+	allowed := func(c string) bool { return TierPickProblem(floors, step, "copilot", c) == "" }
+	fams := []string{}
+	if f := modelFamily(pick); f != "" {
+		fams = append(fams, f)
+	}
+	for _, f := range []string{"sonnet", "opus", "haiku"} {
+		if !slices.Contains(fams, f) {
+			fams = append(fams, f)
+		}
+	}
+	for _, f := range fams {
+		if id = newestOf(ids, f, allowed); id != "" {
+			break
+		}
+	}
+	note = pick + " is not on this Copilot account (Admin > Model tiers), so "
+	if step == "evaluator2" && id != "" {
+		if ev, _ := CopilotStageModel(doc, "evaluator", ids); ev == id {
+			return "", note + "Off (the same model as the Evaluator)"
+		}
+	}
+	if id == "" && TierStepOptional[step] {
+		return "", note + "Off"
+	}
+	if id == "" {
+		return "", note + "Copilot's default"
+	}
+	return id, note + id
 }

@@ -73,7 +73,7 @@ func TestModelSummary(t *testing.T) {
 	})
 	want("economy, claude only", "claude", "preset\teconomy\tEconomy", "plan\tClaude Sonnet 5.5", "build\tClaude Haiku 5.5")
 	// the run's own agent always counts: under Copilot its column (still Balanced) breaks the match, as Admin with both listed would
-	want("economy, copilot run", "copilot", "preset\tcustom\tCustom", "plan\tClaude Opus 5.5")
+	want("economy, copilot run", "copilot", "preset\tcustom\tCustom", "plan\tClaude Sonnet 5.5") // t-ae76: the seed's Copilot Plan is Sonnet
 	// Copilot on PATH: Admin lists both agents, so the Claude Code run is Custom too
 	bin := filepath.Join(t.TempDir(), "copilot")
 	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)

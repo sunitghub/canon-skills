@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -47,7 +46,7 @@ type copilotModelList struct {
 	Models []copilotModel `json:"models"`
 }
 
-func copilotModelsFile() string { return filepath.Join(registryDir(), "copilot-models.json") }
+func copilotModelsFile() string { return common.CopilotModelsFile() } // t-ae76: one owner, which the launch check reads too
 
 // cleanCopilotText keeps a field Copilot sent as plain printable text, capped: it reaches Admin's page and the cache file.
 func cleanCopilotText(s string) string {

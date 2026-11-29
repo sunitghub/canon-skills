@@ -599,6 +599,14 @@ _admin_stage_model() {
   "$b" stage-model "$1" "$2" "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null || true
 }
 
+# _admin_stage_note <step> <agent> — t-ae76: what stage-model substituted for a Copilot pick its account's list lacks (its stderr line), or nothing
+_admin_stage_note() {
+  local b out
+  b="$(board_has 'stage-model <step>' 2>/dev/null)" || return 0
+  out="$("$b" stage-model "$1" "$2" "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>&1 >/dev/null </dev/null)" || true
+  printf '%s' "${out%%$'\n'*}"
+}
+
 # _run_agent — t-2a21: the run's agent: COCKPIT_AGENT, else copilot (COPILOT_CLI=1, CLAUDECODE unset), else claude.
 _run_agent() {
   if [[ "${COCKPIT_AGENT:-}" =~ ^[a-z][a-z0-9-]{0,15}$ ]]; then echo "$COCKPIT_AGENT"   # a plain word only: it is written to ticket.md
@@ -2132,9 +2140,10 @@ cmd_gate_model() {
 # _gate_admin_line <role> <label> <agent> — gate-model's Admin half (t-63c6 also reads it for an openai: pick outside Copilot): the
 # agent's Admin pick for the gate with complete.md's fail-safes, as `model: …` or `none: …`.
 _gate_admin_line() {
-  local role="$1" label="$2" agent="$3" m
+  local role="$1" label="$2" agent="$3" m note
   [[ "$agent" == claude || "$agent" == copilot ]] || { echo "none: omit model ($agent has no Model tiers pick)"; return 0; }
-  m="$(_admin_stage_model "$role" "$agent")"
+  m="$(_admin_stage_model "$role" "$agent")"; note="$(_admin_stage_note "$role" "$agent")"
+  [[ -n "$m" || -z "$note" ]] || { echo "none: omit model ($note)"; return 0; }
   [[ -n "$m" ]] || { echo "none: omit model (no Admin $label default for $agent)"; return 0; }
   if [[ "$role" == evaluator && "$(printf '%s' "$m" | tr 'A-Z' 'a-z')" == *haiku* ]]; then
     echo "none: omit model (Admin's Evaluator pick $m is a Haiku model; the binding evaluator never runs on Haiku outside Lite)"; return 0
@@ -2142,7 +2151,7 @@ _gate_admin_line() {
   if [[ "$agent" == claude && ! "$m" =~ ^(fable|opus|sonnet|haiku)$ ]]; then
     echo "none: omit model (Admin's $label pick $m has no alias the Agent tool takes)"; return 0
   fi
-  echo "model: $m (Admin $label default, $agent)"
+  echo "model: $m (Admin $label default, $agent${note:+; $note})"
 }
 
 # sprint wrapup-row <id> <gate> ran|skipped "<notes>" — t-bcc1: writes or replaces one ## Wrapup Gates row (adding the section) and
@@ -2357,7 +2366,7 @@ cmd_second_eval() {
   [[ -f "$plan" ]] || { echo "Sprint $id: plan.md not found." >&2; exit 1; }
   [[ "$agent" == claude || "$agent" == copilot ]] || { echo "skip: $agent has no Second eval step"; return 0; }
   m="$(_admin_stage_model evaluator2 "$agent")"
-  [[ -n "$m" ]] || { echo "skip: no Second eval model in Admin for $agent"; return 0; }
+  [[ -n "$m" ]] || { echo "skip: $(_admin_stage_note evaluator2 "$agent" | grep . || echo "no Second eval model in Admin for $agent")"; return 0; }
   sel="$(_signoff_option "$plan" "second eval")"
   [[ -z "$sel" || "$sel" == on || "$sel" == off ]] || echo "sprint second-eval: ignoring 'Second eval: $sel' on $id's Sign-off (on or off)" >&2
   [[ "$sel" != off ]] || { echo "skip: Second eval: off on this ticket"; return 0; }

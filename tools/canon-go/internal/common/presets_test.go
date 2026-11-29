@@ -267,3 +267,83 @@ func TestMyPresetsProblemEdges(t *testing.T) {
 		}
 	}
 }
+
+// t-ae76: canon never passes Copilot a model its account's list (when read) lacks. Protects every Copilot --model canon passes: the
+// Cockpit's start and /model switch (daemon sessionModel) and the gate dispatch line (canon-go stage-model).
+func TestCopilotStageModel(t *testing.T) {
+	var doc map[string]any
+	_ = json.Unmarshal([]byte(`{"defaults": {
+	  "plan": {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, "build": {"copilot": "gpt-6-sol"},
+	  "close": {"copilot": "claude-haiku-5.5"}, "reviewer": {"copilot": "claude-opus-5.5"},
+	  "evaluator": {"copilot": "claude-opus-5.5"}, "evaluator2": {"copilot": "claude-opus-4.5"}, "light": {"copilot": "claude-haiku-5.5"}},
+	 "models": {"anthropic": [{"id": "claude-opus-5-5", "alias": "opus"}]}}`), &doc)
+	account := []string{"claude-sonnet-5", "claude-sonnet-5.5", "claude-haiku-4.5", "claude-haiku-5.5", "gpt-6-luna", "claude-opus-4.5"}
+	off := " is not on this Copilot account (Admin > Model tiers), so "
+	for _, c := range []struct {
+		step string
+		ids  []string
+		want string
+		note string
+	}{
+		{"plan", nil, "claude-opus-5.5", ""},                                              // no list read: the pick, unchanged
+		{"light", account, "claude-haiku-5.5", ""},                                        // on the list
+		{"plan", account, "claude-opus-4.5", "claude-opus-5.5" + off + "claude-opus-4.5"}, // the pick's family first
+		{"plan", []string{"claude-sonnet-5", "claude-sonnet-5.5", "claude-haiku-5.5"}, "claude-sonnet-5.5", "claude-opus-5.5" + off + "claude-sonnet-5.5"},
+		{"build", account, "claude-sonnet-5.5", "gpt-6-sol" + off + "claude-sonnet-5.5"},                             // a GPT pick: sonnet, opus, haiku
+		{"evaluator", []string{"claude-haiku-5.5", "gpt-6-luna"}, "", "claude-opus-5.5" + off + "Copilot's default"}, // never a Haiku evaluator
+		{"evaluator2", []string{"claude-sonnet-5.5"}, "", "claude-opus-4.5" + off + "Off (the same model as the Evaluator)"},
+		{"evaluator2", []string{"claude-haiku-5.5"}, "", "claude-opus-4.5" + off + "Off"},
+	} {
+		got, note := CopilotStageModel(doc, c.step, c.ids)
+		if got != c.want || note != c.note {
+			t.Errorf("%s with %v: got %q, %q; want %q, %q", c.step, c.ids, got, note, c.want, c.note)
+		}
+	}
+	if got := AdminStageModel(doc, "plan", "claude"); got != "opus" { // Claude Code's pick is never the account's business
+		t.Errorf("claude plan: %q", got)
+	}
+}
+
+// t-ae76: the saved list is read as Admin saved it; absent or empty is unknown (nil), never "an account with no models".
+func TestCopilotAccountIDs(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	if CopilotAccountIDs() != nil {
+		t.Fatal("no file must read as unknown")
+	}
+	_ = os.MkdirAll(filepath.Dir(CopilotModelsFile()), 0o755)
+	_ = os.WriteFile(CopilotModelsFile(), []byte(`{"models": []}`), 0o600)
+	if CopilotAccountIDs() != nil {
+		t.Fatal("an empty list must read as unknown")
+	}
+	_ = os.WriteFile(CopilotModelsFile(), []byte(`{"read_at": "x", "models": [{"id": "claude-sonnet-5.5"}, {"id": "bad id"}, {"id": "gemini-3"}]}`), 0o600)
+	if got := strings.Join(CopilotAccountIDs(), ","); got != "claude-sonnet-5.5" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// t-ae76: with no account list read, the seed is the only protection: every Copilot default and every fallback model is one each Copilot
+// plan carries (a usage multiplier; Opus has none). Protects a fresh install's first Run sprint under Copilot CLI.
+func TestSeedCopilotPicksOnEveryPlan(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "sprint-check-app", "model-tiers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seed map[string]any
+	if err := json.Unmarshal(raw, &seed); err != nil {
+		t.Fatal(err)
+	}
+	every := map[string]bool{}
+	for _, r := range seed["copilot_models"].([]any) {
+		m := r.(map[string]any)
+		id, _ := m["id"].(string)
+		if u, _ := m["usage"].(string); u == "" {
+			t.Errorf("fallback Copilot model %s has no usage multiplier: not on every plan", id)
+		}
+		every[id] = true
+	}
+	for step, per := range seed["defaults"].(map[string]any) {
+		if id, _ := per.(map[string]any)["copilot"].(string); id != "" && !every[id] {
+			t.Errorf("the seed's Copilot %s default %s is not a fallback model every plan carries", step, id)
+		}
+	}
+}

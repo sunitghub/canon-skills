@@ -2,7 +2,7 @@
   "defaults": {
     "plan": {
       "claude": "claude-opus-5-5",
-      "copilot": "claude-opus-5.5"
+      "copilot": "claude-sonnet-5.5"
     },
     "build": {
       "claude": "claude-sonnet-5-5",
@@ -200,11 +200,6 @@
     }
   ],
   "copilot_models": [
-    {
-      "id": "claude-opus-5.5",
-      "name": "Claude Opus 5.5",
-      "usage": ""
-    },
     {
       "id": "claude-sonnet-5.5",
       "name": "Claude Sonnet 5.5",

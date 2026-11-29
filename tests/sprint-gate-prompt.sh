@@ -83,6 +83,13 @@ assert_contains "$out" "You are read-only: write no file at all."
 assert_contains "$err" "Copilot's task call needs name; when the gate returns: sprint relay-report $id speccheck"
 COPILOT_CLI=1 gp reviewer
 assert_contains "$out" "from its first line (\`# Review Notes\`) to the end, nothing after it."
+# t-ae76: a Copilot pick the account's saved list lacks is never dispatched; the substitute and why are on the Model line
+printf '{"models":[{"id":"claude-sonnet-5"},{"id":"claude-haiku-5.5"}]}' > "$CANON_HOME/cockpit/copilot-models.json"
+COPILOT_CLI=1 gp reviewer
+assert_contains "$out" "
+Model: claude-sonnet-5 (Admin Reviewer default, copilot; claude-sonnet-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5)"
+assert_contains "$err" "with model: claude-sonnet-5"
+rm "$CANON_HOME/cockpit/copilot-models.json"
 
 # 3. canon's own checkout: the protocol at skills/ (whatever the harness)
 mkdir -p skills/sprint/reference && : > skills/sprint/reference/eval.md
