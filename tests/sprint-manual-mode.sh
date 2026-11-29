@@ -6,6 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tests/helpers.sh"
+use_fresh_board "$(mktemp -d)"   # t-c9fb: sprint confirm-close writes its event through the board binary (a clean copy has none)
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/manual-mode.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$WORK/xdg" LC_ALL=C CANON_HOME="$WORK/home"

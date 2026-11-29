@@ -3,6 +3,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+use_fresh_board "$(mktemp -d)"   # t-c9fb: sprint confirm-close writes its event through the board binary (a clean copy has none)
 
 project="$(make_project)"
 outside="$(mktemp -d "${TMPDIR:-/tmp}/tkt-compact-outside.XXXXXX")"
