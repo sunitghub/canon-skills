@@ -324,7 +324,7 @@ func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note 
 		}
 		return pick, ""
 	}
-	// the floors only: the two evaluators' pairing is checked below against the substitutes, not the saved picks
+	// without the saved Second eval: the binding Evaluator takes its best substitute; the Second eval steps aside below
 	floors := map[string]any{}
 	for k, v := range doc {
 		floors[k] = v
@@ -332,7 +332,7 @@ func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note 
 	defaults, _ := doc["defaults"].(map[string]any)
 	fd := map[string]any{}
 	for s, per := range defaults {
-		if s != "evaluator" && s != "evaluator2" {
+		if s != "evaluator2" {
 			fd[s] = per
 		}
 	}

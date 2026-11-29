@@ -176,8 +176,10 @@ COCKPIT_AGENT=copilot COPILOT_CLI=1 gp evaluator2   # claude-sonnet-5.5 is the E
 assert_contains "$out" "
 Model: claude-sonnet-5 (Admin Second eval default, copilot; gpt-6-luna is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5)"
 printf '{"models":[{"id":"claude-haiku-5.5"}]}' > "$CANON_HOME/cockpit/copilot-models.json"
-assert_eq "skip: gpt-6-luna is not on this Copilot account (Admin > Model tiers), so Off" "$(COCKPIT_AGENT=copilot "$SPRINT" second-eval "$id")"
-assert_eq "none: omit model (claude-sonnet-5.5 is not on this Copilot account (Admin > Model tiers), so Copilot's default)" "$(COCKPIT_AGENT=copilot "$SPRINT" gate-model "$id" evaluator)"
+v="$(COCKPIT_AGENT=copilot "$SPRINT" second-eval "$id")" || fail "second-eval must exit 0 on a skip"
+assert_eq "skip: gpt-6-luna is not on this Copilot account (Admin > Model tiers), so Off" "$v"
+v="$(COCKPIT_AGENT=copilot "$SPRINT" gate-model "$id" evaluator)" || fail "gate-model must exit 0 on an omitted model"
+assert_eq "none: omit model (claude-sonnet-5.5 is not on this Copilot account (Admin > Model tiers), so Copilot's default)" "$v"
 rm "$CANON_HOME/cockpit/copilot-models.json"
 signoff "Tier: normal | Risk: x"
 gp evaluator2
