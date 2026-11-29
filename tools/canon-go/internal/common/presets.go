@@ -311,7 +311,16 @@ func CopilotAccountIDs() []string {
 // Evaluator's model is Off (""), as in a preset. note names the substitution; "" when there was none. Saved picks are never rewritten.
 func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note string) {
 	pick := AdminStageModel(doc, step, "copilot")
-	if pick == "" || ids == nil || slices.Contains(ids, pick) {
+	if pick == "" || ids == nil {
+		return pick, ""
+	}
+	if slices.Contains(ids, pick) {
+		// an on-list Second eval can still meet a substituted Evaluator
+		if step == "evaluator2" {
+			if ev, evNote := CopilotStageModel(doc, "evaluator", ids); ev == pick && evNote != "" {
+				return "", evNote + ", the Second eval's model, so the Second eval is Off"
+			}
+		}
 		return pick, ""
 	}
 	// the floors only: the two evaluators' pairing is checked below against the substitutes, not the saved picks

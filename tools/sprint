@@ -2214,7 +2214,8 @@ _gate_prompt_model() {
   if [[ "$role" == evaluator2 ]]; then
     line="$(cmd_second_eval "$id")" || return 1
     [[ "$line" != skip:* ]] || { echo "gate-prompt: no second evaluator for $id (sprint second-eval: $line)" >&2; return 1; }
-    printf '%s\t%s\n' "$line" "$line (Admin Second eval default, $agent)"; return 0
+    v="$(_admin_stage_note evaluator2 "$agent")"
+    printf '%s\t%s\n' "$line" "$line (Admin Second eval default, $agent${v:+; $v})"; return 0
   fi
   line="$(cmd_gate_model "$id" "$role")" || return 1
   case "$line" in

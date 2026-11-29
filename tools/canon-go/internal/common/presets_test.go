@@ -293,6 +293,8 @@ func TestCopilotStageModel(t *testing.T) {
 		{"evaluator", []string{"claude-haiku-5.5", "gpt-6-luna"}, "", "claude-opus-5.5" + off + "Copilot's default"}, // never a Haiku evaluator
 		{"evaluator2", []string{"claude-sonnet-5.5"}, "", "claude-opus-4.5" + off + "Off (the same model as the Evaluator)"},
 		{"evaluator2", []string{"claude-haiku-5.5"}, "", "claude-opus-4.5" + off + "Off"},
+		// an on-list Second eval that meets the substituted Evaluator is Off too (t-864c: never both on one model)
+		{"evaluator2", []string{"claude-opus-4.5", "claude-sonnet-5.5"}, "", "claude-opus-5.5" + off + "claude-opus-4.5, the Second eval's model, so the Second eval is Off"},
 	} {
 		got, note := CopilotStageModel(doc, c.step, c.ids)
 		if got != c.want || note != c.note {
