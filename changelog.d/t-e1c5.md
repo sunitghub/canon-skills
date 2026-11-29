@@ -1,0 +1,1 @@
+- Fixed: the full-suite stamp taken in a clean clone (`CANON_TICKETS_DIR=<project>/.tickets`) now logs its `evidence.stamped` event under the project, not the clone's temp folder, so the Sprint progress card's test-stamp row turns done and Close gates complete instead of sticking at 4 of 5; gate insights count those stamps too (t-e1c5).
