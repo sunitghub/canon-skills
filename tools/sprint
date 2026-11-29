@@ -267,7 +267,7 @@ _gate_agents_check() {
 # at a 449k peak). Over SESSION_CONTEXT_MAX tokens (the last assistant usage record's input + cache read + cache write in
 # this session's transcript, found as _gate_agents_check finds it) prints the size and the cheaper path. Advice only:
 # silent outside Claude Code, with no transcript or no usage record; never changes an exit code.
-SESSION_CONTEXT_MAX=150000
+SESSION_CONTEXT_MAX=350000   # t-c9fb: the user raised it from 150000 (2026-11-29)
 _session_context_check() {
   [[ -n "${CLAUDECODE:-}" && -n "${CLAUDE_CODE_SESSION_ID:-}" ]] || return 0
   local id="$1" when="$2" cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" t rec n=0 f v

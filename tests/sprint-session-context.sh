@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t-ec24: `sprint start` and `sprint pre-gate-check` (the close's first command) print the session's context size and the
-# cheaper path (/clear, then sprint continue) when this Claude Code session's transcript already holds over 150000 tokens;
+# cheaper path (/clear, then sprint continue) when this Claude Code session's transcript already holds over 350000 tokens;
 # `sprint continue` points at the close checklist. Prod paths: sprint start, sprint pre-gate-check, sprint continue (the
 # Cockpit's resume prompt). A fixture Claude config holds this session's transcript.
 set -euo pipefail
@@ -29,14 +29,14 @@ out="$(start over)"
 assert_contains "$out" "$LINE 450k tokens; every step re-reads it."
 id="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"
 assert_contains "$out" "  Cheaper: run /clear, then sprint continue $id."
-# 2. exactly 150000, and under: nothing
-newp; session "$(usage 0 149000 1000)"; out="$(start at)"; [[ "$out" != *"$LINE"* ]] || fail "printed at 150000: $out"
+# 2. exactly 350000, and under: nothing
+newp; session "$(usage 0 349000 1000)"; out="$(start at)"; [[ "$out" != *"$LINE"* ]] || fail "printed at 350000: $out"
 newp; session "$(usage 2 60000 1500)"; out="$(start under)"; [[ "$out" != *"$LINE"* ]] || fail "printed under: $out"
-# 150001 prints (the compare is strict, not off by a thousand)
-newp; session "$(usage 1 149000 1000)"; out="$(start justover)"; assert_contains "$out" "$LINE 150k tokens"
+# 350001 prints (the compare is strict, not off by a thousand)
+newp; session "$(usage 1 349000 1000)"; out="$(start justover)"; assert_contains "$out" "$LINE 350k tokens"
 # a record missing a field (no cache write) still counts, and sprint start does not die on the absent field under set -e
-newp; session '{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":200000}}}'
-out="$(start nofield)"; assert_contains "$out" "$LINE 200k tokens"; assert_contains "$out" "Sprint started:"
+newp; session '{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":400000}}}'
+out="$(start nofield)"; assert_contains "$out" "$LINE 400k tokens"; assert_contains "$out" "Sprint started:"
 # 3. silent with no usage record, no transcript, or outside Claude Code
 newp; session; out="$(start nousage)"; [[ "$out" != *"$LINE"* ]] || fail "printed with no assistant usage: $out"
 session "$(usage 2 400000 50000)"
@@ -61,4 +61,4 @@ log="$P/.tickets/$id/evidence/pre-gate.log"; [[ -f "$log" ]] || fail "no stamped
 ! grep -qF "Session context" "$log" || fail "the context line reached the stamped log: $log"
 
 rm -rf "$W"
-echo "sprint-session-context: ok (start and pre-gate-check print the size and the cheaper path over 150000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist)"
+echo "sprint-session-context: ok (start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist)"
