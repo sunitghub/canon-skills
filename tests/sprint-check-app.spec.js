@@ -15183,8 +15183,6 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     expect(posts[0].presets).toBeUndefined();                                   // canon's presets are never sent back
   });
 
-  // t-f5fa reviewer Act On 1: a refused Save as preset (the board answers ok:false, e.g. a 21st preset) leaves every saved preset in
-  // place (the page reloads what the board holds; it once dropped the last saved one); Delete removes exactly the shown preset.
   // t-89b1: Admin's Model tiers buttons saved with no sign. Protects Apply (and every withBusy-wrapped Model tiers save): busy until the save answers.
   test('busy state: preset Apply spins until the save answers (t-89b1)', async ({ page }) => {
     const posts = await openModelTiers(page);
@@ -15201,6 +15199,8 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect(page.locator('#mt-preset-sel')).toHaveValue('eco');
   });
 
+  // t-f5fa reviewer Act On 1: a refused Save as preset (the board answers ok:false, e.g. a 21st preset) leaves every saved preset in
+  // place (the page reloads what the board holds; it once dropped the last saved one); Delete removes exactly the shown preset.
   test('Model tiers presets: a refused save keeps your presets; Delete removes the shown one (t-f5fa)', async ({ page }) => {
     const mine = [{ id: 'pa', name: 'Team A', picks: { plan: { claude: 'm-haiku' } } }, { id: 'pb', name: 'Team B', picks: { plan: { claude: 'm-sonnet' } } }];
     FIXTURE.my_presets = mine;
@@ -22985,9 +22985,6 @@ test.describe('Logbook Handoff: Recent activity (t-eecb)', () => {
   });
 });
 
-// t-3a58: the Cockpit's Factory > Pipeline tab. Prod path: a person opens Factory, picks Pipeline, and switches a node off or moves a wrapup
-// gate; the page sends an op to POST /api/pipeline (the board writes canon-config/pipeline.yaml) and draws the reply. The routes here are
-// a small stateful stand-in for the board (the Go tests and tests/pipeline-api.sh run the real ones).
 // t-89b1: cockpitConfirm's `action` (every Cockpit confirm-then-save). Protects the contract every caller relies on: without an action OK
 // closes at once and resolves true; with one, OK runs it under the busy spinner and nothing closes the dialog under it (Cancel is
 // disabled; Escape, Enter and a scrim click wait); it resolves true once the action settles, or closes and rejects when it throws.
@@ -23044,6 +23041,9 @@ test.describe('busy state: the confirm action (t-89b1)', () => {
   });
 });
 
+// t-3a58: the Cockpit's Factory > Pipeline tab. Prod path: a person opens Factory, picks Pipeline, and switches a node off or moves a wrapup
+// gate; the page sends an op to POST /api/pipeline (the board writes canon-config/pipeline.yaml) and draws the reply. The routes here are
+// a small stateful stand-in for the board (the Go tests and tests/pipeline-api.sh run the real ones).
 test.describe('Factory Pipeline (t-3a58)', () => {
   const RSN = { start: 'Always runs: every sprint starts with a ticket and a plan.', plan: 'Always runs: the plan is the contract the gates grade.',
     'approve-plan': 'Always runs: no code before the user approves the plan.', build: "Always runs: it is the sprint's own work.",
