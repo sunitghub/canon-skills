@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.3] - 2026-11-29
+
+- Fixed: the full-suite stamp taken in a clean clone (`CANON_TICKETS_DIR=<project>/.tickets`) now logs its `evidence.stamped` event under the project, not the clone's temp folder, so the Sprint progress card's test-stamp row turns done and Close gates complete instead of sticking at 4 of 5; gate insights count those stamps too (t-e1c5).
+
 ## [0.91.2] - 2026-11-28
 
 - Fixed: the Sprint progress card now reads Closed (green) after `sprint complete`, though the close logs `close.confirmed` after `sprint.completed`; a gate's rerun shows as running until its own finish instead of red or done from the earlier run; and `sprint gate-snapshot pre` refuses a reviewer or evaluator that `sprint gate-prompt` would refuse, before it writes the snapshot or `gate.started`, so a refused gate never shows as running. New: `sprint gate-prompt <id> <role> --check` (t-40a9).
