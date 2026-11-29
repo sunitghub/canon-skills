@@ -49,4 +49,24 @@ sec_line="$(grep -n 'security-review' <<<"$after2" | cut -d: -f1 || true)"; sec_
 eval_line="$(grep -n 'canon-evaluator' <<<"$after2" | cut -d: -f1 || true)"; eval_line="${eval_line%%$'\n'*}"
 [[ -n "$sec_line" && -n "$eval_line" && "$sec_line" -le "$eval_line" ]] || fail "sprint-checklists: complete-checklist.md must run security-review after the Reviewer and before the canon-evaluator dispatch (t-52a1)"
 
+# t-4e27 — every wrapup gate is named with the file that holds its protocol, so a harness without a skill or plugin of that name
+# (Copilot, Codex, pi) still runs it. The gates and their files come from pipeline.yaml's group: wrapup nodes and their prompt:.
+WRAPUP="$ROOT/skills/wrapup/SKILL.md"
+gates="$(awk '/^  - id: /{id=$3; g=""; next} id && /^    group: /{g=$2} id && g=="wrapup" && /^    prompt: /{print id, $2; id=""}' "$ROOT/skills/sprint/pipeline.yaml")"
+[[ "$(printf '%s\n' "$gates" | grep -c .)" -ge 3 ]] || fail "sprint-checklists: pipeline.yaml lists fewer than 3 wrapup gates with a prompt: (t-4e27)"
+mapping="$(grep -F 'Each gate is a file canon ships, not a skill or plugin:' "$WRAPUP" || true)"
+[[ -n "$mapping" ]] || fail "sprint-checklists: wrapup/SKILL.md lost its 'Each gate is a file canon ships' paragraph (t-4e27)"
+while read -r id prompt; do
+  [[ -f "$ROOT/$prompt" ]] || fail "sprint-checklists: wrapup gate $id's prompt $prompt does not exist (t-4e27)"
+  grep -qF -- "$id (\`$prompt\`" <<<"$step1" || fail "sprint-checklists: complete-checklist.md step 1 does not name $id with its file $prompt (t-4e27)"
+  grep -qF -- "$id is \`$prompt\`" <<<"$mapping" || fail "sprint-checklists: wrapup/SKILL.md's gate-file paragraph does not name $id as $prompt (t-4e27)"
+done <<<"$gates"
+while IFS= read -r p; do   # every backticked path step 1 names exists
+  [[ -e "$ROOT/$p" ]] || fail "sprint-checklists: complete-checklist.md step 1 names $p, which does not exist (t-4e27)"
+done < <(grep -oE '`(skills|tools)/[^`]+`' <<<"$step1" | tr -d '`')
+frag='"not loaded" is never a skip reason'
+grep -qF -- "$frag" <<<"$mapping" || fail "sprint-checklists: wrapup/SKILL.md's gate-file paragraph lost '$frag' (t-4e27)"
+skip="$(awk '/^## Skip Logic/{f=1; next} f && /^## /{exit} f' "$WRAPUP")"
+grep -qF -- "$frag" <<<"$skip" || fail "sprint-checklists: wrapup/SKILL.md's Skip Logic lost '$frag' (t-4e27)"
+
 echo "PASS: sprint-checklists"

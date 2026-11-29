@@ -25,6 +25,8 @@ consumer project, resolve via `.claude/skills/...` (Claude Code) or `.agents/ski
 code-simplifier → code-reviewer → doc-audit → refresh docs
 ```
 
+Each gate is a file canon ships, not a skill or plugin: code-simplifier is `skills/wrapup/gates/simplifier.md`, code-reviewer is `skills/wrapup/gates/reviewer.md`, doc-audit is `skills/doc-audit/SKILL.md`. Read the file and run it on any harness; a gate with no skill or plugin of its name installed still runs, and "not loaded" is never a skip reason (t-4e27).
+
 `security-review` is not in this line: `sprint complete` runs it last, after the advisory reviewer and its fixes, on the final diff (`complete.md` step 1, "Security review runs last"). Its gate file and skip rule below are unchanged.
 
 Commit & Push belongs to `sprint complete`'s own step 10, not this pipeline — see
@@ -37,6 +39,8 @@ Commit & Push belongs to `sprint complete`'s own step 10, not this pipeline — 
 **Trivial change** (single-line, doc-only, mechanical rename): skip all steps except Refresh docs (Commit & Push isn't part of this pipeline — see above). This global clause overrides every per-gate skip criterion below — e.g. a one-line rename in a user-facing doc skips `doc-audit` via this clause.
 
 **`Tier: bugfix` and `demo: true`** also override the per-gate criteria below wholesale, the same way — they are defined in `skills/sprint/reference/complete.md`, not here, and this file has no independent knowledge of them: `bugfix` (`complete.md`'s "Bugfix tier — lighter wrapup") keeps `security-review`/inline `code-reviewer`, may skip `code-simplifier`/`doc-audit`; `demo` (`complete.md`'s "Demo mode") keeps only `security-review`, skips every other gate in this pipeline. Reading this file in isolation without checking `plan.md`'s `Tier:` or `ticket.md`'s `demo:` first will apply the wrong gate set on either path.
+
+A gate is skipped only by a criterion below or an override above; "not loaded" is never a skip reason.
 
 Before each step, assess and skip if criteria apply — state why in one line, naming which clause justified it (global override or the gate's own criteria) when the two could seem to conflict.
 
