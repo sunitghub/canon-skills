@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-28-2026 17:13
+learnings-sweep last run: 11-28-2026 18:33
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-28 | [t-e1c5](.tickets/t-e1c5/learnings.md) | An event's project must be the project the record belongs to, not the folder the command ran in: a clean-clone stamp named its temp clone and the board's project-scoped read dropped it, leaving the card's row grey | UNPROMOTED |
 | 2026-11-28 | [t-40a9](.tickets/t-40a9/learnings.md) | A card that folds "the newest event decides" breaks when a writer logs bookkeeping after the terminal event (close.confirmed after sprint.completed) or logs a start before the gate is allowed (gate.started before gate-prompt's check): give terminal events precedence and run the readiness rule before any start is written | UNPROMOTED |
 | 2026-11-28 | [t-60ca](.tickets/t-60ca/learnings.md) | An event's `project` is spelled by its writer's shell (Git Bash `C:/…` vs the daemon's `C:\…`): compare by folder with `common.SamePath`, never `==`; on macOS, a temp dir's `/var` vs `/private/var` is a free second spelling to test it without the VM. | UNPROMOTED |
 | 2026-11-28 | [t-e7f6](.tickets/t-e7f6/learnings.md) | `toLocaleString({dateStyle, timeStyle})` differs by engine (WebKit joins with "at", Chromium with a comma): build a shown date from its date and time halves, and tag the test `@webkit`, since only the WebKit board-spec pass caught it. | UNPROMOTED |
@@ -82,5 +83,4 @@ learnings-sweep last run: 11-28-2026 17:13
 | 2026-11-18 | [t-cd57](.tickets/t-cd57/learnings.md) | A rule that offers an action (Import results, keyed on a file the PR keeps) must stop holding once the action is done; the reviewer caught it staying true after the import (P-072 recurrence). | `dismissed (covered: tools/sprint-check-app/CLAUDE.md)` |
 | 2026-11-18 | [t-00d3](.tickets/t-00d3/learnings.md) | A format rule that is really a style (bold in a DECISIONS row) refused a correct cloud close and forced a local re-run; validate the lines canon parses by their meaning, not their styling (t-c2de schema). | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-18 | [t-99d2](.tickets/t-99d2/learnings.md) | A rule repeated in seven tools and seven docs (`merge-base HEAD origin/main`) failed every master repo at once; one owner command (`sprint base-ref`) plus a grep test keeps it from growing back. Test the fallback routes separately, or equivalent routes hide each other (71 survivors). | `dismissed (covered: standards/efficiency.md)` |
-| 2026-11-18 | [t-edda](.tickets/t-edda/learnings.md) | Git Bash rewrites any argument that looks like an absolute path (`!/.tickets/` became `!C:/Program Files/Git/.tickets/`) before calling a native git: set MSYS_NO_PATHCONV/MSYS2_ARG_CONV_EXCL on such calls and read the stored value back. | `promoted → standards/efficiency-notes.md` |
 <!-- canon:learnings:END -->
