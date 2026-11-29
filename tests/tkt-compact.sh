@@ -143,7 +143,7 @@ else
   printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > ".tickets/$sid/summary.md"
   printf '# Acceptance\n## Criteria\n- [x] item\n## Test Plan\n- [x] test\n## Wrapup Gates\n| Gate | Status | Reason |\n|------|--------|--------|\n| code-reviewer | ran | clean |\n' > ".tickets/$sid/acceptance.md"
   printf '# Plan\n## Sign-off\n- [x] Plan approved\nTier: trivial\n## Approach\ntest\n' > ".tickets/$sid/plan.md"
-  rc=0; co="$("$SPRINT" complete 2>&1)" || rc=$?
+  rc=0; co="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
   [[ "$rc" == 0 ]] || fail "sprint complete must succeed when compact fails, got $rc: $co"
   assert_contains "$co" "Sprint completed: $sid"
   assert_contains "$co" "compact: WARNING: t-c010"

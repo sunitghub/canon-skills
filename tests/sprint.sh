@@ -96,7 +96,7 @@ assert_contains "$(run_fail "$SPRINT" continue "$archived_id")" "archived"
 assert_contains "$(run_fail "$SPRINT" continue)" "Usage: sprint continue"
 
 # summary.md gate — must block before any other check
-missing_summary_output="$(run_fail "$SPRINT" complete)"
+missing_summary_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_summary_output" "Missing required sprint file"
 assert_contains "$missing_summary_output" "summary.md"
 
@@ -117,7 +117,7 @@ cat > ".tickets/$id/plan.md" <<'EOF'
 # Plan
 EOF
 
-missing_sections_output="$(run_fail "$SPRINT" complete)"
+missing_sections_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_sections_output" "acceptance.md ## Criteria has no checklist items"
 assert_contains "$missing_sections_output" "acceptance.md ## Test Plan has no checklist items"
 
@@ -132,7 +132,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 - [x]
 EOF
 
-bare_placeholder_output="$(run_fail "$SPRINT" complete)"
+bare_placeholder_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$bare_placeholder_output" "acceptance.md ## Criteria has no checklist items"
 assert_contains "$bare_placeholder_output" "acceptance.md ## Test Plan has no checklist items"
 
@@ -155,7 +155,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 | code-simplifier | skipped | test-only change |
 EOF
 
-unchecked_output="$(run_fail "$SPRINT" complete)"
+unchecked_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$unchecked_output" "Unchecked acceptance/test items remain:"
 assert_contains "$unchecked_output" "- [ ] Required item remains."
 assert_contains "$unchecked_output" "  - [ ] Indented item remains."
@@ -172,15 +172,15 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 - [x] npm test
 EOF
 
-missing_wrapup_output="$(run_fail "$SPRINT" complete)"
+missing_wrapup_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_wrapup_output" "missing ## Wrapup Gates section"
 
 # t-77e0: the seeded comment alone is no criterion; a "- [x] When <trigger>, <system> <does response>." item is one
 printf '# Acceptance\n\n## Criteria\n%s\n\n## Test Plan\n- [x] npm test\n' "$seed_when_line" > ".tickets/$id/acceptance.md"
-comment_only_output="$(run_fail "$SPRINT" complete)"
+comment_only_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$comment_only_output" "acceptance.md ## Criteria has no checklist items"
 printf '# Acceptance\n\n## Criteria\n%s\n- [x] When tkt gets an unknown id, it exits 1 and names the id.\n\n## Test Plan\n- [x] npm test\n' "$seed_when_line" > ".tickets/$id/acceptance.md"
-when_then_output="$(run_fail "$SPRINT" complete)"
+when_then_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$when_then_output" "missing ## Wrapup Gates section"
 [[ "$when_then_output" != *"has no checklist items"* && "$when_then_output" != *"Unchecked acceptance/test items remain"* ]] || fail "a When/Then criterion tripped an acceptance gate: $when_then_output"
 
@@ -199,7 +199,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 |------|--------|--------|
 EOF
 
-empty_table_output="$(run_fail "$SPRINT" complete)"
+empty_table_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$empty_table_output" "no data rows"
 
 # Wrapup Gates table has a row with empty reason
@@ -218,7 +218,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 | code-reviewer | ran |  |
 EOF
 
-empty_reason_output="$(run_fail "$SPRINT" complete)"
+empty_reason_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$empty_reason_output" "empty or placeholder reason"
 
 # Wrapup Gates table has em-dash placeholder reason
@@ -237,7 +237,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 | code-reviewer | ran | — |
 EOF
 
-emdash_reason_output="$(run_fail "$SPRINT" complete)"
+emdash_reason_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$emdash_reason_output" "empty or placeholder reason"
 
 # Wrapup Gates table has all-skipped rows (no ran) — t-7a9a
@@ -257,7 +257,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 | security-review | skipped | no auth patterns |
 EOF
 
-all_skipped_output="$(run_fail "$SPRINT" complete)"
+all_skipped_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$all_skipped_output" "no 'ran' rows"
 
 # Plan content gate — placeholder Approach should block even when acceptance is satisfied
@@ -278,7 +278,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 EOF
 
 # plan.md still has no Approach content from earlier override
-placeholder_plan_output="$(run_fail "$SPRINT" complete)"
+placeholder_plan_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$placeholder_plan_output" "plan.md ## Approach has no content"
 
 # Add real Approach content without Sign-off — sign-off gate should block
@@ -292,7 +292,7 @@ Add _gate_plan_signoff to tools/sprint.
 - tools/sprint
 EOF
 
-missing_signoff_output="$(run_fail "$SPRINT" complete)"
+missing_signoff_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_signoff_output" "plan.md is missing ## Sign-off section"
 
 # Sign-off section present but unchecked — gate should block
@@ -310,7 +310,7 @@ Add _gate_plan_signoff to tools/sprint.
 - tools/sprint
 EOF
 
-unchecked_signoff_output="$(run_fail "$SPRINT" complete)"
+unchecked_signoff_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$unchecked_signoff_output" "## Sign-off has unchecked items"
 
 # "tier: trivial" mentioned in ## Approach prose (not ## Sign-off) must not
@@ -331,7 +331,7 @@ with coordinated intent.
 - tools/sprint
 EOF
 
-stray_trivial_output="$(run_fail "$SPRINT" complete)"
+stray_trivial_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$stray_trivial_output" "## Sign-off has unchecked items"
 
 # "tier: trivial" mentioned in ## Sign-off's own free-text Risk field (not
@@ -354,7 +354,7 @@ Add _gate_plan_signoff to tools/sprint.
 - tools/sprint
 EOF
 
-risk_field_trivial_output="$(run_fail "$SPRINT" complete)"
+risk_field_trivial_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$risk_field_trivial_output" "## Sign-off has unchecked items"
 
 # Sign-off checked — gate passes, eval gate fires next
@@ -384,7 +384,7 @@ cat >> ".tickets/$id/plan.md" <<'EOF'
 - Option A (`visuals/option-a.png`): some text, no real embed anywhere.
 EOF
 
-bad_visual_output="$(run_fail "$SPRINT" complete)"
+bad_visual_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$bad_visual_output" "has a broken visual reference"
 assert_contains "$bad_visual_output" "option-a.png"
 assert_contains "$bad_visual_output" "never embedded as a real image"
@@ -393,7 +393,7 @@ assert_contains "$bad_visual_output" "never embedded as a real image"
 # from a Windows workshop: a manually-created ticket referenced two visuals by bare
 # filename, and the original visuals/-prefix-only regex never caught it).
 sed -i.bak 's/`visuals\/option-a\.png`/`Mockup-1.jpg`/' ".tickets/$id/plan.md" && rm -f ".tickets/$id/plan.md.bak"
-bare_visual_output="$(run_fail "$SPRINT" complete)"
+bare_visual_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$bare_visual_output" "has a broken visual reference"
 assert_contains "$bare_visual_output" "Mockup-1.jpg"
 assert_contains "$bare_visual_output" "never embedded as a real image"
@@ -405,7 +405,7 @@ cat >> ".tickets/$id/plan.md" <<'EOF'
 
 ![Mockup 1](visuals/Mockup-1.jpg)
 EOF
-missing_file_output="$(run_fail "$SPRINT" complete)"
+missing_file_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_file_output" "has a broken visual reference"
 assert_contains "$missing_file_output" "doesn't exist on disk"
 
@@ -433,7 +433,7 @@ cat > ".tickets/$id/acceptance.md" <<'EOF'
 EOF
 
 # eval-report.md gate — missing report should block
-missing_eval_output="$(run_fail "$SPRINT" complete)"
+missing_eval_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_eval_output" "eval-report.md is missing"
 assert_contains "$(event_line gate.rejected "$id")" '"reason":"missing_report"'   # t-8854: each refusal is a gate.rejected event
 assert_gate_notice "$missing_eval_output" eval-report.md evaluator
@@ -453,7 +453,7 @@ evaluator-run-id: 1000000000-12345
 ## Verdict
 fail: criterion 1 not met
 EOF
-fail_eval_output="$(run_fail "$SPRINT" complete)"
+fail_eval_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$fail_eval_output" "eval-report.md verdict is not pass"
 assert_contains "$(event_line gate.rejected "$id")" '"reason":"verdict_not_pass"'
 assert_gate_notice "$fail_eval_output" eval-report.md evaluator   # t-0231: the message that invites flipping fail: to pass: by hand
@@ -464,7 +464,7 @@ cat > ".tickets/$id/eval-report.md" <<'EOF'
 ## Verdict
 pass: all criteria met
 EOF
-missing_runid_output="$(run_fail "$SPRINT" complete)"
+missing_runid_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_runid_output" "missing evaluator-run-id"
 assert_gate_notice "$missing_runid_output" eval-report.md evaluator
 
@@ -485,7 +485,7 @@ Model: test-model
 ## Verdict
 pass: all criteria met
 EOF
-jsonl_nomatch_output="$(run_fail "$SPRINT" complete)"
+jsonl_nomatch_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$jsonl_nomatch_output" "no matching subagent entry"
 assert_contains "$(last_rejected)" '"reason":"unverified_run"'
 assert_gate_notice "$jsonl_nomatch_output" eval-report.md evaluator
@@ -500,7 +500,7 @@ Model: test-model
 ## Verdict
 pass: all criteria met
 EOF
-badprefix_output="$(run_fail "$SPRINT" complete)"
+badprefix_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$badprefix_output" "no valid timestamp prefix"
 assert_gate_notice "$badprefix_output" eval-report.md evaluator
 cat > ".tickets/$id/eval-report.md" <<'EOF'
@@ -520,7 +520,7 @@ EOF
 cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"timestamp":1000000100,"agent_id":"hand-written","agent_type":"evaluator"}
 EOF
-int_ts_output="$(run_fail "$SPRINT" complete)"
+int_ts_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$int_ts_output" "no matching subagent entry"
 assert_contains "$int_ts_output" "1 entry in .claude/subagent-runs.jsonl has no ISO"
 # t-0231: this line used to read "Log the evaluator with: subagent-log.sh --agent-id <the report's run-id>", which on its own invites
@@ -533,7 +533,7 @@ assert_contains "$int_ts_output" "do not hand-edit"
 # t-c94f: untrusted log input never crashes or matches — empty, garbage, CRLF, a 100 KB line, and a
 # "ts" holding an injected newline all fail cleanly (plural wording covers >1 malformed line).
 printf '' > ".claude/subagent-runs.jsonl"
-empty_log_output="$(run_fail "$SPRINT" complete)"
+empty_log_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$empty_log_output" "no matching subagent entry"
 [[ "$empty_log_output" == *"no ISO"* ]] && fail "an empty log has nothing malformed to report: $empty_log_output"
 {
@@ -541,7 +541,7 @@ assert_contains "$empty_log_output" "no matching subagent entry"
   printf '{"ts":"2001-09-09T01:46:40Z\\n","agent_id":"nl"}\r\n'
   printf '{"timestamp":1000000100,"pad":"%s"}\n' "$(head -c 100000 /dev/zero | tr '\0' 'x')"
 } > ".claude/subagent-runs.jsonl"
-garbage_output="$(run_fail "$SPRINT" complete)"
+garbage_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$garbage_output" "no matching subagent entry"
 assert_contains "$garbage_output" "3 entries in .claude/subagent-runs.jsonl have no ISO"
 
@@ -552,12 +552,41 @@ cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"timestamp":1000000100,"agent_id":"hand-written","agent_type":"evaluator"}
 {"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-real","agent_type":"general-purpose","transcript_path":"/tmp/eval.jsonl"}
 EOF
-match_output="$("$SPRINT" complete 2>&1 || true)"
+match_output="$(confirm_active; "$SPRINT" complete 2>&1 || true)"
 [[ "$match_output" == *"no matching subagent entry"* ]] && fail "matching JSONL entry should not block close: $match_output"
 # Sprint closed — start a fresh one to test the JSONL-absent fail-closed path
 
 fresh_start_output="$("$SPRINT" start "JSONL absent path test")"
 fresh_id="$(printf '%s\n' "$fresh_start_output" | awk '/Sprint started:/ { print $3 }')"
+# t-c9fb: the close needs the person's yes (a close.confirmed newer than the ticket's newest sprint.started), checked first
+cc_count() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"close.confirmed"' | grep -cF "\"ticket\":\"$1\"" || true; }
+rc=0; cf_out="$("$SPRINT" complete 2>&1)" || rc=$?
+[[ "$rc" == 1 ]] || fail "t-c9fb: an unconfirmed close exited $rc: $cf_out"
+assert_contains "$cf_out" "no close confirmation since this sprint started"
+assert_contains "$cf_out" "Ready to close sprint \`$fresh_id\`?"
+assert_contains "$cf_out" "sprint confirm-close $fresh_id"
+assert_contains "$(event_line gate.rejected "$fresh_id")" '"reason":"close_confirm"'
+assert_grep "^status: in_progress$" ".tickets/$fresh_id/ticket.md"
+cf_ev() { printf '{"schema":1,"id":"x","ts":"2026-01-01T00:00:0%s.000Z","kind":"%s","source":"t","project":"/p","data":{"ticket":"%s"}}\n' "$1" "$2" "$3"; }
+cf_home() { local h; h="$(mktemp -d)"; mkdir -p "$h/events"; cat > "$h/events/2026-01-01.jsonl"; printf '%s' "$h"; }
+cf_gate() { CANON_HOME="$1" "$SPRINT" complete 2>&1 || true; }
+cf_h="$(cf_ev 1 close.confirmed "$fresh_id"; cf_ev 2 sprint.started "$fresh_id")" ; cf_h="$(cf_home <<< "$cf_h")"
+assert_contains "$(cf_gate "$cf_h")" "no close confirmation since this sprint started"   # a yes from before a re-start is stale
+rm -rf "$cf_h"
+cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed t-zz99)" ; cf_h="$(cf_home <<< "$cf_h")"
+assert_contains "$(cf_gate "$cf_h")" "no close confirmation since this sprint started"   # another ticket's yes
+rm -rf "$cf_h"
+cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed "$fresh_id")" ; cf_h="$(cf_home <<< "$cf_h")"
+[[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-c9fb: a fresh yes in the same setup was refused (the two cases above prove nothing)"
+rm -rf "$cf_h"
+cf_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cF '"kind":"close.confirmed"' || true; }
+cf_n="$(cf_all)"
+rc=0; cf_out="$("$SPRINT" confirm-close bogus 2>&1)" || rc=$?; [[ "$rc" != 0 ]] || fail "confirm-close bogus exited 0"
+rc=0; cf_out="$("$SPRINT" confirm-close "$id" 2>&1)" || rc=$?; [[ "$rc" != 0 ]] || fail "confirm-close of a non-active ticket exited 0"
+assert_contains "$cf_out" "$id is not the active sprint ($fresh_id is; nothing recorded)"
+[[ "$(cf_all)" == "$cf_n" ]] || fail "a refused confirm-close wrote close.confirmed"
+assert_contains "$("$SPRINT" confirm-close "$fresh_id")" "Close confirmed: $fresh_id. Next: sprint complete"
+[[ "$(cc_count "$fresh_id")" == 1 ]] || fail "confirm-close did not write exactly one close.confirmed"
 cat > ".tickets/$fresh_id/summary.md" <<'EOF'
 # Summary
 | Item | Status |
@@ -592,7 +621,7 @@ pass: all criteria met
 EOF
 # JSONL absent entirely → must fail closed, not silently skip verification
 rm -f .claude/subagent-runs.jsonl
-jsonl_absent_output="$(run_fail "$SPRINT" complete)"
+jsonl_absent_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$jsonl_absent_output" "subagent-runs.jsonl not found"
 assert_gate_notice "$jsonl_absent_output" eval-report.md evaluator
 
@@ -604,7 +633,7 @@ cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"timestamp":1000000100,"agent_id":"hand-written","agent_type":"evaluator"}
 {"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-real2","agent_type":"general-purpose","transcript_path":"/tmp/eval2.jsonl","tokens":5,"outcome":"pass","model":"claude-sonnet-5"}
 EOF
-[[ -z "$(event_line close.confirmed "$fresh_id")" ]] || fail "a refused close wrote close.confirmed"   # t-4c09: every refusal above left no audit line
+[[ -z "$(event_line sprint.completed "$fresh_id")" ]] || fail "a refused close wrote sprint.completed"   # t-4c09: every refusal above left no close record
 # t-7e26: a Claude Code transcript turn inside the sprint's window makes the close write one sprint.cost event and print the cost line;
 # without one (every other close in this file) it writes and prints neither.
 cc_cfg="$(mktemp -d)"; cc_root="$(pwd -P)"; mkdir -p "$cc_cfg/projects/$(printf '%s' "$cc_root" | sed 's/[^A-Za-z0-9]/-/g')"
@@ -618,19 +647,23 @@ for ch_kind in close.started evidence.stamped evidence.stamped; do
   printf '{"schema":1,"id":"x","ts":"%s","kind":"%s","source":"t","project":"%s","data":{"ticket":"%s","name":"suite","exit":"0"}}\n' "$ch_ts" "$ch_kind" "$cc_root" "$fresh_id" >> "$ch_ev"
 done
 sleep 1
+confirm_active; cf_n="$(cc_count "$fresh_id")"
 complete_output="$(CLAUDE_CONFIG_DIR="$cc_cfg" "$SPRINT" complete)"
+[[ "$(cc_count "$fresh_id")" == "$cf_n" ]] || fail "t-c9fb: the close wrote its own close.confirmed (the yes is the person's, recorded before)"
 assert_contains "$complete_output" "Sprint completed: $fresh_id"
 assert_contains "$complete_output" "close: suite stamped 2x"
 assert_contains "$complete_output" "cost: 50 tokens (close 0, 0% — gate agents 0), cache reads 0, 0 gate runs"
 assert_contains "$(event_line sprint.cost "$fresh_id")" '"implementation":"50"'
 rm -rf "$cc_cfg"
-cc="$(event_line close.confirmed "$fresh_id")"   # t-4c09: the audit line of a real close: the plan's tier, no actor (a command cannot know)
+cc="$(event_line close.confirmed "$fresh_id")"   # t-4c09/t-c9fb: confirm-close's line: the plan's tier, no actor (a command cannot know)
 assert_contains "$cc" '"source":"sprint"'; assert_contains "$cc" '"tier":"normal"'; [[ "$cc" != *'"actor"'* ]] || fail "a CLI close claimed an actor: $cc"
 assert_contains "$(event_line sprint.completed "$fresh_id")" '"source":"sprint"'   # t-f182: after the close, never before
 assert_grep "· $fresh_id · sprint completed$" HANDOFF.md   # t-2db7: the close refreshes the main checkout's Recent activity
 assert_grep "^status: closed$" ".tickets/$fresh_id/ticket.md"
 assert_grep "^status: closed$" ".tickets/$id/ticket.md"
 [[ ! -f .tickets/ACTIVE ]] || fail "expected ACTIVE to be cleared after sprint complete"
+rc=0; cf_out="$("$SPRINT" confirm-close "$fresh_id" 2>&1)" || rc=$?   # t-c9fb: no active sprint: refused, nothing recorded
+[[ "$rc" != 0 ]] || fail "confirm-close with no active sprint exited 0"; assert_contains "$cf_out" "no active sprint (nothing recorded)"
 
 # t-bdfb: a MILLISECOND run-id (13-digit, JS Date.now() style) must normalize to
 # seconds (÷1000) and still match a real subagent entry within the ±60 min
@@ -673,7 +706,7 @@ EOF
 cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-ms","agent_type":"general-purpose","transcript_path":"/tmp/evalms.jsonl"}
 EOF
-ms_complete_output="$("$SPRINT" complete 2>&1 || true)"
+ms_complete_output="$(confirm_active; "$SPRINT" complete 2>&1 || true)"
 [[ "$ms_complete_output" == *"no matching subagent entry"* ]] && fail "millisecond run-id should normalize to seconds and match: $ms_complete_output"
 assert_contains "$ms_complete_output" "Sprint completed: $ms_id"
 
@@ -715,7 +748,7 @@ evaluator-run-id: 1000000000-modeltest
 ## Verdict
 pass: all criteria met
 EOF
-model_missing_output="$(run_fail "$SPRINT" complete)"
+model_missing_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$model_missing_output" "eval-report.md is missing the 'Model:' line"
 assert_contains "$(event_line gate.rejected "$model_id")" '"reason":"report_model"'
 assert_gate_notice "$model_missing_output" eval-report.md evaluator
@@ -734,7 +767,7 @@ cat > ".tickets/$model_id/review-notes.md" <<'EOF'
 ## Verdict
 YES
 EOF
-review_missing_output="$(run_fail "$SPRINT" complete)"
+review_missing_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$review_missing_output" "review-notes.md is missing the 'Model:' line"
 assert_contains "$(last_rejected)" '"reason":"review_model","role":"reviewer"'
 assert_gate_notice "$review_missing_output" review-notes.md reviewer
@@ -749,7 +782,7 @@ No findings.
 ## Verdict
 YES
 EOF
-bare_output="$(run_fail "$SPRINT" complete)"
+bare_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$bare_output" "does not show the reviewer's passes"
 assert_gate_notice "$bare_output" review-notes.md reviewer
 assert_contains "$bare_output" 'no `Changed files:` line'
@@ -778,23 +811,23 @@ EOF
 }
 # an empty diff lists no path
 good_review "none (empty diff)" "none — checked plan.md Files vs diff, plan.md:20"
-empty_output="$(run_fail "$SPRINT" complete)"
+empty_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$empty_output" 'lists no path'
 # a `none` with no what-was-checked / file:line
 good_review "tools/sprint, tests/sprint.sh" "none"
-uncited_output="$(run_fail "$SPRINT" complete)"
+uncited_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$uncited_output" 'the "Scope creep" `none` line must say what was checked'
 # each half of the `none` requirement is enforced alone: a citation with no `checked`, and `checked` with no citation
 good_review "tools/sprint, tests/sprint.sh" "none, tools/sprint:12"
-nocheck_output="$(run_fail "$SPRINT" complete)"
+nocheck_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$nocheck_output" 'the "Scope creep" `none` line must say what was checked'
 good_review "tools/sprint, tests/sprint.sh" "none — checked plan.md Files vs diff"
-nocite_output="$(run_fail "$SPRINT" complete)"
+nocite_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$nocite_output" 'the "Scope creep" `none` line must say what was checked'
 # a missing concern line names the concern
 good_review "tools/sprint, tests/sprint.sh" "none — checked plan.md Files vs diff, plan.md:20"
 grep -v '^Dead code:' ".tickets/$model_id/review-notes.md" > ".tickets/$model_id/rn.tmp" && mv ".tickets/$model_id/rn.tmp" ".tickets/$model_id/review-notes.md"
-missing_output="$(run_fail "$SPRINT" complete)"
+missing_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$missing_output" 'no line for the "Dead code" concern'
 
 # t-c38e: `sprint check-review-notes <id>` runs the same rule on demand — the reviewer before returning, the orchestrator
@@ -815,7 +848,7 @@ assert_contains "$(run_fail "$SPRINT" check-review-notes "$model_id")" 'lists no
 # one owner: the command names exactly the problems `sprint complete` names for the same report
 good_review "tools/sprint, tests/sprint.sh" "none"
 grep -v '^Dead code:' "$rn" > "$rn.tmp" && mv "$rn.tmp" "$rn"
-gate_lines="$(run_fail "$SPRINT" complete | grep -E '^  - ' || true)"
+gate_lines="$(confirm_active; run_fail "$SPRINT" complete | grep -E '^  - ' || true)"
 check_lines="$(run_fail "$SPRINT" check-review-notes "$model_id" | grep -E '^  - ' || true)"
 [ "$(printf '%s\n' "$gate_lines" | grep -c .)" -eq 2 ] || fail "expected 2 problem lines from sprint complete, got: $gate_lines"
 assert_eq "$gate_lines" "$check_lines"
@@ -872,7 +905,7 @@ case "$shared_out" in *'"Scope creep"'*) fail "a report with only the shared lab
 good_review "tools/sprint, tests/sprint.sh" "none — checked plan.md Files vs diff, plan.md:20"
 grep -v '^Noted:' "$rn" > "$rn.tmp" && mv "$rn.tmp" "$rn"
 assert_contains "$(run_fail "$SPRINT" check-review-notes "$model_id")" 'no line for the "Noted" triage bucket'
-assert_contains "$(run_fail "$SPRINT" complete)" 'no line for the "Noted" triage bucket'
+assert_contains "$(confirm_active; run_fail "$SPRINT" complete)" 'no line for the "Noted" triage bucket'
 good_review "tools/sprint, tests/sprint.sh" "none — checked plan.md Files vs diff, plan.md:20"
 grep -v '^Act On:' "$rn" > "$rn.tmp" && mv "$rn.tmp" "$rn"
 assert_contains "$(run_fail "$SPRINT" check-review-notes "$model_id")" 'no line for the "Act On" triage bucket'
@@ -898,7 +931,7 @@ mv "$rn.aside" "$rn"
 # The paths merely START with n/na/empty (native/, empty-state.js) and the finding starts with
 # "none" as a prefix (nonexistent…): neither may be read as an empty diff or an uncited none.
 good_review "native/foo.c, empty-state.js" "nonexistent helper referenced, tools/sprint:12 [severity: low · confidence: med]"
-model_complete_output="$("$SPRINT" complete)"
+model_complete_output="$(confirm_active; "$SPRINT" complete)"
 assert_contains "$model_complete_output" "Sprint completed: $model_id"
 mc="$(event_line close.confirmed "$model_id")"; [[ -n "$mc" ]] || fail "a real close left no close.confirmed"   # t-4c09: a plan with no Tier line: the event has no tier key, not an empty one
 [[ "$mc" != *'"tier"'* ]] || fail "a plan without a tier wrote one: $mc"
@@ -958,7 +991,7 @@ Model: test-model
 ## Verdict
 fail: one criterion partial
 EOF
-no_override_output="$(run_fail "$SPRINT" complete)"
+no_override_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$no_override_output" "eval-report.md verdict is not pass"
 assert_gate_notice "$no_override_output" eval-report.md evaluator
 
@@ -968,7 +1001,7 @@ assert_gate_notice "$no_override_output" eval-report.md evaluator
 # "false" and silently defeat this test).
 sed -i.bak 's/^eval_override: false$/eval_override: true/' ".tickets/$override_id/ticket.md"
 rm -f ".tickets/$override_id/ticket.md.bak"
-override_pass_output="$("$SPRINT" complete)"
+override_pass_output="$(confirm_active; "$SPRINT" complete)"
 assert_contains "$override_pass_output" "Sprint completed: $override_id"
 assert_grep "^status: closed$" ".tickets/$override_id/ticket.md"
 
@@ -1011,7 +1044,7 @@ EOF
 cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-unwaived","agent_type":"general-purpose","transcript_path":"/tmp/unwaived.jsonl"}
 EOF
-unwaived_output="$(run_fail "$SPRINT" complete)"
+unwaived_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$unwaived_output" "no dated waiver on record"
 [[ -f .tickets/ACTIVE ]] && "$TKT" close "$unwaived_id" --no-sprint >/dev/null
 
@@ -1054,7 +1087,7 @@ EOF
 cat > ".claude/subagent-runs.jsonl" <<'EOF'
 {"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-wrongword","agent_type":"general-purpose","transcript_path":"/tmp/wrongword.jsonl"}
 EOF
-wrongword_output="$(run_fail "$SPRINT" complete)"
+wrongword_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$wrongword_output" "no dated waiver on record"
 [[ -f .tickets/ACTIVE ]] && "$TKT" close "$wrongword_id" --no-sprint >/dev/null
 
@@ -1169,13 +1202,13 @@ EOF
 pin_plan ".tickets/$bugfix_id/plan.md"   # t-2bfe: approval is the pin
 
 # Tier: bugfix + no eval-report → must be BLOCKED (bugfix keeps the binding evaluator)
-bugfix_no_eval="$(run_fail "$SPRINT" complete)"
+bugfix_no_eval="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$bugfix_no_eval" "eval-report.md is missing"
 
 # Flip the identical setup to Tier: trivial → the eval gate is now skipped and it closes,
 # proving the contrast: trivial skips the evaluator, bugfix does not.
 sed -i.bak 's/^Tier: bugfix .*/Tier: trivial | Risk: genuinely a one-liner/' ".tickets/$bugfix_id/plan.md" && rm -f ".tickets/$bugfix_id/plan.md.bak"
-trivial_close="$("$SPRINT" complete 2>&1 || true)"
+trivial_close="$(confirm_active; "$SPRINT" complete 2>&1 || true)"
 assert_contains "$trivial_close" "closed"
 
 # --- Wrapup Gates without a repo-check row, and an old table that still has one (t-0a7c): the gate is gone, neither form is an error ---
@@ -1199,7 +1232,7 @@ EOF
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fixture   # evidence.sh check needs a HEAD
   rc_evidence="$(CANON_TICKETS_DIR="$PWD/.tickets" "$SPRINT" check-evidence "$rc_id" 2>&1)" || fail "sprint check-evidence refused a Wrapup Gates table $gates_form a repo-check row: $rc_evidence"
   assert_contains "$rc_evidence" "check-evidence:"
-  rc_close="$("$SPRINT" complete 2>&1 || true)"
+  rc_close="$(confirm_active; "$SPRINT" complete 2>&1 || true)"
   assert_contains "$rc_close" "closed"
   [[ "$rc_close" != *"Wrapup Gates"* ]] || fail "sprint complete objected to a Wrapup Gates table $gates_form a repo-check row: $rc_close"
 done
@@ -1354,7 +1387,7 @@ Model: test-model
 ## Verdict
 pass: all criteria met
 EOF
-notrun_verdict_output="$(run_fail "$SPRINT" complete)"
+notrun_verdict_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$notrun_verdict_output" "verdict is 'pass:' but a status row is graded 'not-run' or 'partial'"
 assert_contains "$(last_rejected)" '"reason":"report_inconsistent"'
 assert_gate_notice "$notrun_verdict_output" eval-report.md evaluator   # t-0231: invites editing the rows or the verdict
@@ -1371,13 +1404,13 @@ Model: test-model
 ## Verdict
 pass: all criteria met
 EOF
-partial_verdict_output="$(run_fail "$SPRINT" complete)"
+partial_verdict_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$partial_verdict_output" "verdict is 'pass:' but a status row is graded 'not-run' or 'partial'"
 assert_gate_notice "$partial_verdict_output" eval-report.md evaluator
 
 # T7: CRLF eval-report (Windows Git Bash) with pass: + not-run → still blocked
 printf '# Eval Report\r\nevaluator-run-id: 1000000000-consist3\r\nModel: test-model\r\n## Test Plan\r\n| Item | Status | Notes |\r\n|---|---|---|\r\n| run the suite | not-run | interpreter missing |\r\n## Verdict\r\npass: all criteria met\r\n' > ".tickets/$consist_id/eval-report.md"
-crlf_verdict_output="$(run_fail "$SPRINT" complete)"
+crlf_verdict_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$crlf_verdict_output" "verdict is 'pass:' but a status row is graded 'not-run' or 'partial'"
 
 # Final close: a `pass:` report whose status tables contain ONLY real tokens
@@ -1400,7 +1433,7 @@ Model: test-model
 ## Verdict
 pass: all criteria met
 EOF
-consist_complete_output="$("$SPRINT" complete)"
+consist_complete_output="$(confirm_active; "$SPRINT" complete)"
 assert_contains "$consist_complete_output" "Sprint completed: $consist_id"
 [[ "$consist_complete_output" == *"status row is graded"* ]] && fail "template placeholder 'pass / fail / partial' must not trip the not-run consistency gate: $consist_complete_output"
 assert_grep "^status: closed$" ".tickets/$consist_id/ticket.md"
@@ -1445,7 +1478,7 @@ Model: test-model
 ## Verdict
 fail: one item could not run
 EOF
-consist2_output="$(run_fail "$SPRINT" complete)"
+consist2_output="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$consist2_output" "eval-report.md verdict is not pass"
 [[ -f .tickets/ACTIVE ]] && "$TKT" close "$consist2_id" --no-sprint >/dev/null
 
@@ -1526,48 +1559,48 @@ tx_cfg="$(mktemp -d)"
   # (a) Claude Code is recognised (a subagents dir exists) and a genuine transcript exists, but the report's run-id was made up.
   transcript real canon-evaluator "evaluator-run-id: $now-9999" "$gid" "pass: all criteria met"
   report "$rid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"
   assert_contains "$out" "no canon-evaluator transcript"
   assert_contains "$(last_rejected)" '"reason":"missing_transcript"'
   assert_contains "$out" "$rid"
   assert_gate_notice "$out" eval-report.md evaluator
   # (b) the run-id is real but belongs to another ticket's run: the ticket id is not in the transcript.
   transcript real canon-evaluator "evaluator-run-id: $rid" "t-zzzz" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   # (c) the right text, but the dispatch was not a canon-evaluator.
   transcript real canon-reviewer "evaluator-run-id: $rid" "$gid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   transcript real general-purpose "evaluator-run-id: $rid" "$gid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   # (d) a genuine run said fail:, and the report was hand-flipped to pass:.
   transcript real canon-evaluator "evaluator-run-id: $rid" "$gid" "fail: criterion 2 not met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   # (e) the transcript is too old for the run-id (3 hours before it).
   transcript real canon-evaluator "evaluator-run-id: $rid" "$gid" "pass: all criteria met"
   touch -t "$(date -v-3H +%Y%m%d%H%M.%S 2>/dev/null || date -d '3 hours ago' +%Y%m%d%H%M.%S)" "$tx_cfg/projects/-proj/sess1/subagents/agent-real.jsonl"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   # (f) Claude Code is recognised but no evaluator transcript exists at all.
   rm -f "$tx_cfg"/projects/-proj/sess1/subagents/agent-*
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
 
   # (g) a genuine dispatch: the transcript carries the run-id, the ticket id and the verdict -> the close goes through
   transcript real canon-evaluator "evaluator-run-id: $rid" "cd .tickets/$gid" "pass: all criteria met"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
   # ...even in a later session: transcripts of every session in the window count
   gate_ticket resumed
   rid2="$now-5151"; report "$rid2" "pass: all criteria met"
   mkdir -p "$tx_cfg/projects/-other/sess9/subagents"
   printf '{"agentType": "canon-evaluator"}\n' > "$tx_cfg/projects/-other/sess9/subagents/agent-old.meta.json"
   printf 'evaluator-run-id: %s\n%s\npass: all criteria met\n' "$rid2" "$gid" > "$tx_cfg/projects/-other/sess9/subagents/agent-old.jsonl"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
   # (i) the documented fallback dispatches the evaluator as `Plan` when canon's agent files are not installed (complete.md step 3):
   # it counts only when its transcript shows the evaluator protocol; a Plan agent doing something else, or a reviewer, does not.
   gate_ticket planfallback; rid3="$now-3333"; report "$rid3" "pass: all criteria met"
   transcript real Plan "evaluator-run-id: $rid3" "$gid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   transcript real Plan "Read skills/sprint/reference/eval.md" "evaluator-run-id: $rid3" "$gid" "pass: all criteria met"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
   # (i2) t-ff14: a read-only Plan fallback cannot write its report, and the main session must not type one: `sprint
   # relay-report` copies it byte for byte from the harness transcript (its SubagentHandback message), and the close then
   # verifies it as usual. A general-purpose transcript, or a Plan one that never read eval.md, is never relayed.
@@ -1630,7 +1663,7 @@ tx_cfg="$(mktemp -d)"
   "$SPRINT" relay-report "$gid" speccheck >/dev/null
   assert_eq "# Spec check: $gid" "$(head -1 ".tickets/$gid/spec-review.md")"
   rm -f ".tickets/$gid/spec-review.md"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
   rm -f "$tx_cfg"/projects/-proj/sess1/subagents/agent-*
   # (j) a symlinked projects dir is searched as well as recognised
   gate_ticket symlinked; rid4="$now-4444"; report "$rid4" "pass: all criteria met"
@@ -1638,12 +1671,12 @@ tx_cfg="$(mktemp -d)"
   mkdir -p "$sym_real/-p/s1/subagents"
   printf '{"agentType": "canon-evaluator"}\n' > "$sym_real/-p/s1/subagents/agent-x.meta.json"
   printf 'evaluator-run-id: %s\n%s\npass: all criteria met\n' "$rid4" "$gid" > "$sym_real/-p/s1/subagents/agent-x.jsonl"
-  assert_contains "$(CLAUDE_CONFIG_DIR="$sym_cfg" "$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; CLAUDE_CONFIG_DIR="$sym_cfg" "$SPRINT" complete 2>&1)" "Sprint completed"
   rm -rf "$sym_real" "$sym_cfg"
   # (k) a verdict line too short to verify: bare `pass:` is a substring of every evaluator transcript
   gate_ticket shortverdict; rid5="$now-5555"; report "$rid5" "pass:"
   transcript real canon-evaluator "evaluator-run-id: $rid5" "$gid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"
   assert_contains "$out" "too short to verify"
   assert_gate_notice "$out" eval-report.md evaluator
   "$TKT" close "$gid" --no-sprint >/dev/null   # a blocked scenario leaves its sprint active; the next one starts a new sprint
@@ -1651,40 +1684,40 @@ tx_cfg="$(mktemp -d)"
   gate_ticket lateedge; old=$((now - 7200)); rid6="$old-6666"; report "$rid6" "pass: all criteria met"
   printf '{"ts":"%s","session_id":"s1","agent_id":"x","agent_type":"evaluator","transcript_path":""}\n' "$(stamp_for "$old")" > .claude/subagent-runs.jsonl
   transcript real canon-evaluator "evaluator-run-id: $rid6" "$gid" "pass: all criteria met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"   # its mtime is now: 2 hours after the run-id
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"   # its mtime is now: 2 hours after the run-id
   touch_at "$tx_cfg/projects/-proj/sess1/subagents/agent-real.jsonl" $((old + 300))
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
   # (m) a millisecond run-id (13 digits, eval.md says never, but t-bdfb tolerates it) is normalised for the window too
   gate_ticket millis; rid7="${now}000-7777"; report "$rid7" "pass: all criteria met"
   transcript real canon-evaluator "evaluator-run-id: $rid7" "$gid" "pass: all criteria met"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
   # (n) EVERY verdict line must be backed: the verdict gate accepts any `^pass:` line, so a `pass:` appended under a genuine `fail:`
   # must not ride on the transcript's `fail:` (the check once looked only at the first verdict line).
   gate_ticket appended; rid8="$now-8888"
   printf '# Eval Report\nevaluator-run-id: %s\nModel: test-model\n## Verdict\nfail: criterion 2 not met\npass: all criteria met\n' "$rid8" > ".tickets/$gid/eval-report.md"
   transcript real canon-evaluator "evaluator-run-id: $rid8" "$gid" "fail: criterion 2 not met"
-  out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator transcript"
   "$TKT" close "$gid" --no-sprint >/dev/null
   # (o) a terse but real verdict (eval.md asks for a sentence, real evaluators have written `pass: true`) still verifies; only a
   # line too short to be distinctive (bare `pass:`, case (k)) is refused
   gate_ticket terse; rid9="$now-9999"; report "$rid9" "pass: true"
   transcript real canon-evaluator "evaluator-run-id: $rid9" "$gid" "pass: true"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
   # (p) a short `fail:` line cannot pass the verdict gate on its own, so the length rule skips it instead of blocking: a real evaluator
   # that wrote a terse `fail: x` next to a verified `pass:` line is not refused for the short one.
   gate_ticket shortfail; rid10="$now-1010"
   printf '# Eval Report\nevaluator-run-id: %s\nModel: test-model\n## Verdict\npass: all criteria met\nfail: x\n' "$rid10" > ".tickets/$gid/eval-report.md"
   transcript real canon-evaluator "evaluator-run-id: $rid10" "$gid" "pass: all criteria met"
-  assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+  assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
   # (h) fail open: not Claude Code (no CLAUDECODE), or Claude Code with a layout never seen (no subagents dir anywhere).
   gate_ticket noclaude; report "$now-1111" "pass: all criteria met"
-  assert_contains "$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" "transcript check skipped"
+  assert_contains "$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" "transcript check skipped"
   gate_ticket nolayout; report "$now-2222" "pass: all criteria met"
   empty_cfg="$(mktemp -d)"
-  assert_contains "$(CLAUDE_CONFIG_DIR="$empty_cfg" "$SPRINT" complete 2>&1)" "transcript check skipped"
+  assert_contains "$(confirm_active; CLAUDE_CONFIG_DIR="$empty_cfg" "$SPRINT" complete 2>&1)" "transcript check skipped"
   rm -rf "$empty_cfg"
 )
 rm -rf "$tx_project" "$tx_cfg"
@@ -1711,28 +1744,28 @@ fr_project="$(make_project)"
     { printf '# Eval Report\nevaluator-run-id: %s\n' "$now-7000"; local g; for g in "$@"; do printf 'graded-head: %s\n' "$g"; done
       printf 'Model: test-model\n## Verdict\npass: all criteria met\n'; } > ".tickets/$fid/eval-report.md"
   }
-  fr_complete() { env -u CLAUDECODE "$SPRINT" complete 2>&1; }   # not Claude Code: the transcript check fails open, the rest still runs
+  fr_complete() { confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1; }   # not Claude Code: the transcript check fails open, the rest still runs
   head0="$(git rev-parse HEAD)"
 
   fr_ticket missing; fr_report
   # a report without the line, two different values, and a value that is not a commit are each refused
   sed -i.bak '/^graded-head:/d' ".tickets/$fid/eval-report.md" && rm -f ".tickets/$fid/eval-report.md.bak"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "missing graded-head"; assert_gate_notice "$out" eval-report.md evaluator
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "missing graded-head"; assert_gate_notice "$out" eval-report.md evaluator
   fr_report "$head0" "0000000000000000000000000000000000000001"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "more than one graded-head"; assert_gate_notice "$out" eval-report.md evaluator
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "more than one graded-head"; assert_gate_notice "$out" eval-report.md evaluator
   fr_report "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "is not a commit"; assert_gate_notice "$out" eval-report.md evaluator
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "is not a commit"; assert_gate_notice "$out" eval-report.md evaluator
 
   # a code commit after grading is stale, and eval_override does not bypass it
   fr_report "$head0"
   echo 'b' >> src/app.js; git add src/app.js; git commit -qm "code after grading"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"
   assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "src/app.js"; assert_contains "$out" "re-dispatch a fresh evaluator"
   assert_contains "$(event_line gate.rejected "$fid")" '"reason":"graded_head_stale"'
   assert_gate_notice "$out" eval-report.md evaluator
   sed -i.bak 's/^eval_override: false/eval_override: true/' ".tickets/$fid/ticket.md" && rm -f ".tickets/$fid/ticket.md.bak"
   printf '\nwaived 2026-01-01 test\n' >> ".tickets/$fid/acceptance.md"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"
   head1="$(git rev-parse HEAD)"
 
   # re-graded at the new HEAD: only late docs, hook-built artifacts and untracked files differ afterwards, which is allowed
@@ -1742,7 +1775,7 @@ fr_project="$(make_project)"
   echo 'narrative' > HANDOFF.md; echo '| d |' > DECISIONS.md; echo '| a |' > DECISIONS-archive.md   # t-2a95: the close's own docs (MERGE_SAFE_CLOSE_ALT)
   git add -f HANDOFF.md DECISIONS.md DECISIONS-archive.md; git commit -qm "close docs"
   mkdir -p docs; echo n > docs/HANDOFF.md; git add docs/HANDOFF.md; git commit -qm "a nested HANDOFF.md"   # not the close's doc: refused
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "docs/HANDOFF.md"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "docs/HANDOFF.md"
   git reset -q --hard HEAD~1
   echo 'zz' > dist/a.zip; git add dist; git commit -qm "hook artifacts"
   echo 'scratch' > untracked-scratch.txt
@@ -1751,14 +1784,14 @@ fr_project="$(make_project)"
   # a tracked exe changed after grading is stale now: no hook commits those any more (t-9383)
   fr_ticket exe; fr_report "$(git rev-parse HEAD)"
   echo 'changed' > tools/cockpit-daemon-win.exe; git add tools; git commit -qm "exe changed"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tools/cockpit-daemon-win.exe"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tools/cockpit-daemon-win.exe"
   git reset -q --hard HEAD~1
   assert_contains "$(fr_complete)" "Sprint completed: $fid"
 
   # an uncommitted edit to a tracked code file is stale too
   fr_ticket dirty; fr_report "$(git rev-parse HEAD)"
   echo 'c' >> src/app.js
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
   git checkout -q src/app.js
   assert_contains "$(fr_complete)" "Sprint completed: $fid"
 
@@ -1768,7 +1801,7 @@ fr_project="$(make_project)"
   git add skills >/dev/null; git commit -qm "skill with evals"
   fr_ticket hist; fr_report "$(git rev-parse HEAD)"
   echo '{"date":"2026-10-09","model":"m","pass":1,"total":2}' >> skills/alpha/evals/history.jsonl; git add skills; git commit -qm "history after grading"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"
   assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "skills/alpha/evals/history.jsonl"
   fr_report "$(git rev-parse HEAD)"   # graded after the line was committed
   assert_contains "$(fr_complete)" "Sprint completed: $fid"
@@ -1787,7 +1820,7 @@ STUB
   chmod +x "$wgit/git"
   fr_ticket winpath; fr_report "$(git rev-parse HEAD)"
   echo 'c' >> src/app.js
-  out="$(run_fail env -u CLAUDECODE PATH="$wgit:$PATH" "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
+  out="$(confirm_active; run_fail env -u CLAUDECODE PATH="$wgit:$PATH" "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
   git checkout -q src/app.js
   assert_contains "$(PATH="$wgit:$PATH" fr_complete)" "Sprint completed: $fid"
   rm -rf "$wgit"; unset REAL_GIT
@@ -1795,10 +1828,10 @@ STUB
   # graded-head must be a full hex commit sha: an abbreviation or a ref name is refused (HEAD would hide committed changes)
   # t-2dc4: and says so, never "not a commit" (a short hash resolves in git; ToDo-Demo t-6x4z reran the evaluator on that message)
   fr_ticket refs; fr_report "$(git rev-parse --short HEAD)"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "is not a full commit hash: record the 40-character output of \`git rev-parse HEAD\`"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "is not a full commit hash: record the 40-character output of \`git rev-parse HEAD\`"
   [[ "$out" != *"is not a commit in this repository"* ]] || fail "a short graded-head must not read as 'not a commit in this repository': $out"
   fr_report "HEAD"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "graded-head 'HEAD' is not a full commit hash"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "graded-head 'HEAD' is not a full commit hash"
 
   # a tracked .tickets/ (consumer projects), AGENTS.md and any CLAUDE.md are written after grading by complete.md steps 6-7: allowed
   fr_report "$(git rev-parse HEAD)"
@@ -1809,14 +1842,14 @@ STUB
   # a rename counts through its old path; a non-ASCII code path is named verbatim; a long change list still gets the full message
   fr_ticket rename; fr_report "$(git rev-parse HEAD)"
   git mv src/app.js dist/app.js; git commit -qm "move code into dist"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "src/app.js"
   git mv dist/app.js src/app.js; git commit -qm "move it back"
   fr_report "$(git rev-parse HEAD)"; printf 'q\n' > "é.js"; git add "é.js"; git commit -qm "non-ascii code"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "é.js"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "é.js"
   fr_report "$(git rev-parse HEAD)"; mkdir -p many
   for i in $(seq 1 500); do : > "many/file-$(printf '%0150d' "$i").js"; done
   git add many; git commit -qm "many files"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "500 file(s)"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "500 file(s)"
 )
 rm -rf "$fr_project"
 
@@ -1843,7 +1876,7 @@ wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
   cd "$wt_dir"; echo 'b' >> src/app.js; git add src/app.js; git commit -qm "work done in the worktree"
   out="$("$SPRINT" start "worktree stale eval")"; wid="$(printf '%s\n' "$out" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs "$wt_main/.tickets/$wid" "$wt_main/.claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
   # t-8f48, t-2906: a close in a linked worktree names the next step, Check & merge.
   assert_contains "$out" "Next: Check & merge on the board's card (or tkt merge $wid)"
   # t-ba62: the record lives in the main checkout here (no .tickets/ in the worktree), so nothing in this worktree is flagged
@@ -1860,7 +1893,7 @@ wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
   cd "$wt_dir"; echo 'b' >> src/app.js; git add src/app.js; git commit -qm "work done in the land worktree"
   out="$("$SPRINT" start "land worktree close")"; wid="$(printf '%s\n' "$out" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs "$wt_main/.tickets/$wid" "$wt_main/.claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
   [[ "$out" != *"tkt worktree-reset"* ]] || fail "a close in a land/ worktree named tkt worktree-reset"
 )
 rm -rf "$wt_main" "$(dirname "$wt_dir")"
@@ -1878,7 +1911,7 @@ wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
   [[ -f "$wt_dir/DECISIONS.md" && -f "$wt_dir/HANDOFF.md" ]] || fail "fixture: sprint start did not make the record in the worktree"
   echo 'b' >> src/app.js; git add src/app.js ".tickets/$wid"; git commit -qm "work done in the worktree"
   fr_gate_docs "$wt_dir/.tickets/$wid" "$wt_dir/.claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid"
   assert_contains "$out" "warning: DECISIONS.md is untracked in this worktree"
   assert_contains "$out" "warning: HANDOFF.md is untracked in this worktree"
   [[ "$out" != *"LEARNINGS.md is untracked"* ]] || fail "warned about a LEARNINGS.md that does not exist"
@@ -1887,7 +1920,7 @@ wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
   git add DECISIONS.md HANDOFF.md ".tickets/$wid" ".tickets/$wid2"; git commit -qm "the record"
   echo 'x' > LEARNINGS.md; echo 'LEARNINGS.md' >> "$(git rev-parse --git-common-dir)/info/exclude"
   fr_gate_docs "$wt_dir/.tickets/$wid2" "$wt_dir/.claude/subagent-runs.jsonl" "$(date +%s)-7001" "$(git rev-parse HEAD)"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid2"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $wid2"
   [[ "$out" != *"is untracked in this worktree"* ]] || fail "warned about a tracked or ignored record: $out"
 )
 rm -rf "$wt_main" "$(dirname "$wt_dir")"
@@ -1901,13 +1934,13 @@ sub_top="$(make_project)"
   out="$("$SPRINT" start "subtree stale eval")"; sid="$(printf '%s\n' "$out" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs ".tickets/$sid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   echo 'b' >> ../other/x.js; git add ../other/x.js; git commit -qm "outside the project"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $sid"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)"; assert_contains "$out" "Sprint completed: $sid"
   [[ "$out" != *"tkt worktree-reset"* ]] || fail "a close in the main checkout named tkt worktree-reset"   # t-8f48
   [[ "$out" != *"is untracked in this worktree"* ]] || fail "the main checkout's close warned about an untracked record"   # t-ba62
   out="$("$SPRINT" start "subtree stale eval 2")"; sid2="$(printf '%s\n' "$out" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs ".tickets/$sid2" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   echo 'c' >> src/app.js; git add src/app.js; git commit -qm "inside the project"
-  out="$(run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "src/app.js"
+  out="$(confirm_active; run_fail env -u CLAUDECODE "$SPRINT" complete)"; assert_contains "$out" "tracked files changed after the evaluator graded"; assert_contains "$out" "src/app.js"
 )
 rm -rf "$sub_top"
 
@@ -1918,7 +1951,7 @@ ng_dir="$(mktemp -d)"
   out="$("$SPRINT" start "no git stale eval")"; nid="$(printf '%s\n' "$out" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs ".tickets/$nid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "ignored"
   sed -i.bak '/^graded-head:/d' ".tickets/$nid/eval-report.md" && rm -f ".tickets/$nid/eval-report.md.bak"
-  assert_contains "$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" "Sprint completed: $nid"
+  assert_contains "$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" "Sprint completed: $nid"
 )
 rm -rf "$ng_dir"
 
@@ -1944,12 +1977,12 @@ cg_project="$(make_project)"
     fr_gate_docs ".tickets/$cid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   }
   cg_refuses() { # <file> <case>: the close is refused and names <file>
-    local out rc=0; out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" || rc=$?
+    local out rc=0; out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || rc=$?
     [[ $rc -ne 0 && "$out" == *"tracked files changed after the evaluator graded"*"$1"* ]] || fail "t-52f0 case '$2' was not refused naming $1: $out"
   }
   cg_refused() { cg_refuses "$@"; git checkout -q -- "$1"; }   # ... and the edit is then undone
   cg_closes() { # <case>
-    local out; out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true
+    local out; out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true
     [[ "$out" == *"Sprint completed: $cid"* ]] || fail "t-52f0 case '$1' did not close: $out"
   }
 
@@ -1977,7 +2010,7 @@ cg_project="$(make_project)"
   git reset -q --hard HEAD; git checkout -q -- . ; git config core.autocrlf true
   cg_start autocrlf-extra; canon_setup "$PWD"; echo 'secret.js' >> .gitignore
   cg_refuses .gitignore "autocrlf=true plus another line"
-  [[ "$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" == *"differs from canon's own setup edit"*"secret.js"* ]] || fail "t-ae3b: a refused .gitignore did not say how it differs"
+  [[ "$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" == *"differs from canon's own setup edit"*"secret.js"* ]] || fail "t-ae3b: a refused .gitignore did not say how it differs"
   git checkout -q -- .gitignore .gitattributes; cg_closes "autocrlf extra line undone"
   # a carriage return inside a line is not a line ending: it still refuses (the guard strips only a trailing one)
   cg_start autocrlf-midcr; canon_setup "$PWD"; sed -i.bak 's#^/\.agents/skills$#/.agents/sk\rills#' .gitignore && rm -f .gitignore.bak
@@ -2096,7 +2129,7 @@ cs_top="$(make_project)"
   sid="$("$SPRINT" start "subtree canon setup" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs ".tickets/$sid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   canon_setup "$PWD"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $sid"* ]] || fail "t-52f0 case 'subtree project' did not close: $out"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $sid"* ]] || fail "t-52f0 case 'subtree project' did not close: $out"
 )
 rm -rf "$cs_top"
 
@@ -2111,7 +2144,7 @@ e2e_dir="$(mktemp -d)"
   [[ "$(git status --porcelain -- .gitignore)" == " M .gitignore" ]] || fail "fixture: skills.sh add should leave .gitignore modified: $(git status --porcelain)"
   eid="$("$SPRINT" start "first close after setup" | awk '/Sprint started:/ { print $3 }')"
   mkdir -p .claude; fr_gate_docs ".tickets/$eid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
-  out="$(env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $eid"* ]] || fail "t-52f0 case 'real skills.sh add' did not close: $out"
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $eid"* ]] || fail "t-52f0 case 'real skills.sh add' did not close: $out"
 )
 rm -rf "$e2e_dir"
 

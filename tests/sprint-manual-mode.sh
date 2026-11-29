@@ -81,9 +81,9 @@ assert_eq 1 "$code"; assert_contains "$out" "it changes a gate file or gate prom
 mq "$ID" --by Sunit --step "a|n/a"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "at least one step that passed"
 # the close itself checks it (the pre-flight is protocol text; this is the CLI floor): no record, then a record, with the work allowed
 rm -f "$ED/manual-qa.md"; echo "$ID" > .tickets/ACTIVE
-set +e; out="$(cd "$REPO" && bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
+set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "cannot close: it is a Manual ticket (manual: true) and the user's testing is not recorded"; assert_contains "$out" 'sprint manual-qa t-abcd --by'
 printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: x\n' > "$TD/plan.md"; mq "$ID" --by Sunit --step "a|pass"
-set +e; out="$(cd "$REPO" && bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
+set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "Manual mode is refused: the plan's Tier is high-risk"
 printf 'sprint-manual-mode: ok\n'

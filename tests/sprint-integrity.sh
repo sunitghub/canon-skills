@@ -43,7 +43,7 @@ git -C "$project" -c user.email=t@t -c user.name=t commit -q --allow-empty -m in
 id="$("$inst/tools/tkt" create "integrity gate" -t task -p 2)"
 "$inst/tools/tkt" start "$id" >/dev/null
 
-complete() { set +e; out="$("$inst/tools/sprint" complete 2>&1)"; rc=$?; set -e; }
+complete() { set +e; out="$(confirm_active "$inst/tools/sprint"; "$inst/tools/sprint" complete 2>&1)"; rc=$?; set -e; }
 # fail open means the close went ON to its next gate (the fixture has no sprint files, so that gate is the one that speaks)
 not_refused() {
   [[ "$out" != *"cannot close: a gate file or gate prompt"* ]] || fail "$1: the integrity gate refused the close: $out"
@@ -104,12 +104,12 @@ rm -rf "$inst/.git"
 # <home>/.canon-track is the main track, read from the home, not "not exactly at" from the package.
 L="$work/lhome"; mkdir -p "$L/packages"; new_install "$L/packages/v9.8.7"; ln -s packages/v9.8.7 "$L/current"
 printf '#' >> "$L/packages/v9.8.7/tools/gate-model.sh"; echo main > "$CANON_HOME/.canon-track"
-set +e; out="$("$L/current/tools/sprint" complete 2>&1)"; rc=$?; set -e
+set +e; out="$(confirm_active "$L/current/tools/sprint"; "$L/current/tools/sprint" complete 2>&1)"; rc=$?; set -e
 [[ "$rc" -eq 1 && "$out" == *"tools/gate-model.sh: changed"* ]] || fail "a changed gate file in a release package must refuse: rc=$rc $out"
 rm -f "$CANON_HOME/.canon-track"
 mv "$L/packages/v9.8.7" "$L/packages/main"; rm "$L/current"; ln -s packages/main "$L/current"; echo main > "$L/.canon-track"
 git -C "$L/packages/main" init -q && git -C "$L/packages/main" add -A >/dev/null 2>&1 && git -C "$L/packages/main" -c gc.auto=0 -c maintenance.auto=false -c user.email=t@t -c user.name=t commit -q -m main
-set +e; out="$("$L/current/tools/sprint" complete 2>&1)"; rc=$?; set -e
+set +e; out="$(confirm_active "$L/current/tools/sprint"; "$L/current/tools/sprint" complete 2>&1)"; rc=$?; set -e
 not_refused "packages/main with the home marker"; assert_contains "$out" "this install follows main"
 rm -rf "$L"
 
@@ -123,7 +123,7 @@ complete; not_refused "no saved list"
 new_install "$inst"; printf '#' >> "$inst/tools/gate-model.sh"
 printf '#!/bin/sh\necho "integrity: stub says fine"\n' > "$work/stub-board"; chmod +x "$work/stub-board"
 for kv in "SPRINT_CHECK_BIN=$work/stub-board" "SPRINT_CHECK_BIN=/bin/true" "CANON_SKIP_INTEGRITY=1" "CANON_INTEGRITY_ROOT=$work" "CANON_INTEGRITY_URL=https://127.0.0.1:9/x" "TKT_SPRINT_GATE_PASSED=1" "CI=true"; do
-  env "$kv" "$inst/tools/sprint" complete >"$work/skip.out" 2>&1 && rc=0 || rc=$?
+  confirm_active "$inst/tools/sprint"; env "$kv" "$inst/tools/sprint" complete >"$work/skip.out" 2>&1 && rc=0 || rc=$?
   [[ "$rc" -eq 1 ]] && grep -q "cannot close: a gate file or gate prompt" "$work/skip.out" || fail "$kv skipped the refusal (rc=$rc): $(cat "$work/skip.out")"
 done
 

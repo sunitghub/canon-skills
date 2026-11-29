@@ -49,7 +49,7 @@ assert_eq "$(printf '%s' "$(pin_of)" | cut -c14-)" "off=- wrapup=$DEFAULT_WRAPUP
 "$SPRINT" approve "$ID" >/dev/null   # approving again replaces the pin, never stacks one
 [[ "$(grep -c '^Pipeline: sha256:' ".tickets/$ID/plan.md")" == 1 ]] || fail "a second sprint approve stacked a second Pipeline pin"
 close_docs '' ''
-out="$("$SPRINT" complete 2>&1)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "Sprint completed: $ID"
 [[ "$out" != *"cost: "* ]] || fail "a close with no transcripts printed a cost line (t-7e26): $out"
 [[ "$out" != *[Pp]ipeline* ]] || fail "a close with no override printed pipeline output: $out"
@@ -61,26 +61,26 @@ new_project; override 'extends: canon-default\noff: [mutation-test, break-it]\n'
 assert_eq "off=break-it,mutation-test wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2-)"
 close_docs '' ''
 before="$(fingerprint)"
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "this project's pipeline removes break-it,mutation-test"
 assert_contains "$out" "| break-it | skipped | removed in this project's pipeline |"
 assert_contains "$out" "| mutation-test | skipped | removed in this project's pipeline |"
 assert_contains "$out" "summary.md needs a line naming break-it: Pipeline: removed break-it,mutation-test (canon-config/pipeline.yaml)"
 assert_eq "$before" "$(fingerprint)"
 close_docs "$ROW_MT" ''
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "acceptance.md ## Wrapup Gates needs the row: | break-it |"
 [[ "$out" != *"needs the row: | mutation-test"* ]] || fail "a present row was still demanded: $out"
 close_docs "$ROW_MT$ROW_BI" ''
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "summary.md needs a line naming break-it"
 assert_contains "$out" "summary.md needs a line naming mutation-test"
 close_docs '| break-it | ran | removed in this project'"'"'s pipeline |\n| mutation-test | skipped | not needed |\n' 'Pipeline: removed break-it, mutation-test\n'
-out="$(run_fail "$SPRINT" complete)"   # the row for a removed node must be `skipped` with the phrase: `ran` or another reason does not count
+out="$(confirm_active; run_fail "$SPRINT" complete)"   # the row for a removed node must be `skipped` with the phrase: `ran` or another reason does not count
 assert_contains "$out" "needs the row: | break-it |"; assert_contains "$out" "needs the row: | mutation-test |"
 [[ -z "$(events_of)" ]] || fail "a refused close wrote wrapup.gate_finished"
 close_docs "$ROW_MT$ROW_BI" 'Pipeline: removed break-it, mutation-test (canon-config/pipeline.yaml)\n'
-out="$("$SPRINT" complete 2>&1)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "Sprint completed: $ID"
 ev="$(events_of)"
 [[ "$(printf '%s\n' "$ev" | wc -l | tr -d ' ')" == 2 ]] || fail "expected two wrapup.gate_finished events, got: $ev"
@@ -93,16 +93,16 @@ new_project; new_sprint
 override 'extends: canon-default\noff: [mutation-test]\n'
 close_docs "$ROW_MT" 'Pipeline: removed mutation-test\n'
 before="$(fingerprint)"
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "the pipeline changed after approval (mutation-test)"
 assert_contains "$out" "sprint approve $ID"
 assert_eq "$before" "$(fingerprint)"
 override 'extends: canon-default\nwrapup-order: [doc-audit, code-reviewer, code-simplifier]\n'
 close_docs '' ''
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "the pipeline changed after approval (wrapup order)"
 rm -r canon-config
-out="$("$SPRINT" complete 2>&1)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "Sprint completed: $ID"
 
 # ── approve again after a change: the new pipeline is the pin ──
@@ -112,7 +112,7 @@ override 'extends: canon-default\noff: [skill-eval]\n'
 "$SPRINT" approve "$ID" >/dev/null
 assert_eq "off=skill-eval wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2-)"
 close_docs '| skill-eval | skipped | removed in this project'"'"'s pipeline |\n' 'Pipeline: removed skill-eval\n'
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed: $ID"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: $ID"
 
 # ── a locked node or a malformed file: approve refuses and writes nothing; a later edit refuses the close ──
 new_project; override 'extends: canon-default\noff: [eval]\n'; new_sprint
@@ -128,27 +128,27 @@ rm -r canon-config; "$SPRINT" approve "$ID" >/dev/null
 close_docs '' ''
 override 'extends: canon-default\noff: [security-review]\n'
 before="$(fingerprint)"
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "cannot close"; assert_contains "$out" "node 'security-review' is locked"
 assert_eq "$before" "$(fingerprint)"
 override 'extends: canon-default\n$(touch EXECUTED)\n'
-out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "unsupported line"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "unsupported line"
 [[ ! -e EXECUTED ]] || fail "a project file ran a command during sprint complete"
 
 # ── a ticket approved before the pin (no Pipeline: line): a notice, no drift check, still closes ──
 new_project; new_sprint
 printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\n## Approach\ntest\n' > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin
 close_docs '' ''
-out="$("$SPRINT" complete 2>&1)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "plan.md has no 'Pipeline:' pin"
 assert_contains "$out" "Sprint completed: $ID"
 # ...and a removed node on such a ticket still needs its row, summary line and event
 new_project; override 'extends: canon-default\noff: [mutation-test]\n'; new_sprint
 printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\n## Approach\ntest\n' > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin
 close_docs '' ''
-out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "| mutation-test | skipped | removed in this project's pipeline |"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "| mutation-test | skipped | removed in this project's pipeline |"
 close_docs "$ROW_MT" 'Pipeline: removed mutation-test\n'
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed: $ID"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: $ID"
 [[ "$(events_of | wc -l | tr -d ' ')" == 1 ]] || fail "expected one wrapup.gate_finished for the old ticket's removed node"
 
 # ── malformed-input run (before the gates): hostile and wrong-shaped pins end in a one-line refusal or a pass, never a shell error or a write ──
@@ -159,7 +159,7 @@ for pin in "${pins[@]}"; do
   printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$pin" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin
   close_docs '' ''
   before="$(fingerprint)"; rc=0
-  out="$("$SPRINT" complete 2>&1)" || rc=$?
+  out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
   if (( rc != 0 )); then
     assert_eq "$before" "$(fingerprint)"
     [[ "$out" == *"cannot close"* && "$out" != *"syntax error"* && "$out" != *"unbound variable"* ]] || fail "a bad pin ended in a shell error: $out"
@@ -178,7 +178,7 @@ printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\n## A
 close_docs '' ''
 override 'off: [break-it]\n'   # no `extends: canon-default`
 before="$(fingerprint)"
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "missing 'extends: canon-default'"
 assert_eq "$before" "$(fingerprint)"
 
@@ -189,35 +189,35 @@ new_project; override 'extends: canon-default\noff: [mutation-test]\n'; new_spri
 sed -i.bak 's/$/\r/' ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
 close_docs "$ROW_MT" 'Pipeline: removed mutation-test\n'   # the node is the last word on the line, where a trailing \r sticks to it
 sed -i.bak 's/$/\r/' ".tickets/$ID/acceptance.md" ".tickets/$ID/summary.md"; rm -f ".tickets/$ID/acceptance.md.bak" ".tickets/$ID/summary.md.bak"
-out="$("$SPRINT" complete 2>&1)" || fail "a CRLF summary, table and pin refused a correct close: $out"
+out="$(confirm_active; "$SPRINT" complete 2>&1)" || fail "a CRLF summary, table and pin refused a correct close: $out"
 assert_contains "$out" "Sprint completed: $ID"
 ev="$(events_of)"; assert_contains "$ev" "\"project\":\"$(pwd -P)\""
 # every problem is on its own line, and a resolver refusal prints its fix line and stops there (nothing later in the gate runs)
 new_project; override 'extends: canon-default\noff: [mutation-test, break-it]\n'; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 close_docs '' ''
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 [[ "$(printf '%s\n' "$out" | grep -c 'needs')" == 4 ]] || fail "the four missing rows and lines are not four separate lines: $out"
 # a summary line that names only one of two removed nodes, or one whose name merely starts with a removed node's, does not count
 close_docs "$ROW_MT$ROW_BI" 'Pipeline: removed mutation-test\n'
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "summary.md needs a line naming break-it"; [[ "$out" != *"naming mutation-test"* ]] || fail "a node the summary names was demanded again: $out"
 close_docs "$ROW_MT$ROW_BI" 'Pipeline: removed mutation-testx, break-itx\n'
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "summary.md needs a line naming break-it"; assert_contains "$out" "summary.md needs a line naming mutation-test"
 # drift names exactly the nodes that were added or removed since the pin, once each
 new_project; override 'extends: canon-default\noff: [mutation-test, break-it]\n'; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 override 'extends: canon-default\noff: [break-it, skill-eval]\n'
 close_docs '| break-it | skipped | removed in this project'"'"'s pipeline |\n| skill-eval | skipped | removed in this project'"'"'s pipeline |\n' 'Pipeline: removed break-it, skill-eval\n'
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "the pipeline changed after approval (mutation-test, skill-eval)."
 # a resolver refusal prints its fix line and nothing from the later checks
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 close_docs '' ''
 override 'extends: canon-default\noff: [eval]\n'
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "Fix canon-config/pipeline.yaml (or restore it); a locked node cannot be switched off."
 [[ "$out" != *"changed after approval"* && "$out" != *"malformed"* && "$out" != *"needs the row"* ]] || fail "the gate went on after the resolver refused: $out"
 # a malformed pin is refused outright (never only noticed), including one with junk in front of a well-shaped pin
@@ -225,7 +225,7 @@ for pin in 'x' 'junk 000000000000 off=- wrapup=code-simplifier,code-reviewer,doc
   new_project; new_sprint
   printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$pin" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin
   close_docs '' ''
-  out="$(run_fail "$SPRINT" complete)"
+  out="$(confirm_active; run_fail "$SPRINT" complete)"
   assert_contains "$out" "'Pipeline:' pin is malformed"
 done
 # canon's own default changed after approval (a canon update): the same refusal, naming the change; a copy of the install holds its own default
@@ -235,7 +235,7 @@ new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 sed -i.bak 's/order: 90$/order: 91/' "$T3/skills/sprint/pipeline.yaml"; rm -f "$T3/skills/sprint/pipeline.yaml.bak"
 close_docs '' ''
-out="$(run_fail "$SPRINT" complete)"
+out="$(confirm_active; run_fail "$SPRINT" complete)"
 assert_contains "$out" "the pipeline changed after approval (the resolved order (a canon default or a node order changed))"
 SPRINT="$SPRINT_REAL_ALL"
 # approve touches only the Sign-off: a Pipeline: line elsewhere in plan.md stays, and the pins sit right under the box
@@ -250,7 +250,7 @@ assert_eq "- [x] Plan approved" "$(sed -n 4p ".tickets/$ID/plan.md")"
 new_project; override 'extends: canon-default\noff: [mutation-test, break-it]\n'; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 close_docs "$ROW_MT$ROW_BI" 'Pipeline: removed break-it,mutation-test (canon-config/pipeline.yaml)\n'
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed: $ID"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: $ID"
 # approve ticks only the first approval box under Sign-off: a second box there, and a box in another section, stay as written
 new_project; new_sprint
 printf '# Plan\n## Notes\n- [ ] Plan approved (before)\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n- [ ] Plan approved (second box)\n## Approach\n- [ ] Plan approved (elsewhere)\ntest\n' > ".tickets/$ID/plan.md"
@@ -272,7 +272,7 @@ assert_contains "$out" "no tools/pipeline.sh (run canon update)"; assert_eq "$be
 pin_plan ".tickets/$ID/plan.md"
 [[ -z "$(pin_of)" ]] || fail "a Pipeline pin with no pipeline.sh in the install: $(pin_of)"
 close_docs '' ''
-out="$("$SPRINT" complete 2>&1)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "Sprint completed: $ID"
 SPRINT="$SPRINT_REAL"
 

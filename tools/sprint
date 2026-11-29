@@ -1448,6 +1448,31 @@ _eval_override_has_dated_waiver() {
   grep -qi 'waived' "$acceptance" && grep -iE 'waived' "$acceptance" | grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}'
 }
 
+# t-c9fb: the person's yes to "Ready to close" (complete-checklist's first line), recorded by the agent after the answer, as
+# `sprint approve` records the plan's. close.confirmed carries no actor (t-4c09): the gate stops a skipped question, not a lie.
+cmd_confirm_close() {
+  local id="${1:-}" cur rc=0 tdir _tier
+  [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint confirm-close <ticket-id>" >&2; exit 2; }
+  cur="$("$TKT_BIN" current 2>/dev/null)" || rc=$?
+  (( rc == 0 )) || { echo "sprint confirm-close: no active sprint (nothing recorded)" >&2; exit 1; }
+  cur="$(awk '{print $1}' <<< "$cur")"
+  [[ "$cur" == "$id" ]] || { echo "sprint confirm-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
+  tdir="$(ticket_dir_for "$id")"
+  _tier="$(_signoff_tier "$tdir/plan.md")"
+  canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"}
+  echo "Close confirmed: $id. Next: sprint complete"
+}
+
+# _gate_close_confirmed <id> <ticket dir> — t-c9fb: the close needs the person's yes since this sprint's newest start
+_gate_close_confirmed() {
+  event_since_start "$1" close.confirmed && return 0
+  echo "Sprint $1 cannot close: no close confirmation since this sprint started."
+  echo "Ask the person: Ready to close sprint \`$1\`? This will run wrapup and move the ticket to Done. Confirm to proceed."
+  echo "On their yes (or a request that already named the close): sprint confirm-close $1, then sprint complete again."
+  _gate_reject "$1" "$2" sprint close_confirm
+  return 1
+}
+
 cmd_complete() {
   local id tdir acceptance want="${1:-}"
   local current_out current_rc strays
@@ -1485,6 +1510,7 @@ cmd_complete() {
   tdir="$(ticket_dir_for "$id")"
   acceptance="$tdir/acceptance.md"
 
+  _gate_close_confirmed     "$id" "$tdir"                || exit 1
   _gate_integrity           "$id" "$tdir"                || exit 1
   _gate_caps                "$id" "$tdir"                || exit 1
   _gate_manual              "$id" "$tdir"                || { _gate_reject "$id" "$tdir" sprint manual_qa; exit 1; }
@@ -1505,10 +1531,8 @@ cmd_complete() {
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id"
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close
-  # t-4c09: the audit line for the close: the plan's tier (the word after "Tier:" in the Sign-off), when it names one
   local _tier; _tier="$(_signoff_tier "$tdir/plan.md")"
-  _close_hint "$id" "$(project_root)" "$_tier"   # t-bc1e: why a slow close was slow; advisory
-  canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"}
+  _close_hint "$id" "$(project_root)" "$_tier"   # t-bc1e: why a slow close was slow; advisory (close.confirmed is the person's yes, t-c9fb)
   # t-7e76: a node this project's pipeline removed leaves one event each (the declared wrapup.gate_finished, result=removed)
   if [[ -n "$PIPELINE_OFF_NODES" && "$PIPELINE_OFF_NODES" != "-" ]]; then
     local _po _pn; IFS=, read -r -a _po <<< "$PIPELINE_OFF_NODES"
@@ -2841,6 +2865,7 @@ main() {
     approve) cmd_approve "$@" ;;
     next) cmd_next "$@" ;;
     recent) cmd_recent "$@" ;;
+    confirm-close) cmd_confirm_close "$@" ;;
     complete) cmd_complete "$@" ;;
     suggest-tier) cmd_suggest_tier "$@" ;;
     eval-verdict) cmd_eval_verdict "$@" ;;

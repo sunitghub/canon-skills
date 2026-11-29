@@ -100,9 +100,9 @@ assert_grep '^status: in_progress$' ".tickets/$other/ticket.md"
 cp "$W/f.ok" "$f"
 
 # the active sprint's own id keeps the full close (its gates refuse here: no plan.md), never this path
-rc=0; out="$("$SPRINT" complete "$other" 2>&1)" || rc=$?
+rc=0; out="$("$SPRINT" complete "$other" 2>&1)" || rc=$?   # t-c9fb: the full close asks for the yes first
 [[ "$rc" != 0 && "$out" != *"manual-after-merge"* ]] || fail "sprint complete <active id> did not take the full close: $out"
-assert_contains "$out" "Missing required sprint file"
+assert_contains "$out" "no close confirmation since this sprint started"
 # the close: ticks the [manual] criteria, closes the ticket, records the two events with tier manual-merged
 out="$("$SPRINT" complete "$id" 2>&1)" || fail "the manual-after-merge close refused: $out"
 assert_contains "$out" "Sprint completed: $id (manual-after-merge"

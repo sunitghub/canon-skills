@@ -69,4 +69,11 @@ grep -qF -- "$frag" <<<"$mapping" || fail "sprint-checklists: wrapup/SKILL.md's 
 skip="$(awk '/^## Skip Logic/{f=1; next} f && /^## /{exit} f' "$WRAPUP")"
 grep -qF -- "$frag" <<<"$skip" || fail "sprint-checklists: wrapup/SKILL.md's Skip Logic lost '$frag' (t-4e27)"
 
+# t-c9fb — sprint complete refuses without the person's recorded yes: both close docs name the command and say an up-front request counts
+for doc in "$ROOT/skills/sprint/reference/complete-checklist.md" "$ROOT/skills/sprint/reference/complete.md"; do
+  grep -qF 'sprint confirm-close <id>' "$doc" || fail "sprint-checklists: $(basename "$doc") does not name sprint confirm-close <id> (t-c9fb)"
+  grep -qE 'request (naming|that names) the close[^.]*then sprint complete' <<<"$(tr '\n' ' ' < "$doc")" \
+    || fail "sprint-checklists: $(basename "$doc") does not say a request naming the close up front is the yes (t-c9fb)"
+done
+
 echo "PASS: sprint-checklists"

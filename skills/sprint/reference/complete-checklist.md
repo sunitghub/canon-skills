@@ -9,18 +9,19 @@ hidden: true
 # Sprint Complete — checklist
 
 **First** ask "Ready to close sprint `<id>`? This will run wrapup and move the ticket to Done.
-Confirm to proceed." A broad "continue"/"finish" is not approval.
+Confirm to proceed." On yes, or a request naming the close ("then sprint complete"): `sprint confirm-close <id>`.
+A broad "continue"/"finish" is not approval.
 
 ## Steps
 
-`sprint next <id>` names the next step and any missed one.
+`sprint next <id>` names the next (or a missed) step.
 
 1. **Wrapup** (`skills/wrapup/SKILL.md`): code-simplifier (`skills/wrapup/gates/simplifier.md`), code-reviewer (`skills/wrapup/gates/reviewer.md`, inline), doc-audit (`skills/doc-audit/SKILL.md`, `tools/doc-check` first), docs.
-   - **Pre-gate:** `sprint pre-gate-check <id>` first; non-zero: stop. A `switches to the Close model` line: end the turn (t-3e06). A `Session context:` line: write any unrecorded deviation into
+   - **Pre-gate:** `sprint pre-gate-check <id>` first; non-zero: stop. A `switches to the Close model` line: end the turn. A `Session context:` line: write any unrecorded deviation into
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
-   - **Interim commit** (specific paths) before any gate.
+   - **Interim commit** (specific paths) before gates.
    - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, which the progress card reads); `reviewer` and
      `code-reviewer` are separate.
    - Push `origin/main` after the gates.
@@ -35,7 +36,7 @@ Confirm to proceed." A broad "continue"/"finish" is not approval.
      (`mutant-sweep --check` first), triage survivors; then
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
    - **Evidence** (`test-stamp`): `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
-     (canon: `scripts/test.sh`; it stamps a clean copy of HEAD and removes it). Late fix: stamp the `--only` command `sprint check-evidence`'s `hint:` prints.
+     (canon: `scripts/test.sh`). Late fix: stamp the `--only` command `sprint check-evidence`'s `hint:` prints.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`); `eval_fail_count` below 3; snapshot
    pre (`--role evaluator`); `Agent` with `subagent_type: "canon-evaluator"`; post (before fix commits):
    - Line 1 `evaluator-run-id: <epoch>-<n>`: run `sprint run-id`; skew over 300 s → discard, re-dispatch.

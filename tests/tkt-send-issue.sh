@@ -101,8 +101,8 @@ grep -qxF "3. Work on a new branch, never main: push that branch and open a PR w
   || fail "the issue lacks the branch, never main line (t-67c5)"
 grep -qxF "4. Build it and run the tests; tick each acceptance item only when it is true." "$STUB_BODY" \
   || fail "the issue lacks the build and test line (t-67c5)"
-grep -qxF "5. Run \`sprint complete\`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand." "$STUB_BODY" \
-  || fail "the issue lacks the gates line (t-67c5)"
+grep -qxF "5. Run \`sprint confirm-close $id\` (this issue is the person's yes to close), then \`sprint complete\`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand." "$STUB_BODY" \
+  || fail "the issue lacks the confirm-close + gates line (t-67c5, t-c9fb)"
 # t-b775 (a cloud run that ran sprint complete before summary.md, committed mid-gate and added HANDOFF.md): the three close rules
 # t-b277: the never-offer line and the evaluator-fail retry line, in every brief
 b277_lines() {

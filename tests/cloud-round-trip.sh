@@ -573,7 +573,7 @@ sed -i.bak 's/^status: in_progress$/status: closed/' "$X/.tickets/$id/ticket.md"
 cd "$X" && "$TKT" export "$id" >/dev/null 2>&1 && cd "$L"
 rc=0; out="$("$TKT" import-results "$id" --pr 58 2>&1)" || rc=$?
 [[ "$out" != *"--fix"* ]] || fail "a closed ticket with no evaluator report must not name land --fix: $out"
-rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
+rc=0; out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
 [[ "$rc" == 1 && "$out" != *"multiple in-progress"* ]] || fail "sprint complete saw the imported ticket as in progress (rc $rc): $out"
 assert_contains "$out" "$lid"
 # The close-from-worktree flow: tkt start still makes it the one in progress (here, with the local one reopened).
@@ -666,14 +666,14 @@ mkrepo "$W/lite-mac"; cd "$W/lite-mac"
 plain="$("$TKT" create "Plain one · with a dot" -t bug -p 1)"
 "$TKT" send-issue "$plain" >/dev/null
 grep -qxF '<!-- canon:lite -->' "$STUB_BODY" && fail "a ticket without demo: true was sent with the Lite marker"
-assert_grep '^5\. Run `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand\.$' "$STUB_BODY"
+assert_grep "^5\\. Run \`sprint confirm-close $plain\` \\(this issue is the person's yes to close\\), then \`sprint complete\`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand\\.$" "$STUB_BODY"   # t-c9fb: the sent issue is the person's yes
 grep -qF 'do NOT run the learnings-sweep skill and do not edit LEARNINGS.md' "$STUB_BODY" || fail "the issue body does not tell the cloud session to skip learnings-sweep (t-8a0d): the cloud's own ticket.md has no runs: github to key on"
 cp "$STUB_BODY" "$W/plain-body.md"
 lite="$("$TKT" create "Lite one · with a dot" -t feature -p 3)"
 "$TKT" demo "$lite" on >/dev/null
 "$TKT" send-issue "$lite" >/dev/null
 assert_eq "<!-- canon:lite -->|<!-- canon:ticket $lite -->" "$(tail -2 "$STUB_BODY" | paste -sd'|' -)"
-assert_grep 'This is a Lite ticket \(demo: true\): it runs the Lite close, security-review and a fresh evaluator$' "$STUB_BODY"
+assert_grep "^5\\. Run \`sprint confirm-close $lite\` \\(this issue is the person's yes to close\\), then \`sprint complete\`\\. This is a Lite ticket \\(demo: true\\): it runs the Lite close, security-review and a fresh evaluator$" "$STUB_BODY"
 assert_grep 'the advisory reviewer and the rest of wrapup are skipped, their rows `skipped \| demo mode`' "$STUB_BODY"
 assert_grep '^   skipped or written by hand\.$' "$STUB_BODY"   # the floor: the kept gates are never skipped or hand-written
 grep -q 'neither is skipped or written by hand' "$STUB_BODY" && fail "a Lite body still carries the full-gates step 5"

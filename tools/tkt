@@ -1477,11 +1477,11 @@ cmd_send_issue() {
     printf '   Never merge with --allow-unrelated-histories. If your branch and the base branch share no history, stop and say so in the PR.\n'
     printf '4. Build it and run the tests; tick each acceptance item only when it is true.\n'
     if [[ "$lite" == true ]]; then   # t-4d39: a Lite ticket closes Lite in the cloud too; the binding evaluator still runs
-      printf '5. Run `sprint complete`. This is a Lite ticket (demo: true): it runs the Lite close, security-review and a fresh evaluator\n'
+      printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`. This is a Lite ticket (demo: true): it runs the Lite close, security-review and a fresh evaluator\n' "$id"
       printf '   (Haiku); the advisory reviewer and the rest of wrapup are skipped, their rows `skipped | demo mode`. Neither kept gate is\n'
       printf '   skipped or written by hand.\n'
     else
-      printf '5. Run `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand.\n'
+      printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand.\n' "$id"
     fi
     # t-b775 (ToDo-Demo, 2026-11-19): the session ran sprint complete before summary.md, committed late docs while its evaluator ran (claude.ai's
     # own stop hook asks to commit everything), and committed HANDOFF.md, which the repository did not track: a forced local re-grade.

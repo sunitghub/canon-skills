@@ -39,6 +39,15 @@ TOOLS_DIR="$ROOT/tools"
   CANON_DEV="$ROOT/tools/canon-dev.sh"
 }
 
+# confirm_active: record the person's yes for the active sprint, if any (t-c9fb: sprint complete refuses without it); silent, never fails.
+# A suite calls it right before a `sprint complete` that tests something else; the guard's own cases call confirm-close directly.
+# confirm_active [<sprint binary>]: the same install's tkt names the active ticket.
+confirm_active() {
+  local s="${1:-$SPRINT}" a; a="$("$(dirname "$s")/tkt" current 2>/dev/null | awk '{print $1}')" || true
+  [[ -n "$a" ]] && "$s" confirm-close "$a" >/dev/null 2>&1
+  return 0
+}
+
 # pid_alive <pid>: running. A zombie (killed but unreaped) is dead: where PID 1 never reaps orphans (a Claude cloud container's
 # process_api), `kill -0` still succeeds on one forever (t-90bc).
 # Where ps has no `-o stat=` (Git Bash on Windows) it prints nothing and this is plain `kill -0`.

@@ -280,7 +280,7 @@ rc=0; out="$("$SPRINT" gate-snapshot pre "$W/gs-main.txt" --role reviewer 2>&1)"
 assert_contains "$out" "gate-snapshot: pre recorded"; [[ "$out" != *"land worktree"* ]] || fail "t-8bd8: gate-snapshot named a land worktree in the main checkout: $out"
 echo "DECISIONS.md" >> "$P/.git/info/exclude"   # ignored, as in canon
 echo "| row |" >> "$WT/LEARNINGS.md"; echo "| 2026-11-18 | row |" > "$WT/DECISIONS.md"; echo note > "$WT/HANDOFF.md"
-rc=0; out="$(cd "$WT" && "$SPRINT" complete 2>&1)" || rc=$?
+rc=0; out="$(cd "$WT" && confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
 [[ "$rc" == 1 ]] || fail "t-8bd8: sprint complete closed with close docs in the land worktree (rc $rc): $out"
 assert_contains "$out" "this land worktree has close docs that belong in the main checkout, $P:"
 [[ "$(printf '%s\n' "$out" | tail -1)" == "  move each change into the main checkout's copy, undo it here"* ]] || fail "t-8bd8: sprint complete went past the guard: $out"
@@ -293,7 +293,7 @@ printf 'graded-head: %s\npass: all met\n' "$TH" > ".tickets/$id/eval-report.md"
 git -C "$WT" sparse-checkout set --no-cone '/*' '!C:/Program Files/Git/.tickets/'
 [[ -f "$WT/.tickets/$id/ticket.md" ]] || fail "t-edda: the converted pattern did not bring the PR's .tickets/ back (the fixture is wrong)"
 echo "edited in the worktree" >> "$WT/.tickets/$id/ticket.md"
-rc=0; out="$(cd "$WT" && "$SPRINT" complete 2>&1)" || rc=$?
+rc=0; out="$(cd "$WT" && confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
 [[ "$rc" == 1 ]] || fail "t-edda: sprint complete went on in a converted land worktree (rc $rc): $out"
 assert_contains "$out" "sparse-checkout pattern is wrong (!C:/Program Files/Git/.tickets/"; assert_contains "$out" 'sparse-checkout set --no-cone "/*" "!/.tickets/"'
 rc=0; out="$(cd "$WT" && "$SPRINT" gate-snapshot post "$W/gs-none.txt" 2>&1)" || rc=$?
@@ -315,7 +315,7 @@ git -C "$WT" checkout -q -- LEARNINGS.md; rm -f "$WT/HANDOFF.md"
 refuses "an ignored close doc alone in the land worktree" "($P): DECISIONS.md" -- --finish
 rm -f "$WT/DECISIONS.md"
 # a clean land worktree passes the guard (the close goes on to its own gates), and the helper answers only for a land worktree
-out="$(cd "$WT" && "$SPRINT" complete 2>&1)" || true; [[ "$out" != *"close docs"* ]] || fail "t-8bd8: a clean land worktree was refused: $out"
+out="$(cd "$WT" && confirm_active; "$SPRINT" complete 2>&1)" || true; [[ "$out" != *"close docs"* ]] || fail "t-8bd8: a clean land worktree was refused: $out"
 ( source "$ROOT/tools/platform-lib.sh"; source "$ROOT/tools/ticket-root.sh"
   rc=0; o="$(land_close_docs "$WT")" || rc=$?; [[ "$rc" == 0 && -z "$o" ]] || fail "t-8bd8: a clean land worktree: rc $rc, '$o'"
   echo row > "$P/DECISIONS.md"; rc=0; land_close_docs "$P" >/dev/null || rc=$?; [[ "$rc" == 1 ]] || fail "t-8bd8: the main checkout counted as a land worktree"

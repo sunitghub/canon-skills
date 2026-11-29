@@ -155,7 +155,7 @@ done
 mkdir -p "$LW/.tickets/$id"; echo stray > "$LW/.tickets/$id/eval-report.md"
 rc=0; out="$(cd "$LW" && "$SPRINT" gate-snapshot post ".tickets/$id/gate-snapshot.txt" 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "hides the ticket"; assert_contains "$out" ".tickets/$id/eval-report.md"
-rc=0; out="$(cd "$LW" && "$SPRINT" complete 2>&1)" || rc=$?
+rc=0; out="$(cd "$LW" && confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "Sprint cannot close here"; assert_contains "$out" ".tickets/$id/eval-report.md"
 rm -rf "$LW/.tickets"
 # a .tickets/ there that holds no ticket the main checkout has is not this guard's (nothing to name): post goes on

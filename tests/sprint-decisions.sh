@@ -199,7 +199,7 @@ close_with() { # <title> <row length: 0 none | N>: a trivial-tier close; the out
     four) for _ in 1 2 3 4; do row 2026-11-08 "$id" "$(long)" 'r' >> "$D"; done ;;
   esac
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fixture
-  set +e; local c; c="$("$S" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; printf '%s\n' "$c"
+  set +e; local c; c="$(confirm_active "$S"; "$S" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; printf '%s\n' "$c"
 }
 out="$(close_with "long row" 700)"; assert_eq 0 "$(cat "$rcfile")"; assert_contains "$out" "closed"
 assert_contains "$out" "DECISIONS.md: the row for t-"; assert_contains "$out" "characters; keep a row to its rule, its falsifier and the ticket id (about 400)"

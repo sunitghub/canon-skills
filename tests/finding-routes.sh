@@ -88,7 +88,7 @@ close_with() { # <title> <learnings body or empty>: a trivial-tier close, the ou
   printf '# Plan\n## Sign-off\nTier: trivial | Risk: one-liner\n- [x] Plan approved \xe2\x80\x94 proceed to implementation\n## Approach\nNone needed.\n' > ".tickets/$id/plan.md"
   [[ -z "$2" ]] || printf '%s\n' "$2" > ".tickets/$id/learnings.md"
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fixture
-  set +e; local c; c="$("$SPRINT" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; printf '%s\n' "$c"
+  set +e; local c; c="$(confirm_active; "$SPRINT" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; printf '%s\n' "$c"
 }
 close_with_locked() { # like close_with, with learnings.md present but unreadable
   local o id; o="$("$SPRINT" start "$1" 2>&1)"; id="$(awk '/Sprint started:/ { print $3 }' <<<"$o")"
@@ -97,7 +97,7 @@ close_with_locked() { # like close_with, with learnings.md present but unreadabl
   printf '# Plan\n## Sign-off\nTier: trivial | Risk: one-liner\n- [x] Plan approved \xe2\x80\x94 proceed to implementation\n## Approach\nNone needed.\n' > ".tickets/$id/plan.md"
   printf '# L\n\n## Noticed and not checked\n\n- [ ] one (review-notes.md)\n' > ".tickets/$id/learnings.md"; chmod 000 ".tickets/$id/learnings.md"
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fixture
-  set +e; local c; c="$("$SPRINT" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; chmod 644 ".tickets/$id/learnings.md"; printf '%s\n' "$c"
+  set +e; local c; c="$(confirm_active; "$SPRINT" complete 2>&1)"; printf '%s' "$?" > "$rcfile"; set -e; chmod 644 ".tickets/$id/learnings.md"; printf '%s\n' "$c"
 }
 out="$(close_with "routed close" "$(printf '# L\n\n## Evaluator findings\n\n- [dismissed: outside the section] not counted\n\n## Noticed and not checked\n\n- [ ] one (review-notes.md)\n- [ ] two (review-notes.md)\n- [t-abcd] three (eval-report.md)\n* [dismissed: a duplicate] four (summary.md)\n- plain text, not a route\n\n## Candidate lessons\n- [t-zzzz] outside the section\n- [ ] (other)\n')")"
 assert_eq 0 "$(cat "$rcfile")"   # the line never changes a close's exit status

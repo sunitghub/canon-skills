@@ -51,7 +51,7 @@ gate_ticket none; rid="$now-1111"
 out="$(run_fail "$SPRINT" relay-report "$gid")"; assert_contains "$out" "no Copilot session record under $COPILOT_HOME/session-state"   # t-2986: exit 3 apart from exit 1
 [[ ! -f ".tickets/$gid/eval-report.md" ]] || fail "relay-report wrote a report with no Copilot record"
 body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-assert_contains "$("$SPRINT" complete 2>&1)" "no Copilot session record under"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "no Copilot session record under"
 
 # 2. a genuine canon-evaluator task: relay writes the report byte for byte (from its first line); the close verifies and passes
 gate_ticket relay; rid="$now-2222"
@@ -61,7 +61,7 @@ $(body "$rid" "pass: all criteria met")" "$now"
 sum_before="$(find "$COPILOT_HOME" -type f -exec cksum {} + | sort)"
 out="$("$SPRINT" relay-report "$gid")"; assert_contains "$out" "from Copilot's session record (canon-evaluator)"
 assert_eq "$(body "$rid" "pass: all criteria met")" "$(cat ".tickets/$gid/eval-report.md")" "relayed byte for byte from the first report line"
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
 # 2b. a gate that wrote the report itself (Copilot on macOS can) and returned only a summary: no relay needed, the close checks its record
 gate_ticket wroteit; rid="$now-2525"
@@ -77,24 +77,24 @@ node -e '
   ];
   require("fs").writeFileSync(f, L.map(l => JSON.stringify(l)).join("\n") + "\n");' "$COPILOT_HOME/session-state/s1b/events.jsonl" c1b "$rid" "$gid" "$now"
 body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
 # 3. a hand-flipped report: the record says fail:, the file says pass: -> refused at close
 gate_ticket flipped; rid="$now-3333"
 session s2 c2 canon-evaluator "$(evp "$gid")" "$(body "$rid" "fail: criterion 2 not met")" "$now"
 body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result in Copilot's session record backs eval-report.md"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result in Copilot's session record backs eval-report.md"
 assert_gate_notice "$out" eval-report.md evaluator
 # 3b. a report typed by hand, with no task behind its run-id at all
 body "$now-3334" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
 drop() { "$TKT" close "$gid" --no-sprint >/dev/null; }   # a refused close leaves the sprint active: end it before the next case
 drop
 # 3c. a genuine result outside the run-id's window (2 hours after it) does not back it
 gate_ticket window; rid="$now-3535"
 session s3 c3 canon-evaluator "$(evp "$gid")" "$(body "$rid" "pass: all criteria met")" "$((now + 7200))"
 body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-out="$(run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
 assert_contains "$out" "Reason: the newest matching canon-evaluator task finished at"; assert_contains "$out" "outside the window"   # t-2986: the failed check is named
 drop
 
@@ -113,7 +113,7 @@ session s4 g4 general-purpose "$(evp "$gid")" "$(body "$rid" "pass: all criteria
 out="$(run_fail "$SPRINT" relay-report "$gid")"; assert_contains "$out" "no evaluator result for $gid"
 session s4 g5 canon-evaluator "$(evp "$gid")" "$(body "$rid" "pass: all criteria met")" "$now"
 assert_contains "$("$SPRINT" relay-report "$gid")" "relay-report: wrote"
-assert_contains "$("$SPRINT" complete 2>&1)" "Sprint completed"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
 
 # 5. the reviewer's report: relayed into review-notes.md from a canon-reviewer task only
 gate_ticket reviewer
@@ -169,19 +169,19 @@ quick="$W/old/quick"; printf '#!/bin/sh
 [ "$1" = --help ] && echo "usage: sprint-check <port>"
 exit 0
 ' > "$quick"; chmod +x "$quick"   # answers every other word at once
-assert_contains "$(SPRINT_CHECK_BIN="$quick" "$SPRINT" complete 2>&1)" "predates copilot-report"
+assert_contains "$(confirm_active; SPRINT_CHECK_BIN="$quick" "$SPRINT" complete 2>&1)" "predates copilot-report"
 
 # 6b. a COPILOT_HOME pointed at an empty folder does not skip the check when the default home (~/.copilot) has a record
 gate_ticket redirect; mkdir -p "$W/empty" "$HOME/.copilot"
 body "$now-6767" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
 cp -R "$COPILOT_HOME/session-state" "$HOME/.copilot/"
-out="$(COPILOT_HOME="$W/empty" run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
+out="$(confirm_active; COPILOT_HOME="$W/empty" run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
 [[ "$HOME" == "$W/home" ]] && rm -rf "$W/home/.copilot/session-state"; drop
 
 # 7. Claude Code wins when both are set: its transcript layout is checked, not Copilot's record
 gate_ticket both
 body "$now-7777" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
-assert_contains "$(CLAUDECODE=1 CLAUDE_CONFIG_DIR="$W/no-claude" "$SPRINT" complete 2>&1)" "no Claude Code subagent transcripts"
+assert_contains "$(confirm_active; CLAUDECODE=1 CLAUDE_CONFIG_DIR="$W/no-claude" "$SPRINT" complete 2>&1)" "no Claude Code subagent transcripts"
 
 # 7b. t-46df: under Copilot `sprint subagent-log` fills a gate's missing tokens and minutes from the record (its own agent's usage_records,
 # dispatch to result rounded up); a given flag wins; no task for the ticket leaves them empty with the reason. Protects the close's gate
