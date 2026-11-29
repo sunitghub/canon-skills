@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.4] - 2026-11-29
+
+- New: `sprint evidence stamp <id> test-sh --clean-copy -- <test command>` stamps the close's full suite in a clean copy of HEAD that canon makes and removes itself (the project's node_modules linked in, a junction on Windows), so no agent hand-builds the clone recipe; cleanup unlinks first and leaves the copy, printing its path, on any doubt. The checklist, `sprint next` and `check-evidence` name it. Changed: the install zip no longer carries CHANGELOG.md (no installed tool reads it; the release notes are on GitHub), 4604 → 4325 KB (t-0fd8).
+
 ## [0.91.3] - 2026-11-29
 
 - Fixed: the full-suite stamp taken in a clean clone (`CANON_TICKETS_DIR=<project>/.tickets`) now logs its `evidence.stamped` event under the project, not the clone's temp folder, so the Sprint progress card's test-stamp row turns done and Close gates complete instead of sticking at 4 of 5; gate insights count those stamps too (t-e1c5).
