@@ -169,6 +169,16 @@ COPILOT_CLI=1 gp evaluator2
 assert_contains "$out" "You are the second evaluator: your report is .tickets/$id/eval-report-2.md."
 assert_contains "$out" "Under Copilot CLI write no file"
 COPILOT_CLI=1 gp evaluator; absent "$out" "eval-report-2.md"
+# t-ae76: an off-list Second eval pick: its substitute and why are on the Model line; none on the account skips it, saying why;
+# an off-list Evaluator with nothing it may run on omits the model (Copilot's default), saying why
+printf '{"models":[{"id":"claude-sonnet-5"},{"id":"claude-sonnet-5.5"}]}' > "$CANON_HOME/cockpit/copilot-models.json"
+COCKPIT_AGENT=copilot COPILOT_CLI=1 gp evaluator2   # claude-sonnet-5.5 is the Evaluator's: the next one
+assert_contains "$out" "
+Model: claude-sonnet-5 (Admin Second eval default, copilot; gpt-6-luna is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5)"
+printf '{"models":[{"id":"claude-haiku-5.5"}]}' > "$CANON_HOME/cockpit/copilot-models.json"
+assert_eq "skip: gpt-6-luna is not on this Copilot account (Admin > Model tiers), so Off" "$(COCKPIT_AGENT=copilot "$SPRINT" second-eval "$id")"
+assert_eq "none: omit model (claude-sonnet-5.5 is not on this Copilot account (Admin > Model tiers), so Copilot's default)" "$(COCKPIT_AGENT=copilot "$SPRINT" gate-model "$id" evaluator)"
+rm "$CANON_HOME/cockpit/copilot-models.json"
 signoff "Tier: normal | Risk: x"
 gp evaluator2
 assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "gate-prompt: no second evaluator for $id (sprint second-eval: skip:"

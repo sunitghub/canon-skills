@@ -307,8 +307,9 @@ func CopilotAccountIDs() []string {
 
 // CopilotStageModel (t-ae76) is Copilot CLI's --model for one step: Admin's pick (AdminStageModel), unless the account's list (ids, from
 // CopilotAccountIDs) is known and lacks it. Then the newest model on the account in the pick's family, else in sonnet, opus, haiku order,
-// that the step allows (TierPickProblem: never a Haiku evaluator); none gives "" (Copilot's own default; Off for the Second eval). A Second eval on the
-// Evaluator's model is Off (""), as in a preset. note names the substitution; "" when there was none. Saved picks are never rewritten.
+// that the step allows (TierPickProblem: never a Haiku evaluator; a Second eval never on the Evaluator's model as it runs); none gives ""
+// (Copilot's own default; Off for the Second eval). An on-list Second eval that meets a substituted Evaluator is Off. note names the
+// substitution; "" when there was none. Saved picks are never rewritten.
 func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note string) {
 	pick := AdminStageModel(doc, step, "copilot")
 	if pick == "" || ids == nil {
@@ -337,6 +338,11 @@ func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note 
 	}
 	floors["defaults"] = fd
 	allowed := func(c string) bool { return TierPickProblem(floors, step, "copilot", c) == "" }
+	if step == "evaluator2" { // never the Evaluator's model (t-864c), as it runs: the next one on the account instead
+		ev, _ := CopilotStageModel(doc, "evaluator", ids)
+		floor := allowed
+		allowed = func(c string) bool { return c != ev && floor(c) }
+	}
 	fams := []string{}
 	if f := modelFamily(pick); f != "" {
 		fams = append(fams, f)
@@ -352,11 +358,6 @@ func CopilotStageModel(doc map[string]any, step string, ids []string) (id, note 
 		}
 	}
 	note = pick + " is not on this Copilot account (Admin > Model tiers), so "
-	if step == "evaluator2" && id != "" {
-		if ev, _ := CopilotStageModel(doc, "evaluator", ids); ev == id {
-			return "", note + "Off (the same model as the Evaluator)"
-		}
-	}
 	if id == "" && TierStepOptional[step] {
 		return "", note + "Off"
 	}

@@ -291,7 +291,13 @@ func TestCopilotStageModel(t *testing.T) {
 		{"plan", []string{"claude-sonnet-5", "claude-sonnet-5.5", "claude-haiku-5.5"}, "claude-sonnet-5.5", "claude-opus-5.5" + off + "claude-sonnet-5.5"},
 		{"build", account, "claude-sonnet-5.5", "gpt-6-sol" + off + "claude-sonnet-5.5"},                             // a GPT pick: sonnet, opus, haiku
 		{"evaluator", []string{"claude-haiku-5.5", "gpt-6-luna"}, "", "claude-opus-5.5" + off + "Copilot's default"}, // never a Haiku evaluator
-		{"evaluator2", []string{"claude-sonnet-5.5"}, "", "claude-opus-4.5" + off + "Off (the same model as the Evaluator)"},
+		{"evaluator2", []string{"claude-sonnet-5.5"}, "", "claude-opus-4.5" + off + "Off"},                           // the one model is the Evaluator's
+		// the Evaluator's own (on-list) model is passed over for the next one on the account
+		{"evaluator2", []string{"claude-opus-5.5", "claude-sonnet-5.5"}, "claude-sonnet-5.5", "claude-opus-4.5" + off + "claude-sonnet-5.5"},
+		// the binding Evaluator gets its best substitute even when it is the Second eval's saved pick
+		{"evaluator", []string{"claude-opus-4.5", "claude-sonnet-5.5"}, "claude-opus-4.5", "claude-opus-5.5" + off + "claude-opus-4.5"},
+		// an on-list Second eval that differs from the substituted Evaluator stays
+		{"evaluator2", []string{"claude-opus-4.5", "claude-opus-4.6"}, "claude-opus-4.5", ""},
 		{"evaluator2", []string{"claude-haiku-5.5"}, "", "claude-opus-4.5" + off + "Off"},
 		// an on-list Second eval that meets the substituted Evaluator is Off too (t-864c: never both on one model)
 		{"evaluator2", []string{"claude-opus-4.5", "claude-sonnet-5.5"}, "", "claude-opus-5.5" + off + "claude-opus-4.5, the Second eval's model, so the Second eval is Off"},
@@ -312,12 +318,19 @@ func TestCopilotAccountIDs(t *testing.T) {
 	if CopilotAccountIDs() != nil {
 		t.Fatal("no file must read as unknown")
 	}
-	_ = os.MkdirAll(filepath.Dir(CopilotModelsFile()), 0o755)
-	_ = os.WriteFile(CopilotModelsFile(), []byte(`{"models": []}`), 0o600)
+	if err := os.MkdirAll(filepath.Dir(CopilotModelsFile()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(CopilotModelsFile(), []byte(`{"models": []}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if CopilotAccountIDs() != nil {
 		t.Fatal("an empty list must read as unknown")
 	}
-	_ = os.WriteFile(CopilotModelsFile(), []byte(`{"read_at": "x", "models": [{"id": "claude-sonnet-5.5"}, {"id": "bad id"}, {"id": "gemini-3"}]}`), 0o600)
+	if err := os.WriteFile(filepath.Join(os.Getenv("CANON_HOME"), "cockpit", "copilot-models.json"), // the path Admin's read writes
+		[]byte(`{"read_at": "x", "models": [{"id": "claude-sonnet-5.5"}, {"id": "bad id"}, {"id": "gemini-3"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if got := strings.Join(CopilotAccountIDs(), ","); got != "claude-sonnet-5.5" {
 		t.Fatalf("got %q", got)
 	}

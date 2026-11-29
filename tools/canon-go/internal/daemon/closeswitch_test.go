@@ -367,7 +367,7 @@ func TestSessionModelCopilotAccountList(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, stage, src := s.sessionModel(root, "t-ab12", "copilot")
-	if stage != "plan" || m != "claude-sonnet-5.5" || !strings.Contains(src, "claude-opus-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5.5") {
+	if stage != "plan" || m != "claude-sonnet-5.5" || src != "Admin Plan default: claude-opus-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5.5" {
 		t.Fatalf("off-list plan pick: %s on %q (%s)", stage, m, src)
 	}
 	if args := strings.Join(agentSpawnArgs("copilot", "t-ab12", false, false, "sid", m, ""), " "); !strings.Contains(args, "--model claude-sonnet-5.5") {
@@ -380,7 +380,7 @@ func TestSessionModelCopilotAccountList(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "plan.md"), []byte("# Plan\n\n## Sign-off\nTier: normal\n\n- [x] Plan approved\nApproved: sha256:abc 2026-11-14T00:00:00Z\n\n## Approach\n1. do it\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if m, stage, src := s.sessionModel(root, "t-ab12", "copilot"); stage != "build" || m != "claude-haiku-5.5" || strings.Contains(src, "not on this") {
+	if m, stage, src := s.sessionModel(root, "t-ab12", "copilot"); stage != "build" || m != "claude-haiku-5.5" || src != "Admin Build default" {
 		t.Fatalf("on-list build pick: %s on %q (%s)", stage, m, src)
 	}
 }
