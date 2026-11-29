@@ -22,12 +22,12 @@ A broad "continue"/"finish" is not approval.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
    - **Interim commit** (specific paths) before gates.
-   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, which the progress card reads); `reviewer` and
+   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`); `reviewer` and
      `code-reviewer` are separate.
    - Push `origin/main` after the gates.
 2. **Reviewer** (advisory). `sprint gate-snapshot pre .tickets/<id>/gate-snapshot.txt --role reviewer`;
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit): `sprint gate-snapshot post …` (differs: stop,
-   show PRE hash), `sprint subagent-log --agent-id reviewer-<id> --agent-type reviewer` + cost flags, `--model` (complete.md),
+   show PRE hash), `sprint subagent-log --agent-id reviewer-<id> --agent-type reviewer` + cost flags, `--model`,
    `sprint check-review-notes <id>` (`shape refused`: re-dispatch). Row: `verdict: YES|NO — …
    (model: <m> — <source>)`. A NO is surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff; commit its fixes. Then,
@@ -36,8 +36,8 @@ A broad "continue"/"finish" is not approval.
      (`mutant-sweep --check` first), triage survivors; then
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
    - **Evidence** (`test-stamp`): `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
-     (canon: `scripts/test.sh`). Late fix: stamp the `--only` command `sprint check-evidence`'s `hint:` prints.
-   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`); `eval_fail_count` below 3; snapshot
+     (canon: `scripts/test.sh`). Late fix: stamp what `check-evidence`'s `hint:` prints.
+   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3; snapshot
    pre (`--role evaluator`); `Agent` with `subagent_type: "canon-evaluator"`; post (before fix commits):
    - Line 1 `evaluator-run-id: <epoch>-<n>`: run `sprint run-id`; skew over 300 s → discard, re-dispatch.
    - `sprint subagent-log --agent-id <run-id> --agent-type evaluator` + cost flags, `--model`, then `sprint eval-verdict <id>`.
@@ -46,9 +46,9 @@ A broad "continue"/"finish" is not approval.
    - Row: `verdict: pass — … (model: <m> — <source>; <N>m)`.
    - `sprint second-eval <id>` names a model: complete.md "Second evaluator".
 4. **Tests:** a Test Plan line per criterion; each ✓ with dated evidence. Re-run a claimed "pre-existing failure" in the real tree.
-5. **Acceptance:** every criterion and QA "Tested locally" box met.
+5. **Acceptance:** every criterion and QA "Tested locally" box met (person's words or automated evidence).
 6. **DECISIONS.md:** one row (rule, falsifier, id); `sprint decisions related|archive|mark` routes the rest.
-7. **Conventions:** propose a convention line; ask first.
+7. **Conventions:** propose a line; ask first.
 8. **Summary:** `.tickets/<id>/summary.md`, one row per criterion (`delivered`/`waived`/`deferred`/`partial`;
    escape `|`), plus a paragraph naming gate models, any reviewer NO. `tkt learn <id>`;
    if it writes a file, `/learnings-sweep <id>`. Route each Noticed bullet: ticket `[t-xxxx]` or `[dismissed: why]`.
@@ -75,10 +75,10 @@ A broad "continue"/"finish" is not approval.
 | gate wrote outside its report, or snapshot post differs | mechanics rule 7 |
 | a subagent could not write its report | mechanics rule 6 |
 | evaluator `fail`, retry budget at 3, or `eval_override` | step 3 "Retry budget", `fail` paragraph |
-| close refuses the report (transcript, stale-eval guard) | step 3 "Stale-eval guard", "backed by a real transcript" |
+| close refuses the report | step 3 "Stale-eval guard", "backed by a real transcript" |
 | high-risk or untrusted-input sprint (break-it) | step 3 "Break-it" |
 | scenario-backed Test Plan lines | step 4 |
-| a waived, deferred or partial item, or the learnings cap | step 8 |
+| a waived, deferred or partial item | step 8 |
 | `manual: true` | step 1 "Manual mode" |
 | a release | step 10 "Releases" |
 | a land worktree | step 6 "Land worktree" |

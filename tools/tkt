@@ -2484,7 +2484,7 @@ cmd_merge_pr() {
 _manual_next() {
   [[ "$(get_field "$1" manual)" == true && "$(get_field "$1" status)" != closed ]] || return 0
   local id; id="$(get_field "$1" id)"
-  echo "next: $id is Manual and stays open: test the merged $2 here, record it (sprint manual-qa $id --by \"<you>\" --step \"<what you tested>|pass\"), then close it (sprint complete $id)"
+  echo "next: $id is Manual and stays open: test the merged $2 here, record it in your own words (sprint manual-qa $id --step \"<what you tested>|pass\"; --by defaults to your git user.name; to skip it: --waived-by \"<you>\" --reason \"<why>\"), then close it (sprint complete $id)"
 }
 
 # cmd_merge <id> [--test CMD] [--yes | --check] — t-2906: Check & merge for any closed ticket, the one command the board runs. A

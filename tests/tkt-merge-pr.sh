@@ -605,7 +605,7 @@ out="$(ff_merge)"; [[ "$out" != *"is Manual and stays open"* ]] || fail "a non-M
 git reset -q --hard "$BASE"; cp "$f" "$W/f-before"
 sed -i.bak 's/^status: closed$/status: open/' "$f" && rm -f "$f.bak"; "$TKT" manual "$id" on >/dev/null
 out="$(ff_merge)"
-assert_contains "$out" "next: $id is Manual and stays open: test the merged main here, record it (sprint manual-qa $id --by \"<you>\" --step \"<what you tested>|pass\"), then close it (sprint complete $id)"
+assert_contains "$out" "next: $id is Manual and stays open: test the merged main here, record it in your own words (sprint manual-qa $id --step \"<what you tested>|pass\"; --by defaults to your git user.name; to skip it: --waived-by \"<you>\" --reason \"<why>\"), then close it (sprint complete $id)"
 assert_grep '^status: open$' "$f"
 cp "$W/f-before" "$f"; git reset -q --hard "$BASE"
 # t-788f: the whole Manual chain on what merge-pr really records: GitHub makes a merge commit, merge-pr writes it as merged: and moves
@@ -916,7 +916,7 @@ assert_contains "$out" "already has merged:"
 # t-e790: _record_merge (tkt merged, the poll) gives an open Manual ticket the same next step merge-pr does, and leaves it open
 cp "$f" "$W/f-before"; sed -i.bak -e '/^merged: /d' -e 's/^status: closed$/status: open/' "$f" && rm -f "$f.bak"; "$TKT" manual "$id" on >/dev/null
 out="$("$TKT" merged "$id" --pr 7 2>&1)" || fail "tkt merged of a Manual ticket failed: $out"
-assert_contains "$out" "next: $id is Manual and stays open: test the merged main here, record it (sprint manual-qa $id"
+assert_contains "$out" "next: $id is Manual and stays open: test the merged main here, record it in your own words (sprint manual-qa $id"
 assert_grep '^status: open$' "$f"; cp "$W/f-before" "$f"
 echo "tkt merged: records once, refuses without writing (t-7c89)"
 

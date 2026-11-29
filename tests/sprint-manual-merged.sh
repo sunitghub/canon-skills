@@ -105,7 +105,7 @@ rc=0; out="$("$SPRINT" complete "$other" 2>&1)" || rc=$?   # t-c9fb: the full cl
 assert_contains "$out" "no close confirmation since this sprint started"
 # the close: ticks the [manual] criteria, closes the ticket, records the two events with tier manual-merged
 out="$("$SPRINT" complete "$id" 2>&1)" || fail "the manual-after-merge close refused: $out"
-assert_contains "$out" "Sprint completed: $id (manual-after-merge"
+assert_contains "$out" "Sprint completed: $id (manual-after-merge"; assert_contains "$out" "your test of the merged code here: "
 assert_contains "$out" "Next: commit .tickets/$id and push"
 assert_grep '^status: closed$' "$f"
 assert_grep "^- \[x\] \[manual\] The file opens in a spreadsheet — manual-qa.md $(date -u +%Y-%m-%d)$" "$t/acceptance.md"
@@ -129,8 +129,9 @@ mk() {
 id2="$(mk "CSV import" 5)"; t2=".tickets/$id2"; git branch -q -u origin/main
 # closed on a feature branch: no record commit there and nothing pushed (the base is the default branch, never the checked-out one)
 id3="$(mk "PDF export" 6)"; git checkout -q -b feat/mine; git commit -q --allow-empty -m "wip"
-"$SPRINT" manual-qa "$id3" --by tester --step "exported|pass" >/dev/null
+"$SPRINT" manual-qa "$id3" --waived-by tester --reason "trusted the cloud run" >/dev/null   # t-a238: the person's waiver closes it too, and says so
 out="$("$SPRINT" complete "$id3" 2>&1)" || fail "t-8990: the Manual close on a feature branch refused: $out"
+assert_contains "$out" "and your waiver (by tester))"
 assert_contains "$out" "record: the main checkout is on feat/mine, not main"; assert_contains "$out" "Next: commit .tickets/$id3"
 assert_eq "wip" "$(git log -1 --format=%s)"; git --git-dir="$W/o.git" rev-parse -q --verify refs/heads/feat/mine >/dev/null && fail "t-8990: the feature branch was pushed"
 git checkout -q main; git add ".tickets/$id3"; git commit -qm "close $id3 by hand"; git push -q origin main

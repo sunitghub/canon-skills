@@ -240,7 +240,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"implement.started":       {"ticket", "session", "agent", "model", "tier", "source"},
 		"build.switch":            {"ticket", "session", "agent", "line", "outcome", "reason", "attempts", "quiet_ms"},
 		"close.started":           {"ticket"},
-		"manual_qa.recorded":      {"ticket", "result"},
+		"manual_qa.recorded":      {"ticket", "result", "by"},
 		"eval.compared":           {"ticket", "model", "disagreements"},
 		"integrity.restored":      {"item", "count"},
 		"context.threshold":       {"session", "ticket", "agent", "pct"},

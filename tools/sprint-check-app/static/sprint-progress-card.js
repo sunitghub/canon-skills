@@ -108,7 +108,10 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       // manual_qa comes from check-evidence (role evaluator) and sprint complete (role sprint): either way the next step is the person's
       r = { cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
       break;
-    case 'manual_qa.recorded': r = d.result === 'fail' ? { cur: '', tone: 'red', status: 'Manual check failed' } : { cur: '', tone: 'blue', status: 'Manual check recorded' }; break;
+    // t-a238: a waiver is the person's choice to skip the check, never shown as a recorded check
+    case 'manual_qa.recorded': r = d.result === 'fail' ? { cur: '', tone: 'red', status: 'Manual check failed' }
+      : d.result === 'waived' ? { cur: '', tone: 'blue', status: `Manual check waived${d.by ? ` by ${d.by}` : ''}` }
+      : { cur: '', tone: 'blue', status: 'Manual check recorded' }; break;
     case 'gate.finished':
       if (d.role === 'speccheck') r = { cur, tone: 'red', status: 'Waiting on you: approve the plan' };
       else if (d.role === 'reviewer') r = { cur, tone: 'blue', status: 'In your session' };

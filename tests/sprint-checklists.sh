@@ -76,4 +76,13 @@ for doc in "$ROOT/skills/sprint/reference/complete-checklist.md" "$ROOT/skills/s
     || fail "sprint-checklists: $(basename "$doc") does not say a request naming the close up front is the yes (t-c9fb)"
 done
 
+# t-a238 — the manual record is the person's: the close docs say so where the close reads them, and a waiver is never a pass
+CL="$ROOT/skills/sprint/reference/complete-checklist.md"; CM="$ROOT/skills/sprint/reference/complete.md"; EV="$ROOT/skills/sprint/reference/eval.md"
+grep -qF "\`sprint manual-qa\`, the person's own words: ask; never a check you did not see" "$CL" || fail "sprint-checklists: complete-checklist step 3 lost the person's-words rule for [manual] (t-a238)"
+grep -qE '^5\. \*\*Acceptance:\*\*.*Tested locally.*person.s words or automated evidence' "$CL" || fail "sprint-checklists: complete-checklist step 5 lost the Tested locally rule (t-a238)"
+grep -qF 'the steps and the name come only from the person' "$CM" || fail "sprint-checklists: complete.md lost the person's-record rule (t-a238)"
+grep -qF -- '--waived-by "<their name>" --reason "<their words>"' "$CM" || fail "sprint-checklists: complete.md lost the waiver command (t-a238)"
+grep -qF 'says who wrote the steps and carries the evaluator' "$CM" || fail "sprint-checklists: complete.md lost the summary's who-wrote-the-steps rule (t-a238)"
+grep -qF 'grade the `[manual]` criteria it covers `waived`' "$EV" || fail "sprint-checklists: eval.md lost the waived grade (t-a238)"
+
 echo "PASS: sprint-checklists"

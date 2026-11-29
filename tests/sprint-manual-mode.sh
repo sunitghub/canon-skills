@@ -24,7 +24,7 @@ ce() { set +e; out="$(cd "$REPO" && bash "$ROOT/tools/sprint" check-evidence "$@
 
 # no record: refused, says it is waiting for the user and how to record
 ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  manual-qa.md missing: $ID is a Manual ticket (manual: true): waiting for your test"
-assert_contains "$out" 'sprint manual-qa t-abcd --by "<name>" --step "<what>|pass"'
+assert_contains "$out" 'sprint manual-qa t-abcd --step "<what they tested>|pass"'; assert_contains "$out" 'their words; --by defaults to git user.name'   # t-a238
 # a fresh record clears it, and no log or suite stamp is demanded
 mq "$ID" --by Sunit --step "list looks right|pass"; ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "ok      manual-qa.md"
 # a log that would refuse on a normal ticket is a note on a Manual one (the stamp is not required)
@@ -80,11 +80,18 @@ git mv scripts/integrity-list.sh scripts/zzz.sh; echo z >> tools/sprint; git add
 assert_eq 1 "$code"; assert_contains "$out" "it changes a gate file or gate prompt (tools/sprint)"; git reset -q --hard HEAD~1
 # a record where nothing passed (n/a only) is not the user's testing
 mq "$ID" --by Sunit --step "a|n/a"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "at least one step that passed"
+# t-a238: the person's waiver clears the Manual pre-flight like a pass and says so; its event names the result and the person
+mq "$ID" --waived-by "Sunit J" --reason "trust the measurement"; ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "waived by Sunit J: trust the measurement"
+ev="$(event_line manual_qa.recorded "$ID")"; assert_contains "$ev" '"result":"waived"'; assert_contains "$ev" '"by":"Sunit J"'
+mq "$ID" --by Sunit --step "a|pass"; assert_contains "$(event_line manual_qa.recorded "$ID")" '"by":"Sunit"'
 # the close itself checks it (the pre-flight is protocol text; this is the CLI floor): no record, then a record, with the work allowed
 rm -f "$ED/manual-qa.md"; echo "$ID" > .tickets/ACTIVE
 set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
-assert_eq 1 "$code"; assert_contains "$out" "cannot close: it is a Manual ticket (manual: true) and the user's testing is not recorded"; assert_contains "$out" 'sprint manual-qa t-abcd --by'
+assert_eq 1 "$code"; assert_contains "$out" "cannot close: it is a Manual ticket (manual: true) and the user's testing is not recorded"; assert_contains "$out" 'sprint manual-qa t-abcd --step'; assert_contains "$out" '--waived-by'
 printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: x\n' > "$TD/plan.md"; mq "$ID" --by Sunit --step "a|pass"
+set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "Manual mode is refused: the plan's Tier is high-risk"
+mq "$ID" --waived-by Sunit --reason "skip it"   # t-a238: the close's own manual gate takes the waiver (it reaches the tier check)
 set +e; out="$(cd "$REPO" && confirm_active "$ROOT/tools/sprint"; bash "$ROOT/tools/sprint" complete 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "Manual mode is refused: the plan's Tier is high-risk"
 printf 'sprint-manual-mode: ok\n'

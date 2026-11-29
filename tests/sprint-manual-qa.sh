@@ -26,7 +26,6 @@ criteria() { printf '# Acceptance\n\n## Criteria\n%b\n## Test Plan\n- [ ] [manua
 # --- the writer: every refusal writes nothing and says why ---
 mq; assert_eq 1 "$code"; assert_contains "$out" "usage: sprint manual-qa"
 refused nope --by A --step "x|pass"; assert_contains "$out" "must look like t-abcd"
-refused "$ID" --step "x|pass"; assert_contains "$out" "--by"
 refused "$ID" --by A; assert_contains "$out" "at least one --step"
 refused "$ID" --by A --step "no result"; assert_contains "$out" "<what>|pass"
 refused "$ID" --by A --step "x|maybe"; assert_contains "$out" "pass, fail or n/a"
@@ -39,6 +38,34 @@ mq t-zzzz --by A --step "x|pass"; assert_eq 1 "$code"; assert_contains "$out" "n
 ln -s "$WORK" "$ED"; refused "$ID" --by A --step "x|pass"; assert_contains "$out" "symlink"; rm "$ED"
 mkdir -p "$ED"; ln -s "$WORK/elsewhere" "$MQ"; refused "$ID" --by A --step "x|pass"; assert_contains "$out" "not a plain file"
 [[ ! -e "$WORK/elsewhere" ]] || fail "manual-qa wrote through a symlink"; rm "$MQ"; rmdir "$ED"
+# --- t-a238: the record is the person's ---
+RULE="Ask the person what they tested and saw; the steps and the name are theirs."
+refused "$ID" --by A --step "x|maybe"; assert_contains "$out" "$RULE"   # every refusal ends with the rule
+for h in --help -h; do mq "$h"; assert_eq 0 "$code"; assert_contains "$out" "usage: sprint manual-qa"; assert_contains "$out" "$RULE"; done
+mq "$ID" --help; assert_eq 0 "$code"; assert_contains "$out" "--waived-by"
+for agent in Claude "claude code" COPILOT "GPT-5" "Gemini" "Haiku 5.5" "Sonnet" "opus" "the agent" "AI assistant" "Model" "an LLM" "Codex (user said ok)"; do
+  refused "$ID" --by "$agent" --step "x|pass"; assert_contains "$out" "names an agent"; assert_contains "$out" "--waived-by"; assert_contains "$out" "$RULE"
+  refused "$ID" --waived-by "$agent" --reason "skip"; assert_contains "$out" "names an agent"
+done
+for person in Claudette Maile Gaia "Opusz Kowal" "Sunit Joshi"; do   # letters inside a name are not the word
+  mq "$ID" --by "$person" --step "x|pass"; assert_eq 0 "$code"; assert_contains "$(sed -n 3p "$MQ")" "By: $person on"; rm -f "$MQ"
+done
+mq "$ID" --step "x|pass"; assert_eq 0 "$code"; assert_contains "$(sed -n 3p "$MQ")" "By: t on"; rm -f "$MQ"   # --by defaults to git user.name
+git config user.name ""; refused "$ID" --step "x|pass"; assert_contains "$out" "ask the person for their name"
+git config user.name "Claude"; refused "$ID" --step "x|pass"; assert_contains "$out" "git user.name here is an agent name"
+git config user.name t
+refused "$ID" --waived-by Sunit; assert_contains "$out" "--reason"
+mq "$ID" --waived-by Sunit --reason "a|b"; assert_eq 0 "$code"; assert_eq "| a/b | waived |" "$(tail -1 "$MQ")"; rm -f "$MQ"   # a | cannot split the row
+refused "$ID" --waived-by Sunit --reason ok --step "x|pass"; assert_contains "$out" "alone"
+refused "$ID" --waived-by Sunit --reason ok --by Sunit; assert_contains "$out" "alone"
+refused "$ID" --by Sunit --reason ok --step "x|pass"; assert_contains "$out" "--reason goes with --waived-by"
+mq "$ID" --waived-by "Sunit Joshi" --reason "trust the 375px measurement"; assert_eq 0 "$code"; assert_contains "$out" "(waived by Sunit Joshi)"
+assert_contains "$(sed -n 3p "$MQ")" "Waived by: Sunit Joshi on"; assert_eq "| trust the 375px measurement | waived |" "$(tail -1 "$MQ")"
+ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "waived by Sunit Joshi: trust the 375px measurement"; [[ "$out" != *" pass)"* ]] || fail "a waiver read as a pass: $out"
+printf '| x | pass |\n' >> "$MQ"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # a waiver mixed with steps
+sed -i.bak '3s/^Waived by:/By:/' "$MQ"; rm -f "$MQ.bak"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "a waiver is one"   # a waived row under By:
+rm -f "$MQ"
+rmdir "$ED"
 
 # --- the record: exact shape, sanitising, replace ---
 long="$(head -c 250 /dev/zero | tr '\0' z)"
@@ -74,7 +101,7 @@ ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "criterion 2 is tagged [ma
 # a [manual] criterion (the number counts all criteria; the Test Plan's tag is not a criterion) and no record: refused with the question
 criteria "- [ ] one\n- [x] [manual] The list looks right in a browser\n- [ ] three\n"
 ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  manual-qa.md missing: criterion 2 is tagged [manual] (The list looks right in a browser)"
-assert_contains "$out" "sprint manual-qa $ID --by"; assert_contains "$out" "do not dispatch it yet"
+assert_contains "$out" "sprint manual-qa $ID --step"; assert_contains "$out" "--waived-by"; assert_contains "$out" "do not dispatch it yet"   # t-a238: no typed name
 # a fresh record clears it
 mq "$ID" --by Sunit --step "list looks right|pass" --step "dark mode|n/a"; assert_eq 0 "$code"
 ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "ok      manual-qa.md (HEAD ${C1:0:7} = graded, by Sunit, 2 steps: 1 pass)"

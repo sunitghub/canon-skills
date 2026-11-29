@@ -382,7 +382,7 @@ newsprint; pgc COCKPIT_TICKET="$cid" COCKPIT_AGENT=claude
 [[ "$out" != *"Close model"* ]] || fail "pre-gate-check named a Close model with no pick: $out"
 rm -f "$CANON_HOME/cockpit/model-tiers.json"
 (cd "$C" && "$ROOT/tools/sprint" manual-qa "$cid" --by tester --step "looks right|pass" --step "n/a bit|n/a" >/dev/null)
-assert_contains "$(event_line manual_qa.recorded "$cid")" '"data":{"result":"pass","ticket":"'"$cid"'"}'
+assert_contains "$(event_line manual_qa.recorded "$cid")" '"data":{"by":"tester","result":"pass","ticket":"'"$cid"'"}'   # t-a238: by is the record's name
 (cd "$C" && "$ROOT/tools/sprint" manual-qa "$cid" --by tester --step "looks right|pass" --step "broke|fail" >/dev/null)
 assert_contains "$(event_line manual_qa.recorded "$cid")" '"result":"fail"'
 

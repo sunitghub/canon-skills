@@ -129,6 +129,12 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ok('the QA record clears the refusal: blue, recorded', rec.cur === '' && rec.tone === 'blue' && rec.status === 'Manual check recorded', rec);
     const bad = sprintProgress(NODES, events([['manual_qa.recorded', { result: 'fail' }]]));
     ok('a failed QA record: red, failed', bad.tone === 'red' && bad.status === 'Manual check failed', bad);
+    // t-a238: the person's waiver reads waived with their name, never recorded; the your-test row is done
+    const wv = sprintProgress(NODES, events([['manual_qa.recorded', { result: 'waived', by: 'Sunit J' }]]));
+    ok('a waived QA record: blue, waived by the person', wv.tone === 'blue' && wv.status === 'Manual check waived by Sunit J', wv);
+    const wv0 = sprintProgress(NODES, events([['manual_qa.recorded', { result: 'waived' }]]));
+    ok('a waived record with no name: waived, no "by"', wv0.status === 'Manual check waived', wv0);
+    ok('your test: a waived record is done', rowStates(NODES, events([['manual_qa.recorded', { result: 'waived', by: 'x' }]]))['your-test'].state === 'done');
     ok('Lite: the close starts at the first row that runs', firstClosing(NODES, 'lite') === 'security-review' && sprintProgress(NODES, events([['close.started']]), { mode: 'lite' }).cur === 'security-review');
     ok('Manual: Your test is not the close\'s first row', firstClosing(NODES, 'manual') === 'code-simplifier');
   }
