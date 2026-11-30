@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.12] - 2026-11-30
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Fixed: Admin > Model tiers presets. After "Save current as preset" the Preset menu shows the preset you saved and the toast names the file it went to; the name field offers its own name (e.g. "Copilot-Economy") instead of the browser's old entry. Saving under a name you already have asks "Replace the preset …?" with what changes (saved → current), so one name is one preset; a file that already holds duplicates keeps the first of each on its next save and says so. Choosing a preset that already matches your picks selects it at once. A ticket's doc tabs now show Spec Review right after Plan (t-3a9c).
+
 ## [0.91.11] - 2026-11-30
 
 - Fixed: on Windows, a plan written through a PowerShell double-quoted string (where `` `a `` becomes a BEL character) can no longer be pinned or closed: `sprint approve`, `sprint complete` and `sprint check-evidence` refuse a plan.md or acceptance.md holding control characters, name the file and line, and give the repair. New: `sprint repair-escapes <id>` puts the backticks back (all or nothing, byte-exact), so an agent never deletes and retypes a plan; then re-read the text and run `sprint approve` again (t-7d5a).
