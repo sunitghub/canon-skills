@@ -73,6 +73,7 @@ door --history t-zzzz; assert_eq 0 "$rc"; assert_eq "door: one-way
 door --history 'bad id'; assert_eq 1 "$rc"; assert_contains "$out" "--history requires a ticket id"
 door -h; assert_eq 0 "$rc"; assert_eq "Usage: sprint door [<id>] [--base-ref <ref>] [--history <id>]" "$out"
 door --bogus; assert_eq 1 "$rc"; assert_eq "Unknown option: --bogus" "$out"
+door --base-ref ""; assert_eq 1 "$rc"; assert_contains "$out" "--base-ref requires a ref"
 door --base-ref -x; assert_eq 1 "$rc"; assert_contains "$out" "--base-ref requires a ref (not an option)"
 # a Closes: commit that changes no file is doubt; a merge is read against its first parent
 git commit -q --allow-empty -m "chore: empty"$'\n\n'"Closes: t-empt"

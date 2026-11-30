@@ -135,10 +135,12 @@ func Classify(r io.Reader) Result {
 			return
 		}
 		head = false
-		if pend == "" {
+		res.Files++
+		if pend == "?" { // a header whose name cannot be read is doubt, never a skipped file (security review 2026-11-30)
+			res.Hits = append(res.Hits, Hit{Rule: "doubt", Why: "cannot read a file name in the diff"})
+			cur, skip = "", true
 			return
 		}
-		res.Files++
 		if deleted { // removing a file adds nothing
 			cur, skip = "", true
 			return
@@ -161,12 +163,12 @@ func Classify(r io.Reader) Result {
 		case head && strings.HasPrefix(l, "deleted file mode"):
 			deleted = true
 		case head && strings.HasPrefix(l, "rename to "):
-			pend = strings.TrimPrefix(l, "rename to ")
+			pend = unquote(strings.TrimPrefix(l, "rename to "), "")
 		case head && strings.HasPrefix(l, "+++ "):
-			if p := strings.TrimPrefix(l, "+++ "); p == "/dev/null" {
+			if p := strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t"); p == "/dev/null" { // git ends a name holding a space with a tab
 				deleted = true
 			} else {
-				pend = strings.TrimPrefix(p, "b/")
+				pend = unquote(p, "b/")
 			}
 		case head && strings.HasPrefix(l, "--- "):
 		case strings.HasPrefix(l, "@@ "):
@@ -192,13 +194,42 @@ func Classify(r io.Reader) Result {
 	return res
 }
 
-// gitHeaderPath is the new path of `diff --git a/<old> b/<new>`: the text after the last " b/" (a path holding " b/" itself is
-// named again by rename to / +++ when git writes them).
+// gitHeaderPath is the new path of `diff --git a/<old> b/<new>`: the text after the last " b/", or git's C-quoted form
+// (`"b/caf\303\251.go"`, core.quotePath) unquoted. A path holding " b/" itself is named again by rename to / +++ when git writes
+// them. "?" when no name can be read: the caller makes it doubt.
 func gitHeaderPath(l string) string {
+	if strings.HasSuffix(l, `"`) {
+		if i := strings.LastIndex(l, ` "b/`); i >= 0 {
+			return unquote(l[i+1:], "b/")
+		}
+		return "?"
+	}
 	if i := strings.LastIndex(l, " b/"); i >= 0 {
 		return l[i+3:]
 	}
-	return ""
+	return "?"
+}
+
+// unquote is a header path as git wrote it: a C-quoted one ("…" with \ooo, \t, \", \\) decoded, then <prefix> cut. A quoted
+// path that does not decode, or lacks <prefix>, is "?" (doubt).
+func unquote(p, prefix string) string {
+	if strings.HasPrefix(p, `"`) {
+		u, err := strconv.Unquote(p)
+		if err != nil {
+			return "?"
+		}
+		p = u
+	}
+	if prefix != "" {
+		if !strings.HasPrefix(p, prefix) {
+			return "?"
+		}
+		p = p[len(prefix):]
+	}
+	if p == "" {
+		return "?"
+	}
+	return p
 }
 
 // hunkStart is the new-side start line of "@@ -a,b +c,d @@".

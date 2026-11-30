@@ -152,6 +152,31 @@ func TestHunklessEntries(t *testing.T) {
 	}
 }
 
+func TestQuotedPaths(t *testing.T) {
+	// git C-quotes a path with a non-ASCII or special byte (core.quotePath): the rules still see the real name
+	in := realDiff(t, map[string]string{"README": "x\n"}, func(d string) {
+		os.MkdirAll(filepath.Join(d, "src/authé"), 0o755)
+		os.WriteFile(filepath.Join(d, "src/authé/x.go"), []byte("package x\n"), 0o644)
+		os.MkdirAll(filepath.Join(d, "tools"), 0o755)
+		os.WriteFile(filepath.Join(d, "tools/sync é.sh"), []byte("curl x\n"), 0o644)
+	})
+	if !strings.Contains(in, `"b/src/auth\303\251/x.go"`) {
+		t.Fatalf("git did not quote the path; the test needs core.quotePath's default:\n%s", in)
+	}
+	_, out := run(in)
+	for _, want := range []string{"security: src/authé/x.go the path names auth", "outside-call: tools/sync é.sh:1 curl"} {
+		if !strings.Contains(out, "  "+want+"\n") {
+			t.Errorf("quoted path: want %q in %q", want, out)
+		}
+	}
+	// a header no name can be read from is doubt, never a skipped file
+	for _, h := range []string{"diff --git a/x \"b/bad\\q\"", "diff --git nothing here"} {
+		if r, out := run(h + "\n"); !r.OneWay || !strings.Contains(out, "doubt: cannot read a file name in the diff") {
+			t.Errorf("unreadable header %q: %q", h, out)
+		}
+	}
+}
+
 func TestLinesThatLookLikeHeaders(t *testing.T) {
 	// inside a hunk, "+++ x" is an added line "++ x" and "--- x" a removed "-- x": never a file name
 	in := "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1,2 @@\n--- old comment\n+++ counter\n+git push\n"
