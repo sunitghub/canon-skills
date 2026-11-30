@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.13] - 2026-11-30
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Added: `sprint door [<id>] [--base-ref <ref>] [--history <id>]` says whether a change is a one-way or two-way door from its diff alone: one-way when it writes data (migrations, SQL, deletes), calls an outside service (`curl`, `fetch(`, `gh api`, `git push`…) or touches security (auth, secrets, tokens, CI workflows), with the path and line that decided; anything it cannot read is one-way. `sprint complete` prints the door and records it on the close event, and the Sprint progress card's Close row says a one-way one (your close confirmation is the merge). It changes no gate yet (t-7932).
+
 ## [0.91.12] - 2026-11-30
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
