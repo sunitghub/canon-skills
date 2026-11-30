@@ -169,6 +169,14 @@ func TestQuotedPaths(t *testing.T) {
 			t.Errorf("quoted path: want %q in %q", want, out)
 		}
 	}
+	// a hunkless quoted entry (no +++ line) is named by the quoted diff --git header alone
+	in = realDiff(t, map[string]string{"README": "x\n"}, func(d string) {
+		os.MkdirAll(filepath.Join(d, "db/migrations"), 0o755)
+		os.WriteFile(filepath.Join(d, "db/migrations/é.sql"), nil, 0o644)
+	})
+	if _, out := run(in); !strings.Contains(out, "  data: db/migrations/é.sql a migration\n") {
+		t.Errorf("hunkless quoted entry: %q from\n%s", out, in)
+	}
 	// a header no name can be read from is doubt, never a skipped file
 	for _, h := range []string{"diff --git a/x \"b/bad\\q\"", "diff --git nothing here"} {
 		if r, out := run(h + "\n"); !r.OneWay || !strings.Contains(out, "doubt: cannot read a file name in the diff") {
