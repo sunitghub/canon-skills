@@ -125,6 +125,13 @@ ok('looped tests share a line: a body change selects every variant; a loop heade
   assert.match(S.select(m, new Map([[SPEC, [[5.5, 5.5, ["  test.skip(process.platform === 'win32');"]]]]]), () => loopSpec).full, /describe-level/);
   assert.match(S.select(m, new Map([[SPEC, [[5.5, 5.5, ['  if (process.env.X) {']]]]]), () => loopSpec).full, /describe-level/);
 });
+ok('sweep gaps: an unmapped static file is full; an unrecorded test is always selected; a .go file outside tools/canon-go selects nothing; a change on a test\'s own line is that test\'s', () => {
+  assert.match(sel(new Map([['tools/sprint-check-app/static/new-file.js', [[1, 1, ['x']]]]])).full, /not in the map/);
+  const m = JSON.parse(JSON.stringify(map)); m.tests.push({ title: ['x', 'skipped early'], line: 103, status: 'passed', unrecorded: true });
+  assert.ok(S.select(m, new Map([[JS, [[3, 3, ['x']]]]]), specAt).tests.includes(7), 'unrecorded test selected');
+  assert.strictEqual(S.classify('tests/board-spec-funcs.go'), 'none');
+  assert.deepStrictEqual(sel(new Map([[SPEC, [[6, 6, ["  test('two!', async () => {"]]]]])).tests, [1, ...always]);
+});
 ok('replay carry: a line shifts by the hunks above it; one changed in between stands for that hunk', () => {
   // between ticket head and the map: 2 lines inserted after line 5, line 20 replaced by 3 lines
   const between = [{ a: 5, b: 0, c: 6, d: 2 }, { a: 20, b: 1, c: 23, d: 3 }];

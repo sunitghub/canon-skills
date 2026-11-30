@@ -5,7 +5,9 @@ package board
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -24,6 +26,14 @@ func TestSpecCoverFlush(t *testing.T) {
 	mergeRunsMu.Lock()
 	statusCache[mergeKey{"r", "t"}] = statusHit{}
 	mergeRunsMu.Unlock()
+	finishDone.Store("f", true)
+	divergenceCache["d"] = divergenceCacheEntry{}
+	v1SprintCache["v"] = nil
+	skillsHealthCache["s"] = skillsHealthEntry{}
+	dayIdx["i"] = &dayIndex{}
+	if specRoutes == nil {
+		t.Fatal("a boardcover build does not register the flush route (init)")
+	}
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/__spec-cover/flush?test=3", nil))
@@ -34,11 +44,12 @@ func TestSpecCoverFlush(t *testing.T) {
 		t.Fatal("a failed flush cleared the caches")
 	}
 	specCaches()
-	if len(gitHeadCache) != 0 || len(statusCache) != 0 {
-		t.Fatalf("caches not cleared: gitHead %d status %d", len(gitHeadCache), len(statusCache))
+	if n := len(gitHeadCache) + len(statusCache) + len(divergenceCache) + len(v1SprintCache) + len(skillsHealthCache) + len(dayIdx); n != 0 {
+		t.Fatalf("caches not cleared: gitHead %d status %d divergence %d v1Sprint %d skillsHealth %d dayIdx %d", len(gitHeadCache),
+			len(statusCache), len(divergenceCache), len(v1SprintCache), len(skillsHealthCache), len(dayIdx))
 	}
-	if _, ok := ticketCache.Load("p"); ok {
-		t.Fatal("ticketCache not cleared")
+	for name, m := range map[string]*sync.Map{"ticketCache": &ticketCache, "finishDone": &finishDone} {
+		m.Range(func(k, _ any) bool { t.Errorf("%s not cleared: %v", name, k); return true })
 	}
 	for _, c := range []struct{ method, target string }{
 		{http.MethodGet, "/__spec-cover/flush?test=3"},
@@ -51,6 +62,9 @@ func TestSpecCoverFlush(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s: %d, want 404", c.method, c.target, rec.Code)
 		}
+	}
+	if ents, _ := os.ReadDir(dir); len(ents) != 1 || ents[0].Name() != "t3" {
+		t.Errorf("a refused flush wrote under GOCOVERDIR: %v", ents)
 	}
 	t.Setenv("GOCOVERDIR", "")
 	rec = httptest.NewRecorder()
