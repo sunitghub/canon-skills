@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.14] - 2026-11-30
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Added: the light check. A project with `light-check: on` in `canon-config/pipeline.yaml` (new projects get it from `skills.sh add sprint`; existing projects are unchanged) closes a small, easy-to-undo (two-way) change with fewer checks: `sprint confirm-close` reads the change's door and, for a two-way change with the build committed, skips code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, the reviewer and mutation-test. security-review, the full-suite stamp and the evaluator (on your Admin model) always run, a one-way change gets every check, `sprint complete` refuses if the change grew one-way, and `full_check: true` on a ticket forces every check. The door now reads from the commit the sprint started at, so a push during the close hides nothing (t-7a51).
+
 ## [0.91.13] - 2026-11-30
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
