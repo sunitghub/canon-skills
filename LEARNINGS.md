@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-29-2026 18:49
+learnings-sweep last run: 11-30-2026 06:35
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-30 | [t-3a9c](.tickets/t-3a9c/learnings.md) | A function with several user-visible branches needs a spec assertion and revert proof per branch: the builder tested only the both-agents pre-fill the fixture hit, while the bug the user reported (one agent: "Copilot-Economy") and the "Custom" fallback were unprotected, caught by the evaluator | UNPROMOTED |
 | 2026-11-29 | [t-7d5a](.tickets/t-7d5a/learnings.md) | A test that calls sprint approve needs the board binary (use_fresh_board): it passes in a dev tree that has one and fails only in the clean-copy stamp; and a refusal for corrupted agent output must carry a repair command the agent can run, or the agent deletes and retypes the file | UNPROMOTED |
 | 2026-11-29 | [t-37c7](.tickets/t-37c7/learnings.md) | When an event moves earlier in the flow (t-c9fb moved close.confirmed to the start of the close), every reader that mapped it to a position is wrong at once: grep its readers (card rowOf, times, docs) in the same change; and a rule with several "began" signals needs a case per signal, not just the first (the sweep found 23 survivors) | UNPROMOTED |
 | 2026-11-29 | [t-89b1](.tickets/t-89b1/learnings.md) | A check that builds from HEAD (release-zip-slim) passes the commit that breaks it and blocks the one that fixes it; and a full board spec exits 2 when anything writes the canon tree mid-run (a new ticket counts), which no guard stamp can cover: file tickets after the run | UNPROMOTED |
