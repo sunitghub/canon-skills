@@ -80,8 +80,10 @@ git commit -q --allow-empty -m "chore: empty"$'\n\n'"Closes: t-empt"
 door --history t-empt; assert_eq 0 "$rc"; assert_eq "door: one-way
   doubt: the Closes: t-empt commits change no file" "$out"
 git checkout -qb side; commit lib/side.sh 'npm publish'; git checkout -q -
+commit lib/mainline.sh 'curl mainline'   # on the merged-into branch only: never part of what the merge brought in
 git merge -q --no-ff side -m "merge side"$'\n\n'"Closes: t-merg"
 door --history t-merg; assert_contains "$out" "  outside-call: lib/side.sh:1 npm publish"
+[[ "$out" != *lib/mainline.sh* ]] || fail "--history read a merge against its second parent too: $out"
 
 # 7. it writes nothing
 before="$(git status --porcelain; ls -a)"

@@ -141,14 +141,15 @@ func Classify(r io.Reader) Result {
 			cur, skip = "", true
 			return
 		}
-		if deleted { // removing a file adds nothing
-			cur, skip = "", true
-			return
-		}
 		cur = pend
 		skip = isTest(cur) || isDoc(cur)
 		if !skip {
+			// a deleted path hits its path rule too: removing a migration, an auth file or a CI workflow is not cheap to undo
+			// (evaluator, t-7932); its hunk holds only removed lines, which no line rule reads
 			if h, ok := pathHit(cur); ok {
+				if deleted {
+					h.Why += " (deleted)"
+				}
 				res.Hits = append(res.Hits, h)
 			}
 		}

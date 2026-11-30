@@ -81,8 +81,8 @@ func TestRules(t *testing.T) {
 func TestRemovedLinesAndDeletedFiles(t *testing.T) {
 	in := "diff --git a/tools/x.sh b/tools/x.sh\n--- a/tools/x.sh\n+++ b/tools/x.sh\n@@ -5 +4,0 @@\n-curl old\n" +
 		"diff --git a/db/old.sql b/db/old.sql\ndeleted file mode 100644\n--- a/db/old.sql\n+++ /dev/null\n@@ -1 +0,0 @@\n-DROP TABLE x\n"
-	if r, out := run(in); r.OneWay || !strings.Contains(out, "2 file(s)") {
-		t.Errorf("removed lines and a deleted file add nothing: %q", out)
+	if _, out := run(in); out != "door: one-way\n  data: db/old.sql a .sql file (deleted)\n" {
+		t.Errorf("a removed line adds nothing; a deleted .sql hits its path rule: %q", out)
 	}
 }
 
@@ -137,18 +137,30 @@ func TestHunklessEntries(t *testing.T) {
 			t.Errorf("%s: want %q, got %q from\n%s", c.name, c.want, out, in)
 		}
 	}
-	// a deleted binary has no +++ /dev/null: "deleted file mode" alone says so, and a deleted file is never hit
+	// a deleted binary has no +++ /dev/null: "deleted file mode" alone says so; a deleted path still hits its path rule
 	in0 := realDiff(t, map[string]string{"config/secrets/key.bin": "\x00\x01", "a.go": "package a\n"}, func(d string) { os.Remove(filepath.Join(d, "config/secrets/key.bin")) })
-	if r, out := run(in0); r.OneWay || !strings.Contains(out, "1 file(s)") {
+	if _, out := run(in0); out != "door: one-way\n  security: config/secrets/key.bin the path names secret (deleted)\n" {
 		t.Errorf("a deleted binary under secrets/: %q from\n%s", out, in0)
 	}
-	// a hunkless entry that hits nothing is still counted, and a deleted file is counted but never hit
-	in := realDiff(t, map[string]string{"db/old.sql": "DROP TABLE x;\n", "a.go": "package a\n"}, func(d string) {
-		os.Remove(filepath.Join(d, "db/old.sql"))
+	// the evaluator's probe: deleting an auth file, a migration and a CI workflow is one-way, each marked deleted
+	inD := realDiff(t, map[string]string{"auth/login.go": "package auth\n", "db/migrations/1.sql": "x\n", ".github/workflows/ci.yml": "on: push\n"}, func(d string) {
+		os.RemoveAll(filepath.Join(d, "auth"))
+		os.RemoveAll(filepath.Join(d, "db"))
+		os.RemoveAll(filepath.Join(d, ".github"))
+	})
+	_, outD := run(inD)
+	for _, want := range []string{"security: auth/login.go the path names auth (deleted)", "data: db/migrations/1.sql a migration (deleted)", "security: .github/workflows/ci.yml a CI workflow (deleted)"} {
+		if !strings.Contains(outD, "  "+want+"\n") {
+			t.Errorf("deleted path: want %q in %q", want, outD)
+		}
+	}
+	// a deleted plain file hits nothing; a hunkless entry that hits nothing is still counted
+	in := realDiff(t, map[string]string{"src/old.go": "package x // curl\n", "a.go": "package a\n"}, func(d string) {
+		os.Remove(filepath.Join(d, "src/old.go"))
 		put(d, "b.txt.go", "")
 	})
 	if r, out := run(in); r.OneWay || !strings.Contains(out, "2 file(s)") {
-		t.Errorf("a deleted .sql and a new empty plain file: %q from\n%s", out, in)
+		t.Errorf("a deleted plain file and a new empty plain file: %q from\n%s", out, in)
 	}
 }
 
