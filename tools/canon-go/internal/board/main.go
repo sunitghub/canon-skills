@@ -122,6 +122,9 @@ func daemonVersion() string {
 	return strings.TrimSpace(string(out))
 }
 
+// specRoutes is set only in a `-tags boardcover` build (specflush.go, t-d997): the spec map recorder's flush route.
+var specRoutes func(*http.ServeMux)
+
 // Run is the board's entry point (`canon-go board`, or canon-go with no mode word, t-bdb0): args are the command-line
 // arguments after the mode word; the result is the exit code. buildVersion, buildCommit and buildDaemonKey are the -X
 // stamps cmd/canon-go carries.
@@ -181,6 +184,9 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handle)
+	if specRoutes != nil {
+		specRoutes(mux)
+	}
 
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	// t-68ae: refuse connections another OS user opened (Linux), on every route.

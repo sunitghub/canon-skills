@@ -285,7 +285,7 @@ skipped() {
   if (( PLAN )); then LABELS+=("$1"); KINDS+=(skip); CMDS+=(""); return 0; fi
   printf '==> %s\n' "$1"
 }
-go_board() { (cd "$ROOT/tools/canon-go" && go test ./cmd/... ./internal/artifact ./internal/board ./internal/common ./internal/door ./internal/events ./internal/settings ./internal/term ./internal/transcript ./internal/walk); }   # t-8020: one module
+go_board() { (cd "$ROOT/tools/canon-go" && go test ./cmd/... ./internal/artifact ./internal/board ./internal/common ./internal/door ./internal/events ./internal/settings ./internal/term ./internal/transcript ./internal/walk && go test -tags boardcover -run SpecCover ./internal/board); }   # t-8020: one module; t-d997: the spec map's flush route, built only with -tags boardcover
 go_daemon() { (cd "$ROOT/tools/canon-go" && go test ./internal/daemon); }
 
 run_all() {
@@ -317,6 +317,7 @@ if (( DRY )) || command -v node >/dev/null 2>&1; then
   suite tests/board-spec-guard-unit.js node "$ROOT/tests/board-spec-guard-unit.js"
   suite tests/board-spec-classify-unit.js node "$ROOT/tests/board-spec-classify-unit.js"
   suite tests/board-spec-ids-unit.js node "$ROOT/tests/board-spec-ids-unit.js"
+  suite tests/board-spec-scope-unit.js node "$ROOT/tests/board-spec-scope-unit.js"
   suite tests/split-handle-unit.js node "$ROOT/tests/split-handle-unit.js"
   suite tests/busy-unit.js node "$ROOT/tests/busy-unit.js"
   suite tests/sessions-api-unit.js node "$ROOT/tests/sessions-api-unit.js"

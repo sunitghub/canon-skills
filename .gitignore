@@ -67,3 +67,6 @@ examples/
 /.claude/subagent-runs.jsonl
 /.tickets/*/gate-snapshot.txt*
 /.claude/settings.local.json
+
+# t-d997: the board spec map (tests/run-board-spec.sh --record-map), generated
+tests/.board-spec-map/

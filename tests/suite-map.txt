@@ -18,6 +18,10 @@ README.md                                 @named
 tools/sprint-check-app/static/*           @named tools/canon-go/internal/board   # the board's Go suite serves these
 tools/canon-go/internal/daemon/*_test.go  tools/canon-go/internal/daemon         # a Go test file: only its own package suite
 tools/canon-go/internal/board/*_test.go   tools/canon-go/internal/board
+tests/board-spec-scope.js                 tests/board-spec-scope-unit.js   # t-d997: the spec map selector
+tests/board-spec-scope-unit.js            tests/board-spec-scope-unit.js
+tests/board-spec-record.js                tests/board-spec-scope-unit.js   # the recorder: only its wiring runs outside a recording
+tests/board-spec-funcs.go                 tests/board-spec-scope-unit.js
 tools/canon-go/internal/common/*_test.go  tools/canon-go/internal/board
 tools/canon-go/internal/events/*_test.go  tools/canon-go/internal/board
 tools/canon-go/internal/settings/*_test.go tools/canon-go/internal/board

@@ -1,5 +1,6 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
+if (process.env.BOARD_SPEC_RECORD) require('./board-spec-record')(test);   // t-d997: only under run-board-spec.sh --record-map
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');

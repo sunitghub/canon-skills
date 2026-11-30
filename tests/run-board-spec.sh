@@ -3,7 +3,10 @@
 # t-23f6: Chromium runs every test, WebKit only those tagged @webkit in their title (engine-sensitive: scroll, focus, layout, clipboard...).
 #
 #   tests/run-board-spec.sh [--runs N] [--browsers chromium,webkit] [--out DIR] [--grep PATTERN] [--strict] [--no-guard] [--keep] [--allow-busy]
-#                           [--classify [--solo-runs N] [--base REF]]
+#                           [--classify [--solo-runs N] [--base REF]] [--record-map FILE]
+# --record-map FILE (t-d997): one Chromium pass of the committed HEAD that also records the spec map (tests/board-spec-scope.js):
+# a coverage board with the flush route (-tags boardcover) and tests/board-spec-record.js in the spec. Maps live in tests/.board-spec-map/
+# (gitignored, never copied into a run). Slice 1: the map is measured (board-spec-scope.js replay), it selects nothing yet.
 #
 # Why a copy: the spec writes and deletes tickets under its project root, so it must never run against canon's own
 # tree. Why not an empty repo: several tests expect a populated board, and the timing differs from real use (an empty
@@ -24,7 +27,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-RUNS=3; RUNS_SET=0; BROWSERS="chromium,webkit"; OUT=""; GREP=""; STRICT=""; GUARD=1; KEEP=0; CLASSIFY=0; SOLO_RUNS=3; BASE=""; ALLOW_BUSY=0
+RUNS=3; RUNS_SET=0; BROWSERS="chromium,webkit"; OUT=""; GREP=""; STRICT=""; GUARD=1; KEEP=0; CLASSIFY=0; SOLO_RUNS=3; BASE=""; ALLOW_BUSY=0; RECORD=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; RUNS_SET=1; shift 2 ;;
@@ -38,6 +41,7 @@ while [ $# -gt 0 ]; do
     --classify) CLASSIFY=1; shift ;;
     --solo-runs) SOLO_RUNS="$2"; shift 2 ;;
     --base) BASE="$2"; shift 2 ;;
+    --record-map) RECORD="$2"; shift 2 ;;
     -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "run-board-spec: unknown option $1" >&2; exit 2 ;;
   esac
@@ -46,6 +50,18 @@ case "$RUNS" in ''|*[!0-9]*|0) echo "run-board-spec: --runs needs a positive num
 case "$SOLO_RUNS" in ''|*[!0-9]*|0) echo "run-board-spec: --solo-runs needs a positive number" >&2; exit 2 ;; esac
 if [ -n "$BASE" ] && [ "$CLASSIFY" = 0 ]; then echo "run-board-spec: --base needs --classify" >&2; exit 2; fi
 if [ "$CLASSIFY" = 1 ] && [ "$GUARD" = 0 ]; then echo "run-board-spec: --classify needs the guard (drop --no-guard)" >&2; exit 2; fi
+# t-d997: --record-map <file> records the spec map (tests/board-spec-record.js, the boardcover board): one Chromium pass of the
+# committed HEAD, so every line range in the map is HEAD's.
+if [ -n "$RECORD" ]; then
+  if [ "$RUNS_SET" = 1 ] && [ "$RUNS" != 1 ] || [ "$BROWSERS" != chromium ] || [ "$CLASSIFY" = 1 ]; then
+    echo "run-board-spec: --record-map is one Chromium pass: use it with --browsers chromium, without --runs N>1 or --classify" >&2; exit 2
+  fi
+  if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then
+    echo "run-board-spec: --record-map needs a clean tracked tree: the map's line ranges are HEAD's (commit or stash first)" >&2; exit 2
+  fi
+  RUNS=1; RUNS_SET=1
+  case "$RECORD" in /*) ;; *) RECORD="$PWD/$RECORD" ;; esac
+fi
 for tool in rsync go node npx git curl python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "run-board-spec: $tool is required" >&2; exit 2; }
 done
@@ -114,7 +130,7 @@ BEFORE="$(snapshot)"
 echo "run-board-spec: canon tree before: $BEFORE"
 
 echo "run-board-spec: copying the working tree (incl. .tickets) to $COPY"
-rsync -a --exclude node_modules --exclude test-results --exclude playwright-report "$ROOT/" "$COPY/"
+rsync -a --exclude node_modules --exclude test-results --exclude playwright-report --exclude /tests/.board-spec-map "$ROOT/" "$COPY/"   # t-d997: never the map
 # t-cab4: the copy's .git carries this machine's worktrees (.git/worktrees/*), so the board in it listed real leftovers and
 # t-8a2a failed on them while --classify's git-archive base copy (no .git) passed; the copy sees none, like the base copy.
 # From a linked worktree .git is a file pointing into the main repo, so the copy gets its own git dir: the common one, with this
@@ -150,8 +166,26 @@ wait_board() {
   done
   [ "$ready" = 1 ] || { echo "run-board-spec: the board did not start on port $1" >&2; exit 2; }
 }
-start_board "$COPY"; PORT="$STARTED_PORT"; BOARD_PID="$STARTED_PID"
+if [ -n "$RECORD" ]; then
+  # t-d997: the board built with coverage and the flush route, beside the copy's tools/sprint-check-app (as the spec's own goBoardBin lays it out)
+  REC_DIR="$OUT/record"; rm -rf "$REC_DIR"; mkdir -p "$REC_DIR/gocov"
+  mkdir -p "$COPY/tools/canon-go-bin"
+  (cd "$COPY/tools/canon-go" && go build -cover -covermode=atomic -coverpkg=./... -tags boardcover -ldflags=-X=main.version=0.0.0 -o "$COPY/tools/canon-go-bin/canon-go" ./cmd/canon-go) \
+    || { echo "run-board-spec: the coverage board did not build" >&2; exit 2; }
+  STARTED_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+  (cd "$COPY" && GOCOVERDIR="$REC_DIR/gocov" CANON_HOME="$COPY/.spec-canon-home" COCKPIT_STATE_DIR="$COPY/.spec-cockpit-state" COCKPIT_DAEMON_BIN="$COPY/.spec-no-daemon" SPRINT_CHECK_ROOT="$COPY" SPRINT_CHECK_NO_BROWSER=1 exec "$COPY/tools/canon-go-bin/canon-go" "$STARTED_PORT" >"$REC_DIR/board.log" 2>&1) &
+  STARTED_PID=$!
+else
+  start_board "$COPY"
+fi
+PORT="$STARTED_PORT"; BOARD_PID="$STARTED_PID"
 wait_board "$PORT"
+if [ -n "$RECORD" ]; then
+  # what the board ran before any test (startup) counts for every test
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$PORT/__spec-cover/flush?test=startup")" = 204 ] \
+    || { echo "run-board-spec: the coverage board's startup flush failed (see $REC_DIR/board.log)" >&2; exit 2; }
+  export BOARD_SPEC_RECORD="$REC_DIR"
+fi
 if [ "$RUNS_SET" = 1 ]; then RUNS_NOTE="$RUNS run(s)"; else RUNS_NOTE="one pass per browser, repeated (up to $RUNS) only for a browser the guard rejects"; fi
 echo "run-board-spec: board from the copy on port $PORT; $RUNS_NOTE; browsers: $BROWSERS; reports go to $OUT"
 
@@ -273,6 +307,12 @@ else
   else
     echo "run-board-spec: guard skipped (--no-guard); reports are in $OUT"
   fi
+fi
+# t-d997: the recording becomes the map (the board is stopped, so its counters are all written)
+if [ -n "$RECORD" ]; then
+  REC_MIN="$(python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print(round(r["stats"]["duration"]/60000,1))' "$OUT/board-spec-chromium-run1.json" 2>/dev/null || echo "")"
+  if node "$ROOT/tests/board-spec-scope.js" merge --rec "$REC_DIR" --report "$OUT/board-spec-chromium-run1.json" --module "$ROOT/tools/canon-go" \
+      --commit "$(git -C "$ROOT" rev-parse HEAD)" --minutes "$REC_MIN" --out "$RECORD"; then :; else STATUS=2; fi
 fi
 # t-a3d7: name the reports and their sha256 in the output, so a stamped log of this run binds them: evidence.sh check can then count
 # the run as re-judged by a later guard log over the same, unchanged files when only the baseline moved.
