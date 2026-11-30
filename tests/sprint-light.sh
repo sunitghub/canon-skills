@@ -88,6 +88,37 @@ done
 project on; commit src/app.js 'console.log(1)'; git push -q origin HEAD:main; git fetch -q origin
 confirm; assert_contains "$out" "$LIGHT_LINE"
 
+# 9. (reviewer) run from a subfolder, an uncommitted change elsewhere in the tree still counts
+project on; commit src/app.js 'console.log(1)'; echo dirty > top.txt
+rc=0; out="$(cd src && "$SPRINT" confirm-close "$ID" 2>&1)" || rc=$?
+assert_contains "$out" "Full check: uncommitted changes, commit the build first"; assert_eq "" "$(field light)"; rm top.txt
+
+# 10. (security review) a hand-written light: true skips nothing: complete refuses unless confirm-close decided light
+project off; commit src/app.js 'console.log(1)'; confirm
+printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
+rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "Sprint $ID cannot close: light: true was not set by sprint confirm-close for this close"
+assert_contains "$(event_line gate.rejected "$ID")" '"reason":"light_unconfirmed"'
+# light check on, but the newest confirmation was a full check: a flag added by hand after it is refused too
+project on; commit src/app.js 'console.log(1)'; echo more >> src/app.js; confirm; assert_contains "$out" "Full check: uncommitted"
+git commit -qam more; printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
+rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "Sprint $ID cannot close: light: true was not set by sprint confirm-close for this close"
+# ... and a confirm-close that decides full clears an earlier light
+project on; commit src/app.js 'console.log(1)'; confirm; assert_eq true "$(field light)"
+echo more >> src/app.js; confirm; assert_contains "$out" "Full check: uncommitted changes"; assert_eq false "$(field light)"
+git checkout -q src/app.js
+
+# 11. (security review) a one-way commit made before sprint start is still in the door (the older of gate_base and the start)
+p="$(make_project)"; git init -q --bare "$p.origin"; cd "$p"; git config user.email t@t; git config user.name t
+printf '.tickets/\n.claude/\n' > .git/info/exclude; mkdir canon-config; printf 'extends: canon-default\nlight-check: on\n' > canon-config/pipeline.yaml
+echo base > README; git add -A; git commit -qm base; git branch -M main; git remote add origin "$p.origin"; git push -q origin main; git checkout -qb feat
+commit tools/sync.sh 'git push origin main'   # before the sprint starts
+ID="$("$SPRINT" start "pre-start" | awk '/Sprint started:/ { print $3 }')"
+printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$ID/plan.md"; spec_verdict ".tickets/$ID"; "$SPRINT" approve "$ID" >/dev/null
+commit src/app.js 'console.log(1)'
+confirm; assert_contains "$out" "Full check: outside-call: tools/sync.sh:1 git push · you merge"; assert_eq "" "$(field light)"
+
 # 8. a light close goes through with the light rows, and nothing but confirm-close writes light
 project on; commit src/app.js 'console.log(1)'
 confirm
@@ -102,4 +133,4 @@ assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"
 tkt_writes="$(grep -nE 'set(_or_add)?_field[^#]*[" ]light[" ]' "$TOOLS_DIR/tkt" || true)"
 [[ -z "$tkt_writes" ]] || fail "tkt writes light (only sprint confirm-close may): $tkt_writes"
 
-echo "sprint-light: ok (two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; one-way, dirty, untracked and full_check -> full with why; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"
+echo "sprint-light: ok (subfolder status reads the whole tree; a hand-written light refused, a full re-confirm clears light; pre-start commits stay in the door; two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; one-way, dirty, untracked and full_check -> full with why; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"

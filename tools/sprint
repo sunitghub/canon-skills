@@ -1545,6 +1545,9 @@ cmd_confirm_close() {
   canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"} ${_check:+"check=$_check"}
   # canon_event never fails a caller; this record gates the close, so read it back (no board binary, unwritable log: say so)
   event_since_start "$id" close.confirmed || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
+  if [[ "$_check" != light && "$(get_field "$tdir/ticket.md" light 2>/dev/null)" == true ]]; then
+    set_or_add_field "$tdir/ticket.md" light false   # an earlier light decision no longer holds (security review, t-7a51)
+  fi
   if [[ "$_check" == light ]]; then
     set_or_add_field "$tdir/ticket.md" light true
     local _g; for _g in $LIGHT_NODES; do cmd_wrapup_row "$id" "$_g" skipped "light check (two-way)" >/dev/null; done
@@ -1565,8 +1568,9 @@ _light_decide() {
   _check=full
   if [[ "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]]; then _say="Full check: full_check is set"; return 0; fi
   # canon's own close records (the late docs the graded-head rule exempts) never count as the build
-  dirty="$(git status --porcelain --untracked-files=normal -- . ':(exclude).tickets' ':(exclude)HANDOFF.md' ':(exclude)DECISIONS.md' \
-    ':(exclude)LEARNINGS.md' ':(exclude)LEARNINGS-archive.md' 2>/dev/null)" || dirty="?"
+  # from the project's top, never the caller's folder: a subfolder's status would miss the rest of the tree (reviewer, t-7a51)
+  dirty="$(git -C "$(project_root)" status --porcelain --untracked-files=normal -- ':/' ':(top,exclude).tickets' ':(top,exclude)HANDOFF.md' \
+    ':(top,exclude)DECISIONS.md' ':(top,exclude)LEARNINGS.md' ':(top,exclude)LEARNINGS-archive.md' 2>/dev/null)" || dirty="?"
   if [[ -n "$dirty" ]]; then _say="Full check: uncommitted changes, commit the build first"; return 0; fi
   door="$(_door_block --ticket "$id" 2>/dev/null)" || door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
   if [[ "${door%%$'\n'*}" == "door: two-way" ]]; then
@@ -1579,10 +1583,26 @@ _light_decide() {
   _say="Full check: ${why:-one-way} · you merge"
 }
 
+# _light_confirmed <id> — the newest close.confirmed for the ticket since its newest sprint.started carries check=light
+_light_confirmed() {
+  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
+  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
+  (( ${#files[@]} )) || return 1
+  awk -v t="\"ticket\":\"$1\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) s = 0; else if (index($0, "\"kind\":\"close.confirmed\"")) s = index($0, "\"check\":\"light\"") > 0 } END { exit !s }' "${files[@]}"
+}
+
 # _gate_light <id> <ticket dir> — t-7a51: a light ticket's change must still be two-way at the close; one that grew one-way refuses.
 _gate_light() {
   local id="$1" tdir="$2" door why
   [[ "$(get_field "$tdir/ticket.md" light 2>/dev/null)" == true ]] || return 0
+  # light: true counts only as sprint confirm-close's own decision: the project's light check on, no full_check, and the newest
+  # close.confirmed since this sprint started says check=light (a hand-written flag skips nothing; security review 2026-11-30)
+  if [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$(project_root)" 2>/dev/null)" != on || "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]] \
+    || ! _light_confirmed "$id"; then
+    echo "Sprint $id cannot close: light: true was not set by sprint confirm-close for this close (the project's light check is off, full_check is set, or the newest confirmation was a full check). Remove light: true and run the skipped gates (code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer, mutation-test), or run sprint confirm-close $id again."
+    _gate_reject "$id" "$tdir" sprint light_unconfirmed
+    return 1
+  fi
   door="$(_door_block --ticket "$id" 2>/dev/null)" || door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
   [[ "${door%%$'\n'*}" == "door: two-way" ]] && return 0
   why="$(sed -n '2s/^  //p' <<< "$door")"
@@ -2634,12 +2654,19 @@ _door_block() {
     done
     [[ -n "${out//$'\n'/}" ]] || { printf 'door: one-way\n  doubt: the Closes: %s commits change no file\n' "$hist"; return 0; }
   else
-    if [[ -z "$base" && -n "$tid" ]] && tb="$("$b" ticket-base --project "$(project_root)" "$tid" 2>/dev/null)" && [[ -n "$tb" ]] \
-      && git merge-base --is-ancestor "$tb" HEAD 2>/dev/null; then
-      base="$tb"
-    fi
     if [[ -z "$base" ]]; then
-      base="$(gate_base .)" || { printf 'door: one-way\n  doubt: %s\n' "$base"; return 0; }
+      local gb gbok=1
+      gb="$(gate_base .)" || gbok=0
+      # t-7a51: the older of gate_base and the commit the ticket's sprint started at, so neither a mid-close push (gate_base moved
+      # past the ticket) nor commits made before `sprint start` (the start is past them) narrow the diff (security review 2026-11-30)
+      if [[ -n "$tid" ]] && tb="$("$b" ticket-base --project "$(project_root)" "$tid" 2>/dev/null)" && [[ -n "$tb" ]] \
+        && git merge-base --is-ancestor "$tb" HEAD 2>/dev/null && { (( ! gbok )) || git merge-base --is-ancestor "$tb" "$gb" 2>/dev/null; }; then
+        base="$tb"
+      elif (( gbok )); then
+        base="$gb"
+      else
+        printf 'door: one-way\n  doubt: %s\n' "$gb"; return 0
+      fi
     fi
     out="$(git diff -U0 --no-color --no-ext-diff "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
     short="$(git rev-parse --short "$base" 2>/dev/null)" || short="$base"

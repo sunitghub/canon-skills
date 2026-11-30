@@ -223,7 +223,7 @@ started at): a two-way door, a clean tree (the build committed) and no `full_che
 and prints the `Light check:` line; anything else prints a `Full check:` line saying why and changes nothing. Then run the close as
 Lite's ("Demo mode", step 1) but keep the evaluator on the Admin model (no Haiku rule): security-review, the full-suite stamp and the
 binding evaluator always run. `sprint complete` reads the door again and refuses if the change grew one-way: remove `light: true` and
-run the skipped gates. The override goes only up: `full_check: true` in the ticket's frontmatter; nothing marks a one-way change light.
+run the skipped gates; it also refuses a `light: true` that confirm-close did not decide for this close. The override goes only up: `full_check: true` in the ticket's frontmatter; nothing marks a one-way change light.
 
 ## Gate dispatch mechanics (reviewer + evaluator)
 
