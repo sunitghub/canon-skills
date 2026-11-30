@@ -385,6 +385,36 @@ _acceptance_section() {
   awk -v h="$1" '$0 ~ "^##[[:space:]]+"h"[[:space:]]*$" { f=1; next } /^##[[:space:]]/ { f=0 } f' "$2"
 }
 
+# t-7d5a: a C0 control character other than tab, newline and CR in a planning file is a PowerShell "..." string that turned a
+# backtick into an escape (`a -> BEL): the pinned Approach then reads "Add uthor". _ctrl_chars_report <file> <shown name> prints
+# "<shown name>:<line>: <names>" for each such line (nothing when clean; a missing file is clean). NUL is found with tr (BSD awk drops it).
+_ctrl_chars_report() {
+  local f="$1" shown="$2" hasnul=0
+  [[ -f "$f" ]] || return 0
+  [[ "$(LC_ALL=C tr -d '\000' < "$f" | wc -c)" == "$(wc -c < "$f")" ]] || hasnul=1
+  LC_ALL=C tr '\000' '\177' < "$f" | LC_ALL=C awk -v f="$shown" -v hasnul="$hasnul" '
+    BEGIN { for (i = 1; i < 32; i++) if (i != 9 && i != 10 && i != 13) ch[i] = sprintf("%c", i)
+            nm[7] = "BEL (`a)"; nm[8] = "BS (`b)"; nm[11] = "VT (`v)"; nm[12] = "FF (`f)"; nm[27] = "ESC (`e)"; del = sprintf("%c", 127) }
+    { out = ""
+      for (i = 1; i < 32; i++) if ((i in ch) && index($0, ch[i])) out = out (out == "" ? "" : ", ") ((i in nm) ? nm[i] : sprintf("0x%02X", i))
+      if (hasnul && index($0, del)) out = out (out == "" ? "" : ", ") "NUL"
+      if (out != "") printf "%s:%d: %s\n", f, NR, out }'
+}
+# _gate_ctrl_chars <id> <tdir> <caller> — t-7d5a: 0 when plan.md and acceptance.md are clean; else prints the refusal with the repair, 1
+_gate_ctrl_chars() {
+  local id="$1" tdir="$2" who="$3" rep f
+  rep="$(for f in plan.md acceptance.md; do _ctrl_chars_report "$tdir/$f" ".tickets/$id/$f"; done)"
+  [[ -n "$rep" ]] || return 0
+  {
+    echo "$who: $id's planning files hold control characters (nothing written):"
+    printf '%s\n' "$rep" | sed 's/^/  /'
+    echo "  Likely cause: the file was written through a PowerShell double-quoted string, where \` before a letter is an escape (\`a is BEL)."
+    echo "  Repair: sprint repair-escapes $id   (it puts the backticks back; then re-read the text and run sprint approve $id again)"
+    echo "  Next time write ticket files with the edit tool, or a single-quoted here-string @'...'@ in PowerShell."
+  } >&2
+  return 1
+}
+
 _gate_sprint_files() {
   local id="$1" tdir="$2" acceptance="$3" missing=0
   for f in "$tdir/ticket.md" "$acceptance" "$tdir/plan.md" "$tdir/summary.md"; do
@@ -702,12 +732,52 @@ _approve_echo() {
   echo "Anything your brief promised that is not above lives only in chat: add it to plan.md or acceptance.md, then run sprint approve $1 again."
 }
 
+# sprint repair-escapes <id> — t-7d5a: put back the backticks a PowerShell "..." string turned into control characters in plan.md and
+# acceptance.md (BEL -> `a, BS -> `b, VT -> `v, FF -> `f, ESC -> `e), so the agent never retypes or deletes a planning file. All or
+# nothing: a control character it cannot map (NUL included) changes no file. Each file keeps its final newline (present or absent).
+cmd_repair_escapes() {
+  local id="${1:-}" tdir f rep="" left="" changed="" tmp endnl
+  [[ -n "$id" ]] || { echo "Usage: sprint repair-escapes <ticket-id>" >&2; exit 1; }
+  tdir="$(ticket_dir_for "$id")"
+  [[ -f "$tdir/plan.md" ]] || { echo "sprint repair-escapes: no plan.md for $id" >&2; exit 1; }
+  rep="$(for f in plan.md acceptance.md; do _ctrl_chars_report "$tdir/$f" ".tickets/$id/$f"; done)"
+  [[ -n "$rep" ]] || { echo "sprint repair-escapes: $id's plan.md and acceptance.md hold no control characters; nothing changed"; return 0; }
+  tmp="$(mktemp -d)"
+  for f in plan.md acceptance.md; do
+    [[ -f "$tdir/$f" ]] || continue
+    endnl=0; [[ -s "$tdir/$f" && "$(tail -c 1 "$tdir/$f" | od -An -c | tr -d ' ')" == '\n' ]] && endnl=1
+    LC_ALL=C awk -v endnl="$endnl" 'BEGIN { ORS = ""; a = sprintf("%c", 7); b = sprintf("%c", 8); v = sprintf("%c", 11); ff = sprintf("%c", 12); e = sprintf("%c", 27) }
+      { gsub(a, "`a"); gsub(b, "`b"); gsub(v, "`v"); gsub(ff, "`f"); gsub(e, "`e"); if (NR > 1) print "\n"; print $0 }
+      END { if (endnl && NR > 0) print "\n" }' "$tdir/$f" > "$tmp/$f"
+    left+="$(_ctrl_chars_report "$tmp/$f" ".tickets/$id/$f")"
+    [[ "$(LC_ALL=C tr -d '\000' < "$tdir/$f" | wc -c)" == "$(wc -c < "$tdir/$f")" ]] || left+=".tickets/$id/$f: NUL"$'\n'
+  done
+  if [[ -n "$left" ]]; then
+    rm -rf "$tmp"
+    echo "sprint repair-escapes: nothing changed: these control characters are not PowerShell escapes it can map; fix them by hand:" >&2
+    printf '%s\n' "$left" | sed '/^$/d; s/^/  /' >&2
+    exit 1
+  fi
+  for f in plan.md acceptance.md; do
+    [[ -f "$tmp/$f" ]] || continue
+    cmp -s "$tmp/$f" "$tdir/$f" && continue
+    wt_write_ok "$tdir/$f" || { rm -rf "$tmp"; exit 1; }
+    cat "$tmp/$f" > "$tdir/$f"; changed+="$f "
+  done
+  rm -rf "$tmp"
+  echo "sprint repair-escapes: put the backticks back in ${changed% }:"
+  printf '%s\n' "$rep" | sed 's/^/  /'
+  echo "  Re-read those lines against what was meant: \`n \`t \`r became a newline, tab or CR and cannot be found after the fact."
+  echo "  The Approach changed, so run sprint approve $id again."
+}
+
 cmd_approve() {
   local id="${1:-}" root plan digest stamp tmp signoff pstate="" prc=0
   [[ -n "$id" ]] || { echo "Usage: sprint approve <ticket-id>" >&2; exit 1; }
   root="$(project_root)"
   plan="$root/.tickets/$id/plan.md"
   [[ -f "$plan" ]] || { echo "sprint approve: no plan.md for $id" >&2; exit 1; }
+  _gate_ctrl_chars "$id" "$root/.tickets/$id" "sprint approve" || exit 1   # t-7d5a: never pin corrupted text
   signoff="$(_acceptance_section "Sign-off" "$plan")"
   grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' <<< "$signoff" \
     || { echo "sprint approve: plan.md has no '- [ ] Plan approved' box under ## Sign-off" >&2; exit 1; }
@@ -1521,6 +1591,7 @@ cmd_complete() {
   tdir="$(ticket_dir_for "$id")"
   acceptance="$tdir/acceptance.md"
 
+  _gate_ctrl_chars          "$id" "$tdir" "sprint complete" || exit 1   # t-7d5a: first, before any gate writes an event
   _gate_close_confirmed     "$id" "$tdir"                || exit 1
   _gate_integrity           "$id" "$tdir"                || exit 1
   _gate_caps                "$id" "$tdir"                || exit 1
@@ -1901,6 +1972,7 @@ _is_sweep_log() {
 cmd_check_evidence() {
   local id="${1:-}" out line bad=0 n=0 edir f name
   [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint check-evidence <ticket-id>" >&2; exit 2; }
+  _gate_ctrl_chars "$id" "$(ticket_dir_for "$id")" "check-evidence" || exit 1   # t-7d5a: before reading any log
   _gate_caps "$id" "$(ticket_dir_for "$id")" || exit 1   # t-c990: a cap miss is found before the evaluator, not by a cloud close
   local manual_on=0 why
   if [[ "$(get_field "$(_mqa_dir "$id")/ticket.md" manual 2>/dev/null)" == true ]]; then
@@ -2923,6 +2995,7 @@ main() {
     current) cmd_current ;;
     status) cmd_status "$@" ;;
     approve) cmd_approve "$@" ;;
+    repair-escapes) cmd_repair_escapes "$@" ;;
     next) cmd_next "$@" ;;
     recent) cmd_recent "$@" ;;
     confirm-close) cmd_confirm_close "$@" ;;
