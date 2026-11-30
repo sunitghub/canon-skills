@@ -1,11 +1,11 @@
-import { SHELL_TAB, docSlug, freshShellSessions, loadForRail, state } from './board-core.js';
+import { SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
 import { displayTicketId, effectiveStatus, esc, escAttr } from './board-helpers.js';
 import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postWrite, renderScratchWhere, showToast } from './board-render.js';
 import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
-import { progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
+import { lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
 import { cockpitPathKey, maybeMountCockpitTerminal, renderCockpitWorktree, syncGithubPanel } from './board-worktree.js';
 
@@ -327,7 +327,6 @@ function ensureCockpitPollTimer() {
       }
     } catch {}
     refreshSessionStateChip(); // t-824e: the active tab's state chip + reaper line
-    await loadForRail().catch(() => {});   // t-323f: the ticket's flags (light) reach the card without a reload
     const ct = findTicketById(activeTabId);
     if (!ct || ct.scratch) return;
     await fetchCockpitWorktreeDocs(ct);
@@ -663,7 +662,7 @@ export async function renderCockpitProgress(t) {
   const src = await p.setupSrc;
   if (cs !== cockpitState) return;
   const planWritten = ckDocHasSubstance('plan', (cs.docSeen || {}).plan);
-  const mode = ticketMode(t);
+  const mode = lightFromEvents(ticketMode(t), [...snap, ...(p.events || [])]);   // t-323f: the close's own record, not a stale ticket
   // t-985c: start times from the ticket's events, the snapshot's (one per kind) filling what the events window no longer holds
   const times = { ...stepStartTimes(nodes, snap, mode), ...stepStartTimes(nodes, p.events || [], mode) };
   const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) });   // t-bcc1; t-e371: + reports, Wrapup Gates

@@ -9030,44 +9030,63 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-323f (the VM's t-6g27): confirm-close writes light: true after the rail opened; the board's own poll skips while the Cockpit
-    // shows, so the rail re-reads the ticket list on its tick: the Reviewer row turns skipped without a reload, never shown as run.
-    // Protects the Cockpit rail's Sprint progress card on a light close.
-    test('a light flag written after the rail opened reaches the card without a reload (t-323f)', async ({ page }) => {
+    // t-323f (the VM's t-6g27): the rail's ticket object can be older than the close (the card showed Reviewer as run). The newest
+    // close.confirmed in the sprint's live events decides light: a ticket file without light: true still reads light from check=light, and
+    // a later check=full takes it back. Protects the Cockpit rail's Sprint progress card on a light close.
+    test('the newest close confirmation decides light on the card, whatever the ticket object says (t-323f)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '323f');
+      const at = ss => `2026-11-30T09:00:${ss}.000Z`;
+      const base = [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id), ev('close.confirmed', { check: 'light' }, at('03'), id),
+        ev('close.started', {}, at('04'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('05'), id)];
+      try {
+        await openRail(page, id, { sprint: base });   // no light: true in ticket.md
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('skipped · light check');
+        await expect(card(page).locator('.spc-row[data-spc-row="close"] [data-spc-light]')).toHaveText('light check · two-way');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+      const id2 = newTicketId(PROJECT_ROOT, '323f');
+      try {
+        await openRail(page, id2, { opts: { light: true }, sprint: [...base.map(e => ({ ...e, ticket: id2 })),
+          ev('close.confirmed', { check: 'full' }, at('06'), id2)] });   // a later full confirmation: every gate runs
+        await expect(card(page).locator('[data-spc-row="reviewer"]')).not.toContainText('light check');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id2);
+      }
+    });
+
+    // t-323f (the VM's order, no wrapup event): confirm-close, a premature sprint complete, then the Cockpit's switch to the Close model
+    // before close.started: Build is done from the switch on, never blank; Close has no time before sprint.completed.
+    test('Build is done once the Close model takes over, and Close has no time before the end (t-323f)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '323f');
       const at = ss => `2026-11-30T09:00:${ss}.000Z`;
       try {
         await openRail(page, id, { sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
-          ev('close.started', {}, at('03'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('04'), id)] });
-        await expect(card(page).locator('[data-spc-row="reviewer"]')).not.toContainText('light check');
-        writeTicket(id, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'], light: true });   // what confirm-close writes
-        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('skipped · light check', { timeout: 30000 });
+          ev('build.switch', { stage: 'build', outcome: 'started', model: 'haiku' }, at('03'), id),
+          ev('close.confirmed', { check: 'full' }, at('05'), id), ev('gate.rejected', { role: 'sprint', reason: 'missing_eval' }, at('06'), id),
+          ev('build.switch', { stage: 'close', outcome: 'started', model: 'sonnet' }, at('07'), id)] });
+        await expect(card(page).locator('.spc-row[data-spc-row="build"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('.spc-row[data-spc-row="close"] .spc-t')).toHaveCount(0);
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
     });
 
-    // t-323f (the VM's order): confirm-close, a premature sprint complete, then the Cockpit's switch to the Close model before close.started:
-    // Build is done from the switch on (never blank); a row skipped by its Wrapup Gates row shows no time even with an earlier start, and a
-    // group of skipped rows has no range; Close has no time before sprint.completed. Protects the rail's card through a light close.
-    test('Build is done once the Close model takes over; skipped rows and Close carry no time (t-323f)', async ({ page }) => {
+    // t-323f: a full pass began (code-simplifier started), then the light re-confirmation wrote skipped rows: a row skipped by its Wrapup
+    // Gates row shows no time, and a group of skipped rows has no range. Protects the rail's card times.
+    test('skipped rows carry no time, and an all-skipped group no range (t-323f)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '323f');
       const at = ss => `2026-11-30T09:00:${ss}.000Z`;
       const rows = ['code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it'].map(g => `| ${g} | skipped | light check (two-way) |`);
       try {
         await openRail(page, id, {
-          sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
-            ev('build.switch', { stage: 'build', outcome: 'started', model: 'haiku' }, at('03'), id),
-            ev('wrapup.gate_started', { gate: 'code-simplifier' }, at('04'), id),   // a full pass begun, then the light re-confirm
-            ev('close.confirmed', { check: 'light' }, at('05'), id), ev('gate.rejected', { role: 'sprint', reason: 'missing_eval' }, at('06'), id),
-            ev('build.switch', { stage: 'close', outcome: 'started', model: 'sonnet' }, at('07'), id)],
+          sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id), ev('close.started', {}, at('03'), id),
+            ev('wrapup.gate_started', { gate: 'code-simplifier' }, at('04'), id)],
           files: { 'acceptance.md': ['# Acceptance', `Ticket: \`${id}\``, '', '## Criteria', '- [ ] a criterion', '', '## Wrapup Gates',
             '| Gate | Status | Notes |', '|---|---|---|', ...rows, ''].join('\n') } });
-        await expect(card(page).locator('.spc-row[data-spc-row="build"]')).toHaveClass(/\bdone\b/);
         await expect(card(page).locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveText('skipped');
         await expect(card(page).locator('[data-spc-row="code-simplifier"] .spc-t')).toHaveCount(0);
         await expect(card(page).locator('.spc-grp[data-spc-grp="wrapup"] > .spc-t')).toHaveCount(0);
-        await expect(card(page).locator('.spc-row[data-spc-row="close"] .spc-t')).toHaveCount(0);
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -23410,6 +23429,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-steps-sum')).toHaveText("canon's default \u00b7 light check off \u00b7 0 gates off");
     await page.locator('#fac-pipe-steps-n').click();
     await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('canon-pipeline-steps-open'))).toBe('1');
     await page.reload(); await page.waitForLoadState('networkidle');
     await page.locator('#nav-factory').click(); await page.locator('#fac-tab-pipe').click();
     await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();   // remembered
