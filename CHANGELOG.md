@@ -6,6 +6,15 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.16] - 2026-11-30
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Changed: with the light check on, `sprint confirm-close` refuses while the build is uncommitted and names each file ("commit the build first, then run sprint confirm-close <id> again: …"); nothing is recorded until the build is committed, so the decision is made on the change that closes. The close checklist now commits the build before confirm-close. canon's own subagent log (`.claude/subagent-runs.jsonl`) never counts; `.claude/settings.json` does.
+- Fixed: the Cockpit's Sprint progress card on a light close. The Reviewer row reads `skipped · light check` without a reload (it showed as run after the close), Build stays done once the session switches to the Close model, and a skipped row or an all-skipped group shows no time.
+- Changed: Factory > Pipeline. The heading names the light check ("canon's default · light check on", never "no changes" beside it), a line asks you to commit `canon-config/pipeline.yaml` while it is uncommitted, and the steps and gates sit in a collapsed "Steps and gates" section with a one-line summary, so the choices and the file show without scrolling.
+- Changed: `sprint token-spend` names a light close's window "close gates", prints a footnote only for a mark a row carries, and answers a bare ticket id with "use --ticket <id>" and the usage.
+
 ## [0.91.15] - 2026-11-30
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
