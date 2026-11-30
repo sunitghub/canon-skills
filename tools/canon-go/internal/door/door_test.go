@@ -78,6 +78,14 @@ func TestRemovedLinesAndDeletedFiles(t *testing.T) {
 	}
 }
 
+func TestLinesThatLookLikeHeaders(t *testing.T) {
+	// inside a hunk, "+++ x" is an added line "++ x" and "--- x" a removed "-- x": never a file name
+	in := "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1,2 @@\n--- old comment\n+++ counter\n+git push\n"
+	if _, out := run(in); !strings.Contains(out, "outside-call: a.sh:2 git push") || !strings.Contains(out, "door: one-way") {
+		t.Errorf("a header-shaped line inside a hunk: %q", out)
+	}
+}
+
 func TestLineNumbersAcrossHunks(t *testing.T) {
 	in := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,0 +2,2 @@\n+x\n+y\n@@ -40 +42 @@\n-old\n+git push\n"
 	if _, out := run(in); !strings.Contains(out, "outside-call: a.go:42 git push") {

@@ -125,14 +125,14 @@ func Classify(r io.Reader) Result {
 	var res Result
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	cur, skip, line := "", true, 0
+	cur, skip, line, head := "", true, 0, false // head: between "diff --git" and the first @@, where ---/+++ are file names, not lines
 	seen := map[string]bool{}
 	for sc.Scan() {
 		l := sc.Text()
 		switch {
 		case strings.HasPrefix(l, "diff --git "):
-			cur, skip, line = "", true, 0
-		case strings.HasPrefix(l, "+++ "):
+			cur, skip, line, head = "", true, 0, true
+		case head && strings.HasPrefix(l, "+++ "):
 			cur = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
 			if cur == "/dev/null" { // a deleted file: removing code adds nothing; its path was named on the --- line
 				cur = ""
@@ -148,7 +148,7 @@ func Classify(r io.Reader) Result {
 					res.Hits = append(res.Hits, h)
 				}
 			}
-		case strings.HasPrefix(l, "--- "):
+		case head && strings.HasPrefix(l, "--- "):
 			if p := strings.TrimPrefix(l, "--- "); p != "/dev/null" {
 				p = strings.TrimPrefix(p, "a/")
 				if !seen[p] {
@@ -157,7 +157,7 @@ func Classify(r io.Reader) Result {
 				}
 			}
 		case strings.HasPrefix(l, "@@ "):
-			line = hunkStart(l)
+			line, head = hunkStart(l), false
 		case strings.HasPrefix(l, "+") && cur != "":
 			if !skip {
 				if h, ok := lineHit(cur, line, l[1:]); ok {
