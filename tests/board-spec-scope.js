@@ -328,6 +328,8 @@ function cmdList(o) {
   for (const chunk of log.split('\x00').slice(1)) {
     const id = (/Closes: (t-[0-9a-z]{4})/.exec(chunk) || [])[1];
     if (!id || seen.includes(id)) continue;
+    let status = ''; try { status = (/^status: (\S+)/m.exec(fs.readFileSync(path.join(ROOT, '.tickets', id, 'ticket.md'), 'utf8')) || [])[1]; } catch {}
+    if (status !== 'closed') continue;   // a replay needs the ticket's whole change
     if (/^(tools\/sprint-check-app\/|tools\/canon-go\/internal\/board\/|tests\/sprint-check-app\.spec\.js)/m.test(chunk)) seen.push(id);
     if (seen.length >= n) break;
   }
