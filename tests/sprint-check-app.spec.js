@@ -15232,6 +15232,19 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
       await expect(page.locator('#toast')).toHaveText(`Saved preset Mine A in ${OPTIONS.user_file}`);
     } finally { delete FIXTURE.my_presets; }
   });
+  test('Model tiers presets: one agent listed offers "<agent>-<preset>"; no matching preset offers "Custom" (t-3a9c)', async ({ page }) => {
+    await openModelTiers(page);
+    let opts = { ...OPTIONS, agents: OPTIONS.agents.filter(a => a.id === 'copilot') };   // the VM case: only Copilot CLI installed
+    await page.route('**/api/admin/model-tiers/options', r => r.fulfill({ json: opts }));
+    const offered = async () => {
+      await page.reload(); await page.waitForLoadState('networkidle'); await page.locator('#nav-admin').click();
+      await page.locator('#mt-preset-save').click();
+      return page.locator('#mt-preset-name');
+    };
+    await expect(await offered()).toHaveValue('Copilot-Current');                   // agent first word + the canon preset's name
+    opts = { ...OPTIONS, presets: OPTIONS.presets.filter(p => p.id !== 'current') };   // both agents, nothing matches the picks
+    await expect(await offered()).toHaveValue('Custom');
+  });
   test('Model tiers presets: a taken name asks to replace, with what changes; Cancel keeps the field, Replace overwrites in place (t-3a9c)', async ({ page }) => {
     const old = allPicks(); old.build = { claude: 'm-haiku', copilot: 'claude-haiku-4.5' };
     const st = await presetsBoard(page, [{ id: 'pa', name: 'Team A', picks: old }, { id: 'pz', name: 'Other', picks: allPicks() }]);
