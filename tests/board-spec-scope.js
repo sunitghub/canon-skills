@@ -17,7 +17,7 @@
 //     (JS from Chromium coverage; Go by top-level func, plus every test for a startup func); a function no test ran selects none;
 //   - outside any function (top-level JS, Go package vars and init) -> full;
 //   - app.html, cockpit.html, any .css, any other file under tools/sprint-check-app/ or tools/canon-go/ that is not a mapped .js/.go
-//     (model-tiers.json, themes, go.mod), the spec outside a test body, tests/board-spec-*.js, tests/fixtures/, the runner, the
+//     (model-tiers.json, themes, go.mod), the spec outside a test body, the tests/board-spec- helper files, tests/fixtures/, the runner, the
 //     Playwright config, package.json -> full; a _test.go file selects nothing; any other file (shell tools, docs) selects nothing;
 //   - a changed test body selects that test (a body runs from its test's line to the line before the next test, or full when that
 //     span holds a describe, a hook or a top-level declaration); a test the map lacks, or one that failed or was skipped while
