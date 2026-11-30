@@ -115,6 +115,16 @@ ok('spec: a changed test body selects its test; a new hook or describe-level dec
   // a const inside the body (deeper than the test line) stays the test's
   assert.deepStrictEqual(sel(diffTo(() => write(SPEC, specV1.replace('    await go(2);', '    const z = 2;\n    await go(z);')))).tests, [1, ...always]);
 });
+ok('looped tests share a line: a body change selects every variant; a loop header between tests is full (reviewer)', () => {
+  const loopSpec = specV1.replace("  test('two', async () => {", "  for (const v of ['x', 'y']) test(`two ${v}`, async () => {");
+  const m = JSON.parse(JSON.stringify(map));
+  m.tests.splice(2, 0, { title: ['group', 'two y'], line: 6, status: 'passed', ms: 1000 });   // index 2: the second variant
+  const r = S.select(m, new Map([[SPEC, [[7, 7, ['    await go(22);']]]]]), () => loopSpec);
+  assert.ok(r.tests.includes(1) && r.tests.includes(2), `both variants: ${r.tests}`);
+  assert.match(S.select(m, new Map([[SPEC, [[5.5, 5.5, ["  for (const v of ['a', 'b']) {"]]]]]), () => loopSpec).full, /describe-level/);
+  assert.match(S.select(m, new Map([[SPEC, [[5.5, 5.5, ["  test.skip(process.platform === 'win32');"]]]]]), () => loopSpec).full, /describe-level/);
+  assert.match(S.select(m, new Map([[SPEC, [[5.5, 5.5, ['  if (process.env.X) {']]]]]), () => loopSpec).full, /describe-level/);
+});
 ok('replay carry: a line shifts by the hunks above it; one changed in between stands for that hunk', () => {
   // between ticket head and the map: 2 lines inserted after line 5, line 20 replaced by 3 lines
   const between = [{ a: 5, b: 0, c: 6, d: 2 }, { a: 20, b: 1, c: 23, d: 3 }];
@@ -135,7 +145,7 @@ ok('the recorder: loaded only under BOARD_SPEC_RECORD, before the spec takes chi
   assert.ok(at >= 0 && /^if \(process\.env\.BOARD_SPEC_RECORD\) require\('\.\/board-spec-record'\)\(test\);/.test(spec[at]), 'guarded require');
   assert.ok(at < spec.findIndex(l => l.includes("require('child_process')")), 'before child_process is taken');
   assert.match(fs.readFileSync(path.join(ROOT, 'tests/run-board-spec.sh'), 'utf8'), /rsync -a [^\n]*--exclude \/tests\/\.board-spec-map /);
-  execFileSync('git', ['check-ignore', '-q', 'tests/.board-spec-map/map.json.gz'], { cwd: ROOT });   // ignored: never in a commit, so never in a release zip
+  assert.match(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8'), /^tests\/\.board-spec-map\/$/m);   // ignored: never in a commit, so never in a release zip
 });
 ok('merge refuses a reported test with no recorder row', () => {
   const rec = fs.mkdtempSync(path.join(dir, 'rec-'));

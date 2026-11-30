@@ -162,15 +162,19 @@ function innermost(funcs, a, b) {
   for (const [s, e] of funcs) if (s <= a && b <= e && (!best || e - s < best[1] - best[0])) best = [s, e];
   return best;
 }
-// spec test bodies at the map's commit: [first, last, index], from each test's line up to (not including) the next test's line, so a
-// line inserted just before the next test (a new test, say) still falls in one
+// spec test bodies at the map's commit: [first, last, indexes], from a test line up to (not including) the next test line, so a
+// line inserted just before the next test (a new test, say) still falls in one. Tests on one line (a `for (...) test(...)` loop:
+// reviewer, 2026-11-30) share their body: a change there is every variant's.
 function bodies(map, specText) {
   const lines = specText.split('\n');
-  const tests = map.tests.map((t, i) => [t.line, i]).sort((x, y) => x[0] - y[0]);
-  return tests.map(([ln, i], k) => [ln, (k + 1 < tests.length ? tests[k + 1][0] : lines.length + 1) - 0.5, i]);
+  const at = new Map();
+  map.tests.forEach((t, i) => { if (!at.has(t.line)) at.set(t.line, []); at.get(t.line).push(i); });
+  const starts = [...at.keys()].sort((x, y) => x - y);
+  return starts.map((ln, k) => [ln, (k + 1 < starts.length ? starts[k + 1] : lines.length + 1) - 0.5, at.get(ln)]);
 }
-// a line that is not test-body code when it sits at its test's own indentation or less: a describe or hook, or a declaration
-const WIDE_LINE = /^\s*(test\.(describe|beforeEach|beforeAll|afterEach|afterAll|use)\b|(async\s+)?function\s|(const|let|var|class)\s)/;
+// a line that is not test-body code when it sits at its test's own indentation or less: a describe, hook or test modifier
+// (test.<anything>), a declaration, or a control line that can wrap tests (a loop's data or header, an if)
+const WIDE_LINE = /^\s*(test\.\w+|(async\s+)?function\s|(const|let|var|class)\s|(for|while|if|else|switch|try)\b|\}?\s*else\b)/;
 const indent = l => (/^\s*/.exec(l) || [''])[0].length;
 function select(map, changed, specAt) {
   const sel = new Set(), full = [];
@@ -191,7 +195,7 @@ function select(map, changed, specAt) {
         if ((text || []).some(l => WIDE_LINE.test(l) && (indent(l) <= ind || /^\s*test\./.test(l)))) {
           full.push(`${file}:${Math.floor(a)} changes describe-level code`); continue;
         }
-        sel.add(body[2]);
+        body[2].forEach(i => sel.add(i));
       }
       continue;
     }
