@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.11] - 2026-11-30
+
+- Fixed: on Windows, a plan written through a PowerShell double-quoted string (where `` `a `` becomes a BEL character) can no longer be pinned or closed: `sprint approve`, `sprint complete` and `sprint check-evidence` refuse a plan.md or acceptance.md holding control characters, name the file and line, and give the repair. New: `sprint repair-escapes <id>` puts the backticks back (all or nothing, byte-exact), so an agent never deletes and retypes a plan; then re-read the text and run `sprint approve` again (t-7d5a).
+
 ## [0.91.10] - 2026-11-29
 
 - Fixed: the Sprint progress card no longer jumps to Close, or loses its current dot, when you say yes to the close (`sprint confirm-close`) or when an early `sprint complete` is refused: Build stays current ("Close confirmed", or red "Close refused: <reason>") until the close really starts. The Close row's time is now when the sprint completed, not when you said yes (t-37c7).
