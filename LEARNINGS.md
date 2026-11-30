@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-30-2026 22:05
+learnings-sweep last run: 12-01-2026 00:15
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-30 | [t-323f](.tickets/t-323f/learnings.md) | Revert-prove every new spec before trusting it: two of t-323f's first card specs passed with their fix reverted (a fixture event already began the close; the board's own poll already refreshed the list), so one fix was unproven and was replaced | UNPROMOTED |
 | 2026-11-30 | [t-d997](.tickets/t-d997/learnings.md) | Measure a selection scheme by replaying real past changes before wiring it into a gate: a recorded per-test coverage map replayed on 20 board closes needed the full spec for 16 (new functions, imports, package vars, CSS/HTML), so the build stopped at slice 1 | UNPROMOTED |
 | 2026-11-30 | [t-6027](.tickets/t-6027/learnings.md) | Adding a control to an existing form: run that form's existing spec group too, not only the new tests (t-e53c's pinned option list broke on the new pill and only the full board spec caught it, costing a second full suite run) | UNPROMOTED |
 | 2026-11-30 | [t-7a51](.tickets/t-7a51/learnings.md) | A skip decision is re-derived where it is enforced, never trusted from a field the agent can write (a hand-written light: true skipped gates until complete re-checked); git status from the project top; refusal tests assert the last word, not just the exit code | UNPROMOTED |
