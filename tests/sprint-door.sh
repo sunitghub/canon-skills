@@ -27,7 +27,7 @@ door() { rc=0; out="$("$SPRINT" door "$@" 2>&1)" || rc=$?; }
 cd "$(project)"
 
 # 1. an empty base..HEAD diff is doubt, one-way
-door
+door t-abcd   # a positional id is accepted and does not change the diff
 assert_eq 0 "$rc"; assert_eq "door: one-way
   doubt: no commits past $(git rev-parse --short origin/main)" "$out"
 
@@ -63,18 +63,20 @@ door; assert_eq 0 "$rc"; assert_contains "$out" "door: one-way"; assert_contains
 git remote add origin "$PWD.origin"; git fetch -q origin
 
 # 6. --history: every commit that says Closes: <id>, combined; none is doubt
-commit lib/a.js 'x' "feat: a"$'\n\n'"Closes: t-abcd"
+commit lib/a.sh 'wget x' "feat: a"$'\n\n'"Closes: t-abcd"
 commit lib/b.js 'y' "chore: unrelated"
 commit lib/c.sh 'git push origin main' "fix: c"$'\n\n'"Closes: t-abcd"
 door --history t-abcd
-assert_contains "$out" "door: one-way"; assert_contains "$out" "  outside-call: lib/c.sh:1 git push"
-door --history t-zzzz; assert_eq "door: one-way
+assert_contains "$out" "door: one-way"; assert_contains "$out" "  outside-call: lib/c.sh:1 git push"; assert_contains "$out" "  outside-call: lib/a.sh:1 wget"   # both commits read, each file whole
+door --history t-zzzz; assert_eq 0 "$rc"; assert_eq "door: one-way
   doubt: no commit says Closes: t-zzzz" "$out"
 door --history 'bad id'; assert_eq 1 "$rc"; assert_contains "$out" "--history requires a ticket id"
+door -h; assert_eq 0 "$rc"; assert_eq "Usage: sprint door [<id>] [--base-ref <ref>] [--history <id>]" "$out"
+door --bogus; assert_eq 1 "$rc"; assert_eq "Unknown option: --bogus" "$out"
 door --base-ref -x; assert_eq 1 "$rc"; assert_contains "$out" "--base-ref requires a ref (not an option)"
 # a Closes: commit that changes no file is doubt; a merge is read against its first parent
 git commit -q --allow-empty -m "chore: empty"$'\n\n'"Closes: t-empt"
-door --history t-empt; assert_eq "door: one-way
+door --history t-empt; assert_eq 0 "$rc"; assert_eq "door: one-way
   doubt: the Closes: t-empt commits change no file" "$out"
 git checkout -qb side; commit lib/side.sh 'npm publish'; git checkout -q -
 git merge -q --no-ff side -m "merge side"$'\n\n'"Closes: t-merg"
@@ -118,5 +120,16 @@ assert_contains "$out" "Sprint completed: $ID
 door: two-way"
 ev="$(event_line sprint.completed "$ID")"
 assert_contains "$ev" '"door":"two-way"'; [[ "$ev" != *door_why* ]] || fail "a two-way close recorded a door_why: $ev"
+
+# a canon-go with the event helper but no door (an install part-way through an update): the close records one-way doubt
+printf '#!/usr/bin/env bash\nif [[ "$1" == --help ]]; then "%s" --help | grep -v "^  door "; exit 0; fi\nexec "%s" "$@"\n' "$SPRINT_CHECK_BIN" "$SPRINT_CHECK_BIN" > "$work/nodoor"; chmod +x "$work/nodoor"
+real_bin="$SPRINT_CHECK_BIN"; export SPRINT_CHECK_BIN="$work/nodoor"
+close_case src/app.js 'console.log(3)'
+export SPRINT_CHECK_BIN="$real_bin"
+assert_contains "$out" "Sprint completed: $ID
+door: one-way
+  doubt: this install's canon-go has no door"
+ev="$(event_line sprint.completed "$ID")"
+assert_contains "$ev" '"door":"one-way"'; assert_contains "$ev" "\"door_why\":\"doubt: this install's canon-go has no door\""
 
 echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; tests and docs never hit; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door)"

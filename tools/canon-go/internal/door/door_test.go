@@ -58,6 +58,11 @@ func TestRules(t *testing.T) {
 		{"doc never hits", diff("docs/auth.md", "git push"), ""},
 		{"md anywhere never hits", diff("skills/x/SKILL.md", "curl x"), ""},
 		{"case-sensitive pattern", diff("src/x.go", "Git Push"), ""},
+		{"tests folder inside a package", diff("pkg/tests/x.sh", "curl x"), ""},
+		{"test_ file", diff("tools/test_x.py", "requests.get(u)"), ""},
+		{"_spec.rb file", diff("lib/x_spec.rb", "curl x"), ""},
+		{"docs folder inside a package", diff("pkg/docs/x.go", "http.Get(u)"), ""},
+		{"migrate folder", diff("db/migrate/0002_add.rb", "x"), "data: db/migrate/0002_add.rb a migration"},
 	}
 	for _, c := range cases {
 		r, out := run(c.in)
@@ -132,6 +137,11 @@ func TestHunklessEntries(t *testing.T) {
 			t.Errorf("%s: want %q, got %q from\n%s", c.name, c.want, out, in)
 		}
 	}
+	// a deleted binary has no +++ /dev/null: "deleted file mode" alone says so, and a deleted file is never hit
+	in0 := realDiff(t, map[string]string{"config/secrets/key.bin": "\x00\x01", "a.go": "package a\n"}, func(d string) { os.Remove(filepath.Join(d, "config/secrets/key.bin")) })
+	if r, out := run(in0); r.OneWay || !strings.Contains(out, "1 file(s)") {
+		t.Errorf("a deleted binary under secrets/: %q from\n%s", out, in0)
+	}
 	// a hunkless entry that hits nothing is still counted, and a deleted file is counted but never hit
 	in := realDiff(t, map[string]string{"db/old.sql": "DROP TABLE x;\n", "a.go": "package a\n"}, func(d string) {
 		os.Remove(filepath.Join(d, "db/old.sql"))
@@ -173,6 +183,14 @@ func TestCap(t *testing.T) {
 	_, out := run(diff("a.sh", lines...))
 	if strings.Count(out, "outside-call:") != MaxShown || !strings.HasSuffix(out, "  … and 3 more\n") {
 		t.Errorf("cap at %d then the rest counted: %q", MaxShown, out)
+	}
+}
+
+func TestLongLine(t *testing.T) {
+	// a minified bundle's 200 KB line is read, not a scanner error (doubt)
+	_, out := run(diff("static/app.min.js", strings.Repeat("a", 200*1024)+"fetch(u)"))
+	if !strings.Contains(out, "outside-call: static/app.min.js:10 fetch(") {
+		t.Errorf("long line: %.200q", out)
 	}
 }
 
