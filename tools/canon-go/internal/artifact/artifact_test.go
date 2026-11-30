@@ -313,7 +313,7 @@ func TestEveryAllowedValueAndEveryStrictKey(t *testing.T) {
 	for _, v := range []string{"0", "1", "2", "3", "4"} {
 		ok = append(ok, set("priority: 1", "priority: "+v))
 	}
-	for _, k := range []string{"manual", "demo", "eval_override", "ci"} {
+	for _, k := range []string{"manual", "demo", "eval_override", "ci", "light", "full_check"} { // t-7a51: light, full_check
 		for _, v := range []string{"true", "false"} {
 			ok = append(ok, set("eval_override: false", "eval_override: false\n"+k+": "+v))
 			if k == "eval_override" {

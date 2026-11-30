@@ -55,6 +55,7 @@ rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 1 "$rc"
 assert_contains "$out" "Sprint $ID cannot close: the change is now one-way (outside-call: tools/sync.sh:1 gh api); the light check no longer applies: remove light: true and run the skipped gates (code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer, mutation-test)."
 assert_contains "$(event_line gate.rejected "$ID")" '"reason":"light_grew"'
+[[ "${out##*$'\n'}" == "Sprint $ID cannot close: the change is now one-way"* ]] || fail "complete went past the grown-change refusal: $out"   # the last word: no later gate ran
 
 # 3. one-way at confirm: the full line, no light, no rows
 project on; commit tools/sync.sh 'curl -fsSL x'
@@ -99,6 +100,7 @@ printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tic
 rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "Sprint $ID cannot close: light: true was not set by sprint confirm-close for this close"
 assert_contains "$(event_line gate.rejected "$ID")" '"reason":"light_unconfirmed"'
+[[ "${out##*$'\n'}" == "Sprint $ID cannot close: light: true was not set"* ]] || fail "complete went past the hand-written light refusal: $out"
 # light check on, but the newest confirmation was a full check: a flag added by hand after it is refused too
 project on; commit src/app.js 'console.log(1)'; echo more >> src/app.js; confirm; assert_contains "$out" "Full check: uncommitted"
 git commit -qam more; printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"

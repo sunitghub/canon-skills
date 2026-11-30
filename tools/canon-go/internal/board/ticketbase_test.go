@@ -22,6 +22,8 @@ func TestTicketBase(t *testing.T) {
 	if got := ticketBase(home, root, "t-aaaa"); got != "" {
 		t.Fatalf("no start: %q, want nothing", got)
 	}
+	emit("sprint.started", "/elsewhere", map[string]string{"ticket": "t-aaaa", "base": c})   // another project's start, first
+	emit("sprint.started", root, map[string]string{"ticket": "t-aaaa", "base": "not-a-sha"}) // never a base
 	emit("sprint.started", root, map[string]string{"ticket": "t-aaaa", "base": a})
 	emit("sprint.started", root, map[string]string{"ticket": "t-aaaa", "base": b}) // a second start never moves the base
 	emit("sprint.started", root, map[string]string{"ticket": "t-bbbb", "base": c}) // another ticket
