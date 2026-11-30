@@ -107,7 +107,7 @@ function merge(o) {
   const funcs = goFuncs(moduleDir);
   const js = {}, go = {};
   const put = (tbl, file, range, i) => { ((tbl[file] ||= { funcs: [], by: {} }).by[range] ||= []).push(i); };
-  const startup = covered(path.join(o.rec, 'gocov', 'tstartup'), modulePath, funcs, moduleDir).map(h => h.replace(/^/, `${moduleRel}/`));
+  const startup = covered(path.join(o.rec, 'gocov', 'tstartup'), modulePath, funcs, moduleDir).map(h => `${moduleRel}/${h}`);
   const outTests = tests.map((t, i) => {
     const r = byKey.get(key(t));
     if (!r) return { ...t, unrecorded: true };   // skipped before its hooks ran
@@ -228,7 +228,7 @@ function minutes(map, idx, webkitMs) {
   const wk = map.tests.map((t, i) => [t, i]).filter(([t]) => /@webkit/.test(t.title[t.title.length - 1]));
   const wkMs = i => (webkitMs && webkitMs.get(key(map.tests[i]))) || ms(i);
   const wkAll = wk.reduce((n, [, i]) => n + wkMs(i), 0);
-  if (idx === null) return { chr: wk.length, part: 1, full: (chrAll + wkAll) / 60000 };
+  if (idx === null) return { part: 1, full: (chrAll + wkAll) / 60000 };
   const set = new Set(idx);
   const chr = idx.reduce((n, i) => n + ms(i), 0), w = wk.filter(([, i]) => set.has(i));
   const part = (chr + w.reduce((n, [, i]) => n + wkMs(i), 0)) / (chrAll + wkAll || 1);

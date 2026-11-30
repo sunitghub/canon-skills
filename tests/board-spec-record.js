@@ -17,7 +17,6 @@ const cp = require('child_process');
 module.exports = function record(test) {
   const dir = process.env.BOARD_SPEC_RECORD;
   const base = process.env.SPRINT_CHECK_BASE || 'http://localhost:8423';
-  const repo = path.join(__dirname, '..');
   const out = path.join(dir, 'tests.jsonl');
   const counter = path.join(dir, 'counter');
 
@@ -93,7 +92,7 @@ module.exports = function record(test) {
     } catch (e) { flush = String(e && e.message || e); }
     fs.appendFileSync(out, JSON.stringify({
       n, title: testInfo.titlePath.slice(1), line: testInfo.line, status: testInfo.status,
-      js: Object.fromEntries(Object.entries(js).map(([f, l]) => [path.relative(repo, path.join(repo, f)), l.map(s => s.split('-').map(Number))])),
+      js: Object.fromEntries(Object.entries(js).map(([f, l]) => [f, l.map(s => s.split('-').map(Number))])),
       ownProcess: rec.ownProcess || alive.size > 0, ownContext: rec.ownContext, flush,
     }) + '\n');
   });
