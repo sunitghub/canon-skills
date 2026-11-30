@@ -7,6 +7,7 @@
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+use_fresh_board "$(mktemp -d)"   # sprint approve walks the pipeline through the board binary (a clean copy has none built)
 
 W="$(mktemp -d)"; W="$(cd "$W" && pwd -P)"
 export CANON_HOME="$W/canon-home" CANON_GATE_SCOPE_DIR="$W/registry"
