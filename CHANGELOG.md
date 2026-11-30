@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.15] - 2026-11-30
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Added: Factory > Pipeline has a "Fewer checks for small changes that are easy to undo" checkbox under the template cards: it turns the project's light check on or off (`light-check` in `canon-config/pipeline.yaml`; a first tick asks before creating the file), and "How canon decides" says what it skips and what always runs. A ticket's new **Full check** option (New Ticket and the ticket's Options) runs every check at its close even for a small change (t-6027).
+
 ## [0.91.14] - 2026-11-30
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
