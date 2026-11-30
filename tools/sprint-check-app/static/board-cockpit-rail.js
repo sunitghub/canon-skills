@@ -1,4 +1,4 @@
-import { SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
+import { SHELL_TAB, docSlug, freshShellSessions, loadForRail, state } from './board-core.js';
 import { displayTicketId, effectiveStatus, esc, escAttr } from './board-helpers.js';
 import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postWrite, renderScratchWhere, showToast } from './board-render.js';
 import { activateDoc, modalState, openModal } from './board-modal.js';
@@ -327,6 +327,7 @@ function ensureCockpitPollTimer() {
       }
     } catch {}
     refreshSessionStateChip(); // t-824e: the active tab's state chip + reaper line
+    await loadForRail().catch(() => {});   // t-323f: the ticket's flags (light) reach the card without a reload
     const ct = findTicketById(activeTabId);
     if (!ct || ct.scratch) return;
     await fetchCockpitWorktreeDocs(ct);

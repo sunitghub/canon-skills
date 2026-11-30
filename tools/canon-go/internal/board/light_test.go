@@ -74,3 +74,44 @@ func TestFullCheckWritesLikeManual(t *testing.T) {
 		t.Fatalf("a bound worktree ticket's full_check/light must come from the worktree: %v", ticketOverlayFields)
 	}
 }
+
+// t-323f: GET /api/pipeline's committed: an untracked or modified canon-config/pipeline.yaml makes the close's tree dirty, so the
+// Pipeline tab asks for a commit; committed or no git at all, it does not.
+func TestPipelineCommitted(t *testing.T) {
+	id, root := pipelineEnv(t)
+	if _, g := pipelineGetReq(id); g["committed"] != true {
+		t.Fatalf("no file: committed = %v, want true", g["committed"])
+	}
+	post(id, `{"op":"light","on":true}`)
+	if _, g := pipelineGetReq(id); insideWorkTree(root) && g["committed"] != false {
+		t.Fatalf("untracked file: committed = %v, want false", g["committed"])
+	}
+	if !insideWorkTree(root) {
+		if _, g := pipelineGetReq(id); g["committed"] != true {
+			t.Fatalf("no git: committed = %v, want true", g["committed"])
+		}
+		for _, args := range [][]string{{"init", "-q"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+			if _, _, err := gitOutIn(root, 10e9, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, g := pipelineGetReq(id); g["committed"] != false {
+			t.Fatalf("untracked file: committed = %v, want false", g["committed"])
+		}
+	}
+	for _, args := range [][]string{{"add", "canon-config/pipeline.yaml"}, {"commit", "-qm", "pipeline"}} {
+		if _, stderr, err := gitOutIn(root, 10e9, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, stderr)
+		}
+	}
+	if _, g := pipelineGetReq(id); g["committed"] != true {
+		t.Fatalf("committed file: committed = %v, want true", g["committed"])
+	}
+	post(id, `{"op":"toggle","id":"mutation-test","on":false}`)
+	if _, g := pipelineGetReq(id); g["committed"] != false {
+		t.Fatalf("modified file: committed = %v, want false", g["committed"])
+	}
+	if !strings.Contains(pipelineFileText(root), "off:") {
+		t.Fatalf("the toggle did not write: %q", pipelineFileText(root))
+	}
+}

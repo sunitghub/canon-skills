@@ -112,6 +112,7 @@ type tsWin struct {
 	ticket, project, raw string // project: the path key; raw: the events' own spelling
 	start, gate, end     string
 	approved, tier       string
+	light                bool // t-323f: the newest close.confirmed said check=light
 	pre, build           bool
 	turns                int
 	pf                   map[string]int64 // phase -> fresh + output
@@ -180,7 +181,10 @@ func tokenSpendCLI(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "Usage: sprint token-spend [--last N] [--ticket <id> [--record]]")
 			return 0
 		default:
-			return fail("unknown argument: " + a)
+			if regexp.MustCompile(`^t-[a-z0-9]{4}$`).MatchString(a) { // t-323f: `sprint token-spend t-6g27` (VM): the id is a flag's value
+				return fail("unknown argument: " + a + ": use --ticket " + a + "\nUsage: sprint token-spend [--last N] [--ticket <id> [--record]]")
+			}
+			return fail("unknown argument: " + a + "\nUsage: sprint token-spend [--last N] [--ticket <id> [--record]]")
 		}
 	}
 	if o.rec && !tsTicketRe.MatchString(o.only) {
@@ -328,7 +332,8 @@ func tsReadEvents(files []string, fn func(line string)) {
 }
 
 var tsKinds = []string{`"kind":"sprint.started"`, `"kind":"gate.started"`, `"kind":"sprint.completed"`, `"kind":"sprint.cost"`, `"kind":"gate.cost"`,
-	`"kind":"plan.approved"`, `"kind":"close.started"`, `"kind":"gate.finished"`, `"kind":"wrapup.gate_finished"`, `"kind":"step.cost"`} // t-0abe: step bounds
+	`"kind":"plan.approved"`, `"kind":"close.started"`, `"kind":"gate.finished"`, `"kind":"wrapup.gate_finished"`, `"kind":"step.cost"`, // t-0abe: step bounds
+	`"kind":"close.confirmed"`} // t-323f: check=light names the close window
 
 // tokenSpend prints the table, or with o.rec records the cost.
 func tokenSpend(o tsOpts, out io.Writer) {
@@ -424,6 +429,10 @@ func tokenSpend(o tsOpts, out io.Writer) {
 		case "close.started":
 			if w != nil && w.closeStart == "" {
 				w.closeStart = ts
+			}
+		case "close.confirmed":
+			if w != nil {
+				w.light = rawField(line, "check") == "light" // the newest confirmation decides, as sprint complete reads it
 			}
 		case "gate.finished":
 			if w != nil && rawField(line, "role") == "reviewer" {
@@ -1024,6 +1033,7 @@ func (s *tsState) print(out io.Writer) {
 	}
 	fmt.Fprintln(out, "Token spend per closed sprint (fresh input + output; cache reads apart), from "+from+":")
 	fmt.Fprintf(out, "%-8s %-10s %10s %15s %10s %11s\n", "ticket", "tier", "planning", "implementation", "close", "cache-read")
+	used := map[string]bool{} // t-323f: the marks the rows carry; only their footnotes print
 	for i := len(L) - 1; i >= 0; i-- {
 		w := s.wins[L[i]-1]
 		if w.turns == 0 && w.cost != nil {
@@ -1037,10 +1047,12 @@ func (s *tsState) print(out io.Writer) {
 		}
 		pl, im := "-", ""
 		if w.build {
+			used["*"] = true
 			im = tsH(w.pf["build"]) + "*"
 		} else {
 			pl = tsH(w.pf["planning"])
 			if w.pre {
+				used["^"] = true
 				pl += "^"
 			}
 			if w.spec > 0 {
@@ -1051,6 +1063,7 @@ func (s *tsState) print(out io.Writer) {
 		partial := ""
 		if f := s.first[w.project]; f != "" && w.start < f {
 			partial = "  ~ partial"
+			used["~"] = true
 		}
 		fmt.Fprintf(out, "%-8s %-10s %10s %15s %10s %11s%s\n", w.ticket, tsTierOf(w), pl, im, tsH(w.pf["gates"]), tsH(w.cacheRead), partial)
 	}
@@ -1085,14 +1098,24 @@ func (s *tsState) print(out io.Writer) {
 		if ph == "gates" {
 			ph = "close"
 		}
+		if ph == "overlap" {
+			used["~"] = true
+		}
 		fmt.Fprintf(out, "%-15s %-22s %6d %10s %11s %9s\n", ph, p[1], bn[g], tsH(bf[g]), tsH(bc[g]), tsH(bo[g]))
 	}
 	fmt.Fprintln(out)
 	s.printContext(out, L)
 	s.printSteps(out, L)
-	fmt.Fprintln(out, "* build: no Approved: time in plan.md (before 0.30.6), so planning and implementation are one number.")
-	fmt.Fprintln(out, "^ approved before sprint start: the plan was written outside this sprint.")
-	fmt.Fprintln(out, "~ partial: the sprint began before the oldest transcript kept. overlap: a turn inside two sprints, counted once.")
+	// t-323f: a footnote only for a mark a row above carries
+	for _, f := range []struct{ mark, text string }{
+		{"*", "* build: no Approved: time in plan.md (before 0.30.6), so planning and implementation are one number."},
+		{"^", "^ approved before sprint start: the plan was written outside this sprint."},
+		{"~", "~ partial: the sprint began before the oldest transcript kept. overlap: a turn inside two sprints, counted once."},
+	} {
+		if used[f.mark] {
+			fmt.Fprintln(out, f.text)
+		}
+	}
 }
 
 func tsCell(st *tsStat, f func(*tsStat) int64) string {

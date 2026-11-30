@@ -139,18 +139,27 @@ function render(d) {
   $('fac-pipe-tpl').innerHTML = ''; $('fac-pipe-tpl-d').hidden = true;   // t-2087: an unreadable file shows no choices
   $('fac-pipe-why-t').hidden = true; $('fac-pipe-why').hidden = true; $('fac-pipe-why').innerHTML = '';
   $('fac-pipe-light-box').hidden = true;   // t-6027: shown only for a readable project
+  $('fac-pipe-commit').hidden = true; $('fac-pipe-steps-n').textContent = 'Steps and gates'; $('fac-pipe-steps-sum').textContent = '';
   if (!d.ok) {
+    $('fac-pipe-steps').open = true;   // t-323f: the error sits where the rows go: never behind a closed section
     src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (not readable)` : '';
     rows.innerHTML = `<div class="pl-row pl-err"><span></span><div><span class="pl-n">${esc(d.error || 'The pipeline could not be read.')}</span><span class="pl-w">Fix or remove ${FILE}, or press Reset to rewrite it as canon's default.</span></div><span></span><span></span></div>`;
     return;
   }
   // t-e7f6: what the project uses, on the heading row (mockup): the file and its template, or canon's default with no file yet
   const tn = ((d.templates || []).find(t => t.id === d.template) || {}).name;
-  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(tn || 'your changes')}${d.changed ? '' : ', no changes'})` : `Using: <b>canon&rsquo;s default</b> (no project file)`;
+  // t-323f: the light check is a change too: never "no changes" beside a file that turns it on
+  const said = [tn || 'your changes', d.light === 'on' ? 'light check on' : d.changed ? '' : 'no changes'].filter(Boolean).join(d.light === 'on' ? ' \u00b7 ' : ', ');
+  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(said)})` : `Using: <b>canon&rsquo;s default</b> (no project file)`;
   $('fac-pipe-tpl').innerHTML = tplPicker(d);
   $('fac-pipe-why').innerHTML = tplWhy(d); $('fac-pipe-why-t').hidden = !(d.templates || []).length; showWhy(pipeWhy);
   $('fac-pipe-tpl-d').hidden = d.template !== '';   // custom: no choice is checked, this line says why
   $('fac-pipe-light-box').hidden = false; $('fac-pipe-light').checked = d.light === 'on'; showLightWhy(lightWhy);   // t-6027
+  $('fac-pipe-commit').hidden = !(d.exists && d.committed === false);   // t-323f
+  const off = d.nodes.filter(n => n.on === false).length;
+  $('fac-pipe-steps-n').textContent = `Steps and gates (${d.nodes.length})`;
+  $('fac-pipe-steps-sum').textContent = [d.exists ? tn || 'your changes' : "canon's default", `light check ${d.light === 'on' ? 'on' : 'off'}`,
+    `${off} gate${off === 1 ? '' : 's'} off`].join(' \u00b7 ');
   const group = d.nodes.filter(n => n.group === 'wrapup').map(n => n.id);
   rows.innerHTML = d.nodes.map(n => rowHtml(n, group)).join('');
   $('fac-pipe-cardprev').innerHTML = progressCardHtml(d.nodes, pipePrev);   // t-2755: the same nodes, drawn as a ticket's Sprint progress card
@@ -186,9 +195,12 @@ async function send(body, okMsg, focusSel, tpl, ctl) {
   }
 }
 
+const STEPS_KEY = 'canon-pipeline-steps-open';   // t-323f: the section's open state, per browser
 export function initPipeline() {
   document.addEventListener('DOMContentLoaded', () => {
     $('fac-pipe-project').addEventListener('change', () => loadPipeline(false));
+    try { $('fac-pipe-steps').open = localStorage.getItem(STEPS_KEY) === '1'; } catch {}
+    $('fac-pipe-steps').addEventListener('toggle', () => { try { localStorage.setItem(STEPS_KEY, $('fac-pipe-steps').open ? '1' : '0'); } catch {} });
     $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default.", '', null, $('fac-pipe-reset')));
     $('fac-pipe-tpl').addEventListener('change', e => { if (e.target.name === 'fac-pipe-tpl') pickTemplate(e.target); });
     $('fac-pipe-why-t').addEventListener('click', () => showWhy(!pipeWhy));

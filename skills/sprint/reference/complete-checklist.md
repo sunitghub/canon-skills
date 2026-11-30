@@ -9,7 +9,7 @@ hidden: true
 # Sprint Complete — checklist
 
 **First** ask "Ready to close sprint `<id>`? This will run wrapup and move the ticket to Done.
-Confirm to proceed." On yes, or a request naming the close ("then sprint complete"): `sprint confirm-close <id>`.
+Confirm to proceed." On yes, or a request naming the close ("then sprint complete"): commit the build (specific paths), then `sprint confirm-close <id>`.
 A broad "continue"/"finish" is not approval.
 
 ## Steps
@@ -21,7 +21,6 @@ A broad "continue"/"finish" is not approval.
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
-   - **Interim commit** (specific paths) before gates.
    - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`); `reviewer` and
      `code-reviewer` are separate.
    - Push `origin/main` after the gates.

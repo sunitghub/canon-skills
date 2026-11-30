@@ -336,6 +336,7 @@ func pipelineView(root string) map[string]any {
 	out["templates"] = pipelineTemplates
 	out["template"] = pipelineTemplateOf(nodes, def)
 	out["light"] = pipelineLightOrOff(pipelineLightOf(text)) // t-6027: the Pipeline tab's checkbox
+	out["committed"] = !exists || pipelineCommitted(root)    // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
 	if dg, err := pipelineDigest(root); err == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)
 	}
@@ -688,4 +689,14 @@ func pipelineWrite(root, content string) (created bool, err error) {
 		return false, errors.New("canon-config/pipeline.yaml could not be replaced: " + pipelineClean(err.Error()))
 	}
 	return created, nil
+}
+
+// pipelineCommitted: the project file matches the last commit (no git: nothing to commit, true). A status that cannot be read is
+// false: the tab then asks for a commit that may not be needed, never hides one that is (t-323f).
+func pipelineCommitted(root string) bool {
+	if !insideWorkTree(root) {
+		return true
+	}
+	out, _, err := gitOutIn(root, 10*time.Second, "status", "--porcelain", "--untracked-files=all", "--", "canon-config/pipeline.yaml")
+	return err == nil && strings.TrimSpace(out) == ""
 }

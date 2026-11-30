@@ -9030,6 +9030,49 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-323f (the VM's t-6g27): confirm-close writes light: true after the rail opened; the board's own poll skips while the Cockpit
+    // shows, so the rail re-reads the ticket list on its tick: the Reviewer row turns skipped without a reload, never shown as run.
+    // Protects the Cockpit rail's Sprint progress card on a light close.
+    test('a light flag written after the rail opened reaches the card without a reload (t-323f)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '323f');
+      const at = ss => `2026-11-30T09:00:${ss}.000Z`;
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
+          ev('close.started', {}, at('03'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('04'), id)] });
+        await expect(card(page).locator('[data-spc-row="reviewer"]')).not.toContainText('light check');
+        writeTicket(id, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'], light: true });   // what confirm-close writes
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('skipped · light check', { timeout: 30000 });
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-323f (the VM's order): confirm-close, a premature sprint complete, then the Cockpit's switch to the Close model before close.started:
+    // Build is done from the switch on (never blank); a row skipped by its Wrapup Gates row shows no time even with an earlier start, and a
+    // group of skipped rows has no range; Close has no time before sprint.completed. Protects the rail's card through a light close.
+    test('Build is done once the Close model takes over; skipped rows and Close carry no time (t-323f)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '323f');
+      const at = ss => `2026-11-30T09:00:${ss}.000Z`;
+      const rows = ['code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it'].map(g => `| ${g} | skipped | light check (two-way) |`);
+      try {
+        await openRail(page, id, {
+          sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
+            ev('build.switch', { stage: 'build', outcome: 'started', model: 'haiku' }, at('03'), id),
+            ev('wrapup.gate_started', { gate: 'code-simplifier' }, at('04'), id),   // a full pass begun, then the light re-confirm
+            ev('close.confirmed', { check: 'light' }, at('05'), id), ev('gate.rejected', { role: 'sprint', reason: 'missing_eval' }, at('06'), id),
+            ev('build.switch', { stage: 'close', outcome: 'started', model: 'sonnet' }, at('07'), id)],
+          files: { 'acceptance.md': ['# Acceptance', `Ticket: \`${id}\``, '', '## Criteria', '- [ ] a criterion', '', '## Wrapup Gates',
+            '| Gate | Status | Notes |', '|---|---|---|', ...rows, ''].join('\n') } });
+        await expect(card(page).locator('.spc-row[data-spc-row="build"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveText('skipped');
+        await expect(card(page).locator('[data-spc-row="code-simplifier"] .spc-t')).toHaveCount(0);
+        await expect(card(page).locator('.spc-grp[data-spc-grp="wrapup"] > .spc-t')).toHaveCount(0);
+        await expect(card(page).locator('.spc-row[data-spc-row="close"] .spc-t')).toHaveCount(0);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     test('Approve plan is current once plan.md has an Approach, and Plan before it', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '5ef8');
       try {
@@ -23263,7 +23306,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       });
       const changed = s.off.size > 0 || s.wrapup.join() !== wrapupIds.join();
       return { ok: true, file: 'canon-config/pipeline.yaml', exists: s.exists, text: s.text, can_reset: s.exists, changed, nodes, created,
-        templates: TPL.map(([id, name]) => ({ id, name, blurb: 'blurb of ' + name, why: 'why of ' + name })), template: tplOf(s), light: s.light };
+        templates: TPL.map(([id, name]) => ({ id, name, blurb: 'blurb of ' + name, why: 'why of ' + name })), template: tplOf(s), light: s.light,
+        committed: !s.exists || s.committed !== false };   // t-323f: a write leaves the file uncommitted until the test commits it
     };
     const render = s => { s.text = 'extends: canon-default\n' + (s.light === 'on' ? 'light-check: on\n' : '') + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
     return page.route('**/api/pipeline**', async r => {
@@ -23278,17 +23322,20 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       else if (body.op === 'light') { s.light = body.on ? 'on' : 'off'; if (!had && !body.on) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }   // t-6027
       else if (body.op === 'reset' || (body.op === 'template' && body.id === 'canon-default')) { s.off = new Set(); s.wrapup = [...wrapupIds]; s.bad = ''; if (!had) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       else if (body.op === 'template') { s.off = new Set(TPL.find(t => t[0] === body.id)[2]); s.wrapup = [...wrapupIds]; }
-      s.exists = true; render(s);
+      s.exists = true; s.committed = false; render(s);
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid, !had)) });
     }).then(() => ({ st, log, of }));
   }
-  async function open(page) {
+  // t-323f: Steps and gates is collapsed by default; the row tests open it the way a person's earlier choice would (localStorage)
+  async function open(page, { collapsed = false } = {}) {
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
+    if (!collapsed) await page.addInitScript(() => { try { localStorage.setItem('canon-pipeline-steps-open', '1'); } catch {} });
     await page.goto(BASE + '/cockpit');
     await page.waitForLoadState('networkidle');
     await page.locator('#nav-factory').click();
     await page.locator('#fac-tab-pipe').click();
-    await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();
+    if (!collapsed) await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();
+    else await expect(page.locator('#fac-pipe-src')).toContainText('Using');
   }
 
   // t-c543: the tab drew its cached copy after Admin changed the model default. Protects the Pipeline tab's rows being what GET /api/pipeline
@@ -23328,6 +23375,46 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   // reads skip_on / only from GET /api/pipeline and never writes (a skipped row's switch is shown off and disabled, nothing is posted).
   // t-6027 (t-7a51's mockup): the project's light check box under the template cards. Protects Factory > Pipeline's
   // POST /api/pipeline {op: "light"}: the box shows the view, a tick that would create the file asks first, a refusal puts it back.
+  // t-323f (the VM's ToDo-Demo): the heading names the light check (never "no changes" beside it); an uncommitted file asks for a commit;
+  // the box stays after a save and after switching project or tab and back. Protects Factory > Pipeline on a light-check project.
+  test('the heading names the light check, an uncommitted file asks for a commit, and the box survives a switch (t-323f)', async ({ page }) => {
+    const { of } = await board(page);
+    await open(page);
+    const box = page.locator('#fac-pipe-light-box'), cb = page.locator('#fac-pipe-light'), commit = page.locator('#fac-pipe-commit');
+    await expect(commit).toBeHidden();
+    await cb.check(); await page.locator('#cc-ok').click();
+    await expect(page.locator('#toast')).toHaveText('Light check: on, saved in canon-config/pipeline.yaml.');
+    await expect(page.locator('#fac-pipe-src')).toHaveText("Using: canon-config/pipeline.yaml (canon's default \u00b7 light check on)");
+    await expect(commit).toBeVisible(); await expect(commit).toHaveText('Commit canon-config/pipeline.yaml so the next close uses it.');
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(box).toBeVisible(); await expect(cb).not.toBeChecked();
+    await page.locator('#fac-pipe-project').selectOption('proj-a');
+    await expect(box).toBeVisible(); await expect(cb).toBeChecked();
+    await page.locator('#fac-tab-gh').click(); await page.locator('#fac-tab-pipe').click();
+    await expect(box).toBeVisible(); await expect(cb).toBeChecked();
+    of('proj-a').committed = true;   // the person commits the file
+    await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
+    await expect(commit).toBeHidden();
+  });
+
+  // t-323f (user): Steps and gates is collapsed by default, so the choices, the light box and the file show without scrolling; its summary
+  // names the template, the light check and the gates off; opening it is remembered per browser. Protects Factory > Pipeline's layout.
+  test('Steps and gates is collapsed by default, summarizes, and remembers being opened (t-323f)', async ({ page }) => {
+    await board(page);
+    await open(page, { collapsed: true });
+    const steps = page.locator('#fac-pipe-steps');
+    await expect(steps).not.toHaveAttribute('open', '');
+    await expect(page.locator('#fac-pipe-rows')).toBeHidden();
+    await expect(page.locator('#fac-pipe-light-box')).toBeVisible();
+    await expect(page.locator('#fac-pipe-steps-n')).toHaveText(`Steps and gates (${DEF.length})`);
+    await expect(page.locator('#fac-pipe-steps-sum')).toHaveText("canon's default \u00b7 light check off \u00b7 0 gates off");
+    await page.locator('#fac-pipe-steps-n').click();
+    await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();
+    await page.reload(); await page.waitForLoadState('networkidle');
+    await page.locator('#nav-factory').click(); await page.locator('#fac-tab-pipe').click();
+    await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();   // remembered
+  });
+
   test('Fewer checks for small changes: the box shows the view, saves op light, asks before creating the file, and How canon decides (t-6027)', async ({ page }) => {
     const { log } = await board(page);
     await open(page);

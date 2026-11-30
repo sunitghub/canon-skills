@@ -368,7 +368,11 @@ func (s *tsState) printSteps(out io.Writer, L []int) {
 		for _, st := range tsSteps {
 			if a := w.steps[st]; a != nil && a.calls > 0 {
 				m, ok := w.stepMinutes(st)
-				row(w.ticket, st, a, m, ok)
+				name := st
+				if st == "wrapup" && w.light {
+					name = "close gates" // t-323f: a light close runs no wrapup gate; the window holds the commit, stamp and evaluator
+				}
+				row(w.ticket, name, a, m, ok)
 			}
 		}
 		for _, r := range w.runs {

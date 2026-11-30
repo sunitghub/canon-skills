@@ -54,9 +54,12 @@ export function firstClosing(nodes, mode) {
   return n ? n.id : '';
 }
 
-// t-37c7: the close began: close.started, a wrapup gate, or a reviewer/evaluator gate event (one owner for the fold and the rows)
+// t-37c7: the close began: close.started, a wrapup gate, or a reviewer/evaluator gate event (one owner for the fold and the rows).
+// t-323f: or the session switched to the Close model (build.switch stage close): on the VM it came before close.started, and Build sat
+// neither current nor done in between.
 function closeBeganIn(evs) {
-  return evs.some(e => e.kind === 'close.started' || e.kind.startsWith('wrapup.') || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
+  return evs.some(e => e.kind === 'close.started' || e.kind.startsWith('wrapup.') || (e.kind === 'build.switch' && String((e.data || {}).stage || '') === 'close')
+    || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
 }
 
 // the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached
@@ -345,7 +348,7 @@ export function progressCardHtml(nodes, mode, live) {
     const [ncls, ntext] = cls === 'wait' && rs.state === 'done' ? ['', ''] : text || !live || gone ? [cls, text]
       : rs.state === 'skipped' ? ['skip', 'skipped'] : rs.state === 'notrun' && !cur ? ['skip', 'not run'] : rs.state === 'failed' && !cur ? ['fail', 'failed']
       : ['', ''];
-    const t = live && !gone ? times[n.id] : undefined, hm = at(t);
+    const t = live && !gone && rs.state !== 'skipped' ? times[n.id] : undefined, hm = at(t);   // t-323f: a skipped row ran at no time
     // t-985c: the current step's status is its tooltip and accessible name, not a line under it (user: pulse only, no box)
     const say = cur ? esc(`${label(n.id)}: ${live.status}${hm ? ' · started ' + hm : ''}`) : '';
     const tip = cur ? ` title="${say}" aria-label="${say}"` : '';
@@ -375,7 +378,8 @@ export function progressCardHtml(nodes, mode, live) {
     if (live && !gone) state = failed ? ' grp-fail' : cur ? ' grp-cur' : all ? ' grp-done' : '';
     let tm = '', tip = '';
     if (live && !gone) {
-      const starts = counted.map(f => times[f.n.id]).filter(Number.isFinite), ends = all ? counted.map(f => f.rs.end).filter(Number.isFinite) : [];
+      const ran = counted.filter(f => f.rs.state !== 'skipped');   // t-323f: skipped rows date nothing (all skipped: no range)
+      const starts = ran.map(f => times[f.n.id]).filter(Number.isFinite), ends = all ? ran.map(f => f.rs.end).filter(Number.isFinite) : [];
       if (starts.length) {
         const s0 = Math.min(...starts), e0 = ends.length ? Math.max(...ends) : NaN;
         tm = at(s0); tip = fullWhen(s0);

@@ -2145,6 +2145,9 @@ e2e_dir="$(mktemp -d)"
   printf 'node_modules/\n' > .gitignore; echo 'a' > app.js; git add .gitignore app.js; git commit -qm base
   "$SKILLS" add sprint "$e2e_dir/proj" >/dev/null 2>&1 || fail "skills.sh add sprint failed in the fixture"
   [[ "$(git status --porcelain -- .gitignore)" == " M .gitignore" ]] || fail "fixture: skills.sh add should leave .gitignore modified: $(git status --porcelain)"
+  # t-323f: the seed turns the light check on, and with it confirm-close refuses an uncommitted tree (tests/sprint-light.sh); this case
+  # is t-52f0's (canon's own .gitignore edit, uncommitted, never blocks the close), so it runs with the light check off
+  sed -i.bak 's/^light-check: on$/light-check: off/' canon-config/pipeline.yaml && rm -f canon-config/pipeline.yaml.bak
   eid="$("$SPRINT" start "first close after setup" | awk '/Sprint started:/ { print $3 }')"
   mkdir -p .claude; fr_gate_docs ".tickets/$eid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $eid"* ]] || fail "t-52f0 case 'real skills.sh add' did not close: $out"

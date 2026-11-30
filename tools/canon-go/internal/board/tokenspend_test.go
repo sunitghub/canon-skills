@@ -897,3 +897,35 @@ func TestTokenSpendStepTable(t *testing.T) {
 		t.Errorf("a step with no calls has a row:\n%s", out)
 	}
 }
+
+// t-323f (the VM's t-6g27): a light close's window after close.started is named "close gates" (no wrapup gate runs); a footnote
+// prints only for a mark a row carries; a bare ticket id names the flag.
+func TestTokenSpendLightAndFootnotes(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "10:50:00", "12:00:00")
+	f.ev("t-aaaa", "10:10:00", "plan.approved")
+	f.ev("t-aaaa", "10:39:00", "close.confirmed", "check", "light")
+	f.ev("t-aaaa", "10:40:00", "close.started")
+	f.plan("t-aaaa", "10:10:00")
+	f.main("s1", call("10:00:00", "msg_1", "m", 1, 0, 0, 0, ""), call("10:20:00", "msg_2", "m", 2, 0, 0, 0, ""),
+		call("10:45:00", "msg_3", "m", 4, 0, 0, 0, "")) // from the sprint's first second: no "~ partial" row
+	out, _ := f.run("--ticket", "t-aaaa")
+	if !strings.Contains(out, "\nclose gates ") || strings.Contains(out, "\nwrapup ") {
+		t.Errorf("a light close's window is not named close gates: %s", out)
+	}
+	for _, note := range []string{"* build: no Approved", "^ approved before sprint start", "~ partial"} {
+		if strings.Contains(out, note) {
+			t.Errorf("footnote %q printed with no row carrying its mark: %s", note, out)
+		}
+	}
+	// a newer full confirmation wins: the window is wrapup again
+	f.ev("t-aaaa", "10:41:00", "close.confirmed", "check", "full")
+	if out, _ := f.run("--ticket", "t-aaaa"); !strings.Contains(out, "\nwrapup ") {
+		t.Errorf("after a full confirmation the window is not wrapup: %s", out)
+	}
+	var so, se bytes.Buffer
+	code := tokenSpendCLI([]string{"--project", f.root, "t-6g27"}, &so, &se)
+	if code == 0 || !strings.Contains(se.String(), "unknown argument: t-6g27: use --ticket t-6g27") || !strings.Contains(se.String(), "Usage: sprint token-spend") {
+		t.Errorf("a bare id: %d %q", code, se.String())
+	}
+}

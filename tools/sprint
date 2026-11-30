@@ -1541,7 +1541,8 @@ cmd_confirm_close() {
   tdir="$(ticket_dir_for "$id")"
   _tier="$(_signoff_tier "$tdir/plan.md")"
   local _check="" _say=""
-  _light_decide "$id" "$tdir"   # t-7a51: sets _check (light|full|"") and _say
+  _light_decide "$id" "$tdir"   # t-7a51: sets _check (light|full|refuse|"") and _say
+  if [[ "$_check" == refuse ]]; then echo "$_say" >&2; exit 1; fi   # t-323f: nothing recorded until the build is committed
   canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"} ${_check:+"check=$_check"}
   # canon_event never fails a caller; this record gates the close, so read it back (no board binary, unwritable log: say so)
   event_since_start "$id" close.confirmed || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
@@ -1560,7 +1561,8 @@ cmd_confirm_close() {
 LIGHT_NODES="code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test"
 
 # _light_decide <id> <ticket dir> — t-7a51: with the project's light check on, the close's check: light for a two-way door on a clean
-# tree with no full_check: true; else full, with why. Sets _check (light | full; empty when the light check is off) and _say (one line).
+# tree with no full_check: true; else full, with why. Sets _check (light | full | refuse; empty when the light check is off) and _say
+# (one line). t-323f: a dirty tree is refuse, not full: the decision waits for the committed build (the VM close went full on it).
 _light_decide() {
   local id="$1" tdir="$2" door dirty n why
   _check=""; _say=""
@@ -1569,9 +1571,17 @@ _light_decide() {
   if [[ "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]]; then _say="Full check: full_check is set"; return 0; fi
   # canon's own close records (the late docs the graded-head rule exempts) never count as the build
   # from the project's top, never the caller's folder: a subfolder's status would miss the rest of the tree (reviewer, t-7a51)
-  dirty="$(git -C "$(project_root)" status --porcelain --untracked-files=normal -- ':/' ':(top,exclude).tickets' ':(top,exclude)HANDOFF.md' \
-    ':(top,exclude)DECISIONS.md' ':(top,exclude)LEARNINGS.md' ':(top,exclude)LEARNINGS-archive.md' 2>/dev/null)" || dirty="?"
-  if [[ -n "$dirty" ]]; then _say="Full check: uncommitted changes, commit the build first"; return 0; fi
+  # t-323f: canon's subagent audit log is canon's too; every file named (=all), never a folder collapsed to `.claude/`
+  dirty="$(git -C "$(project_root)" -c core.quotepath=off status --porcelain --untracked-files=all -- ':/' ':(top,exclude).tickets' ':(top,exclude)HANDOFF.md' \
+    ':(top,exclude)DECISIONS.md' ':(top,exclude)LEARNINGS.md' ':(top,exclude)LEARNINGS-archive.md' ":(top,exclude)$MERGE_SAFE_AUDIT_LOG" 2>/dev/null)" \
+    || dirty="?? (git status failed)"
+  if [[ -n "$dirty" ]]; then
+    local paths more
+    paths="$(awk 'NR <= 5 { printf "%s%s", (NR > 1 ? ", " : ""), substr($0, 4) }' <<< "$dirty")"
+    more=$(( $(wc -l <<< "$dirty") - 5 ))
+    (( more > 0 )) && paths+=" and $more more"
+    _check=refuse; _say="sprint confirm-close: commit the build first, then run sprint confirm-close $id again: $paths"; return 0
+  fi
   door="$(_door_block --ticket "$id" 2>/dev/null)" || door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
   if [[ "${door%%$'\n'*}" == "door: two-way" ]]; then
     n="$(sed -n '2s/^  \([0-9][0-9]*\) file(s).*/\1/p' <<< "$door")"

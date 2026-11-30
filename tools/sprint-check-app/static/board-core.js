@@ -285,6 +285,9 @@ export function boardHidden() {
 
 export function pollData() { if (!boardHidden()) loadData({ quiet: true }); }
 export function loadIfStale() { if (!boardHidden() && Date.now() - lastLoad >= POLL_MS) loadData({ quiet: true }); }
+// t-323f: the Cockpit rail's tick: the ticket list re-read once a poll interval whatever the board view shows (pollData skips a hidden
+// board), so a flag written mid-session (confirm-close's light: true) reaches the Sprint progress card without a reload. A 304 costs nothing.
+export function loadForRail() { return Date.now() - lastLoad >= POLL_MS ? loadData({ quiet: true }) : Promise.resolve(); }
 
 async function fetchPolled(url) {
   const r = await fetch(url, { cache: 'no-store', headers: pollTags[url] ? { 'If-None-Match': pollTags[url] } : {} });

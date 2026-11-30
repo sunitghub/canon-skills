@@ -84,6 +84,11 @@
   /* t-6027: the light check box under the template cards (t-7a51's mockup: a bordered row, the link under the label) */
   .pl-light{display:flex;flex-direction:column;gap:4px;margin-top:10px;padding:8px 10px;border:1px solid var(--accent);border-radius:8px;font-size:12px}
   .pl-light[hidden]{display:none}
+  .pl-commit{margin-top:6px;color:var(--warn-ink)}   /* t-323f */
+  .pl-commit[hidden]{display:none}
+  .pl-steps{margin-top:12px}   /* t-323f: Steps and gates, collapsed by default */
+  .pl-steps-s{cursor:pointer;padding:6px 0;font-size:13px}
+  .pl-steps[open] > .pl-steps-s{margin-bottom:8px}
   .pl-light-l{display:flex;gap:8px;align-items:center;font-weight:600;color:var(--text);cursor:pointer}
   .pl-light-l input{margin:0}
   .pl-light .pl-why-t{margin-left:22px}

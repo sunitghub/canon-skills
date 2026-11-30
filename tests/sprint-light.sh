@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sprint-light (t-7a51) — the light check: with `light-check: on` in canon-config/pipeline.yaml, `sprint confirm-close` marks a two-way,
-# committed change `light: true`, writes the seven skipped Wrapup Gates rows and says so; a one-way door, a dirty tree or `full_check: true`
-# keep the full check and say why; the light check off changes nothing. `sprint complete` refuses a light ticket whose change grew one-way.
+# committed change `light: true`, writes the seven skipped Wrapup Gates rows and says so; a one-way door or `full_check: true` keep the
+# full check and say why; a dirty tree is refused with nothing recorded (t-323f); the light check off changes nothing.
+# `sprint complete` refuses a light ticket whose change grew one-way.
 # The door reads from the commit the sprint started at (sprint.started's base), so a push during the close hides nothing. On a light ticket
 # the evaluator's model is Admin's, never Lite's Haiku rule; only confirm-close writes `light`.
 # Protects `sprint confirm-close`, `sprint complete` and `sprint gate-model` for every project with the light check on.
@@ -64,12 +65,20 @@ assert_eq 0 "$rc"; assert_contains "$out" "Full check: outside-call: tools/sync.
 assert_eq "" "$(field light)"; grep -q "light check (two-way)" ".tickets/$ID/acceptance.md" && fail "a one-way change got light rows"
 assert_contains "$(event_line close.confirmed "$ID")" '"check":"full"'
 
-# 4. an uncommitted build: full, commit first
+# 4. (t-323f) an uncommitted build: refused, nothing recorded, each file named; committed, the same close goes light
 project on; commit src/app.js 'console.log(1)'; echo more >> src/app.js
-confirm; assert_contains "$out" "Full check: uncommitted changes, commit the build first"; assert_eq "" "$(field light)"
-# an untracked file counts too
-git checkout -q src/app.js; echo x > new.js
-confirm; assert_contains "$out" "Full check: uncommitted changes, commit the build first"; rm new.js
+confirm; assert_eq 1 "$rc"; assert_contains "$out" "sprint confirm-close: commit the build first, then run sprint confirm-close $ID again: src/app.js"
+assert_eq "" "$(field light)"; [[ "$(event_line close.confirmed "$ID")" == "" ]] || fail "a refused confirm-close recorded close.confirmed"
+grep -q "light check (two-way)" ".tickets/$ID/acceptance.md" && fail "a refused confirm-close wrote light rows"
+# an untracked file counts too, named inside its folder (never a collapsed .claude/); canon's audit log never counts
+git checkout -q src/app.js; printf '.tickets/\n' > .git/info/exclude; mkdir -p .claude;   # .claude/ not ignored here, as in a new project
+ echo '{}' > .claude/settings.json; echo '{}' > .claude/subagent-runs.jsonl
+confirm; assert_eq 1 "$rc"; assert_contains "$out" ".claude/settings.json"; [[ "$out" != *subagent-runs* ]] || fail "the audit log was named: $out"
+rm .claude/settings.json
+confirm; assert_eq 0 "$rc"; assert_contains "$out" "$LIGHT_LINE"; rm -rf .claude
+# more than five files: five named, the rest counted
+project on; commit src/app.js 'console.log(1)'; for i in 1 2 3 4 5 6 7; do echo x > "n$i.js"; done
+confirm; assert_eq 1 "$rc"; assert_contains "$out" " and 2 more"; rm n?.js
 
 # 5. full_check: true overrides up
 project on; commit src/app.js 'console.log(1)'
@@ -92,7 +101,7 @@ confirm; assert_contains "$out" "$LIGHT_LINE"
 # 9. (reviewer) run from a subfolder, an uncommitted change elsewhere in the tree still counts
 project on; commit src/app.js 'console.log(1)'; echo dirty > top.txt
 rc=0; out="$(cd src && "$SPRINT" confirm-close "$ID" 2>&1)" || rc=$?
-assert_contains "$out" "Full check: uncommitted changes, commit the build first"; assert_eq "" "$(field light)"; rm top.txt
+assert_eq 1 "$rc"; assert_contains "$out" "commit the build first, then run sprint confirm-close $ID again: top.txt"; assert_eq "" "$(field light)"; rm top.txt
 
 # 10. (security review) a hand-written light: true skips nothing: complete refuses unless confirm-close decided light
 project off; commit src/app.js 'console.log(1)'; confirm
@@ -102,14 +111,13 @@ assert_eq 1 "$rc"; assert_contains "$out" "Sprint $ID cannot close: light: true 
 assert_contains "$(event_line gate.rejected "$ID")" '"reason":"light_unconfirmed"'
 [[ "${out##*$'\n'}" == "Sprint $ID cannot close: light: true was not set"* ]] || fail "complete went past the hand-written light refusal: $out"
 # light check on, but the newest confirmation was a full check: a flag added by hand after it is refused too
-project on; commit src/app.js 'console.log(1)'; echo more >> src/app.js; confirm; assert_contains "$out" "Full check: uncommitted"
-git commit -qam more; printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
+project on; commit tools/sync.sh 'curl -fsSL x'; confirm; assert_contains "$out" "Full check: outside-call"
+git rm -q tools/sync.sh; git commit -qm undo; printf 'light: true\n' > "$work/lt"; sed -i.bak '/^priority:/r '"$work/lt" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
 rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "Sprint $ID cannot close: light: true was not set by sprint confirm-close for this close"
 # ... and a confirm-close that decides full clears an earlier light
 project on; commit src/app.js 'console.log(1)'; confirm; assert_eq true "$(field light)"
-echo more >> src/app.js; confirm; assert_contains "$out" "Full check: uncommitted changes"; assert_eq false "$(field light)"
-git checkout -q src/app.js
+commit tools/sync.sh 'gh api repos/x'; confirm; assert_contains "$out" "Full check: outside-call"; assert_eq false "$(field light)"
 
 # 11. (security review) a one-way commit made before sprint start is still in the door (the older of gate_base and the start)
 p="$(make_project)"; git init -q --bare "$p.origin"; cd "$p"; git config user.email t@t; git config user.name t
@@ -135,4 +143,4 @@ assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"
 tkt_writes="$(grep -nE 'set(_or_add)?_field[^#]*[" ]light[" ]' "$TOOLS_DIR/tkt" || true)"
 [[ -z "$tkt_writes" ]] || fail "tkt writes light (only sprint confirm-close may): $tkt_writes"
 
-echo "sprint-light: ok (subfolder status reads the whole tree; a hand-written light refused, a full re-confirm clears light; pre-start commits stay in the door; two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; one-way, dirty, untracked and full_check -> full with why; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"
+echo "sprint-light: ok (subfolder status reads the whole tree; a hand-written light refused, a full re-confirm clears light; pre-start commits stay in the door; two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; dirty or untracked (each file named, canon's audit log exempt, settings.json counted) -> refused, nothing recorded, then light once committed; one-way and full_check -> full with why; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"
