@@ -1063,7 +1063,7 @@ test.describe('board modal', () => {
     await expect(page.locator('#create-modal')).not.toContainText('Eval Override');
     await expect(page.locator('#c-gate-eval')).toBeDisabled(); // the open-time reset ran (syncGate) — no leftover reference to the removed pill
     const options = page.locator('#c-ci').locator('xpath=..').locator('button');
-    await expect(options).toHaveText(['CI', 'Eval-only', 'Lite', 'Manual']);
+    await expect(options).toHaveText(['CI', 'Eval-only', 'Lite', 'Manual', 'Full check']);
   });
 
   test('New Ticket Eval-only toggle is CI-gated and writes gate: eval (t-4e57)', async ({ page }) => {
