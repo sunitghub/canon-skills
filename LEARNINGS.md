@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-30-2026 12:30
+learnings-sweep last run: 11-30-2026 16:00
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-30 | [t-7a51](.tickets/t-7a51/learnings.md) | A skip decision is re-derived where it is enforced, never trusted from a field the agent can write (a hand-written light: true skipped gates until complete re-checked); git status from the project top; refusal tests assert the last word, not just the exit code | UNPROMOTED |
 | 2026-11-30 | [t-7932](.tickets/t-7932/learnings.md) | Test a parser against the real tool's output shape by shape: hunkless entries, C-quoted names and deletions each slipped past a diff() helper that always wrote ---/+++/@@, caught in turn by the reviewer, the commit security review and the evaluator; and a new Go package lands alone first and is named in src-key.sh | UNPROMOTED |
 | 2026-11-30 | [t-3a9c](.tickets/t-3a9c/learnings.md) | A function with several user-visible branches needs a spec assertion and revert proof per branch: the builder tested only the both-agents pre-fill the fixture hit, while the bug the user reported (one agent: "Copilot-Economy") and the "Custom" fallback were unprotected, caught by the evaluator | UNPROMOTED |
 | 2026-11-29 | [t-7d5a](.tickets/t-7d5a/learnings.md) | A test that calls sprint approve needs the board binary (use_fresh_board): it passes in a dev tree that has one and fails only in the clean-copy stamp; and a refusal for corrupted agent output must carry a repair command the agent can run, or the agent deletes and retypes the file | UNPROMOTED |
