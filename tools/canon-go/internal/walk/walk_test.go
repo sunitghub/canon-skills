@@ -352,6 +352,46 @@ func TestOptionsDecideActive(t *testing.T) {
 	}
 }
 
+// t-7a51: `light: true` (sprint confirm-close's mark for a two-way change) skips exactly the nodes whose skip_on names light,
+// read like demo; a bad light value is an error; the Lite-only spec check stays on.
+func TestLight(t *testing.T) {
+	light := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)
+	tk, err := ReadTicket(ticket(t, map[string]string{"ticket.md": light}))
+	if err != nil || tk != (Ticket{Light: true}) {
+		t.Fatalf("light: true read as %+v, %v", tk, err)
+	}
+	if _, err := ReadTicket(ticket(t, map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: yes\n", 1)})); err == nil {
+		t.Error("light: yes was read, want an error")
+	}
+	sh, err := filepath.Abs("../../../pipeline.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("bash", sh, "resolve", "--full").Output()
+	if err != nil {
+		t.Fatalf("pipeline.sh resolve --full: %v", err)
+	}
+	nodes, err := Parse(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var off []string
+	for _, n := range nodes {
+		plain, err1 := Active(n, Ticket{})
+		on, err2 := Active(n, Ticket{Light: true})
+		if err1 != nil || err2 != nil {
+			t.Fatal(err1, err2)
+		}
+		if plain && !on { // on for a plain ticket, off for a light one
+			off = append(off, n.ID)
+		}
+	}
+	want := "code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test"
+	if got := strings.Join(off, " "); got != want {
+		t.Errorf("a light ticket skips %q, want %q", got, want)
+	}
+}
+
 // When every ON node the walk reaches holds and none follows, there is no next node: an error (exit 2), never a guess.
 func TestNothingAfterTheLastHoldingNode(t *testing.T) {
 	stdin := strings.Join(strings.Split(pipe("on"), "\n")[2:4], "\n") + "\n" // spec-check, approve-plan only

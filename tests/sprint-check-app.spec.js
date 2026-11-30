@@ -3944,12 +3944,12 @@ test.describe('cockpit in board (t-ddc8)', () => {
     }));
   }
 
-  function writeTicket(id, status, { acceptanceCriteria = null, plan = null, ci = false, demo = false, manual = false } = {}) {
+  function writeTicket(id, status, { acceptanceCriteria = null, plan = null, ci = false, demo = false, manual = false, light = false } = {}) {
     const dir = path.join(PROJECT_ROOT, '.tickets', id);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'ticket.md'), [
       '---', `id: ${id}`, `status: ${status}`, 'type: feature', 'priority: 2',
-      `ci: ${ci}`, `demo: ${demo}`, ...(manual ? ['manual: true'] : []),
+      `ci: ${ci}`, `demo: ${demo}`, ...(manual ? ['manual: true'] : []), ...(light ? ['light: true'] : []),
       'created: 2026-08-24T00:00:00Z', '---', '', `# Cockpit test ${id}`, '',
     ].join('\n'));
     if (acceptanceCriteria) {
@@ -8952,6 +8952,24 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await openRail(page, id, { sprint: done({}) });
         await expect(card(page).locator('.spc-row[data-spc-row="close"]')).toHaveClass(/\bdone\b/);
         await expect(line()).toHaveCount(0);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-7a51: sprint confirm-close marks a two-way change `light: true`; the card reads it like demo/manual: the seven skipped rows say
+    // `skipped · light check`, the spec check (before any door) does not, and the Close row says the light check. Protects the ticket card.
+    test('a light-check ticket: its skipped rows say light check and the Close row says so (t-7a51)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '7a51');
+      const at = ss => `2026-11-30T09:00:${ss}.000Z`;
+      try {
+        await openRail(page, id, { opts: { light: true }, sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
+          ev('close.started', {}, at('03'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('04'), id)] });   // in the close: a skipped row keeps its note
+        for (const n of ['reviewer', 'mutation-test'])   // the wrapup gates, all skipped, fold into their struck group row
+          await expect(card(page).locator(`[data-spc-row="${n}"] .spc-note`)).toHaveText('skipped · light check');
+        await expect(card(page).locator('[data-spc-row="spec-check"]')).not.toContainText('light check');   // before any door
+        await expect(card(page).locator('[data-spc-row="security-review"]')).not.toContainText('skipped');   // always runs
+        await expect(card(page).locator('.spc-row[data-spc-row="close"] [data-spc-light]')).toHaveText('light check · two-way');
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -23155,7 +23173,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     eval: 'Always runs: the binding evaluator is the floor of every close.', close: 'Always runs: sprint complete is how a ticket closes.',
     'your-test': 'Manual tickets only: you test by hand, and sprint manual-qa records what you saw. Waiting for your test until a fresh record exists.' };
   // t-51c6: what each ticket option skips, as pipeline.yaml declares it (skip_on), and the one Manual-only node
-  const SK = { 'spec-check': 'lite', 'code-simplifier': 'lite', 'code-reviewer': 'lite', 'doc-audit': 'lite', 'skill-eval': 'lite', 'break-it': 'lite', reviewer: 'lite,manual', 'mutation-test': 'lite,manual', 'test-stamp': 'manual' };
+  const SK = { 'spec-check': 'lite', 'code-simplifier': 'lite,light', 'code-reviewer': 'lite,light', 'doc-audit': 'lite,light', 'skill-eval': 'lite,light', 'break-it': 'lite,light', reviewer: 'lite,light,manual', 'mutation-test': 'lite,light,manual', 'test-stamp': 'manual' };   // t-7a51: light
   const DEF = [['start', 'step', 10], ['plan', 'step', 20], ['spec-check', 'agent', 25], ['approve-plan', 'you', 30], ['build', 'step', 40], ['your-test', 'you', 45], ['code-simplifier', 'gate', 50, 'wrapup'],
     ['code-reviewer', 'gate', 52, 'wrapup'], ['doc-audit', 'gate', 54, 'wrapup'], ['skill-eval', 'gate', 60], ['break-it', 'agent', 62], ['reviewer', 'agent', 70],
     ['security-review', 'gate', 80], ['mutation-test', 'gate', 90], ['test-stamp', 'step', 95], ['eval', 'agent', 100], ['close', 'step', 110]];
@@ -23258,8 +23276,9 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-prev [data-pl-prev="normal"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#fac-pipe-rows .pl-row.skp')).toHaveCount(0);
     await expect(chip('your-test')).toHaveText('Manual tickets only');
-    await expect(row('reviewer')).toContainText('Skipped on Lite and Manual tickets');
-    await expect(row('code-reviewer')).toContainText('Skipped on Lite tickets');
+    await expect(row('reviewer')).toContainText('Skipped on Lite, Light check and Manual tickets');   // t-7a51: Light check, never Manual
+    await expect(row('code-reviewer')).toContainText('Skipped on Lite and Light check tickets');
+    await expect(row('spec-check')).toContainText('Skipped on Lite tickets');
     // Manual: Reviewer and mutation-test skipped, wrapup gates run, Evaluator is a read-only audit, Your test is live
     await page.locator('#fac-pipe-prev [data-pl-prev="manual"]').click();
     for (const id of ['reviewer', 'mutation-test']) {

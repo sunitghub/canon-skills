@@ -77,7 +77,7 @@ function rowHtml(n, group) {
   const chips = (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
     + (idle ? '<span class="pl-sk mn">Manual tickets only</span>' : '')
     + (ro ? '<span class="pl-sk mn">read-only audit &middot; Manual</span>' : '');
-  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'lite' ? 'Lite' : 'Manual').join(' and ')} tickets</span>` : '';
+  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'lite' ? 'Lite' : o === 'light' ? 'Light check' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
   const evalNote = n.id === 'eval' ? `<span class="pl-w">${ro ? 'On a Manual ticket it runs nothing and writes no tests: it checks your record is fresh, has no failing step, and matches the diff and the acceptance.' : 'On a Manual ticket it becomes a read-only audit of your record.'}</span>` : '';
   const model = n.model
     ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)};${n.id === 'eval' ? ' a Lite ticket runs it on Haiku, and' : ''} a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`

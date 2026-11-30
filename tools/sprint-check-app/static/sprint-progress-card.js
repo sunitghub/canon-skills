@@ -7,13 +7,17 @@ const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'appro
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['lite', 'Lite'], ['manual', 'Manual'], ['both', 'Manual + Lite']];
 export const label = id => LABEL[id] || id;
-const isLite = m => m === 'lite' || m === 'both';
-const isManual = m => m === 'manual' || m === 'both';
+// t-7a51: a light-check ticket's mode carries '+light' (sprint confirm-close marks a two-way change `light: true`); the preview tabs never do
+const isLight = m => String(m).endsWith('+light');
+const base = m => String(m).replace(/\+light$/, '');
+const isLite = m => base(m) === 'lite' || base(m) === 'both';
+const isManual = m => base(m) === 'manual' || base(m) === 'both';
 
-// the options of a ticket of this kind that skip the node: '', 'Lite', 'Manual' or 'Lite + Manual' (the node's skip_on, from pipeline.yaml)
+// the options of a ticket of this kind that skip the node: '', 'Lite', 'Manual', 'light check' or a ' + ' join (the node's skip_on, from pipeline.yaml)
 export function skippedBy(n, mode) {
   const on = (n.skip_on || '').split(',');
-  return [isLite(mode) && on.includes('lite') ? 'Lite' : '', isManual(mode) && on.includes('manual') ? 'Manual' : ''].filter(Boolean).join(' + ');
+  return [isLite(mode) && on.includes('lite') ? 'Lite' : '', isManual(mode) && on.includes('manual') ? 'Manual' : '',
+    isLight(mode) && on.includes('light') && !(isLite(mode) && on.includes('lite')) ? 'light check' : ''].filter(Boolean).join(' + ');
 }
 
 // each row: what the ticket of this kind does at the node. A node only Manual tickets have is left out of the others.
@@ -29,8 +33,8 @@ function note(n, mode) {
 
 // t-5ef8: a ticket's mode from its demo (Lite) and manual flags, the same values the preview tabs use.
 export function ticketMode(t) {
-  const lite = String(t && t.demo) === 'true', manual = String(t && t.manual) === 'true';
-  return lite && manual ? 'both' : lite ? 'lite' : manual ? 'manual' : 'normal';
+  const lite = String(t && t.demo) === 'true', manual = String(t && t.manual) === 'true', light = String(t && t.light) === 'true';
+  return (lite && manual ? 'both' : lite ? 'lite' : manual ? 'manual' : 'normal') + (light ? '+light' : '');
 }
 
 const ROLE_NODE = { speccheck: 'spec-check', reviewer: 'reviewer', evaluator: 'eval', evaluator2: 'eval' };
@@ -355,6 +359,7 @@ export function progressCardHtml(nodes, mode, live) {
       + timeSpan(hm, Number.isFinite(t) ? fullWhen(t) : '')
       + (sub.length ? `<span class="spc-sub"${rs.model ? ` title="${esc(rs.model)}"` : ''}>${esc(sub.join(' · '))}</span>` : '')
       + (n.id === 'close' && isManual(mode) ? '<span class="spc-line">Your sign-off closes: the question reads your record back.</span>' : '')
+      + (n.id === 'close' && isLight(mode) && live && !gone ? '<span class="spc-line" data-spc-light>light check · two-way</span>' : '')
       + (rs.door && live && !gone ? `<span class="spc-line" data-spc-door>${esc(rs.door)}</span>` : '')
       + '</li>';
   };

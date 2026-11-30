@@ -9,7 +9,7 @@
 #       group: wrapup           optional; the nodes a project may reorder among themselves
 #       when: "<condition>"     optional; the automatic skip condition (a node that does not apply is skipped, not removed)
 #       prompt: <path>          optional; the file a node's View prompt opens (relative to canon's folder)
-#       skip_on: lite|manual|lite,manual  optional; the ticket options that skip this node (Lite = `demo: true`, Manual = `manual: true`): the one list the Pipeline tab and Sprint progress show; display only, the close protocol (complete.md) is what runs
+#       skip_on: lite|manual|light, comma-joined  optional; the ticket options that skip this node (Lite = `demo: true`, Manual = `manual: true`, light check = `light: true`, t-7a51): the one list the Pipeline tab and Sprint progress show; display only, the close protocol (complete.md) is what runs
 #       only: manual            optional; the node exists for that ticket option alone (left out of the plain resolve list, so the approve-time pin is unchanged)
 #       before_approval: true   optional; the node runs before approve-plan (its order must be lower), so it cannot change after approval and is left out of the pin (t-9b13)
 #       produces: <rule id>     optional; the node's postcondition, an internal/artifact rule (`canon-go walk`; t-2bfe). A node's preconditions are every
@@ -70,7 +70,7 @@ nodes:
     group: wrapup
     when: "code changed (not docs, comments or config only)"
     prompt: skills/wrapup/gates/simplifier.md
-    skip_on: lite
+    skip_on: lite,light
     produces: acceptance.wrapup-row
     note: "no code-simplifier row: run it, then sprint wrapup-row <id> code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: code-reviewer
@@ -80,7 +80,7 @@ nodes:
     group: wrapup
     when: "not a single-line or mechanical change"
     prompt: skills/wrapup/gates/reviewer.md
-    skip_on: lite
+    skip_on: lite,light
     produces: acceptance.wrapup-row
     note: "no code-reviewer row: run it, then sprint wrapup-row <id> code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: doc-audit
@@ -90,7 +90,7 @@ nodes:
     group: wrapup
     when: "user-facing docs or skill frontmatter changed"
     prompt: skills/doc-audit/SKILL.md
-    skip_on: lite
+    skip_on: lite,light
     produces: acceptance.wrapup-row
     note: "no doc-audit row: run it, then sprint wrapup-row <id> doc-audit ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: skill-eval
@@ -99,7 +99,7 @@ nodes:
     locked: false
     when: "a skill or gate agent changed (tools/skill-eval-scope.sh)"
     prompt: skills/skill-eval/SKILL.md
-    skip_on: lite
+    skip_on: lite,light
     produces: acceptance.wrapup-row
     note: "no skill-eval row: run tools/skill-eval-scope.sh; record the run or the skip with sprint wrapup-row <id> skill-eval (complete-checklist.md step 1)"
     with: reviewer
@@ -109,7 +109,7 @@ nodes:
     locked: false
     when: "high-risk or untrusted-input sprint"
     prompt: skills/sprint/reference/break-it.md
-    skip_on: lite
+    skip_on: lite,light
     produces: acceptance.wrapup-row
     note: "no break-it row: dispatch it in the reviewer batch or record the skip with sprint wrapup-row <id> break-it (complete-checklist.md step 2)"
     with: reviewer
@@ -118,7 +118,7 @@ nodes:
     order: 70
     locked: false
     prompt: skills/sprint/reference/review.md
-    skip_on: lite,manual
+    skip_on: lite,light,manual
     produces: review.done
     note: "no review-notes.md verdict: dispatch canon-reviewer with sprint gate-prompt <id> reviewer (complete-checklist.md step 2)"
   - id: security-review
@@ -135,7 +135,7 @@ nodes:
     locked: false
     when: "shell, JS, Python or Go logic files changed; needs python3 (skipped with a reason when it is missing)"
     prompt: skills/mutation-test/SKILL.md
-    skip_on: lite,manual
+    skip_on: lite,light,manual
     produces: acceptance.wrapup-row
     note: "no mutation-test row: run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
   - id: test-stamp

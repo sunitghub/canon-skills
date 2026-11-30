@@ -330,6 +330,9 @@ func TestEveryAllowedValueAndEveryStrictKey(t *testing.T) {
 		set("tags:", "manual: x\ntags:"):                   "ticket.flag",
 		set("tags:", "demo: x\ntags:"):                     "ticket.flag",
 		set("tags:", "ci: x\ntags:"):                       "ticket.flag",
+		set("tags:", "light: yes\ntags:"):                  "ticket.flag", // t-7a51
+		set("tags:", "full_check: x\ntags:"):               "ticket.flag",
+		set("tags:", "light: true\nlight: false\ntags:"):   "ticket.key-duplicate",
 		set("priority: 1", "priority: 12"):                 "ticket.priority",
 		set("eval_fail_count: 0", "eval_fail_count: 3x"):   "ticket.eval-fail-count",
 		set("id: t-abcd", "id: t-abcde"):                   "ticket.id",

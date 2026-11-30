@@ -58,7 +58,7 @@
   "kind": "gate",
   "order": 50,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,light",
   "only": "",
   "group": "wrapup"
  },
@@ -67,7 +67,7 @@
   "kind": "gate",
   "order": 52,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,light",
   "only": "",
   "group": "wrapup"
  },
@@ -76,7 +76,7 @@
   "kind": "gate",
   "order": 54,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,light",
   "only": "",
   "group": "wrapup"
  },
@@ -85,7 +85,7 @@
   "kind": "gate",
   "order": 60,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,light",
   "only": "",
   "group": ""
  },
@@ -94,7 +94,7 @@
   "kind": "agent",
   "order": 62,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,light",
   "only": "",
   "group": ""
  },
@@ -103,7 +103,7 @@
   "kind": "agent",
   "order": 70,
   "on": true,
-  "skip_on": "lite,manual",
+  "skip_on": "lite,light,manual",
   "only": "",
   "group": ""
  },
@@ -121,7 +121,7 @@
   "kind": "gate",
   "order": 90,
   "on": true,
-  "skip_on": "lite,manual",
+  "skip_on": "lite,light,manual",
   "only": "",
   "group": ""
  },

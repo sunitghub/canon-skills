@@ -153,8 +153,9 @@ EOF
   set_or_add_field "$tdir/ticket.md" run_agent "$run_agent"
   [[ -z "$run_preset" ]] || set_or_add_field "$tdir/ticket.md" run_preset "$run_preset"
   [[ -z "$run_pipeline" ]] || set_or_add_field "$tdir/ticket.md" run_pipeline "$run_pipeline"
+  local start_base; start_base="$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" || start_base=""   # t-7a51: the door's base
   canon_event sprint.started sprint "$(project_root)" "ticket=$id" ${GATE_AGENTS:+"gate_agents=$GATE_AGENTS"} \
-    ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"}
+    ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"} ${start_base:+"base=$start_base"}
   cat <<EOF
 Sprint started: $id
 Ticket: $tdir/ticket.md
@@ -1539,10 +1540,55 @@ cmd_confirm_close() {
   [[ "$cur" == "$id" ]] || { echo "sprint confirm-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"
   _tier="$(_signoff_tier "$tdir/plan.md")"
-  canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"}
+  local _check="" _say=""
+  _light_decide "$id" "$tdir"   # t-7a51: sets _check (light|full|"") and _say
+  canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"} ${_check:+"check=$_check"}
   # canon_event never fails a caller; this record gates the close, so read it back (no board binary, unwritable log: say so)
   event_since_start "$id" close.confirmed || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
+  if [[ "$_check" == light ]]; then
+    set_or_add_field "$tdir/ticket.md" light true
+    local _g; for _g in $LIGHT_NODES; do cmd_wrapup_row "$id" "$_g" skipped "light check (two-way)" >/dev/null; done
+  fi
+  [[ -z "$_say" ]] || echo "$_say"
   echo "Close confirmed: $id. Next: sprint complete"
+}
+
+# t-7a51: the close gates a light check skips (pipeline.yaml's skip_on light; tests/sprint-light.sh checks the two agree)
+LIGHT_NODES="code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test"
+
+# _light_decide <id> <ticket dir> — t-7a51: with the project's light check on, the close's check: light for a two-way door on a clean
+# tree with no full_check: true; else full, with why. Sets _check (light | full; empty when the light check is off) and _say (one line).
+_light_decide() {
+  local id="$1" tdir="$2" door dirty n why
+  _check=""; _say=""
+  [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$(project_root)" 2>/dev/null)" == on ]] || return 0
+  _check=full
+  if [[ "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]]; then _say="Full check: full_check is set"; return 0; fi
+  # canon's own close records (the late docs the graded-head rule exempts) never count as the build
+  dirty="$(git status --porcelain --untracked-files=normal -- . ':(exclude).tickets' ':(exclude)HANDOFF.md' ':(exclude)DECISIONS.md' \
+    ':(exclude)LEARNINGS.md' ':(exclude)LEARNINGS-archive.md' 2>/dev/null)" || dirty="?"
+  if [[ -n "$dirty" ]]; then _say="Full check: uncommitted changes, commit the build first"; return 0; fi
+  door="$(_door_block --ticket "$id" 2>/dev/null)" || door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
+  if [[ "${door%%$'\n'*}" == "door: two-way" ]]; then
+    n="$(sed -n '2s/^  \([0-9][0-9]*\) file(s).*/\1/p' <<< "$door")"
+    _check=light
+    _say="Light check: a two-way change (${n:-0} file(s)); skipping code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer and mutation-test. security-review, the full-suite stamp and the evaluator still run."
+    return 0
+  fi
+  why="$(sed -n '2s/^  //p' <<< "$door")"
+  _say="Full check: ${why:-one-way} · you merge"
+}
+
+# _gate_light <id> <ticket dir> — t-7a51: a light ticket's change must still be two-way at the close; one that grew one-way refuses.
+_gate_light() {
+  local id="$1" tdir="$2" door why
+  [[ "$(get_field "$tdir/ticket.md" light 2>/dev/null)" == true ]] || return 0
+  door="$(_door_block --ticket "$id" 2>/dev/null)" || door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
+  [[ "${door%%$'\n'*}" == "door: two-way" ]] && return 0
+  why="$(sed -n '2s/^  //p' <<< "$door")"
+  echo "Sprint $id cannot close: the change is now one-way ($why); the light check no longer applies: remove light: true and run the skipped gates (code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer, mutation-test)."
+  _gate_reject "$id" "$tdir" sprint light_grew
+  return 1
 }
 
 # _gate_close_confirmed <id> <ticket dir> — t-c9fb: the close needs the person's yes since this sprint's newest start
@@ -1594,6 +1640,7 @@ cmd_complete() {
 
   _gate_ctrl_chars          "$id" "$tdir" "sprint complete" || exit 1   # t-7d5a: first, before any gate writes an event
   _gate_close_confirmed     "$id" "$tdir"                || exit 1
+  _gate_light               "$id" "$tdir"                || exit 1
   _gate_integrity           "$id" "$tdir"                || exit 1
   _gate_caps                "$id" "$tdir"                || exit 1
   _gate_manual              "$id" "$tdir"                || { _gate_reject "$id" "$tdir" sprint manual_qa; exit 1; }
@@ -1613,7 +1660,7 @@ cmd_complete() {
 
   # t-7932: the door, from the diff alone, computed before the event that records it; any failure is one-way doubt, never a refusal
   local _door _door_kv
-  _door="$(_door_block 2>/dev/null)" || _door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
+  _door="$(_door_block --ticket "$id" 2>/dev/null)" || _door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
   _door_kv=("door=$(sed -n '1s/^door: //p' <<< "$_door")")
   [[ "${_door_kv[0]}" == door=one-way ]] && _door_kv+=("door_why=$(sed -n '2s/^  //p' <<< "$_door")")
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
@@ -2562,15 +2609,17 @@ cmd_eval_verdict() {
 }
 
 # --- door: one-way | two-way from the diff alone (t-7932) ---
-# _door_block [--base-ref <ref>] [--history <id>] — prints the door block (`door: one-way|two-way`, then its lines) from canon-go door on
+# _door_block [--base-ref <ref>] [--history <id>] [--ticket <id>] — prints the door block (t-7a51: --ticket diffs from the commit the
+# ticket's sprint started from, canon-go ticket-base, when it is an ancestor of HEAD; else gate_base) (`door: one-way|two-way`, then its lines) from canon-go door on
 # `git diff -U0`. Doubt is one-way and printed here, without the binary: no base, a failed diff, an empty diff, no `Closes:` commit.
 # Returns 2 (and says so) only when this install's canon-go has no door. Writes nothing.
 _door_block() {
-  local base="" hist="" b out sha shas short
+  local base="" hist="" tid="" b out sha shas short tb
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --base-ref) base="${2:-}"; shift 2 || shift ;;
       --history) hist="${2:-}"; shift 2 || shift ;;
+      --ticket) tid="${2:-}"; shift 2 || shift ;;
       *) shift ;;
     esac
   done
@@ -2585,6 +2634,10 @@ _door_block() {
     done
     [[ -n "${out//$'\n'/}" ]] || { printf 'door: one-way\n  doubt: the Closes: %s commits change no file\n' "$hist"; return 0; }
   else
+    if [[ -z "$base" && -n "$tid" ]] && tb="$("$b" ticket-base --project "$(project_root)" "$tid" 2>/dev/null)" && [[ -n "$tb" ]] \
+      && git merge-base --is-ancestor "$tb" HEAD 2>/dev/null; then
+      base="$tb"
+    fi
     if [[ -z "$base" ]]; then
       base="$(gate_base .)" || { printf 'door: one-way\n  doubt: %s\n' "$base"; return 0; }
     fi
@@ -2597,18 +2650,19 @@ _door_block() {
 
 # cmd_door [<id>] [--base-ref <ref>] [--history <id>] — t-7932: the change's door, diff only; prints, writes nothing.
 cmd_door() {
-  local base="" hist="" args=()
+  local base="" hist="" tid="" args=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --base-ref) base="${2:-}"; [[ -n "$base" && "$base" != -* ]] || { echo "Error: --base-ref requires a ref (not an option)" >&2; exit 1; }; shift 2 ;;
       --history) hist="${2:-}"; [[ "$hist" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: --history requires a ticket id" >&2; exit 1; }; shift 2 ;;
       -h|--help) echo "Usage: sprint door [<id>] [--base-ref <ref>] [--history <id>]"; return 0 ;;
       -*) echo "Unknown option: $1" >&2; exit 1 ;;
-      *) shift ;;   # <id>: accepted like suggest-tier's; the diff is repo-relative
+      *) [[ "$1" =~ ^t-[a-z0-9]{4}$ ]] && tid="$1"; shift ;;   # <id>: its sprint's start is the base (t-7a51)
     esac
   done
   [[ -n "$base" ]] && args+=(--base-ref "$base")
   [[ -n "$hist" ]] && args+=(--history "$hist")
+  [[ -n "$tid" ]] && args+=(--ticket "$tid")
   _door_block ${args[@]+"${args[@]}"} || exit $?
 }
 

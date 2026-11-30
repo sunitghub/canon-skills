@@ -452,10 +452,20 @@ func pipelineKeysExact(body []byte) bool {
 	return err == io.EOF
 }
 
-// pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed.
-func pipelineRender(off, wrapup, defWrapup []string) string {
+// pipelineLightRe is the project's light check line (t-7a51), kept by every save: the Pipeline tab does not set it (t-6027 will).
+var pipelineLightRe = regexp.MustCompile(`(?m)^light-check:[ \t]*(on|off)[ \t]*$`)
+
+// pipelineLightNote is the comment written above the light check line, here and by skills.sh's new-project seed (tools/skills/prompts.sh).
+const pipelineLightNote = "# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check"
+
+// pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed, and the current
+// file's light check line when it has one.
+func pipelineRender(off, wrapup, defWrapup []string, current string) string {
 	var b strings.Builder
 	b.WriteString("extends: canon-default\n")
+	if m := pipelineLightRe.FindStringSubmatch(current); m != nil {
+		b.WriteString(pipelineLightNote + "\nlight-check: " + m[1] + "\n")
+	}
 	if len(off) > 0 {
 		b.WriteString("off: [" + strings.Join(off, ", ") + "]\n")
 	}
@@ -551,7 +561,7 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		}
 		off, wrapup = pipelineOff(nodes), req.Wrapup
 	}
-	content := pipelineRender(off, wrapup, defWrapup)
+	content := pipelineRender(off, wrapup, defWrapup, text)
 	if !exists && len(off) == 0 && pipelineSame(wrapup, defWrapup) {
 		return pipelineViewReply(root, false), http.StatusOK // a change back to canon's default with no file: no file
 	}

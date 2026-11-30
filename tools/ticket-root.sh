@@ -356,6 +356,11 @@ canon_own_change() {
   if [[ "$xy" == '??' ]]; then
     case "$path" in
       PROMOTED.md|HANDOFF.md|LEARNINGS.md|DECISIONS.md|.claude/settings.json) return 0 ;;
+      canon-config/pipeline.yaml)   # t-7a51: skills.sh's new-project light check seed, only while it is exactly that (tools/skills/prompts.sh)
+        [[ -f "$wt/$path" && ! -L "$wt/$path" ]] || return 1
+        [[ "$(cat "$wt/$path")" == "extends: canon-default
+# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check
+light-check: on" ]]; return ;;
       AGENTS.md|CLAUDE.md|.gitattributes)
         [[ -f "$wt/$path" && ! -L "$wt/$path" ]] || return 1
         [[ -z "$(_canon_strip_own "$wt/$path")" ]]; return ;;

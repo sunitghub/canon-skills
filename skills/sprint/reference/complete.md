@@ -214,6 +214,17 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    checked. Avoid bare "ran"; use e.g. `reviewed tools/sprint:179-191 and tests/sprint.sh:56-69`
    or `npm test passed 2026-06-13`. **`sprint complete` blocks without this section.**
 
+## Light check
+
+(t-7a51) A project whose `canon-config/pipeline.yaml` holds `light-check: on` (new projects get it from `skills.sh add sprint`) closes a
+**two-way** change on a lighter path. `sprint confirm-close` decides it once from the diff (`sprint door`, from the commit the sprint
+started at): a two-way door, a clean tree (the build committed) and no `full_check: true` marks the ticket `light: true`, writes the
+`skipped | light check (two-way)` rows for code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer and mutation-test,
+and prints the `Light check:` line; anything else prints a `Full check:` line saying why and changes nothing. Then run the close as
+Lite's ("Demo mode", step 1) but keep the evaluator on the Admin model (no Haiku rule): security-review, the full-suite stamp and the
+binding evaluator always run. `sprint complete` reads the door again and refuses if the change grew one-way: remove `light: true` and
+run the skipped gates. The override goes only up: `full_check: true` in the ticket's frontmatter; nothing marks a one-way change light.
+
 ## Gate dispatch mechanics (reviewer + evaluator)
 
 Configures the step 2-3 fresh-context gates below — not the wrapup pipeline above.

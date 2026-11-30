@@ -92,6 +92,7 @@ tests=(
   "$ROOT/tests/sprint-relay-report-copilot.sh"
   "$ROOT/tests/sprint-caps-close.sh"
   "$ROOT/tests/sprint-door.sh"
+  "$ROOT/tests/sprint-light.sh"
   "$ROOT/tests/sprint-close-hint.sh"
   "$ROOT/tests/sprint-handoff-notice.sh"
   "$ROOT/tests/ticket-root-worktree.sh"

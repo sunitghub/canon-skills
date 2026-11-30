@@ -48,7 +48,7 @@ var Rules = []Rule{
 	{"ticket.status", "ticket.md", "`status:` open, in_progress, closed, cancelled or archived"},
 	{"ticket.type", "ticket.md", "`type:` bug, feature, task, chore, epic or docs"},
 	{"ticket.priority", "ticket.md", "`priority:` an integer 0-4"},
-	{"ticket.flag", "ticket.md", "`manual`, `demo`, `eval_override`, `ci`: true or false"},
+	{"ticket.flag", "ticket.md", "`manual`, `demo`, `eval_override`, `ci`, `light`, `full_check`: true or false"},
 	{"ticket.eval-fail-count", "ticket.md", "`eval_fail_count:` a non-negative integer"},
 	{"acceptance.section", "acceptance.md", "`## Criteria`, `## Test Plan` and `## QA`, once each"},
 	{"acceptance.box", "acceptance.md", "`- [ ] <text>`, `- [x] <text>` or `- [X] <text>` (`*` bullets and indent allowed)"},
@@ -232,11 +232,13 @@ var enums = map[string]struct {
 	"demo":          {"ticket.flag", []string{"true", "false"}},
 	"eval_override": {"ticket.flag", []string{"true", "false"}},
 	"ci":            {"ticket.flag", []string{"true", "false"}},
+	"light":         {"ticket.flag", []string{"true", "false"}}, // t-7a51: written by sprint confirm-close only
+	"full_check":    {"ticket.flag", []string{"true", "false"}}, // t-7a51: the person's override up
 }
 
 // strictKeys are the frontmatter keys whose value form is checked; any other key is free.
 var strictKeys = map[string]bool{"id": true, "status": true, "type": true, "priority": true, "manual": true, "demo": true,
-	"eval_override": true, "ci": true, "eval_fail_count": true}
+	"eval_override": true, "ci": true, "eval_fail_count": true, "light": true, "full_check": true}
 
 // Field is one frontmatter key with its line number (1-based) and raw value (text after the colon, untrimmed).
 type Field struct {

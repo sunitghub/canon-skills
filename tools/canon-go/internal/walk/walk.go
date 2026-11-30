@@ -75,10 +75,11 @@ func Parse(r io.Reader) ([]Node, error) {
 	return out, nil
 }
 
-// Ticket is what a ticket's options change in the chain: Lite (`demo: true`) and Manual (`manual: true`).
-type Ticket struct{ Demo, Manual bool }
+// Ticket is what a ticket's options change in the chain: Lite (`demo: true`), Manual (`manual: true`) and the light check
+// (`light: true`, written by sprint confirm-close for a two-way change, t-7a51).
+type Ticket struct{ Demo, Manual, Light bool }
 
-// ReadTicket reads dir/ticket.md's options. A missing frontmatter, or a `demo`/`manual` line the schema refuses (a
+// ReadTicket reads dir/ticket.md's options. A missing frontmatter, or a `demo`/`manual`/`light` line the schema refuses (a
 // duplicate, not true or false), is an error: a guess could switch a check off. Other fields are not this walk's business.
 func ReadTicket(dir string) (Ticket, error) {
 	p := filepath.Join(dir, "ticket.md")
@@ -89,7 +90,7 @@ func ReadTicket(dir string) (Ticket, error) {
 	fs, _ := artifact.Frontmatter(ls)
 	option := map[int]bool{}
 	for _, f := range fs {
-		option[f.Line] = f.Key == "demo" || f.Key == "manual"
+		option[f.Line] = f.Key == "demo" || f.Key == "manual" || f.Key == "light"
 	}
 	for _, f := range artifact.Check("ticket.md", []byte(strings.Join(ls, "\n")), "") {
 		if f.Rule == "ticket.frontmatter" || (option[f.Line] && (f.Rule == "ticket.key-duplicate" || f.Rule == "ticket.flag")) {
@@ -105,6 +106,8 @@ func ReadTicket(dir string) (Ticket, error) {
 			t.Demo = v
 		case "manual":
 			t.Manual = v
+		case "light":
+			t.Light = v
 		}
 	}
 	return t, nil
@@ -125,6 +128,10 @@ func Active(n Node, t Ticket) (bool, error) {
 				}
 			case "manual":
 				if t.Manual {
+					return false, nil
+				}
+			case "light":
+				if t.Light {
 					return false, nil
 				}
 			default:

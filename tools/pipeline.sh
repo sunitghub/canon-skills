@@ -7,8 +7,9 @@
 #                                                    so it cannot change after it; t-9b13) is left out of the plain list, so the approve-time pin is unchanged)
 #   pipeline.sh ids                                  the default's node ids, one per line
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
+#   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off)
 # The project file: `extends: canon-default` (required), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
-# list): a permutation of the nodes marked `group: wrapup`, nothing else. Nothing is executed or evaluated from either file: they are read
+# list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
 # by awk as plain text, every line must match a shape listed here and in the default's header, and an id must be [a-z][a-z0-9-]*.
 # A refusal exits 2 with one line naming the file, the line and the problem (a locked node, an unknown node, a bad shape). A project with
 # no file gets canon's default. A symlink, a binary file or one over 64 KB is refused.
@@ -79,7 +80,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if (!((i, "locked") in HAVE) || F[i, "locked"] !~ /^(true|false)$/) fail(f, 0, "node '" ID[i] "' needs locked: true or false")
     if (F[i, "locked"] == "true" && F[i, "reason"] == "") fail(f, 0, "locked node '" ID[i] "' needs a reason")
     if ((i, "group") in HAVE && F[i, "group"] != "wrapup") fail(f, 0, "node '" ID[i] "': group must be wrapup")
-    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(lite|manual|lite,manual)$/) fail(f, 0, "node '" ID[i] "': skip_on must be lite, manual or lite,manual")
+    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(lite|light|manual)(,(lite|light|manual))*$/) fail(f, 0, "node '" ID[i] "': skip_on must be lite, light and/or manual, comma-joined")
     if ((i, "only") in HAVE && F[i, "only"] != "manual") fail(f, 0, "node '" ID[i] "': only must be manual")
     if ((i, "before_approval") in HAVE && F[i, "before_approval"] != "true") fail(f, 0, "node '" ID[i] "': before_approval must be true")
     if ((i, "produces") in HAVE && F[i, "produces"] !~ /^[a-z]+\.[a-z-]+$/) fail(f, 0, "node '" ID[i] "': produces must be an artifact rule id (internal/artifact)")
@@ -96,7 +97,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
   }
 }
 function parse_override(f,   st, cur, v, body, parts, m, j, t) {
-  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NW = 0; SAWOFF = 0; SAWWO = 0
+  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NW = 0; SAWOFF = 0; SAWWO = 0; LIGHT = ""
   while (readline(f, st) > 0) {
     ln = st["n"]
     if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) continue
@@ -105,6 +106,12 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
       sub(/^extends:[ \t]*/, "", line)
       if (trim(line) != "canon-default") fail(f, ln, "extends must be canon-default")
       EXT = 1; cur = ""; continue
+    }
+    if (line ~ /^light-check:/) {   # t-7a51: the project's light check for two-way changes
+      if (LIGHT != "") fail(f, ln, "light-check twice")
+      body = line; sub(/^light-check:[ \t]*/, "", body); body = trim(body)
+      if (body != "on" && body != "off") fail(f, ln, "light-check must be on or off")
+      LIGHT = body; cur = ""; continue
     }
     if (line ~ /^(off|wrapup-order):/) {
       key = line; sub(/:.*$/, "", key); body = line; sub(/^[a-z-]+:[ \t]*/, "", body); body = trim(body)
@@ -124,7 +131,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
       if (!okid(t)) fail(f, ln, "bad node id '" t "'")
       push(f, ln, cur, t); continue
     }
-    fail(f, ln, "unsupported line (extends: canon-default, off: [..], wrapup-order: [..])")
+    fail(f, ln, "unsupported line (extends: canon-default, off: [..], wrapup-order: [..], light-check: on|off)")
   }
   close(f)
   if (!EXT) fail(f, 0, "missing 'extends: canon-default'")
@@ -144,6 +151,7 @@ BEGIN {
   dflt = ENVIRON["PIPE_DEFAULT"]; proj = ENVIRON["PIPE_PROJECT"]; full = ENVIRON["PIPE_FULL"]
   parse_default(dflt)
   if (proj != "") parse_override(proj)
+  if (ENVIRON["PIPE_LIGHT"] != "") { print (LIGHT == "" ? "off" : LIGHT); exit 0 }
   # sort node indexes by order
   for (i = 1; i <= N; i++) S[i] = i
   for (i = 1; i < N; i++) for (j = i + 1; j <= N; j++) if (F[S[j], "order"] + 0 < F[S[i], "order"] + 0) { t = S[i]; S[i] = S[j]; S[j] = t }
@@ -195,11 +203,11 @@ project_file() {
   printf '%s\n' "$f"
 }
 
-run_resolve() {   # run_resolve <project dir or empty> <full flag or empty>
+run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light]: [light] prints the light check (on|off) instead
   local proj="" out rc=0
   [[ -f "$DEFAULT_FILE" ]] || die "canon's default pipeline is missing: $DEFAULT_FILE"
   if [[ -n "$1" ]]; then proj="$(project_file "$1")" || exit $?; fi
-  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" awk "$PROG" </dev/null)" || rc=$?
+  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" awk "$PROG" </dev/null)" || rc=$?
   (( rc == 0 )) || exit "$rc"
   printf '%s\n' "$out"
 }
@@ -217,6 +225,14 @@ case "$cmd" in
     done
     if [[ "$cmd" == resolve ]]; then run_resolve "$project" "$full"
     else out="$(run_resolve "$project" "")" || exit $?; echo "pipeline: ok ($(printf '%s\n' "$out" | wc -l | tr -d ' ') nodes)"; fi ;;
+  light)   # t-7a51: on | off, the project's light check (absent file or line: off)
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --project) [[ $# -ge 2 ]] || die "--project needs a folder"; project="$2"; shift 2 ;;
+        *) die "unknown option $1" ;;
+      esac
+    done
+    run_resolve "$project" "" light ;;
   ids)
     [[ $# -eq 0 ]] || die "ids takes no arguments"
     out="$(run_resolve "" "")" || exit $?

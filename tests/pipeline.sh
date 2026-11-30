@@ -206,7 +206,7 @@ yt="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "your-test" { print $3 "|" $5 "|
 lite="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /lite/ { printf "%s ", $2 }')"; [[ "$lite" == "spec-check code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test " ]] || fail "pipeline: Lite skips $lite"
 man="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /manual/ { printf "%s ", $2 }')"; [[ "$man" == "reviewer mutation-test test-stamp " ]] || fail "pipeline: Manual skips $man"
 for locked in start plan approve-plan build your-test security-review eval close; do [[ "$(printf '%s\n' "$full" | awk -F'\t' -v n="$locked" '$2 == n { print $10 }')" == "-" ]] || fail "pipeline: locked node $locked is skipped by a ticket option"; done
-refuse_default "node 'a': skip_on must be lite, manual or lite,manual" "${N1}    skip_on: bogus\n"
+refuse_default "node 'a': skip_on must be lite, light and/or manual, comma-joined" "${N1}    skip_on: bogus\n"
 refuse_default "node 'a': only must be manual" "${N1}    only: lite\n"
 
 # ── t-9b13: spec-check runs before approval, so it is left out of the approve-time pin; a node marked so must really run before it ──
@@ -253,6 +253,12 @@ refuse "line 2: bad node id 'Break_It'" 'extends: canon-default\noff: [Break_It]
 refuse "line 2: node 'break-it' listed twice in off" 'extends: canon-default\noff: [break-it, break-it]\n'
 refuse "line 2: node 'doc-audit' listed twice in wrapup-order" 'extends: canon-default\nwrapup-order: [doc-audit, doc-audit]\n'
 refuse "wrapup-order twice" 'extends: canon-default\nwrapup-order: []\nwrapup-order: []\n'
+# t-7a51: the light check line
+refuse "light-check twice" 'extends: canon-default\nlight-check: on\nlight-check: off\n'
+refuse "light-check must be on or off" 'extends: canon-default\nlight-check: yes\n'
+for v in on off; do d="$(mkproj "extends: canon-default\nlight-check: $v\n")"; [[ "$("$P" light --project "$d")" == "$v" ]] || fail "pipeline: light-check: $v read as $("$P" light --project "$d")"; "$P" check --project "$d" >/dev/null || fail "pipeline: light-check: $v refused"; done
+d="$(mkproj 'extends: canon-default\n')"; [[ "$("$P" light --project "$d")" == off ]] || fail "pipeline: no light-check line is not off"
+[[ "$("$P" light)" == off ]] || fail "pipeline: canon's default light check is not off"
 refuse "line 3: bad node id 'Break It'" 'extends: canon-default\noff:\n  - Break It\n'
 refuse "line 2: off must be [id, id]" 'extends: canon-default\noff: a]\n'
 refuse "line 2: off must be [id, id]" 'extends: canon-default\noff: [a]b]\n'
