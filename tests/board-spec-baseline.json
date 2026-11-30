@@ -72,6 +72,14 @@
       "reason": "failed 1 of 3 (webkit) in the t-0d77 full run at 7dc79ed4 (2026-11-03); passed 4 of 4 alone on the same branch right after; t-0d77 changes only the k key and the key sheet, not the split divider"
     },
     {
+      "title": "cockpit in board (t-ddc8) > cross-project Sessions row (t-2d2e) > split view (t-416c): a project is never in two panes; a third tab replaces the focused one; closing ends the split @webkit",
+      "browsers": [
+        "webkit"
+      ],
+      "ticket": "t-8aa6",
+      "reason": "failed 1 of 3 (webkit) in the t-3a9c full run at c29cfd28 (2026-11-30, load 5-7 at start; .tickets/t-3a9c/evidence/spec); its sibling divider test is listed above; t-3a9c changes Admin presets and the doc tab order, not the split view"
+    },
+    {
       "title": "cockpit leave-session confirm (t-f6b6) > a forged ended message not actually from the iframe is ignored @webkit",
       "browsers": [
         "webkit"
