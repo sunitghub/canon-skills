@@ -749,10 +749,11 @@ cmd_repair_escapes() {
     LC_ALL=C awk -v endnl="$endnl" 'BEGIN { ORS = ""; a = sprintf("%c", 7); b = sprintf("%c", 8); v = sprintf("%c", 11); ff = sprintf("%c", 12); e = sprintf("%c", 27) }
       { gsub(a, "`a"); gsub(b, "`b"); gsub(v, "`v"); gsub(ff, "`f"); gsub(e, "`e"); if (NR > 1) print "\n"; print $0 }
       END { if (endnl && NR > 0) print "\n" }' "$tdir/$f" > "$tmp/$f"
-    left+="$(_ctrl_chars_report "$tmp/$f" ".tickets/$id/$f")"
-    [[ "$(LC_ALL=C tr -d '\000' < "$tdir/$f" | wc -c)" == "$(wc -c < "$tdir/$f")" ]] || left+=".tickets/$id/$f: NUL"$'\n'
+    left+="$(_ctrl_chars_report "$tmp/$f" ".tickets/$id/$f")"$'\n'   # t-7d5a review: one report line per file:line
+    # BSD awk drops NUL, so the rewrite cannot show it: take the original's NUL lines (with their numbers) instead
+    left+="$(_ctrl_chars_report "$tdir/$f" ".tickets/$id/$f" | grep 'NUL' || true)"$'\n'
   done
-  if [[ -n "$left" ]]; then
+  if [[ -n "${left//$'\n'/}" ]]; then
     rm -rf "$tmp"
     echo "sprint repair-escapes: nothing changed: these control characters are not PowerShell escapes it can map; fix them by hand:" >&2
     printf '%s\n' "$left" | sed '/^$/d; s/^/  /' >&2
@@ -1690,6 +1691,7 @@ _manual_merged_problem() {
 _complete_manual_merged() {
   local id="$1" active="${2:-}" tdir why acc tmp day
   tdir="$(ticket_dir_for "$id")"
+  _gate_ctrl_chars "$id" "$tdir" "sprint complete" || exit 1   # t-7d5a review: this close returns before the main gates
   why="$(_manual_merged_problem "$id" "$tdir")"
   if [[ -n "$why" ]]; then
     if [[ -n "$active" ]]; then echo "Sprint $id cannot close: it is not the active sprint ($active), and it cannot take the manual-after-merge close: $why."

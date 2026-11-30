@@ -63,6 +63,13 @@ for bad in '- Odd \x01 byte' '- Odd \x01 byte and \x07uthor' '- A \x00 byte'; do
 done
 assert_contains "$out" "NUL"
 plan '- Odd \x01 byte'; run repair-escapes "$id"; assert_contains "$out" "plan.md:9: 0x01"
+# t-7d5a review: both files, and acceptance.md alone: one named line each (they ran together once); NUL with its line number
+cp "$t/acceptance.md" "$W/acc2"; printf 'odd \002 here\n' >> "$t/acceptance.md"; aline="$(wc -l < "$t/acceptance.md" | tr -d ' ')"
+run repair-escapes "$id"; assert_eq 1 "$code"
+assert_contains "$out" "$(printf '  .tickets/%s/plan.md:9: 0x01\n  .tickets/%s/acceptance.md:%s: 0x02' "$id" "$id" "$aline")"
+plan '- Clean'; run repair-escapes "$id"; assert_eq 1 "$code"; assert_contains "$out" "  .tickets/$id/acceptance.md:$aline: 0x02"
+cp "$W/acc2" "$t/acceptance.md"
+plan '- A \x00 byte'; run repair-escapes "$id"; assert_contains "$out" ".tickets/$id/plan.md:9: NUL"
 
 # 6. tab, CRLF and UTF-8 pass approve, check-evidence and the close's first gate
 plan '- Tab\there, em dash \xe2\x80\x94 and \xe2\x80\x9cquotes\xe2\x80\x9d\r'
