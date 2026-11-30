@@ -307,7 +307,7 @@ function cmdReplay(o) {
     const changed = new Map();
     for (const [file, spots] of own) {
       if (o.codeOnly && file === SPEC) continue;
-      let exists = true; try { git('cat-file', '-e', `${map.commit}:${file}`); } catch { exists = false; }
+      let exists = true; try { execFileSync('git', ['cat-file', '-e', `${map.commit}:${file}`], { cwd: ROOT, stdio: 'ignore' }); } catch { exists = false; }
       changed.set(file, exists ? carry(spots, betweenHunks(r.head, map.commit, file)) : spots);
     }
     const s = select(map, changed, () => git('show', `${map.commit}:${SPEC}`));
