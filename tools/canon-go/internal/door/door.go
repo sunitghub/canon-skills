@@ -121,43 +121,58 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 }
 
 // Classify reads a unified diff (`git diff -U0`, any number of files) and returns its door. A read error is one-way doubt.
+// Each file's name comes from its header: `diff --git a/<old> b/<new>`, then `rename to`, `+++ b/<new>` or a deletion when present.
+// Git writes no ---/+++ for a hunkless entry (a pure rename, a new empty file, a binary or mode change), so the `diff --git` line
+// alone must name it; the header is settled at the file's first @@ or at the next file (t-7932 review).
 func Classify(r io.Reader) Result {
 	var res Result
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	cur, skip, line, head := "", true, 0, false // head: between "diff --git" and the first @@, where ---/+++ are file names, not lines
-	seen := map[string]bool{}
+	cur, skip, line, head := "", true, 0, false // head: inside a file's header, where ---/+++ are names, not lines
+	pend, deleted := "", false
+	settle := func() {
+		if !head {
+			return
+		}
+		head = false
+		if pend == "" {
+			return
+		}
+		res.Files++
+		if deleted { // removing a file adds nothing
+			cur, skip = "", true
+			return
+		}
+		cur = pend
+		skip = isTest(cur) || isDoc(cur)
+		if !skip {
+			if h, ok := pathHit(cur); ok {
+				res.Hits = append(res.Hits, h)
+			}
+		}
+	}
 	for sc.Scan() {
 		l := sc.Text()
 		switch {
 		case strings.HasPrefix(l, "diff --git "):
-			cur, skip, line, head = "", true, 0, true
+			settle()
+			cur, skip, line, head, deleted = "", true, 0, true, false
+			pend = gitHeaderPath(l)
+		case head && strings.HasPrefix(l, "deleted file mode"):
+			deleted = true
+		case head && strings.HasPrefix(l, "rename to "):
+			pend = strings.TrimPrefix(l, "rename to ")
 		case head && strings.HasPrefix(l, "+++ "):
-			cur = strings.TrimPrefix(strings.TrimPrefix(l, "+++ "), "b/")
-			if cur == "/dev/null" { // a deleted file: removing code adds nothing; its path was named on the --- line
-				cur = ""
-				continue
-			}
-			if !seen[cur] {
-				seen[cur] = true
-				res.Files++
-			}
-			skip = isTest(cur) || isDoc(cur)
-			if !skip {
-				if h, ok := pathHit(cur); ok {
-					res.Hits = append(res.Hits, h)
-				}
+			if p := strings.TrimPrefix(l, "+++ "); p == "/dev/null" {
+				deleted = true
+			} else {
+				pend = strings.TrimPrefix(p, "b/")
 			}
 		case head && strings.HasPrefix(l, "--- "):
-			if p := strings.TrimPrefix(l, "--- "); p != "/dev/null" {
-				p = strings.TrimPrefix(p, "a/")
-				if !seen[p] {
-					seen[p] = true
-					res.Files++
-				}
-			}
 		case strings.HasPrefix(l, "@@ "):
-			line, head = hunkStart(l), false
+			settle()
+			line = hunkStart(l)
+		case head:
 		case strings.HasPrefix(l, "+") && cur != "":
 			if !skip {
 				if h, ok := lineHit(cur, line, l[1:]); ok {
@@ -169,11 +184,21 @@ func Classify(r io.Reader) Result {
 			line++
 		}
 	}
+	settle()
 	if err := sc.Err(); err != nil {
 		return Result{OneWay: true, Hits: []Hit{{Rule: "doubt", Why: "cannot read the diff"}}, Files: res.Files}
 	}
 	res.OneWay = len(res.Hits) > 0
 	return res
+}
+
+// gitHeaderPath is the new path of `diff --git a/<old> b/<new>`: the text after the last " b/" (a path holding " b/" itself is
+// named again by rename to / +++ when git writes them).
+func gitHeaderPath(l string) string {
+	if i := strings.LastIndex(l, " b/"); i >= 0 {
+		return l[i+3:]
+	}
+	return ""
 }
 
 // hunkStart is the new-side start line of "@@ -a,b +c,d @@".

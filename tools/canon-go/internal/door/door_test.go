@@ -6,6 +6,9 @@ package door
 import (
 	"bytes"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -75,6 +78,67 @@ func TestRemovedLinesAndDeletedFiles(t *testing.T) {
 		"diff --git a/db/old.sql b/db/old.sql\ndeleted file mode 100644\n--- a/db/old.sql\n+++ /dev/null\n@@ -1 +0,0 @@\n-DROP TABLE x\n"
 	if r, out := run(in); r.OneWay || !strings.Contains(out, "2 file(s)") {
 		t.Errorf("removed lines and a deleted file add nothing: %q", out)
+	}
+}
+
+// realDiff stages <setup> in a fresh git repo (after a first commit holding <base>) and returns `git diff -U0 --cached`: real git
+// output, so the hunkless shapes (no ---/+++ lines) are git's own.
+func realDiff(t *testing.T, base map[string]string, setup func(dir string)) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.fileMode=true"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	for p, c := range base {
+		os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(dir, p), []byte(c), 0o644)
+	}
+	git("add", "-A")
+	git("commit", "-qm", "base")
+	setup(dir)
+	git("add", "-A")
+	return git("diff", "-U0", "--cached", "-M", "--no-color", "--no-ext-diff")
+}
+
+func TestHunklessEntries(t *testing.T) {
+	put := func(dir, p, c string) {
+		os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(dir, p), []byte(c), 0o644)
+	}
+	cases := []struct {
+		name  string
+		base  map[string]string
+		setup func(dir string)
+		want  string
+	}{
+		{"new empty migration", map[string]string{"README": "x\n"}, func(d string) { put(d, "db/migrations/001.sql", "") }, "data: db/migrations/001.sql a migration"},
+		{"pure rename into an auth path", map[string]string{"src/x.go": "package x\n"}, func(d string) {
+			os.MkdirAll(filepath.Join(d, "src/auth"), 0o755)
+			os.Rename(filepath.Join(d, "src/x.go"), filepath.Join(d, "src/auth/x.go"))
+		}, "security: src/auth/x.go the path names auth"},
+		{"binary file under a secrets folder", map[string]string{"README": "x\n"}, func(d string) { put(d, "config/secrets/key.bin", "\x00\x01\x02") }, "security: config/secrets/key.bin the path names secret"},
+		{"mode change on a workflow", map[string]string{".github/workflows/ci.yml": "on: push\n"}, func(d string) { os.Chmod(filepath.Join(d, ".github/workflows/ci.yml"), 0o755) }, "security: .github/workflows/ci.yml a CI workflow"},
+	}
+	for _, c := range cases {
+		in := realDiff(t, c.base, c.setup)
+		if _, out := run(in); !strings.Contains(out, "door: one-way\n  "+c.want+"\n") {
+			t.Errorf("%s: want %q, got %q from\n%s", c.name, c.want, out, in)
+		}
+	}
+	// a hunkless entry that hits nothing is still counted, and a deleted file is counted but never hit
+	in := realDiff(t, map[string]string{"db/old.sql": "DROP TABLE x;\n", "a.go": "package a\n"}, func(d string) {
+		os.Remove(filepath.Join(d, "db/old.sql"))
+		put(d, "b.txt.go", "")
+	})
+	if r, out := run(in); r.OneWay || !strings.Contains(out, "2 file(s)") {
+		t.Errorf("a deleted .sql and a new empty plain file: %q from\n%s", out, in)
 	}
 }
 

@@ -71,6 +71,14 @@ assert_contains "$out" "door: one-way"; assert_contains "$out" "  outside-call: 
 door --history t-zzzz; assert_eq "door: one-way
   doubt: no commit says Closes: t-zzzz" "$out"
 door --history 'bad id'; assert_eq 1 "$rc"; assert_contains "$out" "--history requires a ticket id"
+door --base-ref -x; assert_eq 1 "$rc"; assert_contains "$out" "--base-ref requires a ref (not an option)"
+# a Closes: commit that changes no file is doubt; a merge is read against its first parent
+git commit -q --allow-empty -m "chore: empty"$'\n\n'"Closes: t-empt"
+door --history t-empt; assert_eq "door: one-way
+  doubt: the Closes: t-empt commits change no file" "$out"
+git checkout -qb side; commit lib/side.sh 'npm publish'; git checkout -q -
+git merge -q --no-ff side -m "merge side"$'\n\n'"Closes: t-merg"
+door --history t-merg; assert_contains "$out" "  outside-call: lib/side.sh:1 npm publish"
 
 # 7. it writes nothing
 before="$(git status --porcelain; ls -a)"

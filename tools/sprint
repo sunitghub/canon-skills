@@ -1612,9 +1612,9 @@ cmd_complete() {
   _gate_review_notes_shape  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_shape; exit 1; }
 
   # t-7932: the door, from the diff alone, computed before the event that records it; any failure is one-way doubt, never a refusal
-  local _door _door_kv=()
+  local _door _door_kv
   _door="$(_door_block 2>/dev/null)" || _door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
-  _door_kv+=("door=${_door%%$'\n'*}"); _door_kv[0]="door=${_door_kv[0]#door=door: }"
+  _door_kv=("door=$(sed -n '1s/^door: //p' <<< "$_door")")
   [[ "${_door_kv[0]}" == door=one-way ]] && _door_kv+=("door_why=$(sed -n '2s/^  //p' <<< "$_door")")
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
@@ -2580,13 +2580,15 @@ _door_block() {
     [[ -n "$shas" ]] || { printf 'door: one-way\n  doubt: no commit says Closes: %s\n' "$hist"; return 0; }
     out=""
     for sha in $shas; do
-      out+="$(git show -U0 --no-color --format= "$sha" 2>/dev/null)"$'\n' || { printf 'door: one-way\n  doubt: cannot read commit %s\n' "${sha:0:8}"; return 0; }
+      # a merge is read against its first parent (the change it brought in), never as a combined diff the classifier cannot parse
+      out+="$(git show -U0 --no-color --no-ext-diff -m --first-parent --format= "$sha" 2>/dev/null)"$'\n' || { printf 'door: one-way\n  doubt: cannot read commit %s\n' "${sha:0:8}"; return 0; }
     done
+    [[ -n "${out//$'\n'/}" ]] || { printf 'door: one-way\n  doubt: the Closes: %s commits change no file\n' "$hist"; return 0; }
   else
     if [[ -z "$base" ]]; then
       base="$(gate_base .)" || { printf 'door: one-way\n  doubt: %s\n' "$base"; return 0; }
     fi
-    out="$(git diff -U0 --no-color "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
+    out="$(git diff -U0 --no-color --no-ext-diff "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
     short="$(git rev-parse --short "$base" 2>/dev/null)" || short="$base"
     [[ -n "$out" ]] || { printf 'door: one-way\n  doubt: no commits past %s\n' "$short"; return 0; }
   fi
@@ -2598,7 +2600,7 @@ cmd_door() {
   local base="" hist="" args=()
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --base-ref) base="${2:-}"; [[ -n "$base" ]] || { echo "Error: --base-ref requires a value" >&2; exit 1; }; shift 2 ;;
+      --base-ref) base="${2:-}"; [[ -n "$base" && "$base" != -* ]] || { echo "Error: --base-ref requires a ref (not an option)" >&2; exit 1; }; shift 2 ;;
       --history) hist="${2:-}"; [[ "$hist" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: --history requires a ticket id" >&2; exit 1; }; shift 2 ;;
       -h|--help) echo "Usage: sprint door [<id>] [--base-ref <ref>] [--history <id>]"; return 0 ;;
       -*) echo "Unknown option: $1" >&2; exit 1 ;;
