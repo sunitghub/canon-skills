@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-30-2026 18:45
+learnings-sweep last run: 11-30-2026 22:05
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-30 | [t-d997](.tickets/t-d997/learnings.md) | Measure a selection scheme by replaying real past changes before wiring it into a gate: a recorded per-test coverage map replayed on 20 board closes needed the full spec for 16 (new functions, imports, package vars, CSS/HTML), so the build stopped at slice 1 | UNPROMOTED |
 | 2026-11-30 | [t-6027](.tickets/t-6027/learnings.md) | Adding a control to an existing form: run that form's existing spec group too, not only the new tests (t-e53c's pinned option list broke on the new pill and only the full board spec caught it, costing a second full suite run) | UNPROMOTED |
 | 2026-11-30 | [t-7a51](.tickets/t-7a51/learnings.md) | A skip decision is re-derived where it is enforced, never trusted from a field the agent can write (a hand-written light: true skipped gates until complete re-checked); git status from the project top; refusal tests assert the last word, not just the exit code | UNPROMOTED |
 | 2026-11-30 | [t-7932](.tickets/t-7932/learnings.md) | Test a parser against the real tool's output shape by shape: hunkless entries, C-quoted names and deletions each slipped past a diff() helper that always wrote ---/+++/@@, caught in turn by the reviewer, the commit security review and the evaluator; and a new Go package lands alone first and is named in src-key.sh | UNPROMOTED |
