@@ -1611,8 +1611,13 @@ cmd_complete() {
   _gate_review_notes_model  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_model; exit 1; }
   _gate_review_notes_shape  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_shape; exit 1; }
 
+  # t-7932: the door, from the diff alone, computed before the event that records it; any failure is one-way doubt, never a refusal
+  local _door _door_kv=()
+  _door="$(_door_block 2>/dev/null)" || _door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
+  _door_kv+=("door=${_door%%$'\n'*}"); _door_kv[0]="door=${_door_kv[0]#door=door: }"
+  [[ "${_door_kv[0]}" == door=one-way ]] && _door_kv+=("door_why=$(sed -n '2s/^  //p' <<< "$_door")")
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
-  canon_event sprint.completed sprint "$(project_root)" "ticket=$id"
+  canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close
   local _tier; _tier="$(_signoff_tier "$tdir/plan.md")"
   _close_hint "$id" "$(project_root)" "$_tier"   # t-bc1e: why a slow close was slow; advisory (close.confirmed is the person's yes, t-c9fb)
@@ -1623,6 +1628,7 @@ cmd_complete() {
   fi
   handoff_recent "$(project_root)"   # t-2db7: the main checkout's HANDOFF.md Recent activity
   echo "Sprint completed: $id"
+  printf '%s\n' "$_door"   # t-7932: a one-way change was merged by the person's close confirmation
   _findings_line "$tdir"
   _decisions_row_length_line "$id"
   # t-8f48, t-2906: in a linked worktree, the step after the close is Check & merge.
@@ -2555,6 +2561,55 @@ cmd_eval_verdict() {
   fi
 }
 
+# --- door: one-way | two-way from the diff alone (t-7932) ---
+# _door_block [--base-ref <ref>] [--history <id>] — prints the door block (`door: one-way|two-way`, then its lines) from canon-go door on
+# `git diff -U0`. Doubt is one-way and printed here, without the binary: no base, a failed diff, an empty diff, no `Closes:` commit.
+# Returns 2 (and says so) only when this install's canon-go has no door. Writes nothing.
+_door_block() {
+  local base="" hist="" b out sha shas short
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --base-ref) base="${2:-}"; shift 2 || shift ;;
+      --history) hist="${2:-}"; shift 2 || shift ;;
+      *) shift ;;
+    esac
+  done
+  b="$(board_has '  door   ')" || { echo "sprint door: this install's canon-go has no door (run canon update)" >&2; return 2; }
+  if [[ -n "$hist" ]]; then
+    shas="$(git log --format=%H -F --grep="Closes: $hist" 2>/dev/null)" || shas=""
+    [[ -n "$shas" ]] || { printf 'door: one-way\n  doubt: no commit says Closes: %s\n' "$hist"; return 0; }
+    out=""
+    for sha in $shas; do
+      out+="$(git show -U0 --no-color --format= "$sha" 2>/dev/null)"$'\n' || { printf 'door: one-way\n  doubt: cannot read commit %s\n' "${sha:0:8}"; return 0; }
+    done
+  else
+    if [[ -z "$base" ]]; then
+      base="$(gate_base .)" || { printf 'door: one-way\n  doubt: %s\n' "$base"; return 0; }
+    fi
+    out="$(git diff -U0 --no-color "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
+    short="$(git rev-parse --short "$base" 2>/dev/null)" || short="$base"
+    [[ -n "$out" ]] || { printf 'door: one-way\n  doubt: no commits past %s\n' "$short"; return 0; }
+  fi
+  printf '%s\n' "$out" | "$b" door
+}
+
+# cmd_door [<id>] [--base-ref <ref>] [--history <id>] — t-7932: the change's door, diff only; prints, writes nothing.
+cmd_door() {
+  local base="" hist="" args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --base-ref) base="${2:-}"; [[ -n "$base" ]] || { echo "Error: --base-ref requires a value" >&2; exit 1; }; shift 2 ;;
+      --history) hist="${2:-}"; [[ "$hist" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "Error: --history requires a ticket id" >&2; exit 1; }; shift 2 ;;
+      -h|--help) echo "Usage: sprint door [<id>] [--base-ref <ref>] [--history <id>]"; return 0 ;;
+      -*) echo "Unknown option: $1" >&2; exit 1 ;;
+      *) shift ;;   # <id>: accepted like suggest-tier's; the diff is repo-relative
+    esac
+  done
+  [[ -n "$base" ]] && args+=(--base-ref "$base")
+  [[ -n "$hist" ]] && args+=(--history "$hist")
+  _door_block ${args[@]+"${args[@]}"} || exit $?
+}
+
 # --- suggest-tier: propose-only structural bugfix-tier classifier (t-b6a3) ---
 # Reads the diff ONLY (never plan prose — t-8c24) and PROPOSES a tier; writes
 # nothing. The human/agent still hand-writes `Tier: bugfix` in plan.md ## Sign-off.
@@ -3003,6 +3058,7 @@ main() {
     confirm-close) cmd_confirm_close "$@" ;;
     complete) cmd_complete "$@" ;;
     suggest-tier) cmd_suggest_tier "$@" ;;
+    door) cmd_door "$@" ;;
     eval-verdict) cmd_eval_verdict "$@" ;;
     gate-model) cmd_gate_model "$@" ;;
     gate-prompt) cmd_gate_prompt "$@" ;;

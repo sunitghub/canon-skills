@@ -209,7 +209,9 @@ export function rowStates(nodes, events, artifacts = {}) {
       const r = e ? String(d(e).result || '') : String(wrap[id] || '');   // t-e371: else the Wrapup Gates row in acceptance.md
       state = r === 'ran' ? 'done' : r === 'skipped' ? 'skipped' : '';
     }
-    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id) };
+    // t-7932: a one-way door (sprint.completed's door, from the diff) is said on the Close row; two-way or none says nothing
+    const ce = id === 'close' ? last('sprint.completed') : null, door = ce && d(ce).door === 'one-way' ? `one-way · ${d(ce).door_why || ''}` : '';
+    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id), door };
   }
   return out;
 }
@@ -353,6 +355,7 @@ export function progressCardHtml(nodes, mode, live) {
       + timeSpan(hm, Number.isFinite(t) ? fullWhen(t) : '')
       + (sub.length ? `<span class="spc-sub"${rs.model ? ` title="${esc(rs.model)}"` : ''}>${esc(sub.join(' · '))}</span>` : '')
       + (n.id === 'close' && isManual(mode) ? '<span class="spc-line">Your sign-off closes: the question reads your record back.</span>' : '')
+      + (rs.door && live && !gone ? `<span class="spc-line" data-spc-door>${esc(rs.door)}</span>` : '')
       + '</li>';
   };
   // t-e7f6: a group's parent row: n of m (m = children that run for this ticket, n = those done or skipped), the worst child state, and

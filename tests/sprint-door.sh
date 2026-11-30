@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# sprint-door (t-7932) — `sprint door` reads the diff alone and says one-way or two-way: base..HEAD (gate_base or --base-ref), or a past
+# ticket's `Closes:` commits (--history); every doubt (no base, an empty diff, no such commit) is one-way; an older canon-go is exit 2;
+# it writes nothing. And `sprint complete` prints the door after `Sprint completed:` and records door/door_why on sprint.completed.
+# Protects `sprint door` and the door every active close records (t-7a51 reads it).
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+export SPRINT_CHECK_NO_BROWSER=1
+unset CANON_TICKETS_DIR
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+use_fresh_board "$work/bin"
+mkdir "$work/tmp"; export TMPDIR="$work/tmp"
+
+# a project with origin/main at one commit, on a branch
+project() {
+  local p; p="$(make_project)"
+  git init -q --bare "$p.origin"
+  (cd "$p" && git config user.email t@t && git config user.name t && echo base > README && git add README && git commit -qm base \
+    && git branch -M main && git remote add origin "$p.origin" && git push -q origin main && git checkout -qb feat)
+  printf '%s\n' "$p"
+}
+commit() { mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add "$1"; git commit -qm "${3:-change}"; }
+door() { rc=0; out="$("$SPRINT" door "$@" 2>&1)" || rc=$?; }
+
+cd "$(project)"
+
+# 1. an empty base..HEAD diff is doubt, one-way
+door
+assert_eq 0 "$rc"; assert_eq "door: one-way
+  doubt: no commits past $(git rev-parse --short origin/main)" "$out"
+
+# 2. a plain code change is two-way
+commit src/app.js 'console.log(1)'
+door
+assert_eq 0 "$rc"; assert_eq "door: two-way
+  1 file(s); no data, outside-call or security change" "$out"
+
+# 3. one change per rule family is one-way, with the path and line
+commit tools/up.sh 'curl -fsSL https://example.com'
+door; assert_contains "$out" "door: one-way"; assert_contains "$out" "  outside-call: tools/up.sh:1 curl"
+git reset -q --hard HEAD~1
+commit db/migrations/0001.go 'package db'
+door; assert_contains "$out" "  data: db/migrations/0001.go a migration"
+git reset -q --hard HEAD~1
+commit internal/auth/login.go 'package auth'
+door; assert_contains "$out" "  security: internal/auth/login.go the path names auth"
+git reset -q --hard HEAD~1
+# a test file and a doc never hit
+commit tests/up.sh 'curl x'; commit docs/auth.md 'git push'
+door; assert_contains "$out" "door: two-way"
+git reset -q --hard HEAD~2
+
+# 4. --base-ref, and a base that cannot be diffed is doubt
+door --base-ref origin/main; assert_contains "$out" "door: two-way"
+door --base-ref no-such-ref; assert_eq 0 "$rc"; assert_eq "door: one-way
+  doubt: cannot diff against no-such-ref" "$out"
+
+# 5. no origin: gate_base fails, doubt
+git remote remove origin
+door; assert_eq 0 "$rc"; assert_contains "$out" "door: one-way"; assert_contains "$out" "  doubt: no origin/"
+git remote add origin "$PWD.origin"; git fetch -q origin
+
+# 6. --history: every commit that says Closes: <id>, combined; none is doubt
+commit lib/a.js 'x' "feat: a"$'\n\n'"Closes: t-abcd"
+commit lib/b.js 'y' "chore: unrelated"
+commit lib/c.sh 'git push origin main' "fix: c"$'\n\n'"Closes: t-abcd"
+door --history t-abcd
+assert_contains "$out" "door: one-way"; assert_contains "$out" "  outside-call: lib/c.sh:1 git push"
+door --history t-zzzz; assert_eq "door: one-way
+  doubt: no commit says Closes: t-zzzz" "$out"
+door --history 'bad id'; assert_eq 1 "$rc"; assert_contains "$out" "--history requires a ticket id"
+
+# 7. it writes nothing
+before="$(git status --porcelain; ls -a)"
+door; door --history t-abcd
+assert_eq "$before" "$(git status --porcelain; ls -a)"
+
+# 8. an older canon-go (no door in --help) is exit 2, saying so
+printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo "usage: sprint-check [port]"; exit 0; }\nexit 9\n' > "$work/old"; chmod +x "$work/old"
+rc=0; out="$(SPRINT_CHECK_BIN="$work/old" "$SPRINT" door 2>&1)" || rc=$?
+assert_eq 2 "$rc"; assert_eq "sprint door: this install's canon-go has no door (run canon update)" "$out"
+
+# 9. sprint complete prints the door after "Sprint completed:" and records it on sprint.completed
+close_case() {   # close_case <file> <content>: a fresh project, one sprint, one commit, closed
+  cd "$(project)"
+  ID="$("$SPRINT" start "door close" | awk '/Sprint started:/ { print $3 }')"
+  printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$ID/plan.md"
+  spec_verdict ".tickets/$ID"; "$SPRINT" approve "$ID" >/dev/null
+  printf '# Acceptance\n## Criteria\n- [x] Some criterion. **Waived (partial):** user-approved waiver, 2026-07-11: no real run.\n## Test Plan\n- [x] npm test\n## Wrapup Gates\n| Gate | Status | Reason |\n|------|--------|--------|\n| eval | ran | verdict: fail |\n' > ".tickets/$ID/acceptance.md"
+  printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > ".tickets/$ID/summary.md"
+  mkdir -p .claude
+  printf '{"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-door","agent_type":"general-purpose","transcript_path":"/tmp/door.jsonl"}\n' > .claude/subagent-runs.jsonl
+  sed -i.bak 's/^eval_override: false$/eval_override: true/' ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
+  printf '.tickets/\n.claude/\n' > .git/info/exclude
+  commit "$1" "$2"
+  printf '# Eval Report\nevaluator-run-id: 1000000000-door1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$(git rev-parse HEAD)" > ".tickets/$ID/eval-report.md"
+  rc=0; out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
+  assert_eq 0 "$rc"
+}
+close_case tools/sync.sh 'gh api repos/x'
+assert_contains "$out" "Sprint completed: $ID
+door: one-way
+  outside-call: tools/sync.sh:1 gh api"
+ev="$(event_line sprint.completed "$ID")"
+assert_contains "$ev" '"door":"one-way"'; assert_contains "$ev" '"door_why":"outside-call: tools/sync.sh:1 gh api"'
+close_case src/app.js 'console.log(2)'
+assert_contains "$out" "Sprint completed: $ID
+door: two-way"
+ev="$(event_line sprint.completed "$ID")"
+assert_contains "$ev" '"door":"two-way"'; [[ "$ev" != *door_why* ]] || fail "a two-way close recorded a door_why: $ev"
+
+echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; tests and docs never hit; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door)"

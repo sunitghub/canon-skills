@@ -21,6 +21,7 @@
 //	sprint-check recent --project <root> [--n N] [--handoff <file>] | recent --strip   a project's recent stage events (t-2db7)
 //	sprint-check machine [--json]                  this machine's OS, chip, cores and RAM in one line, no hostname (t-c542; evidence.sh)
 //	sprint-check caps [--json] [--table <file>] <name|path> [path] | caps --list   a capped file's use against tools/caps.tsv (t-19bb)
+//	sprint-check door                              one-way or two-way from a `git diff -U0` on stdin (t-7932); exit 0
 //	sprint-check validate <ticket dir | artifact file>   the artifact schema's findings, file:line: rule (t-c2de); exit 0 ok, 1 findings, 2 unreadable
 //	sprint-check walk <ticket dir> [--at <node>] [--evidence <name,...>]   the next pipeline node and the missed ones (t-2bfe, t-a4e8); exit 0, 1 a miss before --at's node, 2 unreadable
 package board
@@ -30,6 +31,7 @@ import (
 	"bytes"
 	"canon/internal/artifact"
 	"canon/internal/common"
+	"canon/internal/door"
 	"canon/internal/events"
 	"canon/internal/walk"
 	"encoding/json"
@@ -131,6 +133,9 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 		return 0, true
 	case "caps": // t-19bb: the cap meter; read-only
 		return capsCLI(args[1:], stdout, stderr), true
+	case "door": // t-7932: one-way or two-way from a `git diff -U0` on stdin; read-only, always exit 0 (doubt is one-way)
+		door.Write(stdout, door.Classify(stdin))
+		return 0, true
 	case "validate": // t-c2de: the artifact schema's findings for a ticket folder or one artifact; read-only
 		return validateCLI(args[1:], stdout, stderr), true
 	case "walk": // t-2bfe: the next pipeline node for a ticket and the earlier ones passed over (pipeline.sh resolve --full on stdin); read-only

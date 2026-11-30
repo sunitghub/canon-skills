@@ -13,7 +13,7 @@ import (
 // A deliberate new edge or a new package is one line here, in the same diff, so the reviewer sees it (t-ca0e). Each
 // port from tools/sprint and tools/tkt lands as its own package with a row, never a file inside board or daemon.
 var allowedInternalImports = map[string][]string{
-	"board":      {"artifact", "common", "events", "machine", "settings", "transcript", "walk"},
+	"board":      {"artifact", "common", "door", "events", "machine", "settings", "transcript", "walk"},
 	"daemon":     {"common", "events", "settings", "term", "transcript"}, // settings: t-393e github.restricted_projects
 	"term":       {"events", "settings"},
 	"events":     {"common", "machine", "settings"}, // common: t-adcb OpenRegular
@@ -23,6 +23,7 @@ var allowedInternalImports = map[string][]string{
 	"settings":   {},
 	"transcript": {},
 	"walk":       {"artifact"},
+	"door":       {},
 }
 
 const internalPrefix = "canon/internal/"

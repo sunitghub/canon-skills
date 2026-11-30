@@ -44,7 +44,7 @@ var kinds = map[string][]field{
 	"ticket.status_changed": {{"ticket", 64}, {"from", 32}, {"to", 32}},
 	"ticket.closed":         {{"ticket", 64}},
 	"sprint.started":        {{"ticket", 64}, {"gate_agents", 8}, {"run_preset", 40}, {"run_agent", 8}, {"run_pipeline", 16}}, // t-ff14: gate_agents ok | missing; absent when it could not tell. t-2a21: the run's preset id (custom), agent and pipeline (canon-default or 12 hex)
-	"sprint.completed":      {{"ticket", 64}},
+	"sprint.completed":      {{"ticket", 64}, {"door", 12}, {"door_why", 200}},                                                // t-7932: one-way | two-way from the diff, and its first reason
 	// t-7e26: one per closed ticket, written by sprint complete from Claude Code's transcripts: token counts by phase, model ids, no transcript text
 	// t-0829: plan_/build_/close_ x calls|input|cache_read|cache_write|output|peak are the main session's own numbers per phase (peak = the
 	// largest single call's input + cache_read + cache_write); a phase with no calls has no fields. gate.cost: one per subagent run, keyed by agent_id.
@@ -64,7 +64,7 @@ var kinds = map[string][]field{
 		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"user_turns", 6}, {"models", 120}, {"minutes", 8}, {"cost_usd", 12},
 		{"unpriced", 120}, {"denied_tools", 200}},
 	// t-8854: close gates and Cockpit sessions
-	"gate.started":      {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}}, // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
+	"gate.started":      {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
 	"gate.finished":     {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}}, // t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items
 	"gate.rejected":     {{"ticket", 64}, {"role", 16}, {"reason", 32}},
 	"evidence.stamped":  {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}}, // t-9113: one per stamp, so reruns can be counted

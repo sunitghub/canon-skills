@@ -17,6 +17,7 @@ Start and plan	next <id>	The next pipeline step through the close, after a "miss
 Start and plan	current	Show the active sprint ticket
 Start and plan	status [--json]	Active ticket and required sprint files; --json: {"active","ticket","files"}
 Start and plan	suggest-tier [<id>] [--base-ref <ref>]	Propose (never apply) bugfix or normal from the diff; you write the Tier line
+Start and plan	door [<id>] [--base-ref <ref>] [--history <id>]	One-way or two-way door from the diff alone; doubt is one-way
 Close	confirm-close <ticket-id>	Record the person's yes to "Ready to close" (sprint complete needs it)
 Close	complete [<ticket-id>]	Validate the acceptance checklist, close the ticket
 Close	pre-gate-check <args>	The close's cheap checks before any gate

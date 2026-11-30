@@ -175,14 +175,15 @@ reader_sources() {
 }
 
 # computed_suite_refs <tree> <pathspec>... — the lines of the reader sources that glob or build a `tests/` path at run time (`tests/*.sh`, `tests/$x`,
-# `tests/"$x"`), which the names found by scope_suites would miss. The two lines that only CLASSIFY paths (tools/sprint, tools/tkt) are allowed; this file
+# `tests/"$x"`), which the names found by scope_suites would miss. The lines that only CLASSIFY paths (tools/sprint, tools/tkt, internal/door) are allowed; this file
 # names the patterns, runs no suite, and is left out. Text mode (-a): a NUL byte must not hide a line. A name assembled from pieces (`"s"".sh"`, `${n}.sh`)
 # is beyond any static scan: that residual risk is accepted, and the evaluator floor and the full suite still run.
 computed_suite_refs() {
   local g="$1" out rc=0; shift
   out="$(git -C "$root" grep -a -n -E 'tests/[^[:space:]"'"'"']*[$*?{]|tests/"' "$g" -- "$@" ':(exclude)tools/evidence.sh' 2>/dev/null)" || rc=$?
   if [[ $rc -gt 1 ]]; then echo "git grep failed (exit $rc): the sources could not be read"; return 0; fi   # an unreadable source is not a clean one
-  printf '%s\n' "$out" | grep -vF -e 'tests/*|test/*|spec/*' -e 'tests/sprint-check-app.spec.js|tests/run-board-spec.sh|tests/board-spec-*)' || true
+  printf '%s\n' "$out" | grep -vF -e 'tests/*|test/*|spec/*' -e 'tests/sprint-check-app.spec.js|tests/run-board-spec.sh|tests/board-spec-*)' \
+    -e '{"tests/", "test/", "spec/", "__tests__/"}' -e '{"/tests/", "/test/", "/spec/", "/__tests__/"}' || true   # t-7932: internal/door's test-path rule
 }
 
 # scope_audit — `evidence.sh scope-audit`: the offending lines for both shapes at HEAD, exit 1 when there are any. tests/evidence.sh runs it on the real repo.

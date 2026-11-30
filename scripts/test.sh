@@ -91,6 +91,7 @@ tests=(
   "$ROOT/tests/pipeline-events.sh"
   "$ROOT/tests/sprint-relay-report-copilot.sh"
   "$ROOT/tests/sprint-caps-close.sh"
+  "$ROOT/tests/sprint-door.sh"
   "$ROOT/tests/sprint-close-hint.sh"
   "$ROOT/tests/sprint-handoff-notice.sh"
   "$ROOT/tests/ticket-root-worktree.sh"
@@ -283,7 +284,7 @@ skipped() {
   if (( PLAN )); then LABELS+=("$1"); KINDS+=(skip); CMDS+=(""); return 0; fi
   printf '==> %s\n' "$1"
 }
-go_board() { (cd "$ROOT/tools/canon-go" && go test ./cmd/... ./internal/artifact ./internal/board ./internal/common ./internal/events ./internal/settings ./internal/term ./internal/transcript ./internal/walk); }   # t-8020: one module
+go_board() { (cd "$ROOT/tools/canon-go" && go test ./cmd/... ./internal/artifact ./internal/board ./internal/common ./internal/door ./internal/events ./internal/settings ./internal/term ./internal/transcript ./internal/walk); }   # t-8020: one module
 go_daemon() { (cd "$ROOT/tools/canon-go" && go test ./internal/daemon); }
 
 run_all() {

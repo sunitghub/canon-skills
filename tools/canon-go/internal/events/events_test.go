@@ -209,7 +209,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"ticket.status_changed": {"ticket", "from", "to"},
 		"ticket.closed":         {"ticket"},
 		"sprint.started":        {"ticket", "gate_agents", "run_preset", "run_agent", "run_pipeline"},
-		"sprint.completed":      {"ticket"},
+		"sprint.completed":      {"ticket", "door", "door_why"},                 // t-7932
 		"gate.started":          {"ticket", "role", "attempt", "docs", "model"}, // t-e7f6
 		"gate.finished":         {"ticket", "role", "verdict", "model", "tokens", "minutes", "tier", "agent", "act_on"},
 		"evidence.stamped":      {"ticket", "name", "exit", "seconds"}, // t-9113
@@ -271,6 +271,22 @@ func TestKindFieldsAndSources(t *testing.T) {
 		if _, err := Line("ticket.closed", src, "/p", nil, at); err != nil {
 			t.Errorf("source %s refused: %v", src, err)
 		}
+	}
+}
+
+// Protects the door sprint complete records (t-7932): sprint.completed keeps door and door_why, and door_why is cut to 200 runes.
+func TestSprintCompletedDoor(t *testing.T) {
+	at := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	b, err := Line("sprint.completed", "sprint", "/p", map[string]string{"ticket": "t-abcd", "door": "one-way", "door_why": strings.Repeat("w", 300)}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Data map[string]string }
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Data["door"] != "one-way" || len([]rune(got.Data["door_why"])) != 200 {
+		t.Errorf("door fields: %v", got.Data)
 	}
 }
 
