@@ -1,6 +1,6 @@
 import { withBusy } from './busy.js';
 import { DEBUG, LIVE_EDITABLE_SLUGS, availableDocTypes, docSlug, loadData, state } from './board-core.js';
-import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, ticketTags, age, effectiveStatus, esc, escAttr, titleCase, typeBadge } from './board-helpers.js';
+import { FULL_LABEL, FULL_TIP, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, ticketTags, age, effectiveStatus, esc, escAttr, titleCase, typeBadge } from './board-helpers.js';
 import { ckRowState, fetchDoc, findTicketById, postWrite, readiness, renderBoard } from './board-render.js';
 import { activateGhost, exitEditMode, refreshModalActions, renderModalBody, saveEdit } from './board-docs.js';
 import { cockpitState } from './board-cockpit.js';
@@ -115,7 +115,7 @@ function renderModalMeta(t) {
     const on = String(t[field]) === 'true';
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = field === 'manual' ? 'signoff-manual-toggle' : 'signoff-demo-toggle';   // each keeps its own class: the tests and styles name them
+    btn.className = field === 'manual' ? 'signoff-manual-toggle' : field === 'full_check' ? 'signoff-full-toggle' : 'signoff-demo-toggle';   // each keeps its own class: the tests and styles name them
     btn.setAttribute('role', 'switch');
     btn.setAttribute('aria-checked', String(on));
     btn.dataset.option = field;
@@ -128,7 +128,7 @@ function renderModalMeta(t) {
       const next = String(t[field]) !== 'true';
       btn.disabled = true;
       try {
-        const res = await postWrite(field === 'manual' ? `/api/ticket/${t.id}/manual` : `/api/ticket/${t.id}/demo`, { [field]: next }, `change ${label}`);   // literal routes: the Cockpit scoping test reads them
+        const res = await postWrite(field === 'manual' ? `/api/ticket/${t.id}/manual` : field === 'full_check' ? `/api/ticket/${t.id}/full_check` : `/api/ticket/${t.id}/demo`, { [field]: next }, `change ${label}`);   // literal routes: the Cockpit scoping test reads them
         if (res.ok) { t[field] = next ? 'true' : 'false'; const cur0 = findTicketById(t.id); if (cur0) cur0[field] = t[field]; adoptTicketWrite(t.id, res.data); }
       } finally {
         renderBoard();
@@ -143,6 +143,7 @@ function renderModalMeta(t) {
   };
   optionSwitch('demo', LITE_LABEL, LITE_TIP);
   optionSwitch('manual', MANUAL_LABEL, MANUAL_TIP);
+  optionSwitch('full_check', FULL_LABEL, FULL_TIP);   // t-6027
 }
 
 export function openModal(id) {

@@ -45,14 +45,14 @@ func TestTicketBase(t *testing.T) {
 // Protects the project's light check through a Pipeline tab save (t-7a51): every op rewrites the file and keeps the line.
 func TestPipelineRenderKeepsLightCheck(t *testing.T) {
 	def := []string{"code-simplifier", "code-reviewer"}
-	got := pipelineRender([]string{"doc-audit"}, def, def, "extends: canon-default\n# note\nlight-check: on\n")
+	got := pipelineRender([]string{"doc-audit"}, def, def, pipelineLightOf("extends: canon-default\n# note\nlight-check: on\n"))
 	if !strings.Contains(got, pipelineLightNote+"\nlight-check: on\n") || !strings.Contains(got, "off: [doc-audit]\n") {
 		t.Errorf("a save dropped or changed the light check:\n%s", got)
 	}
-	if got := pipelineRender(nil, def, def, "extends: canon-default\nlight-check: off\n"); !strings.Contains(got, "light-check: off\n") {
+	if got := pipelineRender(nil, def, def, pipelineLightOf("extends: canon-default\nlight-check: off\n")); !strings.Contains(got, "light-check: off\n") {
 		t.Errorf("off is kept too:\n%s", got)
 	}
-	if got := pipelineRender(nil, def, def, "extends: canon-default\n"); strings.Contains(got, "light-check") {
+	if got := pipelineRender(nil, def, def, pipelineLightOf("extends: canon-default\n")); strings.Contains(got, "light-check") {
 		t.Errorf("no line in the file, none written:\n%s", got)
 	}
 }

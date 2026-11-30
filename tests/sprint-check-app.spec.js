@@ -1182,6 +1182,60 @@ test.describe('board modal', () => {
     }
   });
 
+  // t-6027: Full check, the light check's override up (full_check: true): New Ticket's chip creates it, the modal's switch writes
+  // POST /api/ticket/<id>/full_check, and a closed ticket's switch is locked. Protects New Ticket and the ticket modal.
+  test('New Ticket Full check writes full_check: true and the modal switch turns it off and on (t-6027)', async ({ page }) => {
+    const title = `Full check test ${Date.now()}`;
+    let createdId = '';
+    try {
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#btn-create').click();
+      await page.waitForSelector('#create-modal', { timeout: 3000 });
+      const pill = page.locator('#c-full');
+      await expect(pill).toHaveText('Full check');
+      await expect(pill).toHaveAttribute('title', 'Run every check at the close, even for a small change that is easy to undo.');
+      await pill.click();
+      await expect(pill).toHaveClass(/active/);
+      await page.locator('#c-title').fill(title);
+      await page.locator('#c-submit').click();
+      const card = page.locator('.card', { hasText: title });
+      await expect(card).toBeVisible();
+      createdId = adoptBoardTicket(PROJECT_ROOT, await card.getAttribute('data-id') || '', title);
+      const file = path.join(PROJECT_ROOT, '.tickets', createdId, 'ticket.md');
+      expect(fs.readFileSync(file, 'utf8')).toMatch(/^full_check: true$/m);
+      await card.click();
+      const sw = page.locator('#m-meta .signoff-full-toggle');
+      await expect(sw).toHaveAttribute('data-option', 'full_check');
+      await expect(sw).toHaveAttribute('title', 'Run every check at the close, even for a small change that is easy to undo.');
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      await sw.click();
+      await expect(sw).toHaveAttribute('aria-checked', 'false');
+      expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^full_check:/m);
+      await sw.click();
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      expect(fs.readFileSync(file, 'utf8')).toMatch(/^full_check: true$/m);
+    } finally {
+      if (createdId) removeTestTicket(PROJECT_ROOT, createdId);
+    }
+  });
+  test('a closed ticket\'s Full check switch is locked (t-6027)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, '6027');
+    try {
+      const dir = path.join(PROJECT_ROOT, '.tickets', id); fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: closed', 'type: task', 'priority: 2', 'full_check: true', 'created: 2026-11-30T00:00:00Z', '---', '', '# Closed full check', ''].join('\n'));
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#board-search').fill(id);
+      await page.locator(`.card[data-id="${id}"]`).click();
+      const sw = page.locator('#m-meta .signoff-full-toggle');
+      await expect(sw).toBeDisabled();
+      await expect(sw).toHaveAttribute('title', 'Ticket is closed — no further edits.');
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+    }
+  });
+
   test('sidebar type legend shows the type_outcome ratio once per type, not repeated on cards (t-5a09) @webkit', async ({ page }) => {
     const stamp = Date.now();
     // Short type name, matching real-world type length (bug/feature/task/chore/epic, <=7
@@ -23173,6 +23227,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     eval: 'Always runs: the binding evaluator is the floor of every close.', close: 'Always runs: sprint complete is how a ticket closes.',
     'your-test': 'Manual tickets only: you test by hand, and sprint manual-qa records what you saw. Waiting for your test until a fresh record exists.' };
   // t-51c6: what each ticket option skips, as pipeline.yaml declares it (skip_on), and the one Manual-only node
+  const LIGHT_WHY = "When you confirm a ticket's close, canon reads its change. A change that touches no data, outside service or security file skips the tidy-up checks, the second reviewer and the mutation test. The security review, the full test run and the evaluator always run. Any other change gets every check, and Full check on a ticket always runs them all.";   // t-6027: How canon decides, word for word
   const SK = { 'spec-check': 'lite', 'code-simplifier': 'lite,light', 'code-reviewer': 'lite,light', 'doc-audit': 'lite,light', 'skill-eval': 'lite,light', 'break-it': 'lite,light', reviewer: 'lite,light,manual', 'mutation-test': 'lite,light,manual', 'test-stamp': 'manual' };   // t-7a51: light
   const DEF = [['start', 'step', 10], ['plan', 'step', 20], ['spec-check', 'agent', 25], ['approve-plan', 'you', 30], ['build', 'step', 40], ['your-test', 'you', 45], ['code-simplifier', 'gate', 50, 'wrapup'],
     ['code-reviewer', 'gate', 52, 'wrapup'], ['doc-audit', 'gate', 54, 'wrapup'], ['skill-eval', 'gate', 60], ['break-it', 'agent', 62], ['reviewer', 'agent', 70],
@@ -23189,7 +23244,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   // one project's state and the routes that serve it; `log` collects every call
   function board(page, per = {}) {
     const st = {}; const log = [];
-    const of = pid => (st[pid] = st[pid] || { off: new Set(), wrapup: [...wrapupIds], exists: false, bad: '', text: '' });
+    const of = pid => (st[pid] = st[pid] || { off: new Set(), wrapup: [...wrapupIds], exists: false, bad: '', text: '', light: 'off' });   // t-6027: light
     const view = (pid, created = false) => {
       const s = of(pid);
       if (s.bad) return { ok: false, error: s.bad, exists: true, can_reset: true, text: '' };
@@ -23207,17 +23262,19 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       });
       const changed = s.off.size > 0 || s.wrapup.join() !== wrapupIds.join();
       return { ok: true, file: 'canon-config/pipeline.yaml', exists: s.exists, text: s.text, can_reset: s.exists, changed, nodes, created,
-        templates: TPL.map(([id, name]) => ({ id, name, blurb: 'blurb of ' + name, why: 'why of ' + name })), template: tplOf(s) };
+        templates: TPL.map(([id, name]) => ({ id, name, blurb: 'blurb of ' + name, why: 'why of ' + name })), template: tplOf(s), light: s.light };
     };
-    const render = s => { s.text = 'extends: canon-default\n' + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
+    const render = s => { s.text = 'extends: canon-default\n' + (s.light === 'on' ? 'light-check: on\n' : '') + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
     return page.route('**/api/pipeline**', async r => {
       const u = new URL(r.request().url()), pid = u.searchParams.get('project'), s = of(pid);
       if (r.request().method() === 'GET') { log.push(['GET', pid]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       const body = JSON.parse(r.request().postData() || '{}'); log.push(['POST', pid, body]);
+      if (per.conflict) return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: per.conflict }) });   // t-6027
       if (per.refuse) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: per.refuse }) });
       const had = s.exists;
       if (body.op === 'toggle') { if (body.on) s.off.delete(body.id); else s.off.add(body.id); }
       else if (body.op === 'order') s.wrapup = body.wrapup;
+      else if (body.op === 'light') { s.light = body.on ? 'on' : 'off'; if (!had && !body.on) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }   // t-6027
       else if (body.op === 'reset' || (body.op === 'template' && body.id === 'canon-default')) { s.off = new Set(); s.wrapup = [...wrapupIds]; s.bad = ''; if (!had) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       else if (body.op === 'template') { s.off = new Set(TPL.find(t => t[0] === body.id)[2]); s.wrapup = [...wrapupIds]; }
       s.exists = true; render(s);
@@ -23268,6 +23325,46 @@ test.describe('Factory Pipeline (t-3a58)', () => {
 
   // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Lite and Manual skip for a ticket; the page
   // reads skip_on / only from GET /api/pipeline and never writes (a skipped row's switch is shown off and disabled, nothing is posted).
+  // t-6027 (t-7a51's mockup): the project's light check box under the template cards. Protects Factory > Pipeline's
+  // POST /api/pipeline {op: "light"}: the box shows the view, a tick that would create the file asks first, a refusal puts it back.
+  test('Fewer checks for small changes: the box shows the view, saves op light, asks before creating the file, and How canon decides (t-6027)', async ({ page }) => {
+    const { log } = await board(page);
+    await open(page);
+    const cb = page.locator('#fac-pipe-light');
+    await expect(page.locator('.pl-light-l')).toHaveText('Fewer checks for small changes that are easy to undo');
+    await expect(cb).not.toBeChecked();
+    // no file yet: the create confirm; Cancel writes nothing and unticks the box
+    await cb.check();
+    await expect(page.locator('#cc-title')).toHaveText('Save the pipeline?');
+    await page.locator('#cc-cancel').click();
+    await expect(cb).not.toBeChecked();
+    expect(log.filter(l => l[0] === 'POST')).toHaveLength(0);
+    // Save writes op light on and the toast says so
+    await cb.check(); await page.locator('#cc-ok').click();
+    await expect(page.locator('#toast')).toHaveText('Light check: on, saved in canon-config/pipeline.yaml.');
+    expect(log.filter(l => l[0] === 'POST').pop()[2]).toEqual({ op: 'light', on: true });
+    await expect(cb).toBeChecked();
+    // the file exists now: unticking saves at once, no confirm
+    await cb.uncheck();
+    await expect(page.locator('#toast')).toHaveText('Light check: off, saved in canon-config/pipeline.yaml.');
+    expect(log.filter(l => l[0] === 'POST').pop()[2]).toEqual({ op: 'light', on: false });
+    // How canon decides: the exact paragraph; the page's own words never say two-way, one-way or slice
+    const why = page.locator('#fac-pipe-light-why');
+    await expect(why).toBeHidden();
+    await page.locator('#fac-pipe-light-why-t').click();
+    await expect(why).toHaveText(LIGHT_WHY);
+    await expect(page.locator('#fac-pipe-light-why-t')).toHaveAttribute('aria-expanded', 'true');
+    expect(await page.locator('#fac-pipe-light-box').innerText()).not.toMatch(/two-way|one-way|slice/i);
+  });
+  test('the light check box: a refused save puts it back and says why (t-6027)', async ({ page }) => {
+    await board(page, { conflict: 'the file changed on disk' });
+    await open(page);
+    const cb = page.locator('#fac-pipe-light');
+    await cb.check(); await page.locator('#cc-ok').click();
+    await expect(page.locator('#toast')).toContainText('the file changed on disk');
+    await expect(cb).not.toBeChecked();
+  });
+
   test('Preview a ticket shows what Lite and Manual skip, dims those rows with the switch off, and writes nothing (t-51c6)', async ({ page }) => {
     const b = await board(page);
     await open(page);

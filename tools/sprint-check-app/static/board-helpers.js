@@ -229,6 +229,9 @@ export const LITE_TIP = 'Lite close — for live demos or docs/research/UX-mocku
 
 // t-51c6: Manual, Lite's sibling: the user tests by hand and signs off; the ticket flag is `manual: true`.
 export const MANUAL_LABEL = 'Manual';
+// t-6027: the light check's override up (full_check: true): every check runs at this ticket's close
+export const FULL_LABEL = 'Full check';
+export const FULL_TIP = 'Run every check at the close, even for a small change that is easy to undo.';
 export const MANUAL_TIP = 'Manual close — you test by hand: the reviewer, mutation sweep and full-suite stamp are skipped, the evaluator only audits your recorded testing (read-only), and your yes at the close is the sign-off. Not for high-risk or gate-file work.';
 
 export function manualBadge(t) {

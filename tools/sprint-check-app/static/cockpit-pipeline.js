@@ -89,7 +89,12 @@ function rowHtml(n, group) {
 // t-2087: the templates are a row of choices under the heading, each with its blurb. The board owns the list and what each one
 // switches off; the page only names the pick. No choice is checked when the state matches no template (custom).
 // t-e7f6 (t-7a51 part 1): each card is one short line; each template's why (the figures) sits behind "Why these three?".
-let pipeWhy = false;
+let pipeWhy = false, lightWhy = false;   // t-6027: "How canon decides" open or shut
+function showLightWhy(open) {
+  lightWhy = open;
+  $('fac-pipe-light-why-t').setAttribute('aria-expanded', String(open));
+  $('fac-pipe-light-why').hidden = !open;
+}
 function tplWhy(d) {
   return (d.templates || []).map(t => `<p><b>${esc(t.name)}.</b> ${esc(t.why || '')}</p>`).join('');
 }
@@ -133,6 +138,7 @@ function render(d) {
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: cleared first, so an unreadable file never leaves the last project's card
   $('fac-pipe-tpl').innerHTML = ''; $('fac-pipe-tpl-d').hidden = true;   // t-2087: an unreadable file shows no choices
   $('fac-pipe-why-t').hidden = true; $('fac-pipe-why').hidden = true; $('fac-pipe-why').innerHTML = '';
+  $('fac-pipe-light-box').hidden = true;   // t-6027: shown only for a readable project
   if (!d.ok) {
     src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (not readable)` : '';
     rows.innerHTML = `<div class="pl-row pl-err"><span></span><div><span class="pl-n">${esc(d.error || 'The pipeline could not be read.')}</span><span class="pl-w">Fix or remove ${FILE}, or press Reset to rewrite it as canon's default.</span></div><span></span><span></span></div>`;
@@ -144,11 +150,12 @@ function render(d) {
   $('fac-pipe-tpl').innerHTML = tplPicker(d);
   $('fac-pipe-why').innerHTML = tplWhy(d); $('fac-pipe-why-t').hidden = !(d.templates || []).length; showWhy(pipeWhy);
   $('fac-pipe-tpl-d').hidden = d.template !== '';   // custom: no choice is checked, this line says why
+  $('fac-pipe-light-box').hidden = false; $('fac-pipe-light').checked = d.light === 'on'; showLightWhy(lightWhy);   // t-6027
   const group = d.nodes.filter(n => n.group === 'wrapup').map(n => n.id);
   rows.innerHTML = d.nodes.map(n => rowHtml(n, group)).join('');
   $('fac-pipe-cardprev').innerHTML = progressCardHtml(d.nodes, pipePrev);   // t-2755: the same nodes, drawn as a ticket's Sprint progress card
   if (focusAfter) {
-    const el = rows.querySelector(focusAfter) || $('fac-pipe-tpl').querySelector(focusAfter);   // t-2087: the template choices
+    const el = rows.querySelector(focusAfter) || $('fac-pipe-tpl').querySelector(focusAfter) || $('fac-pipe-light-box').querySelector(focusAfter);   // t-2087: the template choices; t-6027: the light check
     // an arrow that has reached the end is disabled now: keep focus in the row's other arrow, or the row itself
     (el && !el.disabled ? el : rows.querySelector('[data-pl-row] button:not(:disabled)'))?.focus();
     focusAfter = '';
@@ -185,6 +192,14 @@ export function initPipeline() {
     $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default.", '', null, $('fac-pipe-reset')));
     $('fac-pipe-tpl').addEventListener('change', e => { if (e.target.name === 'fac-pipe-tpl') pickTemplate(e.target); });
     $('fac-pipe-why-t').addEventListener('click', () => showWhy(!pipeWhy));
+    $('fac-pipe-light-why-t').addEventListener('click', () => showLightWhy(!lightWhy));
+    // t-6027: the project's light check; a tick that would create the file asks first (confirmWrite); Cancel or a refusal redraws the saved state
+    $('fac-pipe-light').addEventListener('change', e => {
+      const cb = e.target;
+      if (!pipeData || !pipeData.ok || pipeBusy) { if (pipeData) render(pipeData); return; }
+      const on = cb.checked;
+      send({ op: 'light', on }, `Light check: ${on ? 'on' : 'off'}, saved in ${FILE}.`, '#fac-pipe-light', null, cb);
+    });
     $('fac-pipe-prev').innerHTML = '<span class="pl-prev-k">Preview a ticket</span><span class="pl-prev-seg">'
       + MODES.map(([k, v]) => `<button type="button" data-pl-prev="${k}" aria-pressed="${k === pipePrev}">${v}</button>`).join('')
       + '</span><span class="pl-prev-h">Lite and Manual are set per ticket (New Ticket, Options). They only skip optional gates: a gate this project switched off stays off, and locked rows always run. Nothing here saves the preview.</span>';

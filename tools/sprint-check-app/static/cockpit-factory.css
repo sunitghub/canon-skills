@@ -81,6 +81,14 @@
   .pl-tpl-b{grid-column:2;color:var(--text-muted);line-height:1.4}
   .pl-tpl-d{margin-top:6px}
   .pl-busy .pl-tpl{pointer-events:none;opacity:.6}
+  /* t-6027: the light check box under the template cards (t-7a51's mockup: a bordered row, the link under the label) */
+  .pl-light{display:flex;flex-direction:column;gap:4px;margin-top:10px;padding:8px 10px;border:1px solid var(--accent);border-radius:8px;font-size:12px}
+  .pl-light[hidden]{display:none}
+  .pl-light-l{display:flex;gap:8px;align-items:center;font-weight:600;color:var(--text);cursor:pointer}
+  .pl-light-l input{margin:0}
+  .pl-light .pl-why-t{margin-left:22px}
+  .pl-light .pl-why{margin-left:22px}
+  .pl-busy .pl-light-l{pointer-events:none;opacity:.6}
   .pl-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:7px 0;border-top:1px solid var(--border-muted)}
   .pl-row:first-child{border-top:0}
   .pl-row.sub{padding-left:22px}

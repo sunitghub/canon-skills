@@ -335,6 +335,7 @@ func pipelineView(root string) map[string]any {
 	out["changed"] = len(pipelineOff(nodes)) > 0 || !pipelineSame(pipelineWrapup(nodes), pipelineWrapup(def))
 	out["templates"] = pipelineTemplates
 	out["template"] = pipelineTemplateOf(nodes, def)
+	out["light"] = pipelineLightOrOff(pipelineLightOf(text)) // t-6027: the Pipeline tab's checkbox
 	if dg, err := pipelineDigest(root); err == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)
 	}
@@ -458,13 +459,21 @@ var pipelineLightRe = regexp.MustCompile(`(?m)^light-check:[ \t]*(on|off)[ \t]*$
 // pipelineLightNote is the comment written above the light check line, here and by skills.sh's new-project seed (tools/skills/prompts.sh).
 const pipelineLightNote = "# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check"
 
-// pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed, and the current
-// file's light check line when it has one.
-func pipelineRender(off, wrapup, defWrapup []string, current string) string {
+// pipelineLightOf is a file's light check line: "on", "off", or "" when it has none (absent reads as off, tools/pipeline.sh light).
+func pipelineLightOf(text string) string {
+	if m := pipelineLightRe.FindStringSubmatch(text); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed, and the light
+// check line when light is "on" or "off" ("" writes none).
+func pipelineRender(off, wrapup, defWrapup []string, light string) string {
 	var b strings.Builder
 	b.WriteString("extends: canon-default\n")
-	if m := pipelineLightRe.FindStringSubmatch(current); m != nil {
-		b.WriteString(pipelineLightNote + "\nlight-check: " + m[1] + "\n")
+	if light != "" {
+		b.WriteString(pipelineLightNote + "\nlight-check: " + light + "\n")
 	}
 	if len(off) > 0 {
 		b.WriteString("off: [" + strings.Join(off, ", ") + "]\n")
@@ -479,8 +488,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	bad := func(status int, msg string) (map[string]any, int) {
 		return map[string]any{"ok": false, "error": pipelineClean(msg)}, status
 	}
-	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" && req.Op != "template" {
-		return bad(http.StatusBadRequest, "op must be toggle, order, reset or template")
+	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" && req.Op != "template" && req.Op != "light" {
+		return bad(http.StatusBadRequest, "op must be toggle, order, reset, template or light")
 	}
 	exists, text, problem := pipelineFileState(root)
 	if problem != "" {
@@ -496,7 +505,18 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		return bad(http.StatusBadRequest, rerr.Error()) // a file the reader refuses is only repaired by Reset
 	}
 	var off, wrapup []string
+	light := pipelineLightOf(text) // t-7a51: every save keeps the project's light check line
+	oldLight := light
 	switch req.Op {
+	case "light": // t-6027: the Pipeline tab's "Fewer checks for small changes that are easy to undo"; off drops the line (absent = off)
+		if req.On == nil {
+			return bad(http.StatusBadRequest, "light needs on: true or false")
+		}
+		off, wrapup = pipelineOff(nodes), pipelineWrapup(nodes)
+		light = ""
+		if *req.On {
+			light = "on"
+		}
 	case "reset":
 		off, wrapup = []string{}, defWrapup
 		if !exists {
@@ -561,8 +581,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		}
 		off, wrapup = pipelineOff(nodes), req.Wrapup
 	}
-	content := pipelineRender(off, wrapup, defWrapup, text)
-	if !exists && len(off) == 0 && pipelineSame(wrapup, defWrapup) {
+	content := pipelineRender(off, wrapup, defWrapup, light)
+	if !exists && len(off) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
 		return pipelineViewReply(root, false), http.StatusOK // a change back to canon's default with no file: no file
 	}
 	if exists && content == text {
@@ -579,8 +599,19 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if nodes != nil {
 		oldOff = pipelineOff(nodes)
 	}
-	emitSetting(r, "pipeline."+req.Op, pipelineSummary(oldOff), pipelineSummary(off))
+	if req.Op == "light" {
+		emitSetting(r, "pipeline.light", "light="+pipelineLightOrOff(oldLight), "light="+pipelineLightOrOff(light))
+	} else {
+		emitSetting(r, "pipeline."+req.Op, pipelineSummary(oldOff), pipelineSummary(off))
+	}
 	return pipelineViewReply(root, created), http.StatusOK
+}
+
+func pipelineLightOrOff(l string) string {
+	if l == "" {
+		return "off"
+	}
+	return l
 }
 
 func pipelineSummary(off []string) string {
