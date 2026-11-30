@@ -7,7 +7,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticketMode, stepStartTimes, firstClosing, rowStates, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, stepStartTimes, firstClosing, rowStates, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -454,6 +454,27 @@ import(pathToFileURL(CARD).href).then(({ sprintProgress, progressCardHtml, ticke
     ok('a pass report with no gate event still reads done (t-e371)', rowStates(NODES, [ev('plan.approved', 0)], { reports: { evaluator: { verdict: 'pass' } } }).eval.state === 'done');
     const rv = rowStates(NODES, [ev('plan.approved', 0), ev('gate.started', 5, { role: 'reviewer' }), ev('gate.finished', 10, { role: 'reviewer', verdict: 'YES' }), ev('gate.started', 20, { role: 'reviewer' })]).reviewer;
     ok('a reviewer re-run is running, not a stale done, run 2', rv.state === '' && rv.runs === 2, rv);
+  }
+
+  // t-323f (the VM's light close): the newest close.confirmed decides light; none leaves the ticket's mode; other kinds never count
+  {
+    const cc = (check, ss) => ({ kind: 'close.confirmed', ts: `2026-11-30T09:00:${ss}.000Z`, data: { ticket: 't-1', check } });
+    ok('light: check=light adds +light', lightFromEvents('normal', [cc('light', '01')]) === 'normal+light');
+    ok('light: already light stays one +light', lightFromEvents('lite+light', [cc('light', '01')]) === 'lite+light');
+    ok('light: a newer check=full takes it back', lightFromEvents('normal+light', [cc('light', '01'), cc('full', '02')]) === 'normal');
+    ok('light: the newest wins whatever the order given', lightFromEvents('normal', [cc('light', '03'), cc('full', '02')]) === 'normal+light');
+    ok('light: same second, the later one in the feed wins', lightFromEvents('normal', [cc('full', '02'), cc('light', '02')]) === 'normal+light');
+    ok('light: no confirmation leaves the ticket mode', lightFromEvents('manual+light', []) === 'manual+light' && lightFromEvents('normal', null) === 'normal');
+    ok('light: another kind is not a confirmation', lightFromEvents('normal', [{ kind: 'close.started', ts: '2026-11-30T09:00:09.000Z', data: { check: 'light' } }]) === 'normal');
+    ok('light: a newer confirmation without check (light check off) clears it', lightFromEvents('normal+light', [cc('light', '01'),
+      { kind: 'close.confirmed', ts: '2026-11-30T09:00:02.000Z', data: { ticket: 't-1' } }]) === 'normal');
+    // t-323f: the session's switch to the Close model begins the close: Build is done (ROW 'build' state), a Build switch is not
+    const st = evs => rowStates(NODES, events(evs)).build.state;
+    ok('Build done on the Close switch', st([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'started' }]]) === 'done', st([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'started' }]]));
+    ok('Build not done on the Build switch', st([['plan.approved'], ['build.switch', { stage: 'build', outcome: 'started' }]]) !== 'done');
+    ok('Build not done on close.confirmed alone', st([['plan.approved'], ['close.confirmed', { check: 'full' }]]) !== 'done');
+    ok('Build done on a reviewer gate event', st([['plan.approved'], ['gate.started', { role: 'reviewer' }]]) === 'done');
+    ok('Build not done on a spec check gate event', st([['plan.approved'], ['gate.finished', { role: 'speccheck' }]]) !== 'done');
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

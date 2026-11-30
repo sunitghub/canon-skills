@@ -220,7 +220,9 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
 **two-way** change on a lighter path. `sprint confirm-close` decides it once from the diff (`sprint door`, from the commit the sprint
 started at): a two-way door, a clean tree (the build committed) and no `full_check: true` marks the ticket `light: true`, writes the
 `skipped | light check (two-way)` rows for code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer and mutation-test,
-and prints the `Light check:` line; anything else prints a `Full check:` line saying why and changes nothing. Then run the close as
+and prints the `Light check:` line; an uncommitted build is refused (t-323f: exit 1, nothing recorded, the files named; canon's
+`.claude/subagent-runs.jsonl` never counts): commit it and run `sprint confirm-close` again; a one-way door, `full_check: true` or an
+unreadable `git status` prints a `Full check:` line saying why and changes nothing. Then run the close as
 Lite's ("Demo mode", step 1) but keep the evaluator on the Admin model (no Haiku rule): security-review, the full-suite stamp and the
 binding evaluator always run. `sprint complete` reads the door again and refuses if the change grew one-way: remove `light: true` and
 run the skipped gates; it also refuses a `light: true` that confirm-close did not decide for this close. The override goes only up: `full_check: true` in the ticket's frontmatter; nothing marks a one-way change light.

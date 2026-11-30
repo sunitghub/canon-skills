@@ -929,3 +929,37 @@ func TestTokenSpendLightAndFootnotes(t *testing.T) {
 		t.Errorf("a bare id: %d %q", code, se.String())
 	}
 }
+
+// t-323f: a row that carries a mark prints its footnote (the other half of "only when used"); a word that is not a ticket id gets the
+// plain usage, not "use --ticket".
+func TestTokenSpendFootnoteWhenUsed(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "10:50:00", "12:00:00")
+	f.ev("t-aaaa", "10:10:00", "plan.approved")
+	f.plan("t-aaaa", "10:10:00")
+	f.main("s1", call("10:05:00", "msg_1", "m", 1, 0, 0, 0, ""), call("10:20:00", "msg_2", "m", 2, 0, 0, 0, "")) // first call after the start
+	out, _ := f.run("--ticket", "t-aaaa")
+	if !strings.Contains(out, "  ~ partial") || !strings.Contains(out, "\n~ partial: the sprint began before the oldest transcript kept.") {
+		t.Errorf("a ~ partial row without its footnote: %s", out)
+	}
+	if strings.Contains(out, "* build: no Approved") || strings.Contains(out, "^ approved before sprint start") {
+		t.Errorf("unused footnotes printed: %s", out)
+	}
+	g := newTSFix(t)
+	g.events("t-bbbb", "10:00:00", "10:50:00", "12:00:00")
+	g.main("s1", call("10:00:00", "msg_1", "m", 1, 0, 0, 0, ""), call("10:20:00", "msg_2", "m", 2, 0, 0, 0, "")) // no plan.md stamp: *
+	if out, _ := g.run("--ticket", "t-bbbb"); !strings.Contains(out, "*") || !strings.Contains(out, "\n* build: no Approved") {
+		t.Errorf("a * row without its footnote: %s", out)
+	}
+	var so, se bytes.Buffer
+	if code := tokenSpendCLI([]string{"--project", f.root, "bogus"}, &so, &se); code == 0 || strings.Contains(se.String(), "use --ticket") ||
+		!strings.Contains(se.String(), "unknown argument: bogus\nUsage: sprint token-spend") {
+		t.Errorf("a non-id word: %d %q", code, se.String())
+	}
+	for _, near := range []string{"t-6g27x", "xt-6g27", "t-6g2"} {
+		se.Reset()
+		if tokenSpendCLI([]string{"--project", f.root, near}, &so, &se); strings.Contains(se.String(), "use --ticket") {
+			t.Errorf("%q is not a ticket id but got the hint: %q", near, se.String())
+		}
+	}
+}

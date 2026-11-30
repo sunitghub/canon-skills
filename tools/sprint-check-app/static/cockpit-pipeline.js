@@ -141,7 +141,7 @@ function render(d) {
   $('fac-pipe-light-box').hidden = true;   // t-6027: shown only for a readable project
   $('fac-pipe-commit').hidden = true; $('fac-pipe-steps-n').textContent = 'Steps and gates'; $('fac-pipe-steps-sum').textContent = '';
   if (!d.ok) {
-    $('fac-pipe-steps').open = true;   // t-323f: the error sits where the rows go: never behind a closed section
+    stepsForced = !$('fac-pipe-steps').open; $('fac-pipe-steps').open = true;   // t-323f: the error sits where the rows go; not the person's choice
     src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (not readable)` : '';
     rows.innerHTML = `<div class="pl-row pl-err"><span></span><div><span class="pl-n">${esc(d.error || 'The pipeline could not be read.')}</span><span class="pl-w">Fix or remove ${FILE}, or press Reset to rewrite it as canon's default.</span></div><span></span><span></span></div>`;
     return;
@@ -196,11 +196,15 @@ async function send(body, okMsg, focusSel, tpl, ctl) {
 }
 
 const STEPS_KEY = 'canon-pipeline-steps-open';   // t-323f: the section's open state, per browser
+let stepsForced = false;   // the page opened it to show an error: that toggle is not stored (reviewer, t-323f)
 export function initPipeline() {
   document.addEventListener('DOMContentLoaded', () => {
     $('fac-pipe-project').addEventListener('change', () => loadPipeline(false));
     try { $('fac-pipe-steps').open = localStorage.getItem(STEPS_KEY) === '1'; } catch {}
-    $('fac-pipe-steps').addEventListener('toggle', () => { try { localStorage.setItem(STEPS_KEY, $('fac-pipe-steps').open ? '1' : '0'); } catch {} });
+    $('fac-pipe-steps').addEventListener('toggle', () => {
+      if (stepsForced) { stepsForced = false; return; }
+      try { localStorage.setItem(STEPS_KEY, $('fac-pipe-steps').open ? '1' : '0'); } catch {}
+    });
     $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default.", '', null, $('fac-pipe-reset')));
     $('fac-pipe-tpl').addEventListener('change', e => { if (e.target.name === 'fac-pipe-tpl') pickTemplate(e.target); });
     $('fac-pipe-why-t').addEventListener('click', () => showWhy(!pipeWhy));

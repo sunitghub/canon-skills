@@ -31,13 +31,14 @@ function note(n, mode) {
   return ['', ''];
 }
 
-// t-323f: the newest close.confirmed decides light (check=light) or not (check=full), as sprint complete reads it; with none, the
-// ticket's flag stands. The rail's ticket object can be older than the close (the VM card showed Reviewer as run): its events are live.
+// t-323f: the newest close.confirmed decides light (check=light) or not (check=full, or none: the light check off), as sprint complete
+// reads it; with no confirmation, the ticket's flag stands. The rail's ticket object can be older than the close (the VM card showed Reviewer as run): its events are live.
 export function lightFromEvents(mode, events) {
-  const confirmed = (Array.isArray(events) ? events : []).filter(e => e && e.kind === 'close.confirmed' && e.data && e.data.check);
+  const confirmed = (Array.isArray(events) ? events : []).filter(e => e && e.kind === 'close.confirmed');
   if (!confirmed.length) return mode;
   const newest = confirmed.reduce((a, b) => (tsOf(b) >= tsOf(a) ? b : a));
-  return newest.data.check === 'light' ? (isLight(mode) ? mode : `${mode}+light`) : base(mode);
+  // a confirmation with no check (the light check off) clears light too: confirm-close sets the ticket's light false then (reviewer)
+  return (newest.data || {}).check === 'light' ? (isLight(mode) ? mode : `${mode}+light`) : base(mode);
 }
 
 // t-5ef8: a ticket's mode from its demo (Lite) and manual flags, the same values the preview tabs use.

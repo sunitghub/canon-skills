@@ -23419,8 +23419,16 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   // t-323f (user): Steps and gates is collapsed by default, so the choices, the light box and the file show without scrolling; its summary
   // names the template, the light check and the gates off; opening it is remembered per browser. Protects Factory > Pipeline's layout.
   test('Steps and gates is collapsed by default, summarizes, and remembers being opened (t-323f)', async ({ page }) => {
-    await board(page);
+    const { of } = await board(page);
+    of('proj-b').bad = 'canon-config/pipeline.yaml line 2: unknown key';
     await open(page, { collapsed: true });
+    // an unreadable file opens the section to show its error, and that is not stored as the person's choice (reviewer, t-323f)
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(page.locator('#fac-pipe-rows .pl-err')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('canon-pipeline-steps-open'))).toBeNull();
+    await page.locator('#fac-pipe-project').selectOption('proj-a');
+    await page.locator('#fac-pipe-steps-n').click();   // the person closes it again
+    await expect(page.locator('#fac-pipe-rows')).toBeHidden();
     const steps = page.locator('#fac-pipe-steps');
     await expect(steps).not.toHaveAttribute('open', '');
     await expect(page.locator('#fac-pipe-rows')).toBeHidden();

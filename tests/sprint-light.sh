@@ -67,7 +67,7 @@ assert_contains "$(event_line close.confirmed "$ID")" '"check":"full"'
 
 # 4. (t-323f) an uncommitted build: refused, nothing recorded, each file named; committed, the same close goes light
 project on; commit src/app.js 'console.log(1)'; echo more >> src/app.js
-confirm; assert_eq 1 "$rc"; assert_contains "$out" "sprint confirm-close: commit the build first, then run sprint confirm-close $ID again: src/app.js"
+confirm; assert_eq 1 "$rc"; [[ "$out" == *"sprint confirm-close: commit the build first, then run sprint confirm-close $ID again: src/app.js" ]] || fail "one file: not named alone: $out"
 assert_eq "" "$(field light)"; [[ "$(event_line close.confirmed "$ID")" == "" ]] || fail "a refused confirm-close recorded close.confirmed"
 grep -q "light check (two-way)" ".tickets/$ID/acceptance.md" && fail "a refused confirm-close wrote light rows"
 # an untracked file counts too, named inside its folder (never a collapsed .claude/); canon's audit log never counts
@@ -76,6 +76,10 @@ git checkout -q src/app.js; printf '.tickets/\n' > .git/info/exclude; mkdir -p .
 confirm; assert_eq 1 "$rc"; assert_contains "$out" ".claude/settings.json"; [[ "$out" != *subagent-runs* ]] || fail "the audit log was named: $out"
 rm .claude/settings.json
 confirm; assert_eq 0 "$rc"; assert_contains "$out" "$LIGHT_LINE"; rm -rf .claude
+# git status that cannot be read: a full check with the reason, never a refusal that cannot clear
+cp .git/index "$work/index.keep"; printf 'not an index' > .git/index   # a corrupt index: git status exits 128
+confirm; cp "$work/index.keep" .git/index
+assert_eq 0 "$rc"; assert_contains "$out" "Full check: git status could not be read"
 # more than five files: five named, the rest counted
 project on; commit src/app.js 'console.log(1)'; for i in 1 2 3 4 5 6 7; do echo x > "n$i.js"; done
 confirm; assert_eq 1 "$rc"; assert_contains "$out" " and 2 more"; rm n?.js

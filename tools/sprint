@@ -1574,7 +1574,7 @@ _light_decide() {
   # t-323f: canon's subagent audit log is canon's too; every file named (=all), never a folder collapsed to `.claude/`
   dirty="$(git -C "$(project_root)" -c core.quotepath=off status --porcelain --untracked-files=all -- ':/' ':(top,exclude).tickets' ':(top,exclude)HANDOFF.md' \
     ':(top,exclude)DECISIONS.md' ':(top,exclude)LEARNINGS.md' ':(top,exclude)LEARNINGS-archive.md' ":(top,exclude)$MERGE_SAFE_AUDIT_LOG" 2>/dev/null)" \
-    || dirty="?? (git status failed)"
+    || { _say="Full check: git status could not be read"; return 0; }   # doubt is a full check, never a refusal that cannot clear
   if [[ -n "$dirty" ]]; then
     local paths more
     paths="$(awk 'NR <= 5 { printf "%s%s", (NR > 1 ? ", " : ""), substr($0, 4) }' <<< "$dirty")"
