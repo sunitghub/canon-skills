@@ -25,7 +25,7 @@
 //     any change the tests that opened their own browser context; one test of a describe.serial group selects the group.
 //   WebKit's set is the selected tests whose title carries @webkit.
 //
-// replay: each ticket's commits by `Closes: <id>` (head = newest, base = the oldest one's parent); its changed lines are carried to the
+// replay: each ticket's commits by `Closes: <id>` (head = newest, base = the oldest one's parent; `<id>=<base>..<head>` names them); its changed lines are carried to the
 // map's commit through `git diff <ticket head> <map commit>` (an unchanged line keeps its place; one changed in between is changed),
 // then selected as above. --code-only leaves the spec file out (a falsifier replay: the test fix must not select the test). One row
 // per ticket: selected Chromium/WebKit counts or full, and minutes against a full stamp (Chromium + WebKit; full counts 100 %).
@@ -249,6 +249,9 @@ function cmdSelect(o) {
 
 // ---- replay ---------------------------------------------------------------------------------------------------------------------
 function ticketRange(id) {
+  // <id>=<base>..<head>: a ticket whose code commits carry no Closes: line (older closes)
+  const m = /^[^=]+=([^.]+)\.\.(.+)$/.exec(id);
+  if (m) return { base: git('rev-parse', m[1]).trim(), head: git('rev-parse', m[2]).trim() };
   const shas = git('log', '--format=%H', '-E', `--grep=^Closes: ${id}([^0-9a-z]|$)`).split('\n').filter(Boolean);
   if (!shas.length) return null;
   return { head: shas[0], base: git('rev-parse', `${shas[shas.length - 1]}^`).trim() };
