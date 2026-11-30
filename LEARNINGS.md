@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-29-2026 17:12
+learnings-sweep last run: 11-29-2026 18:49
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-11-29 | [t-7d5a](.tickets/t-7d5a/learnings.md) | A test that calls sprint approve needs the board binary (use_fresh_board): it passes in a dev tree that has one and fails only in the clean-copy stamp; and a refusal for corrupted agent output must carry a repair command the agent can run, or the agent deletes and retypes the file | UNPROMOTED |
 | 2026-11-29 | [t-37c7](.tickets/t-37c7/learnings.md) | When an event moves earlier in the flow (t-c9fb moved close.confirmed to the start of the close), every reader that mapped it to a position is wrong at once: grep its readers (card rowOf, times, docs) in the same change; and a rule with several "began" signals needs a case per signal, not just the first (the sweep found 23 survivors) | UNPROMOTED |
 | 2026-11-29 | [t-89b1](.tickets/t-89b1/learnings.md) | A check that builds from HEAD (release-zip-slim) passes the commit that breaks it and blocks the one that fixes it; and a full board spec exits 2 when anything writes the canon tree mid-run (a new ticket counts), which no guard stamp can cover: file tickets after the run | UNPROMOTED |
 | 2026-11-29 | [t-ae76](.tickets/t-ae76/learnings.md) | A Copilot model pick valid in the registry can still be missing from the account: every --model canon passes must check the saved account list at the one owner (`CopilotStageModel`), and the seed must hold only models every plan carries; the mutation sweep then showed a "same model, so Off" rule should instead skip that model while picking | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 11-29-2026 17:12
 | 2026-11-19 | [t-e9aa](.tickets/t-e9aa/learnings.md) | An edit chained after `grep -c` never ran when the count was 0 (exit 1 short-circuits &&): run edits on their own and assert they applied | `promoted → standards/efficiency-notes.md` |
 | 2026-11-19 | [t-985c](.tickets/t-985c/learnings.md) | A list the UI reads only through the API (v1SprintKinds) needs its own pinning test; and a row-layout change needs every row shape rendered (the Manual Close row broke) | `promoted → tools/sprint-check-app/CLAUDE.md` |
 | 2026-11-19 | [t-d2ab](.tickets/t-d2ab/learnings.md) | An outcome named in a criterion (write_error) needs a test that forces it; the evaluator failed attempt 1 with two surviving mutants | `dismissed (covered: skills/sprint/reference/start.md)` |
-| 2026-11-19 | [t-b775](.tickets/t-b775/learnings.md) | Pick the covering suites by grepping tests for the literal you change (or run scripts/test.sh once first): two pins outside the chosen set failed the first full-suite stamp | `dismissed (covered: standards/efficiency.md)` |
 <!-- canon:learnings:END -->
