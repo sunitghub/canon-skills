@@ -2877,3 +2877,16 @@ func TestRootIOGuardedFunctionsUseNoOSFileCalls(t *testing.T) {
 		t.Fatalf("os file calls on a guarded path (use rootLoc): %v", bad)
 	}
 }
+
+// t-3a9c (user): Spec Review sits right after Plan in a ticket's doc tabs. Protects the ticket modal's tab order (GET /api/tickets docs).
+func TestDocOrderSpecReviewAfterPlan(t *testing.T) {
+	order := []string{"acceptance", "plan", "spec-review", "research", "review-notes", "eval-report", "summary"}
+	for i := 1; i < len(order); i++ {
+		if a, b := docRank("t-x/"+order[i-1]+".md"), docRank("t-x/"+order[i]+".md"); a >= b && order[i] != "summary" {
+			t.Errorf("%s (rank %d) must come before %s (rank %d)", order[i-1], a, order[i], b)
+		}
+	}
+	if docRank("t-x/summary.md") != len(docOrder) {
+		t.Errorf("an unlisted doc must rank after the listed ones")
+	}
+}

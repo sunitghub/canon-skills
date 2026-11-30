@@ -1,6 +1,10 @@
 // t-565f: the Cockpit shell's admin code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initAdmin(), which cockpit-main.js runs in order once every module has loaded.
-import { cockpitConfirm, esc, escAttr, fillVersions, toast } from './cockpit-core.js';
+import { cockpitConfirm, esc, escAttr, fillVersions, toast as coreToast } from './cockpit-core.js';
+// t-3a9c: a save that dropped duplicate presets says so in the toast that follows it (one toast element: a second would hide the
+// first); with no toast after the save, the note shows alone
+let mtDedupeNote='';
+function toast(msg){ if(mtDedupeNote){ msg+=' \u00b7 '+mtDedupeNote; mtDedupeNote=''; } coreToast(msg); }
 import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { scratchIcon, TICKET_ID_RE, _projKey, dismissInterrupted, fmtDur, interrupted, intrProj, intrSince, renderSessionSurfaces, resumeInterrupted, sessionTime, sessionView, setLastSessions, ticketTitle } from './cockpit-sessions.js';
@@ -145,12 +149,21 @@ async function mtLoad(){
   mtRender();
 }
 
+// t-3a9c: one name is one preset (ignoring case and surrounding spaces); a file that already holds duplicates keeps the first of each
+function mtDedupePresets(){
+  const kept={}, dropped={};
+  mtData.my_presets=(mtData.my_presets||[]).filter(p=>{ const k=String(p.name||'').trim().toLowerCase(); if(!(k in kept)){ kept[k]=p.name; return true; } dropped[kept[k]]=(dropped[kept[k]]||0)+1; return false; });
+  const parts=Object.entries(dropped).map(([n,c])=>`Removed ${c} duplicate preset${c===1?'':'s'} named ${n}, kept the first`);
+  return parts.join('; ');
+}
 async function mtSave(){
+  const note=mtDedupePresets();
   try{
     const r=await fetch('/api/admin/model-tiers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mtData)});
     const res=await r.json();
     if(!res.ok){ toast(res.error||"Couldn't save — reverting"); await mtLoad(); return false; }
     await mtLoadOptions();   // a saved card (a new model, a legacy one) changes what the pickers offer
+    if(note){ mtDedupeNote=note; setTimeout(()=>{ if(mtDedupeNote){ coreToast(mtDedupeNote); mtDedupeNote=''; } },0); }   // no toast followed the save
     return true;
   }catch(e){ toast("Couldn't reach the board"); await mtLoad(); return false; }
 }
@@ -249,6 +262,27 @@ const mtModelName=(step,agent,id)=>id===''?'Off':((((mtOpts.options||{})[step]||
 function mtPresetMatches(p){
   return mtAgentsListed().every(ag=>Object.entries(p.picks||{}).every(([st,per])=>!(ag in per)||(((mtData.defaults[st]||{})[ag])||'')===per[ag]));
 }
+// t-3a9c: the pickers that change from one set of picks to another, for the listed agents: [label, from model, to model]
+function mtPickChanges(fromPicks,toPicks){
+  const rows=[];
+  for(const st of (mtOpts.steps||[])) for(const ag of mtAgentsListed()){
+    const to=((toPicks||{})[st.id]||{})[ag]; if(to===undefined) continue;
+    const from=((fromPicks||{})[st.id]||{})[ag]||'';
+    if(to!==from) rows.push([`${mtStepLabel(st)} \u00b7 ${mtAgentLabel(ag)}`, mtModelName(st.id,ag,from), mtModelName(st.id,ag,to)]);
+  }
+  return rows;
+}
+// t-3a9c: the name a new preset is offered: <agent>-<canon preset> (one agent listed), the preset's own name (both, or one of yours), else Custom
+function mtPresetNameGuess(){
+  const p=(mtOpts.presets||[]).find(mtPresetMatches);
+  if(!p) return 'Custom';
+  const ags=mtAgentsListed();
+  return p.source==='canon'&&ags.length===1 ? `${String(mtAgentLabel(ags[0])).split(' ')[0]}-${p.name}` : p.name;
+}
+function mtCurrentPicks(){
+  const picks={}; for(const st of (mtOpts.steps||[])){ picks[st.id]={}; for(const ag of mtAgentsListed()) picks[st.id][ag]=(mtData.defaults[st.id]||{})[ag]||''; }
+  return picks;
+}
 function mtRenderPresets(){
   const el=document.getElementById('mt-preset'); if(!el) return;
   const list=mtOpts.presets||[], last=list.find(p=>p.id===mtPresetLast&&mtPresetMatches(p)), cur=last||list.find(mtPresetMatches), shown=list.find(p=>p.id===mtPresetPend)||cur;
@@ -260,29 +294,46 @@ function mtRenderPresets(){
     <button type="button" class="btn b-neutral" id="mt-preset-save">Save current as preset\u2026</button>${shown&&shown.source==='yours'&&!mtPresetPend?`<button type="button" class="btn b-danger" id="mt-preset-del">Delete</button>`:''}</div>`;
   // t-96f1 (user): where it saves goes on its own line under the Save button's row, not squeezed beside the name input.
   if(mtPresetSaving) h+=`<p class="setting-d mt-preset-where" id="mt-preset-where">Saves the current picks for ${esc(mtAgentsListed().map(mtAgentLabel).join(' and '))}${mtOpts.user_file?` in <code>${esc(mtOpts.user_file)}</code>, your own file for every project`:''}.</p>`;
-  if(mtPresetSaving) h+=`<div class="mt-preset-row"><input type="text" id="mt-preset-name" maxlength="40" placeholder="Preset name" aria-label="Preset name"><button type="button" class="btn b-primary" id="mt-preset-name-ok">Save</button><button type="button" class="btn b-close" id="mt-preset-name-x">Cancel</button></div>`;
+  if(mtPresetSaving) h+=`<div class="mt-preset-row"><input type="text" id="mt-preset-name" maxlength="40" placeholder="Preset name" aria-label="Preset name" autocomplete="off" value="${escAttr(mtPresetNameGuess())}"><button type="button" class="btn b-primary" id="mt-preset-name-ok">Save</button><button type="button" class="btn b-close" id="mt-preset-name-x">Cancel</button></div>`;
   const pend=list.find(p=>p.id===mtPresetPend);
   if(pend){
-    const rows=[];
-    for(const st of (mtOpts.steps||[])) for(const ag of mtAgentsListed()){
-      const to=((pend.picks||{})[st.id]||{})[ag]; if(to===undefined) continue;
-      const from=(mtData.defaults[st.id]||{})[ag]||'';
-      if(to!==from) rows.push(`<li><b>${esc(mtStepLabel(st))} \u00b7 ${esc(mtAgentLabel(ag))}</b> <span>${esc(mtModelName(st.id,ag,from))} \u2192 ${esc(mtModelName(st.id,ag,to))}</span></li>`);
-    }
+    const rows=mtPickChanges(mtData.defaults,pend.picks).map(([l,f,t])=>`<li><b>${esc(l)}</b> <span>${esc(f)} \u2192 ${esc(t)}</span></li>`);
     h+=`<div class="mt-preset-box" id="mt-preset-box" role="dialog" aria-label="Apply ${escAttr(pend.name)}"><div class="setting-k">Apply ${esc(pend.name)}? ${rows.length} picker${rows.length===1?'':'s'} change</div>
       ${rows.length?`<ul class="mt-preset-rows">${rows.join('')}</ul>`:'<div class="setting-d">Your picks already match.</div>'}
       ${(pend.notes||[]).length?`<ul class="mt-preset-notes">${pend.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
       <div class="mt-preset-actions"><button type="button" class="btn b-close" id="mt-preset-cancel">Cancel</button><button type="button" class="btn b-primary" id="mt-preset-apply">Apply</button></div></div>`;
   }
   el.innerHTML=h;
-  el.querySelector('#mt-preset-sel').onchange=e=>{ mtPresetPend=e.target.value; mtRender(); };
-  el.querySelector('#mt-preset-save').onclick=()=>{ mtPresetSaving=true; mtRender(); const i=document.getElementById('mt-preset-name'); if(i) i.focus(); };
+  el.querySelector('#mt-preset-sel').onchange=e=>{
+    const p=list.find(x=>x.id===e.target.value);
+    // t-3a9c: a preset whose picks already match is selected at once; the Apply panel is for a change
+    if(p&&!mtPickChanges(mtData.defaults,p.picks).length){ mtPresetLast=p.id; mtPresetPend=''; } else mtPresetPend=e.target.value;
+    mtRender();
+  };
+  el.querySelector('#mt-preset-save').onclick=()=>{ mtPresetSaving=true; mtRender(); const i=document.getElementById('mt-preset-name'); if(i){ i.focus(); i.select(); } };
   const del=el.querySelector('#mt-preset-del'); if(del) del.onclick=async()=>{ mtData.my_presets=(mtData.my_presets||[]).filter(p=>p.id!==shown.id); if(await withBusy(del,'Deleting\u2026',()=>mtSave())) toast('Preset deleted'); mtRender(); };
   const ok=el.querySelector('#mt-preset-name-ok'); if(ok) ok.onclick=async()=>{
     const name=document.getElementById('mt-preset-name').value.trim(); if(!name) return;
-    const picks={}; for(const st of (mtOpts.steps||[])){ picks[st.id]={}; for(const ag of mtAgentsListed()) picks[st.id][ag]=(mtData.defaults[st.id]||{})[ag]||''; }
-    mtData.my_presets=[...(mtData.my_presets||[]),{id:'p'+Date.now().toString(36),name,picks}];
-    if(await withBusy(ok,'Saving\u2026',()=>mtSave())){ mtPresetSaving=false; mtRender(); toast('Saved preset '+name); } else mtRender();   // a refused save: mtSave already reloaded what the board holds
+    const picks=mtCurrentPicks(), key=name.toLowerCase();
+    const taken=(mtData.my_presets||[]).find(p=>String(p.name||'').trim().toLowerCase()===key);
+    const where=mtOpts.user_file?` in ${mtOpts.user_file}`:'';
+    if(taken){
+      // t-3a9c (user: the standard confirm, with a dry run): one name is one preset; Yes overwrites it in place
+      const ch=mtPickChanges(taken.picks,picks);
+      let saved=false;
+      const yes=await cockpitConfirm({title:`Replace the preset ${taken.name}?`, okLabel:'Replace', busyLabel:'Saving\u2026',
+        body: ch.length ? ch.map(([l,f,t])=>`${l}: ${f} \u2192 ${t}`).join('; ') : 'No picker changes: the same picks.',
+        action:async()=>{
+          for(const [st,per] of Object.entries(picks)){ taken.picks=taken.picks||{}; taken.picks[st]={...(taken.picks[st]||{}), ...per}; }   // other agents' picks stay
+          saved=await mtSave();
+        }});
+      if(!yes) return;   // Cancel: nothing saved, the name field stays open
+      if(saved){ mtPresetLast=taken.id; mtPresetSaving=false; mtRender(); toast(`Saved preset ${taken.name}${where}`); } else mtRender();
+      return;
+    }
+    const id='p'+Date.now().toString(36);
+    mtData.my_presets=[...(mtData.my_presets||[]),{id,name,picks}];
+    if(await withBusy(ok,'Saving\u2026',()=>mtSave())){ mtPresetLast=id; mtPresetSaving=false; mtRender(); toast(`Saved preset ${name}${where}`); } else mtRender();   // a refused save: mtSave already reloaded what the board holds
   };
   const nx=el.querySelector('#mt-preset-name-x'); if(nx) nx.onclick=()=>{ mtPresetSaving=false; mtRender(); };
   const c=el.querySelector('#mt-preset-cancel'); if(c) c.onclick=()=>{ mtPresetPend=''; mtRender(); };

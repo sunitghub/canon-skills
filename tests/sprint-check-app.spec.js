@@ -15199,6 +15199,75 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect(page.locator('#mt-preset-sel')).toHaveValue('eco');
   });
 
+  // t-3a9c (VM, user 11-29: three "Copilot-Economy"): after a save the person sees what they saved, and one name is one preset. Protects
+  // Admin > Model tiers presets through POST /api/admin/model-tiers. The options stub serves your saved presets as the board does.
+  const allPicks = () => Object.fromEntries(Object.entries(FIXTURE.defaults).map(([st, per]) => [st, { claude: per.claude || '', copilot: per.copilot || '' }]));
+  async function presetsBoard(page, mine) {
+    const state = { mine: JSON.parse(JSON.stringify(mine || [])), posts: [] };
+    if (mine) FIXTURE.my_presets = mine;
+    const posts = await openModelTiers(page);
+    await page.route('**/api/admin/model-tiers/options', r => r.fulfill({ json: { ...OPTIONS, presets: [...OPTIONS.presets, ...state.mine.map(p => ({ ...p, source: 'yours', notes: [] }))] } }));
+    await page.route('**/api/admin/model-tiers', async r => {
+      if (r.request().method() === 'POST') { const b = r.request().postDataJSON(); state.posts.push(b); state.mine = b.my_presets || []; return r.fulfill({ json: { ok: true } }); }
+      return r.fallback();
+    });
+    state.base = posts;
+    await page.reload(); await page.waitForLoadState('networkidle');   // the page reads the options again, now with your presets
+    await page.locator('#nav-admin').click();
+    await expect(page.locator('.mt-card[data-id="m-sonnet"]')).toBeVisible();
+    return state;
+  }
+  test('Model tiers presets: the name is offered, the saved preset is shown and the toast names the file (t-3a9c)', async ({ page }) => {
+    const st = await presetsBoard(page);
+    try {
+      await page.locator('#mt-preset-save').click();
+      const name = page.locator('#mt-preset-name');
+      await expect(name).toHaveAttribute('autocomplete', 'off');
+      await expect(name).toHaveValue('Current');                                     // both agents listed: the matching preset's own name
+      expect(await name.evaluate(i => [i.selectionStart, i.selectionEnd])).toEqual([0, 'Current'.length]);   // typing replaces it
+      await name.fill('Mine A'); await page.locator('#mt-preset-name-ok').click();
+      await expect.poll(() => st.posts.length).toBe(1);
+      const id = st.posts[0].my_presets[0].id;
+      await expect(page.locator('#mt-preset-sel')).toHaveValue(id);               // the saved one, not "Current" first in the list
+      await expect(page.locator('#toast')).toHaveText(`Saved preset Mine A in ${OPTIONS.user_file}`);
+    } finally { delete FIXTURE.my_presets; }
+  });
+  test('Model tiers presets: a taken name asks to replace, with what changes; Cancel keeps the field, Replace overwrites in place (t-3a9c)', async ({ page }) => {
+    const old = allPicks(); old.build = { claude: 'm-haiku', copilot: 'claude-haiku-4.5' };
+    const st = await presetsBoard(page, [{ id: 'pa', name: 'Team A', picks: old }, { id: 'pz', name: 'Other', picks: allPicks() }]);
+    try {
+      await page.locator('#mt-preset-save').click(); await page.locator('#mt-preset-name').fill('  team a '); await page.locator('#mt-preset-name-ok').click();
+      await expect(page.locator('#cc-title')).toHaveText('Replace the preset Team A?');
+      await expect(page.locator('#cc-body')).toHaveText('3. Build · Claude Code: Haiku Test → Sonnet Test; 3. Build · Copilot CLI: Claude Haiku 4.5 → GPT-6 Luna · 1x'.replace(' · 1x', ''));   // saved -> current
+      await page.locator('#cc-cancel').click();
+      expect(st.posts).toHaveLength(0);
+      await expect(page.locator('#mt-preset-name')).toHaveValue('  team a ');     // the field stays open with the name
+      await page.locator('#mt-preset-name-ok').click(); await page.locator('#cc-ok').click();
+      await expect.poll(() => st.posts.length).toBe(1);
+      expect(st.posts[0].my_presets.map(p => `${p.id}:${p.name}`)).toEqual(['pa:Team A', 'pz:Other']);   // one Team A, same id and place
+      expect(st.posts[0].my_presets[0].picks.build).toEqual({ claude: 'm-sonnet', copilot: 'gpt-6-luna' });
+      await expect(page.locator('#mt-preset-sel')).toHaveValue('pa');
+      // the same picks: the dry run says so
+      await page.locator('#mt-preset-save').click(); await page.locator('#mt-preset-name').fill('Team A'); await page.locator('#mt-preset-name-ok').click();
+      await expect(page.locator('#cc-body')).toHaveText('No picker changes: the same picks.');
+      await page.locator('#cc-cancel').click();
+    } finally { delete FIXTURE.my_presets; }
+  });
+  test('Model tiers presets: a preset that already matches is chosen at once; duplicates collapse on the next save (t-3a9c)', async ({ page }) => {
+    const dup = (id) => ({ id, name: 'Copilot-Economy', picks: allPicks() });
+    const st = await presetsBoard(page, [dup('d1'), dup('d2'), { ...dup('d3'), name: 'copilot-economy ' }]);
+    try {
+      await page.locator('#mt-preset-sel').selectOption('d1');
+      await expect(page.locator('#mt-preset-box')).toHaveCount(0);                // 0 pickers change: no Apply panel
+      await expect(page.locator('#mt-preset-sel')).toHaveValue('d1');
+      expect(st.posts).toHaveLength(0);                                            // nothing saved
+      await page.locator('#mt-step-plan select').selectOption('m-haiku');         // any save
+      await expect.poll(() => st.posts.length).toBe(1);
+      expect(st.posts[0].my_presets.map(p => p.id)).toEqual(['d1']);              // kept the first
+      await expect(page.locator('#toast')).toHaveText('Default updated · Removed 2 duplicate presets named Copilot-Economy, kept the first');
+    } finally { delete FIXTURE.my_presets; }
+  });
+
   // t-f5fa reviewer Act On 1: a refused Save as preset (the board answers ok:false, e.g. a 21st preset) leaves every saved preset in
   // place (the page reloads what the board holds; it once dropped the last saved one); Delete removes exactly the shown preset.
   test('Model tiers presets: a refused save keeps your presets; Delete removes the shown one (t-f5fa)', async ({ page }) => {
@@ -15223,7 +15292,8 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
       });
       await page.locator('#mt-step-light select').selectOption('m-haiku');      // any later save
       await expect.poll(() => saved && saved.my_presets && saved.my_presets.map(p => p.id).join(' ')).toBe('pa pb');   // nothing lost
-      await page.locator('#mt-preset-sel').selectOption('pb'); await page.locator('#mt-preset-apply').click();
+      await page.locator('#mt-preset-sel').selectOption('pb');   // t-3a9c: pb's picks already match, so it is chosen at once (no Apply panel)
+      await expect(page.locator('#mt-preset-box')).toHaveCount(0);
       await expect(page.locator('#mt-preset-del')).toBeVisible();
       saved = null; await page.locator('#mt-preset-del').click();
       await expect.poll(() => saved && saved.my_presets && saved.my_presets.map(p => p.id).join(' ')).toBe('pa');

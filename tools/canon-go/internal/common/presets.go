@@ -236,6 +236,7 @@ func MyPresetsProblem(doc map[string]any, reserved []string) string {
 	for _, r := range reserved {
 		seen[r] = true
 	}
+	names := map[string]int{} // t-3a9c: one name is one preset (ignoring case and surrounding spaces)
 	for i, r := range list {
 		p, _ := r.(map[string]any)
 		name, _ := p["name"].(string)
@@ -250,6 +251,11 @@ func MyPresetsProblem(doc map[string]any, reserved []string) string {
 		if n := len([]rune(name)); n < 1 || n > 40 || strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
 			return fmt.Sprintf("my_presets[%d] needs a name of 1-40 printable characters", i)
 		}
+		key := strings.ToLower(strings.TrimSpace(name))
+		if j, dup := names[key]; dup {
+			return fmt.Sprintf("my_presets[%d]: the name %q is already used by my_presets[%d]", i, name, j)
+		}
+		names[key] = i
 		picks, ok := p["picks"].(map[string]any)
 		if !ok {
 			return fmt.Sprintf("my_presets %q needs its picks", name)

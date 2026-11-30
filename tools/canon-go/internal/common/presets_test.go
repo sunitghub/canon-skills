@@ -248,9 +248,9 @@ func TestMyPresetsProblemEdges(t *testing.T) {
 	p := func(id, name string, picks any) map[string]any {
 		return map[string]any{"id": id, "name": name, "picks": picks}
 	}
-	list := []any{p("a", strings.Repeat("n", 40), map[string]any{}), p("b", "n", map[string]any{})}
+	list := []any{p("a", strings.Repeat("n", 40), map[string]any{}), p("b", "z", map[string]any{})}
 	for i := 0; i < 18; i++ {
-		list = append(list, p("c"+string(rune('a'+i)), "x", map[string]any{}))
+		list = append(list, p("c"+string(rune('a'+i)), string(rune('a'+i)), map[string]any{})) // t-3a9c: one-character names, each its own
 	}
 	doc["my_presets"] = list
 	if why := MyPresetsProblem(doc, nil); why != "" {
@@ -360,5 +360,22 @@ func TestSeedCopilotPicksOnEveryPlan(t *testing.T) {
 		if id, _ := per.(map[string]any)["copilot"].(string); id != "" && !every[id] {
 			t.Errorf("the seed's Copilot %s default %s is not a fallback model every plan carries", step, id)
 		}
+	}
+}
+
+// t-3a9c: three "Copilot-Economy" presets on the VM: one name is one preset. Protects POST /api/admin/model-tiers (every client's save).
+func TestMyPresetsProblemDuplicateNames(t *testing.T) {
+	doc := func(a, b string) map[string]any {
+		pk := map[string]any{"plan": map[string]any{"claude": "claude-sonnet-5-5"}}
+		return map[string]any{"my_presets": []any{
+			map[string]any{"id": "p1", "name": a, "picks": pk}, map[string]any{"id": "p2", "name": b, "picks": pk}}}
+	}
+	for _, c := range []struct{ a, b string }{{"Copilot-Economy", "Copilot-Economy"}, {"Copilot-Economy", "copilot-economy"}, {"Copilot-Economy", " Copilot-Economy "}} {
+		if got := MyPresetsProblem(doc(c.a, c.b), nil); !strings.Contains(got, "is already used by my_presets[0]") {
+			t.Errorf("%q then %q: got %q", c.a, c.b, got)
+		}
+	}
+	if got := MyPresetsProblem(doc("Copilot-Economy", "Copilot-Balanced"), nil); got != "" {
+		t.Errorf("distinct names refused: %q", got)
 	}
 }

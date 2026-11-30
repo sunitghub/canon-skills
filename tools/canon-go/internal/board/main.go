@@ -6508,7 +6508,8 @@ func setDefault(t ticket, key string, value any) {
 var docNameOverrides = map[string]string{"eval-report": "Eval Agent", "review-notes": "Review Agent", "github": "GitHub"}
 
 // t-1f22: the working docs first, then the two gate reports one after another (review, then eval), then the rest by name.
-var docOrder = []string{"acceptance", "plan", "research", "review-notes", "eval-report"}
+// t-3a9c (user): the spec check's report reviews the plan before approval, so it sits right after Plan.
+var docOrder = []string{"acceptance", "plan", "spec-review", "research", "review-notes", "eval-report"}
 
 func docRank(path string) int {
 	stem := strings.TrimSuffix(filepath.Base(path), ".md")
