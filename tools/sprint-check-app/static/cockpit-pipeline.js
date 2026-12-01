@@ -42,8 +42,9 @@ export async function loadPipeline(force) {
   const pid = pipePick();
   if (!pid) { renderEmpty(); return; }
   if (!force && pid === pipePid && pipeData) { render(pipeData); return; }
+  const drawn = pid === pipePid && pipeData;   // a reload of the project on screen (a tab visit, after a refused write) keeps its card live
   pipePid = pid; const gen = ++pipeGen;
-  pipeData = null; pipeLoading(pid);   // t-2e36: nothing drawn from the last project's copy, and the wait is shown, until this reply lands
+  if (!drawn) { pipeData = null; pipeLoading(pid); }   // t-2e36: nothing drawn from the last project's copy, and the wait is shown, until this reply lands
   let data;
   try {
     const r = await fetch('/api/pipeline?project=' + encodeURIComponent(pid));
@@ -197,7 +198,7 @@ async function send(body, okMsg, focusSel, tpl, ctl) {
     } catch (e) { res = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
     pipeBusy = false; $('fac-pipe-card').classList.remove('pl-busy');
   };
-  if (!(await confirmWrite(body, tpl, post, ctl))) { render(pipeData); return; }
+  if (!(await confirmWrite(body, tpl, post, ctl))) { if (pipeData) render(pipeData); return; }   // null: another project is loading
   if (!res || pid !== pipePid) return;   // nothing was sent, or the project changed meanwhile
   if (res.ok) {
     pipeData = res; render(res); toast(okMsg);

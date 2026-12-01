@@ -24013,4 +24013,18 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(yamlText(page)).toContainText('# marker proj-b');
     await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
   });
+
+  test('a revisit of the Pipeline tab reloads the drawn project without the busy card (t-2e36)', async ({ page }) => {
+    const hold = await holdable(page);
+    await open(page, { collapsed: true });
+    await expect(yamlText(page)).toContainText('# marker proj-a');
+    const release = hold('proj-a');
+    const reload = page.waitForRequest(r => r.method() === 'GET' && r.url().includes('/api/pipeline?project=proj-a'));
+    await page.locator('#fac-tab-gh').click(); await page.locator('#fac-tab-pipe').click();
+    await reload;   // the visit's reload is held: the card is not marked busy for the project already on screen
+    await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
+    await expect(page.locator('#fac-pipe-src .spin')).toHaveCount(0);
+    await expect(yamlText(page)).toContainText('# marker proj-a');
+    release();
+  });
 });
