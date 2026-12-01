@@ -98,6 +98,31 @@ func (s *status) show(page string) string {
 	return fmt.Sprintf("/?n=%d", s.gen)
 }
 
+// confirmStop asks before running `canon stop`, which ends every agent session, then quits the app. Cancel is the
+// default. A failure keeps the app running and shows the command's output. t-1cb0 will name the running sessions.
+func confirmStop(app *application.App, cfg corelink.Config) {
+	q := app.Dialog.Question().
+		SetTitle("Stop canon?").
+		SetMessage(fmt.Sprintf("This stops canon on port %d: the board, the daemon and every running agent session. "+
+			"Work a session has not saved is lost. The app quits too.", cfg.Port))
+	q.AddButton("Stop canon").OnClick(func() {
+		go func() {
+			if _, err := corelink.Stop(context.Background(), cfg); err != nil {
+				msg := err.Error()
+				var se *corelink.StartError
+				if errors.As(err, &se) && se.Tail != "" {
+					msg += "\n\n" + se.Tail
+				}
+				app.Dialog.Error().SetTitle("canon did not stop").SetMessage(msg).Show()
+				return
+			}
+			app.Quit()
+		}()
+	})
+	q.AddButton("Cancel").SetAsDefault().SetAsCancel()
+	q.Show()
+}
+
 // logPath is in the OS cache folder, outside the user's canon home: it holds only the last launch's output.
 func logPath() string {
 	dir, err := os.UserCacheDir()
@@ -198,7 +223,8 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
-	// Quit ends only this app: the board and its sessions keep running (canon stop ends those).
+	menu.Add("Stop canon…").OnClick(func(*application.Context) { confirmStop(app, cfg) })
+	// Quit ends only this app: the board and its sessions keep running (Stop canon ends those).
 	menu.Add("Quit (canon keeps running)").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
 	tray.SetTooltip("canon")

@@ -180,6 +180,35 @@ func TestEnsureTimeoutNamesCommandAndStopsLauncher(t *testing.T) {
 	}
 }
 
+// Protects the tray's Stop canon item: it runs `canon stop` for the app's own port and reports a failure with its output.
+func TestStopRunsCanonStopForThePort(t *testing.T) {
+	bin := fakeLauncher(t, `echo "$@" > "$MARK/args"; echo "$CANON_COCKPIT_PORT" > "$MARK/port"; echo 'Stopped the Cockpit.'`+"\n")
+	cfg := testConfig(t, 9123, bin, time.Second)
+	cfg.Env = append(cfg.Env, "CANON_COCKPIT_PORT=8899") // the login env's port must not win over the app's
+	out, err := Stop(context.Background(), cfg)
+	if err != nil || out != "Stopped the Cockpit." {
+		t.Fatalf("stop: out=%q err=%v", out, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(cfg.Dir, "args")); strings.TrimSpace(string(b)) != "stop" {
+		t.Errorf("stop: launcher args %q, want stop", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(cfg.Dir, "port")); strings.TrimSpace(string(b)) != "9123" {
+		t.Errorf("stop: CANON_COCKPIT_PORT %q, want the app's port 9123", b)
+	}
+}
+
+func TestStopReportsFailure(t *testing.T) {
+	bin := fakeLauncher(t, "echo 'The board on port 9124 does not support canon stop' >&2\nexit 1\n")
+	_, err := Stop(context.Background(), testConfig(t, 9124, bin, time.Second))
+	var se *StartError
+	if !errors.As(err, &se) || !strings.Contains(se.Command, "canon stop") || !strings.Contains(se.Tail, "does not support canon stop") {
+		t.Fatalf("stop failure: got %#v", err)
+	}
+	if _, err := Stop(context.Background(), testConfig(t, 9124, t.TempDir(), time.Second)); !errors.As(err, &se) || !strings.Contains(se.Reason, "not found") {
+		t.Fatalf("stop, no launcher: got %#v", err)
+	}
+}
+
 func TestLoginEnvReadsInteractiveLoginShell(t *testing.T) {
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "fakesh")

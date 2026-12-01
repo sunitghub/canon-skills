@@ -139,6 +139,28 @@ func Ensure(ctx context.Context, cfg Config) (url string, started bool, err erro
 	}
 }
 
+// Stop runs the installed launcher's `canon stop` for cfg.Port and waits for it: the board, the daemon and every
+// session end. It returns the launcher's output, or a *StartError naming the command and the output tail.
+func Stop(ctx context.Context, cfg Config) (string, error) {
+	path, lerr := lookPath(cfg.Launcher, envValue(cfg.Env, "PATH"))
+	if lerr != nil {
+		return "", &StartError{Command: cfg.Launcher + " stop", Reason: "canon was not found on your PATH"}
+	}
+	command := path + " stop"
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "stop") // #nosec G204 -- the installed canon found on the user's PATH, a fixed arg, no shell
+	cmd.Env = append(withoutKey(cfg.Env, "CANON_COCKPIT_PORT"), "CANON_COCKPIT_PORT="+strconv.Itoa(cfg.Port))
+	cmd.Dir = cfg.Dir
+	cmd.SysProcAttr = detached()
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return text, &StartError{Command: command, Reason: "canon stop failed: " + err.Error(), Tail: tailOf(text)}
+	}
+	return text, nil
+}
+
 func openLog(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
@@ -152,7 +174,12 @@ func Tail(path string) string {
 	if err != nil {
 		return "(no launcher output: " + err.Error() + ")"
 	}
-	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+	return tailOf(string(b))
+}
+
+// tailOf is the last tailLines lines of text.
+func tailOf(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if len(lines) > tailLines {
 		lines = lines[len(lines)-tailLines:]
 	}
