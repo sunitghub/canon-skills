@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-01-2026 14:28
+learnings-sweep last run: 12-01-2026 17:34
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-01 | [t-2e36](.tickets/t-2e36/learnings.md) | A busy state set on every fetch also fired on a reload of the project already drawn (each Pipeline tab visit force-reloads), dimming the card; mark busy only when the loading target differs from what is drawn, and test the product's real caller, not a stand-in call. | UNPROMOTED |
 | 2026-12-01 | [t-2453](.tickets/t-2453/learnings.md) | The desktop app's CANON_NO_BROWSER opt-out works only with a canon release that reads it (VM 0.91.15 still opened a tab): ship app and launcher change together; and a Windows tray icon needs a bold glyph saved per size in an .ico, not one thin PNG Windows downscales | UNPROMOTED |
 | 2026-12-01 | [t-e398](.tickets/t-e398/learnings.md) | A clean copy must get the stamp's environment: the hook's `--at` copy left out CANON_TICKETS_DIR and the suites ran 4.5x slower; time a new path against the old before trusting it | UNPROMOTED |
 | 2026-12-01 | [t-749b](.tickets/t-749b/learnings.md) | Keep canon's tree untouched (tkt create, .tickets edits) while a full board spec runs: a tree change fails the run with exit 2, which the guard cannot cover, so t-749b's first post-evaluator spec was void and re-ran | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 12-01-2026 14:28
 | 2026-11-21 | [t-91da](.tickets/t-91da/learnings.md) | Measure a named flake before building a flake system: canon-uninstall.sh passed 12/12 at load ~70 and every kept FAILED: line was a branch's own pin; the time sink was late pins, now run by pre-gate in ~10 s | `dismissed` |
 | 2026-11-20 | [t-9e7a](.tickets/t-9e7a/learnings.md) | When gates run as one parallel batch, label each result by the agent that returned it, never by arrival order, and keep each executor's report verbatim for its grader: a mislabel and a condensed copy each cost a re-grade | `promoted → skills/sprint/reference/complete.md` |
 | 2026-11-20 | [t-2ce8](.tickets/t-2ce8/learnings.md) | A pinned cap value lives in two places (tools/caps.tsv and tests/caps.sh) and the checklist phrase in doc-mirror-parity: run the lint/parity suites before the full stamp; revert-proof each guard, 4 of 22 survived the first round and three were real holes | `promoted → skills/sprint/reference/complete.md` |
-| 2026-11-20 | [t-eeb5](.tickets/t-eeb5/learnings.md) | Stamp after the gates' fixes: the full suite was stamped 4 times because stamps ran before the reviewer and security-review fixes (t-2ce8, P0); `git hash-object --stdin-paths` C-quotes a `"`-leading name | `promoted → standards/efficiency-notes.md` |
 <!-- canon:learnings:END -->
