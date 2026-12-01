@@ -180,6 +180,14 @@
       ],
       "ticket": "t-8aa6",
       "reason": "failed 1 of 3 (webkit) in the t-eeb5 full run at 4018e823 (2026-11-20, load 9.2 on 10 CPUs at start, 3 runs per browser); passed 3 of 3 alone in webkit on that head; not in the code this change touches (only the Send panel's Create issue hold)"
+    },
+    {
+      "title": "Tags (t-37e8) > cards show three chips and +n; the modal edits tags from the dropdown, saves them, and a closed ticket is read-only (t-37e8) @webkit",
+      "browsers": [
+        "chromium"
+      ],
+      "ticket": "t-8aa6",
+      "reason": "timed out (30 s) in run 1 of 3 (chromium) in the t-749b full run at 11c6d5d4 (2026-12-01, load 1.8-2.0 on 10 CPUs); passed runs 2 and 3; not in the code t-749b changes (pipeline order, Sprint progress card)"
     }
   ],
   "skipped": []
