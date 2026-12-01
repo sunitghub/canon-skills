@@ -142,8 +142,30 @@ mkdir -p .claude
 printf '{"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-light","agent_type":"general-purpose","transcript_path":"/tmp/light.jsonl"}\n' > .claude/subagent-runs.jsonl
 printf '# Eval Report\nevaluator-run-id: 1000000000-light1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$(git rev-parse HEAD)" > ".tickets/$ID/eval-report.md"
 sed -i.bak 's/^eval_override: false$/eval_override: true/' ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
+# t-749b: the full suite is stamped after the evaluator, so sprint complete is where it must be fresh and green (protects the close gate)
+ev=".tickets/$ID/evidence"; refused_stamp() { rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?; assert_eq 1 "$rc"; assert_contains "$out" "$1"
+  [[ "$out" != *"Sprint completed"* ]] || fail "t-749b: closed without a good full-suite stamp: $out"; }
+refused_stamp "Sprint $ID cannot close: the full-suite stamp runs once after the evaluator, and it is missing, stale or red"
+assert_contains "$out" "missed: test-stamp"
+assert_contains "$(event_line gate.rejected "$ID")" '"role":"test-stamp"'; assert_contains "$(event_line gate.rejected "$ID")" '"reason":"stale_evidence"'
+"$SPRINT" evidence stamp "$ID" test-sh -- false >/dev/null 2>&1 || true; refused_stamp "missed: test-stamp"   # red
+er() { printf '# Eval Report\nevaluator-run-id: 1000000000-light1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$(git rev-parse HEAD)" > ".tickets/$ID/eval-report.md"; }
+"$SPRINT" evidence stamp "$ID" test-sh -- true >/dev/null 2>&1; commit src/later.js 'x'; er; refused_stamp "missed: test-stamp"   # stale
+printf 'HEAD %s 2026-11-30T00:00:00Z\n$ scripts/test.sh --only tests/a.sh\nexit 0\n' "$(git rev-parse HEAD)" > "$ev/test-sh.log"
+refused_stamp "missed: test-stamp"   # an --only re-run named test-sh is not the full suite
+"$SPRINT" evidence stamp "$ID" test-sh -- true >/dev/null 2>&1
+printf 'HEAD %s 2026-11-30T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 1\n' "$(git rev-parse HEAD)" > "$ev/board-spec.log"
+refused_stamp "check-evidence $ID --close refuses"; assert_contains "$out" "REFUSE  fresh board-spec.log exit=1"   # a red heavy log, deferred before the evaluator
+rm "$ev/board-spec.log"
 rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"
+# t-749b: a trivial tier has no evaluator and no full-suite stamp to wait for: no stamp, still closes (C6)
+project on; commit src/app.js 'console.log(1)'; confirm
+sed -i.bak 's/^Tier: normal/Tier: trivial/' ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
+printf '| security-review | ran | fixture |\n' >> ".tickets/$ID/acceptance.md"
+printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > ".tickets/$ID/summary.md"
+rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
+assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"; [[ ! -e ".tickets/$ID/evidence/test-sh.log" ]] || fail "t-749b: the trivial case had a stamp"
 tkt_writes="$(grep -nE 'set(_or_add)?_field[^#]*[" ]light[" ]' "$TOOLS_DIR/tkt" || true)"
 [[ -z "$tkt_writes" ]] || fail "tkt writes light (only sprint confirm-close may): $tkt_writes"
 

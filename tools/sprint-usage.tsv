@@ -21,7 +21,8 @@ Start and plan	door [<id>] [--base-ref <ref>] [--history <id>]	One-way or two-wa
 Close	confirm-close <ticket-id>	Record the person's yes to "Ready to close" (sprint complete needs it)
 Close	complete [<ticket-id>]	Validate the acceptance checklist, close the ticket
 Close	pre-gate-check <args>	The close's cheap checks before any gate
-Close	check-evidence <id>	Before the evaluator: every stamped log fresh with exit 0, every [manual] criterion recorded
+Close	fast-evidence <id>	Stamp the evaluator's fast evidence: the suites tests/suite-map.txt selects for the change
+Close	check-evidence <id> [--close]	Every log fresh with exit 0, [manual] criteria recorded; a heavy log is deferred until --close
 Close	check-review-notes <id>	Check review-notes.md's shape (sprint complete's rule)
 Close	validate <id|path>	Check a ticket's artifacts against the schema: file:line, rule, allowed shape
 Close	manual-qa <id> [--by "<who>"] --step "<what>|pass|fail|n/a" ... | --waived-by "<who>" --reason "<why>"	Record the person's own testing (or their waiver) in evidence/manual-qa.md

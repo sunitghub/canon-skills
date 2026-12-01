@@ -556,7 +556,17 @@ func TestHoldsCloseNodes(t *testing.T) {
 	write("eval-report.md", strings.Replace(valid["eval-report.md"], "pass: every criterion is proven\n", "", 1))
 	want("eval.verdict", In{}, false)
 
+	if err := os.Remove(filepath.Join(dir, "eval-report.md")); err != nil {
+		t.Fatal(err)
+	}
+	want("evidence.test-sh", In{Evidence: []string{"test-sh"}}, false) // t-749b: no evaluator report yet: only fast evidence
+	write("eval-report.md", valid["eval-report.md"])
 	want("evidence.test-sh", In{}, false)
 	want("evidence.test-sh", In{Evidence: []string{"pre-gate", "mutant-sweep"}}, false)
 	want("evidence.test-sh", In{Evidence: []string{"pre-gate", "test-sh"}}, true)
+	want("evidence.fast", In{}, false)
+	want("evidence.fast", In{Evidence: []string{"pre-gate", "test-sh-only"}}, false)
+	want("evidence.fast", In{Evidence: []string{"test-sh-fast"}}, true)
+	want("evidence.fast", In{Evidence: []string{"test-sh"}}, true)
+	want("evidence.test-sh", In{Evidence: []string{"test-sh-fast"}}, false)
 }

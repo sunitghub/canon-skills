@@ -716,8 +716,19 @@ var present = map[string]produce{
 		}
 		return false, nil
 	}},
-	"evidence.test-sh": {"", "", func(_ string, _ []string, in In) (bool, error) {
-		return slices.Contains(in.Evidence, "test-sh"), nil
+	// t-749b: the full suite stamped after the evaluator. Before an eval-report.md exists a test-sh log is only fast evidence (a project
+	// with no suite map stamps the full suite for it), so the walk must not read the evaluator as skipped. The report's content is the
+	// eval node's own rule and the close's report gates; here only that it is there.
+	"evidence.test-sh": {"", "", func(dir string, _ []string, in In) (bool, error) {
+		if !slices.Contains(in.Evidence, "test-sh") {
+			return false, nil
+		}
+		ok, _, err := clean(dir, "eval-report.md", "")
+		return ok, err
+	}},
+	// t-749b: the evaluator's fast evidence, the covering suites (evidence.sh checks the labels) or a full suite that serves both
+	"evidence.fast": {"", "", func(_ string, _ []string, in In) (bool, error) {
+		return slices.Contains(in.Evidence, "test-sh-fast") || slices.Contains(in.Evidence, "test-sh"), nil
 	}},
 }
 

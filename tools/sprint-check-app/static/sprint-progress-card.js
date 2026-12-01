@@ -159,10 +159,12 @@ export const INLINE_GATES = ['code-simplifier', 'code-reviewer', 'doc-audit', 's
 export const ROW_END = {
   start: ['sprint.started'], plan: ['plan.approved'], 'spec-check': ['gate.finished'], 'approve-plan': ['plan.approved'],
   build: ['close.started', 'wrapup.gate_finished', 'gate.started', 'gate.finished'], 'your-test': ['manual_qa.recorded'],
-  reviewer: ['gate.finished'], eval: ['gate.finished'], close: ['sprint.completed'], 'test-stamp': ['evidence.stamped'],
+  reviewer: ['gate.finished'], eval: ['gate.finished'], close: ['sprint.completed'], 'test-stamp': ['evidence.stamped'], 'fast-evidence': ['evidence.stamped'],
   ...Object.fromEntries(INLINE_GATES.map(g => [g, ['wrapup.gate_finished']])),
 };
 const GATE_ROLE = { 'spec-check': 'speccheck', reviewer: 'reviewer', eval: 'evaluator' };   // evaluator2 never counts
+// t-749b: the log names that end each stamp row: the evaluator's fast evidence (or a full suite, which serves it), the full suite after it
+const STAMP_LOGS = { 'fast-evidence': ['test-sh-fast', 'test-sh'], 'test-stamp': ['test-sh'] };
 
 // t-bcc1: each row's state from its own end event, never its position (t-pnu4): id -> { state: done|skipped|notrun|failed|'', runs:
 // its role's gate.started count }. Events may repeat (snapshot + window): deduplicated by id. Pure.
@@ -201,7 +203,7 @@ export function rowStates(nodes, events, artifacts = {}) {
   const endOf = id => {
     const role = GATE_ROLE[id];
     const e = role ? last('gate.finished', x => String(x.role || '') === role)
-      : id === 'test-stamp' ? last('evidence.stamped', x => String(x.name || '') === 'test-sh')
+      : STAMP_LOGS[id] ? last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || '')))
       : INLINE_GATES.includes(id) ? last('wrapup.gate_finished', x => String(x.gate || '') === id) : null;
     return e && Number.isFinite(tsOf(e)) ? tsOf(e) : undefined;
   };
@@ -220,7 +222,7 @@ export function rowStates(nodes, events, artifacts = {}) {
       state = !v && !e ? '' : v === 'pass' ? 'done' : 'failed';
     }
     else if (id === 'close') state = last('sprint.completed') ? 'done' : '';
-    else if (id === 'test-stamp') { const e = last('evidence.stamped', x => String(x.name || '') === 'test-sh'); state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed'; }   // t-a4e8
+    else if (STAMP_LOGS[id]) { const e = last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || ''))); state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed'; }   // t-a4e8, t-749b
     else if (INLINE_GATES.includes(id)) {
       const e = last('wrapup.gate_finished', x => String(x.gate || '') === id);
       const r = e ? String(d(e).result || '') : String(wrap[id] || '');   // t-e371: else the Wrapup Gates row in acceptance.md

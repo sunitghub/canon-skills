@@ -588,6 +588,12 @@ done
 scope_repo; ev stamp "$ID" bs -- bash tests/run-board-spec.sh; chg tests/new-suite.sh; ev check "$ID"; fresh_scope bs tests/new-suite.sh   # a new suite nothing names cannot be run by it
 scope_repo; ev stamp "$ID" bs -- bash tests/run-board-spec.sh; chg tests/unnamed.sh tools/sprint-check-app/static/a.js tests/other-new.sh; ev check "$ID"
 stale_with bs "1 tracked file(s) changed since: tools/sprint-check-app/static/a.js (+2 outside its scope ignored))"
+# t-749b: a Go test file is never compiled into the board the spec drives (protects check-evidence on the close's full board spec);
+# the Go source beside it, and the same test file for a Go sweep (the loop below), still stale
+scope_repo; ev stamp "$ID" bs -- bash tests/run-board-spec.sh; chg tools/canon-go/internal/x/x_test.go; ev check "$ID"; fresh_scope bs tools/canon-go/internal/x/x_test.go
+scope_repo; ev stamp "$ID" bs -- bash tests/run-board-spec.sh; chg tools/canon-go/internal/x/x_test.go tools/canon-go/internal/x/x.go; ev check "$ID"
+stale_with bs "1 tracked file(s) changed since: tools/canon-go/internal/x/x.go (+1 outside its scope ignored))"
+scope_repo; ev stamp "$ID" bs -- bash tests/run-board-spec.sh; chg tools/x_test.go.js; ev check "$ID"; stale_with bs "1 tracked file(s) changed since: tools/x_test.go.js)"
 
 # a Go mutation sweep: the readers are tools/canon-go, not the runner's sources
 scope_repo; ev stamp "$ID" sw -- tools/mutant-sweep --timeout 150 --map "tools/canon-go/internal/x/x.go=$GO_MAP" --report r.md; assert_eq 0 "$code"
@@ -999,5 +1005,69 @@ printf 'HEAD %s %s\n$ scripts/test.sh\nok\nexit 0\n' "$C1" "$T" > "$ED/full-suit
 ev check "$ID"; [[ "$(printf '%s\n' "$out" | grep '^[a-z]* full-suite.log')" == stale* ]] || fail "evidence: t-b5a6: setup: the old log is not stale: $out"
 [[ "$out" != *"hint: test-stamp"* ]] || fail "evidence: t-b5a6: hint printed for a stale log: $out"
 echo "evidence: check hints a full suite stamped under another name only while it is reusable and test-sh.log is missing (t-b5a6)"
+
+# --- t-749b: the evaluator's fast evidence (test-sh-fast.log) runs every suite tests/suite-map.txt selects; test-sh.log is a full run ---------
+# Prod path: `sprint fast-evidence` (evidence.sh fast-labels picks the suites) and `sprint check-evidence` / the walk before the evaluator.
+# The map repo above, graded on main itself: the merge base is HEAD, so the ticket's base (canon-go ticket-base, a stub board here) is the base.
+cd "$MR"; git reset -q --hard "$M0"; rm -rf "$MED"
+cat > "$WORK/tbboard" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1-}" == --help ]]; then echo "  ticket-base --project <root> <id>"; exit 0; fi
+[[ "${1-}" == ticket-base && "${2-}" == --project ]] && cat "${0%/*}/ticket-base.txt"
+STUB
+chmod +x "$WORK/tbboard"; echo "$M0" > "$WORK/ticket-base.txt"
+fev() { set +e; out="$(cd "$MR" && SPRINT_CHECK_BIN="$WORK/tbboard" bash "$EV" "$@" 2>&1)"; code=$?; set -e; }
+fline() { printf '%s\n' "$out" | grep -A1 -E "^[a-z]+ test-sh-fast\.log " || true; }
+echo 2 >> src/q.txt; git commit -qam fix; FH="$(git rev-parse HEAD)"
+fev fast-labels "$ID"; assert_eq 0 "$code"; assert_eq $'tests/b.sh\ntests/c.sh\ntests/d.sh' "$out"   # the map's suites plus the pin, in order
+fput() { mput test-sh-fast.log "HEAD $FH $T\n\$ scripts/test.sh$1\n${2:-exit 0}\n"; }
+fput " --only tests/b.sh --only tests/c.sh --only tests/d.sh"; fev check "$ID"
+assert_contains "$(fline)" "fresh test-sh-fast.log exit=0 (HEAD ${FH:0:7} = graded"; [[ "$(fline)" != *hint:* ]] || fail "evidence: t-749b: a complete fast log got a hint: $out"
+fput " --only tests/b.sh --only tests/d.sh"; fev check "$ID"   # C3: one selected suite missing
+assert_contains "$(fline)" "stale test-sh-fast.log exit=0 (misses suite(s) tests/suite-map.txt selects for this change: --only tests/c.sh)"
+assert_contains "$(fline)" "  hint: sprint fast-evidence $ID"
+fput ""; fev check "$ID"; assert_contains "$(fline)" "stale test-sh-fast.log exit=0 (not a scripts/test.sh --only run)"
+fput " --only tests/b.sh --only tests/c.sh --only tests/d.sh"
+set +e; out="$(cd "$MR" && SPRINT_CHECK_BIN="$WORK/no-board" bash "$EV" check "$ID" 2>&1)"; set -e   # no ticket base on main: no base to select from
+assert_contains "$(fline)" "stale test-sh-fast.log exit=0 (the change needs the full suite: no base to diff from"
+set +e; out="$(cd "$MR" && SPRINT_CHECK_BIN="$WORK/no-board" bash "$EV" fast-labels "$ID" 2>&1)"; set -e; assert_contains "$out" $'ALL\tno base to diff from'
+echo 2 >> src/all.txt; git commit -qam all; FH="$(git rev-parse HEAD)"   # an ALL path: only the full suite will do
+fev fast-labels "$ID"; assert_contains "$out" $'ALL\ttests/suite-map.txt selects the full suite'
+fput " --only tests/a.sh --only tests/b.sh --only tests/c.sh --only tests/d.sh"; fev check "$ID"
+assert_contains "$(fline)" "stale test-sh-fast.log exit=0 (the change needs the full suite: tests/suite-map.txt selects the full suite"
+assert_contains "$(fline)" "  hint: stamp the full suite instead: sprint evidence stamp $ID test-sh --clean-copy -- scripts/test.sh"
+# the walk's evidence: a fresh fast log is ok; a log named test-sh must not be an --only re-run (the close's test-stamp)
+rm -rf "$MED"; mput test-sh.log "HEAD $FH $T\n\$ scripts/test.sh --only tests/a.sh\nexit 0\n"; fev check "$ID"
+assert_contains "$out" "stale test-sh.log exit=0 (a scripts/test.sh --only re-run, not the full suite)"
+mput test-sh.log "HEAD $FH $T\n\$ npm test\nexit 0\n"; fev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0"   # a project's own test command is its full suite
+mput test-sh.log "HEAD $FH $T\n\$ scripts/test.sh\nexit 0\n"; fev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0"
+git reset -q --hard "$M0"; rm -rf "$MED"
+# a push to main during the close (main now holds the ticket's first fix) must not narrow the selection: the older base, the ticket's, wins
+git switch -q -c feat749; echo 3 >> src/q.txt; git commit -qam "first fix"; git branch -f main HEAD; echo 3 >> src/p.txt; git commit -qam "second fix"
+echo "$M0" > "$WORK/ticket-base.txt"; fev fast-labels "$ID"
+assert_eq $'tests/a.sh\ntests/b.sh\ntests/c.sh\ntests/d.sh' "$(printf '%s\n' "$out" | sort)"
+git switch -q main; git reset -q --hard "$M0"; git branch -q -D feat749
+echo "evidence: a fast log counts only with every suite the map selects; a test-sh log never as an --only re-run (t-749b)"
+
+# --- t-749b: graded on main, the ticket's base tells the suites the ticket changed (a failing full log can be covered on main) -----------
+TR="$WORK/onmain"; mkdir -p "$TR/scripts" "$TR/tests" "$TR/src" "$TR/.tickets/$ID"; cd "$TR"
+git init -q -b main . && git config user.name t && git config user.email t@t
+printf 'tests=(\n  "$ROOT/tests/a.sh"\n  "$ROOT/tests/b.sh"\n)\n' > scripts/test.sh; echo a > tests/a.sh; echo b > tests/b.sh; echo p > src/p.txt; echo '# t' > ".tickets/$ID/ticket.md"
+git add scripts tests src && git commit -qm base; B0="$(git rev-parse HEAD)"; echo 2 >> src/p.txt; git commit -qam ticket; B1="$(git rev-parse HEAD)"
+TED="$TR/.tickets/$ID/evidence"; mkdir -p "$TED"
+printf 'HEAD %s %s\n$ scripts/test.sh\nFAILED: tests/b.sh (exit 1)\nexit 1\n' "$B1" "$T" > "$TED/full.log"
+printf 'HEAD %s %s\n$ scripts/test.sh --only tests/b.sh\nexit 0\n' "$B1" "$T" > "$TED/only.log"
+echo "$B0" > "$WORK/ticket-base.txt"
+tev() { set +e; out="$(cd "$TR" && SPRINT_CHECK_BIN="$1" bash "$EV" check "$ID" 2>&1)"; set -e; }
+tev "$WORK/tbboard"; assert_contains "$out" "covered full.log exit=1 (HEAD ${B1:0:7}; failing only on suite(s) the branch did not change; re-run at ${B1:0:7} by only.log over 1 suite(s))"
+tev "$WORK/no-board"; assert_contains "$out" "fresh full.log exit=1"   # no recorded base: unchanged rule, nothing is "untouched"
+echo "$B1" > "$WORK/ticket-base.txt"; tev "$WORK/tbboard"; assert_contains "$out" "fresh full.log exit=1"   # a base equal to the graded head tells nothing
+echo nonsense > "$WORK/ticket-base.txt"; tev "$WORK/tbboard"; assert_contains "$out" "fresh full.log exit=1"
+git reset -q --hard "$B0"; echo 2 >> tests/b.sh; git commit -qam "ticket edits b"; B2="$(git rev-parse HEAD)"; echo "$B0" > "$WORK/ticket-base.txt"   # must-reject: the ticket changed the failing suite
+printf 'HEAD %s %s\n$ scripts/test.sh\nFAILED: tests/b.sh (exit 1)\nexit 1\n' "$B2" "$T" > "$TED/full.log"
+printf 'HEAD %s %s\n$ scripts/test.sh --only tests/b.sh\nexit 0\n' "$B2" "$T" > "$TED/only.log"
+tev "$WORK/tbboard"; assert_contains "$out" "fresh full.log exit=1"
+cd "$REPO"
+echo "evidence: on main the ticket's base decides which failing suites the ticket left untouched (t-749b)"
 
 echo "evidence: ok"

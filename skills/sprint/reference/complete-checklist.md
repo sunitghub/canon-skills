@@ -14,7 +14,7 @@ A broad "continue"/"finish" is not approval.
 
 ## Steps
 
-`sprint next <id>` names the next (or a missed) step.
+`sprint next <id>` names the next step.
 
 1. **Wrapup** (`skills/wrapup/SKILL.md`): code-simplifier (`skills/wrapup/gates/simplifier.md`), code-reviewer (`skills/wrapup/gates/reviewer.md`, inline), doc-audit (`skills/doc-audit/SKILL.md`, `tools/doc-check` first), docs.
    - **Pre-gate:** `sprint pre-gate-check <id>` first; non-zero: stop. A `switches to the Close model` line: end the turn. A `Session context:` line: write any unrecorded deviation into
@@ -30,12 +30,11 @@ A broad "continue"/"finish" is not approval.
    `sprint check-review-notes <id>` (`shape refused`: re-dispatch). Row: `verdict: YES|NO — …
    (model: <m> — <source>)`. A NO is surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff; commit its fixes. Then,
-   after all fixes (never edit a tracked file while a stamp runs), once:
+   after all fixes (edit no tracked file while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
-     (`mutant-sweep --check` first), triage survivors; then
+     (`mutant-sweep --check` first), triage survivors;
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
-   - **Evidence** (`test-stamp`): `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
-     (canon: `scripts/test.sh`). Late fix: stamp what `check-evidence`'s `hint:` prints.
+   - **Fast evidence**: `sprint fast-evidence <id>`.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3; snapshot
    pre (`--role evaluator`); `Agent` with `subagent_type: "canon-evaluator"`; post (before fix commits):
    - Line 1 `evaluator-run-id: <epoch>-<n>`: run `sprint run-id`; skew over 300 s → discard, re-dispatch.
@@ -44,6 +43,8 @@ A broad "continue"/"finish" is not approval.
      evaluator (`graded-head:`), except the late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF).
    - Row: `verdict: pass — … (model: <m> — <source>; <N>m)`.
    - `sprint second-eval <id>` names a model: complete.md "Second evaluator".
+   - **Heavy stamps** (`test-stamp`) after the pass: `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
+     (canon: `scripts/test.sh`), full board spec. Red: fix, re-dispatch.
 4. **Tests:** a Test Plan line per criterion; each ✓ with dated evidence. Re-run a claimed "pre-existing failure" in the real tree.
 5. **Acceptance:** every criterion and QA "Tested locally" box met (person's words or automated evidence).
 6. **DECISIONS.md:** one row (rule, falsifier, id); `sprint decisions related|archive|mark` routes the rest.
@@ -51,7 +52,7 @@ A broad "continue"/"finish" is not approval.
 8. **Summary:** `.tickets/<id>/summary.md`, one row per criterion (`delivered`/`waived`/`deferred`/`partial`;
    escape `|`), plus a paragraph naming gate models, any reviewer NO. `tkt learn <id>`;
    if it writes a file, `/learnings-sweep <id>`. Route each Noticed bullet: ticket `[t-xxxx]` or `[dismissed: why]`.
-9. **Close:** `sprint complete <id>`, never a hand-edited status. Refused: report, stop.
+9. **Close:** `sprint complete <id>`. Refused: report, stop.
 10. **Commit & push:** stage specific files plus DECISIONS/HANDOFF/LEARNINGS unless gitignored; `Closes: <id>` in the body; show; ask. "No remote is configured: committed locally, nothing pushed" if none; "pushed" only after a push that succeeded. Worktree: no PR;
     **Check & merge**, then `tkt worktree-reset`. Canon: `public` only via `tkt push-main`; a push is not a release.
 

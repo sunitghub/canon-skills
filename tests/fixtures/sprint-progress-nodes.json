@@ -126,7 +126,7 @@
   "group": ""
  },
  {
-  "id": "test-stamp",
+  "id": "fast-evidence",
   "kind": "step",
   "order": 95,
   "on": true,
@@ -140,6 +140,15 @@
   "order": 100,
   "on": true,
   "skip_on": "",
+  "only": "",
+  "group": ""
+ },
+ {
+  "id": "test-stamp",
+  "kind": "step",
+  "order": 105,
+  "on": true,
+  "skip_on": "manual",
   "only": "",
   "group": ""
  },

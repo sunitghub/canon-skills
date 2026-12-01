@@ -42,9 +42,16 @@ TOOLS_DIR="$ROOT/tools"
 # confirm_active: record the person's yes for the active sprint, if any (t-c9fb: sprint complete refuses without it); silent, never fails.
 # A suite calls it right before a `sprint complete` that tests something else; the guard's own cases call confirm-close directly.
 # confirm_active [<sprint binary>]: the same install's tkt names the active ticket.
+# t-749b: it also stamps the full suite (`true`) at HEAD, unless a test wrote its own test-sh.log, as close_ready does for a gate: sprint complete now
+# refuses without one (the stamp runs after the evaluator). A refused stamp (a dirty tree) is ignored: that close then tests something else.
 confirm_active() {
-  local s="${1:-$SPRINT}" a; a="$("$(dirname "$s")/tkt" current 2>/dev/null | awk '{print $1}')" || true
-  [[ -n "$a" ]] && "$s" confirm-close "$a" >/dev/null 2>&1
+  local s="${1:-$SPRINT}" a d; a="$("$(dirname "$s")/tkt" current 2>/dev/null | awk '{print $1}')" || true
+  [[ -n "$a" ]] || return 0
+  "$s" confirm-close "$a" >/dev/null 2>&1
+  d="$PWD"; while [[ "$d" != / && ! -d "$d/.tickets/$a" ]]; do d="$(dirname "$d")"; done; d="$d/.tickets/$a/evidence"   # the project may sit inside a larger repo
+  if [[ ! -e "$d/test-sh.log" || "$(sed -n 2p "$d/test-sh.log")" == '$ true' ]]; then
+    "$s" evidence stamp "$a" test-sh -- true >/dev/null 2>&1 || true   # its own earlier stamp is re-taken at HEAD; a log a test wrote is left alone
+  fi
   return 0
 }
 

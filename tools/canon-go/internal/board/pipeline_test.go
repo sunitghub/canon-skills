@@ -126,7 +126,7 @@ func TestPipelineGetDefaultCreatesNothing(t *testing.T) {
 		t.Fatalf("GET with no file = %d %v", code, m)
 	}
 	ids := strings.Join(nodeIDs(m), " ")
-	want := "start plan spec-check approve-plan build your-test code-simplifier code-reviewer doc-audit skill-eval break-it reviewer security-review mutation-test test-stamp eval close"
+	want := "start plan spec-check approve-plan build your-test code-simplifier code-reviewer doc-audit skill-eval break-it reviewer security-review mutation-test fast-evidence eval test-stamp close"
 	if ids != want {
 		t.Fatalf("nodes = %q, want %q", ids, want)
 	}

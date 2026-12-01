@@ -2132,7 +2132,11 @@ cs_top="$(make_project)"
   sid="$("$SPRINT" start "subtree canon setup" | awk '/Sprint started:/ { print $3 }')"
   fr_gate_docs ".tickets/$sid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
   canon_setup "$PWD"
-  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $sid"* ]] || fail "t-52f0 case 'subtree project' did not close: $out"
+  # t-749b: the graded-head gate allows proj/.gitignore's canon lines; the full-suite stamp cannot be taken beside them (evidence.sh
+  # exempts only the repo root's setup edits), so this close stops at the stamp gate, past the graded-head one
+  out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true
+  [[ "$out" != *"tracked files changed after the evaluator graded"* ]] || fail "t-52f0 case 'subtree project' refused the canon lines: $out"
+  assert_contains "$out" "missed: test-stamp"
 )
 rm -rf "$cs_top"
 

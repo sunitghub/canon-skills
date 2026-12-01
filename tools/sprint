@@ -840,8 +840,9 @@ _evidence_ok() {
 
 # _walk <root> <ticket dir> [--at <node>] — t-2bfe: canon-go walk over this project's resolved pipeline (pipeline.sh, the one reader).
 # Exit is walk's: 0, 1 (a missed node before --at's node), 2 (unreadable). A pipeline the reader refuses, or a canon-go with no walk, is 2
-# with one line naming the fix: a check that cannot run never reads as passed. t-a4e8: with an evidence/test-sh.log, the logs
-# evidence.sh reports ok go in as --evidence (evidence.sh is the one owner of freshness); with none, evidence.sh is not run.
+# with one line naming the fix: a check that cannot run never reads as passed. t-a4e8: with any evidence/*.log (t-749b: the fast
+# test-sh-fast.log counts before the full test-sh.log exists), the logs evidence.sh reports ok go in as --evidence (evidence.sh is the
+# one owner of freshness); with none, evidence.sh is not run.
 # t-f8e9: it runs in the caller's checkout, as check-evidence does: in a land worktree <root> is the main checkout, whose HEAD is not
 # the stamped one, so every log read stale there.
 _walk() {
@@ -849,7 +850,7 @@ _walk() {
   [[ -x "$SCRIPT_DIR/pipeline.sh" ]] || { echo "this install has no tools/pipeline.sh (run canon update)"; return 2; }
   full="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>&1)" || { printf '%s\n' "${full##*$'\n'}"; return 2; }
   b="$(board_has 'walk <ticket dir> [--at <node>] [--evidence')" || { echo "this install's canon-go has no walk (run canon update)"; return 2; }
-  if [[ -f "$tdir/evidence/test-sh.log" ]]; then
+  if compgen -G "$tdir/evidence/*.log" > /dev/null; then
     out="$(CANON_TICKETS_DIR="$(dirname "$tdir")" "$SCRIPT_DIR/evidence.sh" check "$(basename "$tdir")" 2>&1)" \
       || { echo "evidence.sh check could not read the evidence: ${out##*$'\n'}"; return 2; }
     while IFS= read -r line; do
@@ -1395,6 +1396,31 @@ _gate_eval_report() {
   _gate_eval_report_fresh       "$id" "$tdir" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; return 1; }
 }
 
+# _gate_close_evidence <id> <ticket dir> — t-749b: the heavy stamps (full suite, full board spec) run once, after the evaluator's pass,
+# so the close is where they must be fresh and green: a missed test-stamp in the walk to the close (off for Manual or a project
+# without a test command; the walk's other missed steps belong to their own gates), and check-evidence --close refuses every log
+# that is not ok, a deferred heavy one included. The graded-head
+# gate before this one ties HEAD to the evaluator's graded commit, so a fix after a red heavy run needs a fresh evaluator. Trivial, or a
+# folder with no commit (no stamp can name one): none.
+_gate_close_evidence() {
+  local id="$1" tdir="$2" wout wrc=0 ev rc=0
+  [[ "$(_signoff_tier "$tdir/plan.md" 2>/dev/null)" != trivial ]] || return 0
+  git rev-parse --verify -q HEAD >/dev/null 2>&1 || return 0   # no git, or no commit yet: nothing can be stamped (as the graded-head gate skips it)
+  wout="$(_walk "$(project_root)" "$tdir" --at close)" || wrc=$?
+  if (( wrc == 1 )) && grep -q '^missed: test-stamp ' <<< "$wout"; then   # the other missed steps have their own close gates
+    echo "Sprint $id cannot close: the full-suite stamp runs once after the evaluator, and it is missing, stale or red (complete-checklist.md step 3):"
+    grep '^missed: test-stamp ' <<< "$wout"
+    _gate_reject "$id" "$tdir" test-stamp stale_evidence; return 1
+  elif (( wrc > 1 )); then
+    echo "Sprint $id cannot close: the pipeline walk could not check the steps before the close: $wout"; return 1
+  fi
+  ev="$(cmd_check_evidence "$id" --close 2>&1)" || rc=$?
+  (( rc == 0 )) && return 0
+  echo "Sprint $id cannot close: sprint check-evidence $id --close refuses:"
+  printf '%s\n' "$ev"
+  return 1
+}
+
 # _gate_review_notes_model <id> <tdir> — HARD RULE (t-072d): if the advisory
 # reviewer ran, its report must record the model too. Fires ONLY when
 # review-notes.md exists, so reviewer-skipped tiers (bugfix/demo/trivial, which
@@ -1685,6 +1711,7 @@ cmd_complete() {
   _gate_plan_signoff        "$id" "$tdir/plan.md"        || exit 1
   _gate_pipeline            "$id" "$tdir" "$acceptance" "$(project_root)" || { _gate_reject "$id" "$tdir" sprint pipeline; exit 1; }
   _gate_eval_report         "$id" "$tdir"                || exit 1
+  _gate_close_evidence      "$id" "$tdir"                || exit 1
   _gate_review_notes_model  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_model; exit 1; }
   _gate_review_notes_shape  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_shape; exit 1; }
 
@@ -2050,13 +2077,45 @@ _is_sweep_log() {
   [[ "$l2" =~ ^\$\ (mutant-sweep|(\./)?tools/mutant-sweep|/[^\ ]*/tools/mutant-sweep|$py\ ((\./)?tools/|/[^\ ]*/tools/)mutant-sweep\.py)(\ |$) ]]
 }
 
+# cmd_fast_evidence <id> — t-749b: the evaluator's fast evidence. Stamps test-sh-fast with exactly the suites tests/suite-map.txt selects for
+# the ticket's change (evidence.sh fast-labels, the one owner of the selection). When only the full suite will do, stamps it as test-sh
+# (--clean-copy) in a project that runs scripts/test.sh, else names the stamp to run (exit 1). Exit: the stamp's own, or 2 on usage.
+cmd_fast_evidence() {
+  local id="${1:-}" out l args=()
+  [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint fast-evidence <ticket-id>" >&2; exit 2; }
+  cd "$(worktree_root)"   # the checkout under test (a land worktree's own, never the main checkout project_root names); evidence.sh finds the tickets
+  out="$("$SCRIPT_DIR/evidence.sh" fast-labels "$id" 2>&1)" || { echo "sprint fast-evidence: $out" >&2; exit 2; }
+  if [[ "$out" == ALL$'\t'* ]]; then
+    echo "sprint fast-evidence: the full suite is the fast evidence here (${out#ALL$'\t'}); it also serves the close's test-stamp while nothing changes"
+    [[ -f scripts/test.sh ]] && exec "$SCRIPT_DIR/evidence.sh" stamp "$id" test-sh --clean-copy -- scripts/test.sh
+    echo "sprint fast-evidence: stamp it with this project's test command: sprint evidence stamp $id test-sh --clean-copy -- <project test command>"
+    exit 1
+  fi
+  while IFS= read -r l; do [[ -z "$l" ]] || args+=(--only "$l"); done <<< "$out"
+  exec "$SCRIPT_DIR/evidence.sh" stamp "$id" test-sh-fast -- scripts/test.sh "${args[@]}"
+}
+
+# _is_heavy_log <log> — t-749b: a heavy stamp the close runs once, after the evaluator's pass: the full suite (test-sh.log), a full
+# board spec (tests/run-board-spec.sh with no --grep) or a guard over one (board-spec-guard.js with no --partial). Judged from the file.
+_is_heavy_log() {
+  local l2
+  [[ -f "$1" && ! -L "$1" ]] || return 1
+  [[ "${1##*/}" != test-sh.log ]] || return 0
+  l2="$(head -c 16384 -- "$1" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r')" || return 1
+  [[ "$l2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $l2 " != *" --grep "* ]] && return 0
+  [[ "$l2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $l2 " != *" --partial "* ]]
+}
+
 # cmd_check_evidence <id> — t-a3d7: the pre-flight complete.md step 3 runs before dispatching the evaluator. Reads `evidence.sh check`
 # (the one owner of what fresh/covered mean) at HEAD and refuses unless every top-level evidence log is `fresh` with exit 0 or
 # `covered`; logs kept for history or produced off-tree belong in a subfolder of evidence/, which check never scans. Read-only.
-# Exit 0 ok, 1 refused (each log named with how to fix it), 2 usage or a failed check.
+# Exit 0 ok, 1 refused (each log named with how to fix it), 2 usage or a failed check. t-749b: before the evaluator a heavy log
+# (_is_heavy_log) that is not ok is deferred, not refused: it is re-stamped once after the evaluator's pass. --close (sprint complete)
+# refuses it like any other log.
 cmd_check_evidence() {
-  local id="${1:-}" out line bad=0 n=0 edir f name
-  [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint check-evidence <ticket-id>" >&2; exit 2; }
+  local id="${1:-}" out line bad=0 n=0 edir f name close=0 role=evaluator
+  [[ "$id" =~ ^t-[a-z0-9]{4}$ && ( $# -eq 1 || ( $# -eq 2 && "$2" == --close ) ) ]] || { echo "usage: sprint check-evidence <ticket-id> [--close]" >&2; exit 2; }
+  [[ "${2:-}" != --close ]] || { close=1; role=test-stamp; }
   _gate_ctrl_chars "$id" "$(ticket_dir_for "$id")" "check-evidence" || exit 1   # t-7d5a: before reading any log
   _gate_caps "$id" "$(ticket_dir_for "$id")" || exit 1   # t-c990: a cap miss is found before the evaluator, not by a cloud close
   local manual_on=0 why
@@ -2113,12 +2172,15 @@ cmd_check_evidence() {
     if _evidence_ok "$line"; then echo "  ok      $line"
     elif [[ "$line" =~ ^stale\ ([a-z0-9][a-z0-9._-]*\.log)\ exit=0\ \( ]] && _is_sweep_log "$edir/${BASH_REMATCH[1]}"; then
       echo "  note    $line (non-binding sweep from an older commit: not re-stamped, not reused)"   # t-2ce8
+    elif (( ! close )) && [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*\.log)\  ]] && _is_heavy_log "$edir/${BASH_REMATCH[1]}"; then
+      echo "  defer   $line (deferred: re-stamp after the evaluator; sprint complete refuses it until then)"   # t-749b
     elif (( manual_on )); then echo "  note    $line (not required: a Manual ticket closes on the user's testing)"
     else bad=$((bad + 1)); echo "  REFUSE  $line"; fi
   done <<< "$out"
   fi
   if (( bad )); then
-    echo "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."
+    if (( close )); then echo "check-evidence: $bad of $n log(s) are not fresh with exit 0 at the graded commit; the close refuses them."
+    else echo "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."; fi
     echo "  stale      re-stamp at HEAD (sprint evidence stamp; for the full suite add --clean-copy; a hint: line under it names a narrower stamp)"
     echo "  exit=N     fix the failure and re-stamp; for a full board spec failing only on new flakes, list them, then stamp"
     echo "             \`node tests/board-spec-guard.js <the run's --out dir>/board-spec-*-run*.json\` at HEAD (the run log becomes covered)"
@@ -2127,7 +2189,7 @@ cmd_check_evidence() {
       echo "  manual-qa  ask the person what they tested by hand and what they saw, then record it: $(_mqa_record_cmds "$id")"
       echo "             (stale: the code changed after they tested: ask them to re-test; failing: fix the work, or record the corrected result)"
     fi
-    _gate_reject "$id" "$(dirname "$edir")" evaluator "$( (( mbad )) && echo manual_qa || echo stale_evidence )"
+    _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"
     exit 1
   fi
   echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && echo ", plus the user's manual QA" ))"
@@ -3162,6 +3224,7 @@ main() {
     relay-report) cmd_relay_report "$@" ;;
     check-review-notes) cmd_check_review_notes "$@" ;;
     check-evidence) cmd_check_evidence "$@" ;;
+    fast-evidence) cmd_fast_evidence "$@" ;;
     validate) cmd_validate "$@" ;;
     close-hint)
       [[ "${1:-}" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint close-hint <ticket-id>" >&2; exit 2; }

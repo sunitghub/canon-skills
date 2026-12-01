@@ -44,7 +44,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -57,7 +57,7 @@ only_re='^\$ (bash )?(\./)?scripts/test\.sh( --jobs [1-9][0-9]{0,2})?( --only [A
 mode="${1-}"
 # t-0fd8: `stamp <id> <name> --clean-copy -- <command...>` stamps in a clean copy of HEAD, made and removed by evidence-copy.sh
 if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then exec bash "$SCRIPT_DIR/evidence-copy.sh" "$2" "$3" "${@:5}"; fi
-[[ "$mode" == stamp || "$mode" == check || "$mode" == scope-audit || "$mode" == neutral ]] || usage
+[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral ]] || usage
 shift
 id=""
 if [[ "$mode" == scope-audit || "$mode" == neutral ]]; then
@@ -109,10 +109,11 @@ canon_setup_notes() {
 # command that cannot run it. Only two command shapes are known to read little of the tree, and the rule is conservative: when in doubt
 # (any other command, a suite a source of the command names directly or through another suite, a deleted suite, a source that builds a suite
 # path at run time) the log stays stale.
-#   board spec  `[bash] tests/run-board-spec.sh [plain flags]`   reads the spec, the runner, tests/board-spec-*.js and tools/ (no *.md)
+#   board spec  `[bash] tests/run-board-spec.sh [plain flags]`   reads the spec, the runner, tests/board-spec-*.js and tools/ (no *.md;
+#               t-749b: no tools/**/*_test.go either, which go build never compiles, so a Go-test-only change leaves the log fresh)
 #   Go sweep    `mutant-sweep ... --map FILE=go -C tools/canon-go test [plain args] ...` for EVERY map   reads tools/canon-go (no *.md) and each FILE
 # The stamped line is %q text from a file an agent can write, so it is only split (never evaluated) and matched strictly.
-readers_board() { printf '%s\n' tests/sprint-check-app.spec.js tests/run-board-spec.sh ':(glob)tests/board-spec-*.js' tools ':(exclude,glob)**/*.md'; }
+readers_board() { printf '%s\n' tests/sprint-check-app.spec.js tests/run-board-spec.sh ':(glob)tests/board-spec-*.js' tools ':(exclude,glob)**/*.md' ':(exclude,glob)tools/**/*_test.go'; }
 readers_go()    { printf '%s\n' tools/canon-go ':(exclude,glob)**/*.md'; }
 
 # go_test_ok <test command> — 0 only for `go -C tools/canon-go test` with arguments from a short list: package paths inside that module (no `..`
@@ -278,14 +279,15 @@ if [[ "$mode" == stamp ]]; then
   exit "$rc"
 fi
 
-# --- check ---
+# --- check (and fast-labels, which grades HEAD) ---
+[[ "$mode" != fast-labels || $# -eq 0 ]] || usage
 graded="${1-}"
 if [[ -z "$graded" ]]; then graded="HEAD"
 else
   [[ "$graded" != -* ]] || die "graded head must not start with '-'"
 fi
 graded="$(git -C "$root" rev-parse --verify -q "$graded^{commit}" 2>/dev/null)" || die "graded head '${1-HEAD}' is not a commit"
-[[ -d "$edir" && ! -L "$edir" ]] || exit 0
+[[ "$mode" == fast-labels || ( -d "$edir" && ! -L "$edir" ) ]] || exit 0
 wt_dirty=0   # grading HEAD while tracked files are modified: a stamp cannot vouch for a tree it did not see
 if [[ "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] && tracked_dirty; then wt_dirty=1; fi
 nfile="$(mktemp)"; trap 'rm -f "$nfile"' EXIT
@@ -374,7 +376,9 @@ classify_one() {
     for p in "${names[@]}"; do
       if (( SCOPE_FAIL )); then kept+=("$p"); continue; fi   # git failed while reading the sources: drop nothing
       # a reader source is in scope itself, named or not; any other suite is out only when no source names it
-      if [[ "$p" =~ ^tests/([A-Za-z0-9_.-]+\.sh)$ && "$readers_nl" != *$'\n'"$p"$'\n'* && "$scoped_nl" != *$'\n'"${BASH_REMATCH[1]}"$'\n'* ]]; then dropped+=("$p"); else kept+=("$p"); fi
+      if [[ "$p" =~ ^tests/([A-Za-z0-9_.-]+\.sh)$ && "$readers_nl" != *$'\n'"$p"$'\n'* && "$scoped_nl" != *$'\n'"${BASH_REMATCH[1]}"$'\n'* ]]; then dropped+=("$p")
+      elif [[ "${readers[0]}" == tests/sprint-check-app.spec.js && "$p" =~ ^tools/[A-Za-z0-9_./-]+_test\.go$ ]]; then dropped+=("$p")   # t-749b: go build never compiles a _test.go file into the board the spec drives
+      else kept+=("$p"); fi
     done
     names=(); [[ ${#kept[@]} -eq 0 ]] || names=("${kept[@]}")
   fi
@@ -468,12 +472,31 @@ map_labels() {
   [[ -n "$out" ]] && ! grep -q '^ALL'$'\t' <<< "$out" || return 1
   awk -F'\t' '$1 == "LABEL" { print $2 }' <<< "$out"
 }
+# ticket_base — t-749b: the commit this ticket's sprint started from (canon-go ticket-base, read from the event log), when it is a full sha
+# and an ancestor of the graded head; else nothing. The diff base for a close graded on main, where the merge base is the graded head.
+ticket_base() {
+  local b tb
+  b="$(board_has 'ticket-base --project')" || return 0
+  tb="$("$b" ticket-base --project "$root" "$id" 2>/dev/null)" || return 0
+  [[ "$tb" =~ ^[0-9a-f]{40}$ ]] && git -C "$root" merge-base --is-ancestor "$tb" "$graded" 2>/dev/null && printf '%s' "$tb"
+  return 0
+}
+# change_base — t-749b: the base the ticket's change is read from: the older of the merge base with main (origin/main) and the ticket's own
+# base (as sprint door, t-7a51), so neither a push to main during the close nor a close graded on main itself narrows it; nothing when
+# neither is known or the only one is the graded head.
+change_base() {
+  local mb tb
+  mb="$(git -C "$root" merge-base "$graded" main 2>/dev/null || git -C "$root" merge-base "$graded" origin/main 2>/dev/null)" || mb=""
+  [[ "$mb" != "$graded" ]] || mb=""
+  tb="$(ticket_base)"; [[ "$tb" != "$graded" ]] || tb=""
+  if [[ -n "$tb" ]] && { [[ -z "$mb" ]] || git -C "$root" merge-base --is-ancestor "$tb" "$mb" 2>/dev/null; }; then printf '%s' "$tb"; else printf '%s' "$mb"; fi
+}
 # suite_covered_by <i> — t-2ce8: for a full-suite log that is stale only because registered suite files changed, and/or failing only on
 # suites the branch did not change, prints "<re-run logs>|<what>|<count>" when fresh exit-0 `--only` logs at the graded head re-ran
 # every one of those suites, else nothing. Each link is checked, never trusted: a changed suite that another tracked file names (a
 # sourced helper, a required module) keeps the log stale; a failing log needs `FAILED:` lines and no other `FAIL:` line (the registry or
 # leaked-server checks fail the whole run, which no suite re-run clears); a failed suite's path changed on the branch (the branch may
-# have made it flaky), no merge base with main, or a graded head on main itself keeps it failing.
+# have made it flaky), or no merge base with main and no ticket base (t-749b: on main the ticket's base stands in) keeps it failing.
 suite_covered_by() {
   local i="$1" f="${FILES[$1]}" p b hits base want="" what="" k g a got="" used="" n=0
   [[ "$(line2_of "$f")" =~ $full_re ]] || return 0
@@ -498,8 +521,7 @@ suite_covered_by() {
   if [[ "${CODES[$i]}" != 0 ]]; then
     [[ "${CODES[$i]}" =~ ^[0-9]+$ ]] || return 0
     ! LC_ALL=C grep -a -q -E '^FAIL: (the test run |--only asked )' -- "$f" || return 0   # scripts/test.sh's own run-level failures; a suite's fail() line is its FAILED: entry (t-bc1e)
-    base="$(git -C "$root" merge-base "$graded" main 2>/dev/null || git -C "$root" merge-base "$graded" origin/main 2>/dev/null)" || return 0
-    [[ "$base" != "$graded" ]] || return 0   # graded on main itself: no branch to tell the suite's own changes from, so nothing is "untouched"
+    base="$(change_base)"; [[ -n "$base" ]] || return 0   # t-749b: no base (graded on main with no ticket base): nothing is "untouched"
     k=0
     while IFS= read -r p; do
       [[ -n "$p" ]] || continue
@@ -523,12 +545,55 @@ suite_covered_by() {
   printf '%s|%s|%s' "$used" "$what" "$n"
 }
 
+# fast_want — t-749b: the suites the evaluator's fast evidence (test-sh-fast.log) must run at the graded head: the labels
+# tests/suite-map.txt selects (map_labels, pins included) for the tracked paths changed since change_base (the older of the merge
+# base with main and the ticket's own base). Sets FAST_WANT (one label per line), or FAST_ALL (why only the full suite will do). Computed once.
+FAST_DONE=0
+fast_want() {
+  (( ! FAST_DONE )) || return 0
+  FAST_DONE=1; FAST_WANT=""; FAST_ALL=""
+  local base p paths=()
+  RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || { FAST_ALL="the graded head has no scripts/test.sh"; return 0; }
+  base="$(change_base)"
+  [[ -n "$base" ]] || { FAST_ALL="no base to diff from (no branch off main and no recorded ticket base)"; return 0; }
+  git -C "$root" diff --name-only -z --no-renames "$base" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" 2>/dev/null \
+    || { FAST_ALL="git could not diff ${base:0:7} with ${graded:0:7}"; return 0; }
+  while IFS= read -r -d '' p; do paths+=("$p"); done < "$nfile"
+  (( ${#paths[@]} )) || { FAST_ALL="no tracked change since ${base:0:7}"; return 0; }
+  FAST_WANT="$(map_labels "${paths[@]}")" && [[ -n "$FAST_WANT" ]] \
+    || { FAST_WANT=""; FAST_ALL="tests/suite-map.txt selects the full suite for this change (a hub, an unmapped path, or the map itself)"; }
+  return 0
+}
+# fast_check <i> — t-749b: a fresh exit-0 test-sh-fast.log counts only when it is a `scripts/test.sh --only` run of every label fast_want
+# selects; else its line turns stale with a hint (the fast log a builder wrote by hand cannot skip a covering suite).
+fast_check() {
+  local i="$1" g p a=0 got="" miss=""
+  g="$(line2_of "${FILES[$i]}")"
+  if [[ ! "$g" =~ $only_re ]]; then
+    LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (not a scripts/test.sh --only run)${SHOWNS[$i]}"$'\n'"  hint: sprint fast-evidence $id"; return 0
+  fi
+  fast_want
+  if [[ -n "$FAST_ALL" ]]; then
+    LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (the change needs the full suite: $FAST_ALL)${SHOWNS[$i]}"$'\n'"  hint: stamp the full suite instead: sprint evidence stamp $id test-sh --clean-copy -- scripts/test.sh"; return 0
+  fi
+  for p in $g; do if (( a )); then got+="$p"$'\n'; fi; if [[ "$p" == --only ]]; then a=1; else a=0; fi; done
+  while IFS= read -r p; do [[ -z "$p" ]] || grep -Fxq -e "$p" <<< "$got" || miss+=" --only $p"; done <<< "$FAST_WANT"
+  if [[ -n "$miss" ]]; then
+    LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (misses suite(s) tests/suite-map.txt selects for this change:$miss)${SHOWNS[$i]}"$'\n'"  hint: sprint fast-evidence $id"
+  fi
+}
+
 # hint_name_taken <log> — t-ef9c: a hint never names a log that already counts (fresh, exit 0); a stale or failing one is reused.
 hint_name_taken() {
   local j
   for j in "${!FILES[@]}"; do [[ "${FILES[$j]}" == "$1" ]] || continue; [[ "${KINDS[$j]}" == fresh && "${CODES[$j]}" == 0 ]] && return 0; return 1; done
   return 1
 }
+if [[ "$mode" == fast-labels ]]; then   # t-749b: what `sprint fast-evidence` stamps: `ALL<TAB><why>`, or one label per line
+  fast_want
+  if [[ -n "$FAST_ALL" ]]; then printf 'ALL\t%s\n' "$FAST_ALL"; else printf '%s\n' "$FAST_WANT"; fi
+  exit 0
+fi
 REDIR="$(cd "$edir" && pwd -P)"
 FILES=(); KINDS=(); CODES=(); LINES=(); BASES=(); SPECQS=(); STAMPS=(); SHOWNS=(); CHGS=()
 for f in "$edir"/*.log; do
@@ -557,6 +622,13 @@ for i in "${!FILES[@]}"; do
       IFS='|' read -r a what n <<< "$g"
       LINES[$i]="covered $(safe "${FILES[$i]##*/}") exit=${CODES[$i]} (HEAD ${STAMPS[$i]}; $what; re-run at ${graded:0:7} by $(safe "$a") over $n suite(s))${SHOWNS[$i]}"
     fi
+  fi
+  # t-749b: the fast log must run every covering suite; test-sh.log (the close's test-stamp reads only it) must not be an --only re-run
+  if [[ "${FILES[$i]##*/}" == test-sh-fast.log ]]; then
+    if [[ "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ]]; then fast_check "$i"
+    elif [[ "${LINES[$i]}" != *$'\n'"  hint: "* ]]; then LINES[$i]+=$'\n'"  hint: sprint fast-evidence $id"; fi
+  elif [[ "${FILES[$i]##*/}" == test-sh.log && "${KINDS[$i]}" == fresh && "$(line2_of "${FILES[$i]}")" =~ $only_re ]]; then   # any project command is a full run; only canon's --only re-run is not
+    LINES[$i]="stale test-sh.log exit=${CODES[$i]} (a scripts/test.sh --only re-run, not the full suite)${SHOWNS[$i]}"$'\n'"  hint: sprint evidence stamp $id test-sh --clean-copy -- scripts/test.sh"
   fi
   # t-b5a6: a full suite the evaluator could reuse, under a name the close's test-stamp does not read
   if [[ ! -e "$edir/test-sh.log" ]] && { [[ "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ]] || [[ "${LINES[$i]}" == "covered "* ]]; } && [[ "$(line2_of "${FILES[$i]}")" =~ $full_re ]]; then

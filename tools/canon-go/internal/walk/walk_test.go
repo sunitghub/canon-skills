@@ -43,8 +43,9 @@ func pipe(spec string) string {
 		row("70", "reviewer", "agent", "on", "lite,manual", "-", "review.done", "dispatch the reviewer"),
 		gate("80", "security-review", "-", "-"),
 		gate("90", "mutation-test", "lite,manual", "-"),
-		row("95", "test-stamp", "step", "on", "manual", "-", "evidence.test-sh", "stamp the full suite"),
+		row("95", "fast-evidence", "step", "on", "manual", "-", "evidence.fast", "stamp the fast evidence"),
 		row("100", "eval", "agent", "on", "-", "-", "eval.verdict", "dispatch the evaluator"),
+		row("105", "test-stamp", "step", "on", "manual", "-", "evidence.test-sh", "stamp the full suite"),
 		row("110", "close", "step", "on", "-", "-", "-", "-"),
 	}, "\n") + "\n"
 }
@@ -110,9 +111,9 @@ func TestWalk(t *testing.T) {
 			"missed: skill-eval — row skill-eval\nnext: security-review (gate) — row security-review\n"},
 		{"evaluator ran before security-review (t-6x4z 8:07)", map[string]string{"ticket.md": ticketMD, "spec-review.md": specMD, "plan.md": planMD,
 			"acceptance.md": acc("code-simplifier", "doc-audit", "skill-eval"), "review-notes.md": reviewMD, "eval-report.md": evalMD}, "on",
-			"missed: security-review — row security-review\nmissed: mutation-test — row mutation-test\nmissed: test-stamp — stamp the full suite\nnext: close (step) — p/close.md\n"},
+			"missed: security-review — row security-review\nmissed: mutation-test — row mutation-test\nmissed: fast-evidence — stamp the fast evidence\nnext: test-stamp (step) — stamp the full suite\n"},
 		{"lite: no reviewer, no sweep", map[string]string{"ticket.md": lite, "plan.md": planMD, "acceptance.md": acc("security-review")}, "on",
-			"next: test-stamp (step) — stamp the full suite\n"},
+			"next: fast-evidence (step) — stamp the fast evidence\n"},
 		{"manual: no reviewer, sweep or stamp", map[string]string{"ticket.md": manual, "spec-review.md": specMD, "plan.md": planMD,
 			"acceptance.md": acc("code-simplifier", "doc-audit", "skill-eval", "security-review")}, "on",
 			"next: eval (agent) — dispatch the evaluator\n"},
@@ -161,7 +162,13 @@ func TestAtClose(t *testing.T) {
 		{"reviewer: skill-eval goes with it", with(map[string]string{"acceptance.md": acc("code-simplifier", "doc-audit")}), []string{"--at", "reviewer"}, 0, ""},
 		{"eval: skill-eval row missing", with(map[string]string{"acceptance.md": acc("code-simplifier", "doc-audit", "security-review", "mutation-test"), "review-notes.md": reviewMD}),
 			[]string{"--at", "eval", "--evidence", "test-sh"}, 1, "missed: skill-eval — row skill-eval\n"},
-		{"eval: no stamp", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD}), []string{"--at", "eval", "--evidence", "pre-gate,mutant-sweep"}, 1, "missed: test-stamp — stamp the full suite\n"},
+		{"eval: no stamp", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD}), []string{"--at", "eval", "--evidence", "pre-gate,mutant-sweep"}, 1, "missed: fast-evidence — stamp the fast evidence\n"},
+		// t-749b: the evaluator runs on the fast evidence; the full suite is stamped after it, and the close waits for it
+		{"eval: fast evidence only", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD}), []string{"--at", "eval", "--evidence", "test-sh-fast"}, 0, ""},
+		{"close: no full stamp after the evaluator", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD, "eval-report.md": evalMD}),
+			[]string{"--at", "close", "--evidence", "test-sh-fast"}, 1, "missed: test-stamp — stamp the full suite\n"},
+		{"close: full stamp", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD, "eval-report.md": evalMD}),
+			[]string{"--at", "close", "--evidence", "test-sh-fast,test-sh"}, 0, ""},
 		{"eval: no review, no security-review", with(map[string]string{"acceptance.md": acc("code-simplifier", "doc-audit", "skill-eval", "mutation-test")}),
 			[]string{"--evidence", "test-sh", "--at", "eval"}, 1, "missed: reviewer — dispatch the reviewer\nmissed: security-review — row security-review\n"},
 		{"eval: all hold", with(map[string]string{"acceptance.md": all, "review-notes.md": reviewMD}), []string{"--at", "eval", "--evidence", "test-sh"}, 0, ""},
@@ -295,7 +302,7 @@ func TestCanonDefaultParses(t *testing.T) {
 		"code-simplifier": "acceptance.wrapup-row", "code-reviewer": "acceptance.wrapup-row", "doc-audit": "acceptance.wrapup-row",
 		"skill-eval": "acceptance.wrapup-row", "break-it": "acceptance.wrapup-row", "reviewer": "review.done",
 		"security-review": "acceptance.wrapup-row", "mutation-test": "acceptance.wrapup-row", "test-stamp": "evidence.test-sh",
-		"eval": "eval.verdict", "close": "-"}
+		"fast-evidence": "evidence.fast", "eval": "eval.verdict", "close": "-"}
 	for id, p := range want {
 		if got[id] != p {
 			t.Errorf("canon's default: %s produces %q, want %q", id, got[id], p)

@@ -222,13 +222,18 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     // the whole table, written out (not derived from rowStates): each row's own state after the t-pnu4 close
     const want = { start: 'done', plan: 'done', 'spec-check': 'notrun', 'approve-plan': 'done', build: 'done', 'your-test': '', 'code-simplifier': 'done',
       'code-reviewer': '', 'doc-audit': 'skipped', 'skill-eval': '', 'break-it': '', reviewer: '',   // t-40a9: the re-run reviewer is running
-      'security-review': 'done', 'mutation-test': '', 'test-stamp': '', eval: 'done', close: '' };
+      'security-review': 'done', 'mutation-test': '', 'fast-evidence': '', eval: 'done', 'test-stamp': '', close: '' };
     ok('each row\'s own state after the close, row by row', Object.entries(want).every(([id, st]) => rs[id] && rs[id].state === st), Object.fromEntries(Object.entries(rs).map(([k, v]) => [k, v.state])));
     const before = rowStates(NODES, evts([['sprint.started']]));
     ok('before any close event: nothing past Start is done, Spec check not yet "not run"', Object.entries(before).every(([id, v]) => v.state === (id === 'start' ? 'done' : '')), before);
     // t-a4e8: the full-suite stamp row ends on its own evidence.stamped (name test-sh): exit 0 done, else failed; another log never
     const ts = (data) => rowStates(NODES, evts([['evidence.stamped', data]]))['test-stamp'].state;
     ok('test-stamp: done on a test-sh stamp with exit 0, failed on exit 1, nothing on another log', ts({ name: 'test-sh', exit: '0' }) === 'done' && ts({ name: 'test-sh', exit: '1' }) === 'failed' && ts({ name: 'pre-gate', exit: '0' }) === '');
+    // t-749b: the fast-evidence row ends on the fast log or a full suite (which serves it); test-stamp never on the fast log
+    const fe = (data) => rowStates(NODES, evts([['evidence.stamped', data]]))['fast-evidence'].state;
+    ok('fast-evidence: done on test-sh-fast or test-sh exit 0, failed on exit 1, nothing on another log; test-stamp not on test-sh-fast',
+      fe({ name: 'test-sh-fast', exit: '0' }) === 'done' && fe({ name: 'test-sh', exit: '0' }) === 'done' && fe({ name: 'test-sh-fast', exit: '1' }) === 'failed'
+      && fe({ name: 'test-sh-only', exit: '0' }) === '' && ts({ name: 'test-sh-fast', exit: '0' }) === '');
     ok('a sprint.completed closes the Close row', rowStates(NODES, evts([['sprint.completed']])).close.state === 'done');
     ok('a started spec check that has not finished is neither done nor "not run"', rowStates(NODES, evts([['gate.started', { role: 'speccheck' }], ['plan.approved']]))['spec-check'].state === '');
     ok('Build from each close signal alone: close.started, a reviewer gate, an evaluator2 gate; not a speccheck gate',
@@ -344,12 +349,12 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
   // t-e7f6 (2a): two groups by position, in pipeline order; Your test stays its own row; a reordered wrapup moves the children
   {
     const shape = list => groupRows(list).map(x => x.kids ? `${x.group}[${x.kids.map(k => k.id).join(',')}]` : x.id).join(' ');
-    ok('Wrapup gates before the Reviewer, Close gates from it to Close', shape(NODES) === 'start plan spec-check approve-plan build your-test wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it] close[reviewer,security-review,mutation-test,test-stamp,eval] close', shape(NODES));
+    ok('Wrapup gates before the Reviewer, Close gates from it to Close', shape(NODES) === 'start plan spec-check approve-plan build your-test wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it] close[reviewer,security-review,mutation-test,fast-evidence,eval,test-stamp] close', shape(NODES));
     const swapped = NODES.slice(); const i = swapped.findIndex(n => n.id === 'code-simplifier'), j = swapped.findIndex(n => n.id === 'doc-audit');
     [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
     ok('a project\'s wrapup order moves the children', shape(swapped).includes('wrapup[doc-audit,code-reviewer,code-simplifier,skill-eval,break-it]'), shape(swapped));
     ok('no Build or Close: flat', shape(NODES.filter(n => n.id !== 'close')) === NODES.filter(n => n.id !== 'close').map(n => n.id).join(' '));
-    ok('no Reviewer node: every gate is a Wrapup gate', shape(NODES.filter(n => n.id !== 'reviewer')).includes('wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test,test-stamp,eval] close'), shape(NODES.filter(n => n.id !== 'reviewer')));
+    ok('no Reviewer node: every gate is a Wrapup gate', shape(NODES.filter(n => n.id !== 'reviewer')).includes('wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test,fast-evidence,eval,test-stamp] close'), shape(NODES.filter(n => n.id !== 'reviewer')));
     const pl = progressCardHtml(NODES, 'normal');
     ok('the parents are named Wrapup gates and Close gates', /data-spc-grp="wrapup"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Wrapup gates<\/span>/.test(pl) && /data-spc-grp="close"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close gates<\/span>/.test(pl));
     const off = NODES.map(n => n.id === 'doc-audit' ? { ...n, on: false } : n);
@@ -376,7 +381,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('the parent tooltip names both full times', g.includes(`title="${fullWhen(T(10))} – ${fullWhen(T(22))}"`), g);
     const rev = [...evs, ev('gate.started', 30, { role: 'reviewer' })];
     [g, cls] = grp(draw(rev), 'close');
-    ok('a running child makes its parent current', / grp-cur/.test(cls) && g.includes('0 of 5'), [cls, g]);
+    ok('a running child makes its parent current', / grp-cur/.test(cls) && g.includes('0 of 6'), [cls, g]);
     const failed = [...rev, ev('gate.finished', 31, { role: 'reviewer', verdict: 'YES' }), ev('gate.started', 32, { role: 'evaluator' }), ev('gate.finished', 40, { role: 'evaluator', verdict: 'fail' })];
     [, cls] = grp(draw(failed), 'close');
     ok('a failed child makes its parent failed', / grp-fail/.test(cls), cls);

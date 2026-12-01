@@ -23,7 +23,12 @@ cleanup() {
 trap cleanup EXIT
 unset COCKPIT_AGENT COPILOT_CLI CLAUDECODE CANON_TICKETS_DIR
 cd "$project"
-git commit -q --allow-empty -m init
+# t-749b: a runner, a map and a pin, committed before the sprint starts, so section 10b's fast evidence selects suites from the ticket's change
+mkdir -p scripts tests src
+printf '#!/usr/bin/env bash\ntests=(\n  "$ROOT/tests/a.sh"\n  "$ROOT/tests/b.sh"\n)\n' > scripts/test.sh; chmod +x scripts/test.sh
+echo 'echo a' > tests/a.sh; echo 'echo b' > tests/b.sh
+echo '*.txt  tests/a.sh' > tests/suite-map.txt; echo tests/b.sh > tests/pre-gate-suites.txt
+git add scripts tests; git commit -q -m init
 id="$("$SPRINT" start "Gate prompts" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"
 signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [x] Plan approved\n\n## Approach\nx\n' "$1" > "$t/plan.md"; pin_plan "$t/plan.md"; }
@@ -54,6 +59,11 @@ absent "$out" "Under Copilot CLI"
   git worktree add -q "$W/wt" -b land/x
   cd "$W/wt"
   echo wt > wt.txt; git add wt.txt; git commit -q -m wt
+  # t-749b: sprint fast-evidence stamps this checkout's HEAD (never the main checkout's), into the main checkout's ticket folder
+  "$SPRINT" fast-evidence "$id" >/dev/null 2>&1 || fail "t-749b: sprint fast-evidence in the worktree failed"
+  assert_eq "HEAD $(git rev-parse HEAD)" "$(sed -n 1p "$project/$t/evidence/test-sh-fast.log" | cut -d' ' -f1-2)"
+  assert_eq '$ scripts/test.sh --only tests/a.sh --only tests/b.sh' "$(sed -n 2p "$project/$t/evidence/test-sh-fast.log")"
+  rm "$project/$t/evidence/test-sh-fast.log"
   gp reviewer
   assert_eq 0 "$code"
   assert_contains "$out" "Repo: $W/wt, branch land/x."
@@ -257,16 +267,47 @@ signoff "Tier: bugfix | Risk: x"
 gp evaluator; assert_eq 0 "$code"   # bugfix skips the reviewer
 signoff "Tier: normal | Risk: x"; mv "$W/rn" "$t/review-notes.md"
 mv "$t/evidence/test-sh.log" "$W/ts"
-gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: test-stamp — no fresh full-suite log"
+gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence — no fast evidence for the evaluator"   # t-749b: the full stamp comes after it
 mv "$W/ts" "$t/evidence/test-sh.log"
 echo later > later.txt; git add later.txt; git commit -q -m later   # a tracked change after the stamp: stale (evidence.sh decides)
-gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: test-stamp"
+gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence"
 "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
 gp evaluator; assert_eq 0 "$code"
 mkdir -p "$W/oldgo"; printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo "  walk <ticket dir> [--at <node>]   (t-2bfe)"; exit 0; }\nexit 9\n' > "$W/oldgo/canon-go"; chmod +x "$W/oldgo/canon-go"
 set +e; out="$(SPRINT_CHECK_BIN="$W/oldgo/canon-go" "$SPRINT" gate-prompt "$id" evaluator 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "has no walk (run canon update)"
 gp speccheck; assert_eq 0 "$code"   # the first gate walks nothing
+
+# 10b. t-749b: the evaluator runs on the fast evidence (sprint fast-evidence: the suites the map selects for the ticket's change); a heavy
+# log (the full suite, a full board spec) that is stale or red is deferred to after it; any other log that is not ok still refuses.
+# Protects `sprint fast-evidence` and `sprint gate-prompt evaluator`.
+rm "$t/evidence/test-sh.log"
+echo x > src/x.txt; git add src; git commit -q -m fix
+set +e; fo="$("$SPRINT" fast-evidence "$id" 2>&1)"; fc=$?; set -e
+assert_eq 0 "$fc"; assert_eq '$ scripts/test.sh --only tests/a.sh --only tests/b.sh' "$(sed -n 2p "$t/evidence/test-sh-fast.log")"
+gp evaluator; assert_eq 0 "$code"; assert_contains "$out" "ok      fresh test-sh-fast.log exit=0"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ npm test\nexit 1\n' "$(git rev-parse HEAD)" > "$t/evidence/test-sh.log"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec.log"
+gp evaluator; assert_eq 0 "$code"
+assert_contains "$out" "defer   fresh test-sh.log exit=1"; assert_contains "$out" "defer   stale board-spec.log exit=0"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --grep Foo --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec-card.log"
+gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  stale board-spec-card.log"   # a --grep run is fast evidence, never deferred
+rm "$t/evidence/board-spec-card.log"
+echo y >> src/x.txt; git commit -q -am fix2
+gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence"   # a stale fast log is no fast evidence
+rm "$t/evidence/test-sh-fast.log" "$t/evidence/board-spec.log"
+"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
+gp evaluator; assert_eq 0 "$code"   # a full suite serves as the fast evidence too
+echo c > other.cfg; git add other.cfg; git commit -q -m unmapped   # a path the map does not know: only the full suite will do
+rm "$t/evidence/test-sh.log"
+set +e; fo="$("$SPRINT" fast-evidence "$id" 2>&1)"; fc=$?; set -e
+assert_eq 0 "$fc"; assert_contains "$fo" "the full suite is the fast evidence here"
+assert_eq '$ scripts/test.sh' "$(sed -n 2p "$t/evidence/test-sh.log")"; [[ ! -e "$t/evidence/test-sh-fast.log" ]] || fail "t-749b: an ALL change wrote a fast log"
+git mv scripts/test.sh scripts/run.sh; git commit -q -m "no runner"   # a project whose test command is not scripts/test.sh
+set +e; fo="$("$SPRINT" fast-evidence "$id" 2>&1)"; fc=$?; set -e
+assert_eq 1 "$fc"; assert_contains "$fo" "stamp it with this project's test command: sprint evidence stamp $id test-sh --clean-copy -- <project test command>"
+git mv scripts/run.sh scripts/test.sh; git commit -q -m "runner back"
+"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
 
 # 11. t-40a9: gate-snapshot pre asks the same rule (gate-prompt --check) before it writes anything: a refused gate never reads as started
 # on the rail card (Windows VM t-sho6: Evaluator current while gate-prompt refused it). Protects sprint complete's gate dispatch.
@@ -280,7 +321,7 @@ assert_eq 0 "$code"; assert_eq "" "$out"   # ready: --check prints nothing
 mv "$t/evidence/test-sh.log" "$W/ts"
 for r in evaluator evaluator2; do
   n0="$(starts)"; pre "$r"
-  assert_eq 1 "$code"; assert_contains "$out" "missed: test-stamp"; assert_contains "$out" "gate-snapshot: pre refused: the $r must not start yet"
+  assert_eq 1 "$code"; assert_contains "$out" "missed: fast-evidence"; assert_contains "$out" "gate-snapshot: pre refused: the $r must not start yet"
   assert_eq "$n0" "$(starts)"; nothing_written "$r"
 done
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e

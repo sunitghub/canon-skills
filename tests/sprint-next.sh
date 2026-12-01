@@ -52,13 +52,17 @@ assert_eq 2 "$code"; assert_contains "$out" "evidence.sh check could not read th
 rm ".tickets/$id/evidence/test-sh.log"
 for g in code-reviewer doc-audit skill-eval break-it security-review mutation-test; do "$SPRINT" wrapup-row "$id" "$g" ran "fixture" >/dev/null; done
 printf '# Review Notes\n\n## Verdict\nYES — fixture\n' > ".tickets/$id/review-notes.md"
-assert_contains "$("$SPRINT" next "$id")" "next: test-stamp (step) — no fresh full-suite log"
+assert_contains "$("$SPRINT" next "$id")" "next: fast-evidence (step) — no fast evidence for the evaluator: run sprint fast-evidence $id"   # t-749b
 git commit -q --allow-empty -m init
 "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
 assert_eq "next: eval (agent) — no eval-report.md verdict: dispatch canon-evaluator with sprint gate-prompt $id evaluator (complete-checklist.md step 3)" "$("$SPRINT" next "$id")"
 echo later > later.txt; git add later.txt; git commit -q -m later   # a tracked change after the stamp: stale
 out="$("$SPRINT" next "$id")"
-assert_contains "$out" "next: test-stamp (step)"
+assert_contains "$out" "next: fast-evidence (step)"
+# t-749b: after the evaluator's pass the full-suite stamp is the next step (it ran before here only as the fast evidence)
+printf 'evaluator-run-id: 1-1\ngraded-head: %s\nModel: m\n\npass: ok\n' "$(git rev-parse HEAD)" > ".tickets/$id/eval-report.md"
+out="$("$SPRINT" next "$id")"; assert_contains "$out" "test-stamp (step) — no fresh full-suite log after the evaluator"
+rm ".tickets/$id/eval-report.md"
 # the one predicate for an ok log (check-evidence's `ok` and the walk's --evidence): fresh with exit 0, or covered
 eval "$(sed -n '/^_evidence_ok()/,/^}/p' "$SPRINT")"
 _evidence_ok "fresh test-sh.log exit=0 (HEAD abc1234 = graded)" || fail "a fresh exit-0 log is not ok"

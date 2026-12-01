@@ -151,6 +151,9 @@ BEGIN {
   dflt = ENVIRON["PIPE_DEFAULT"]; proj = ENVIRON["PIPE_PROJECT"]; full = ENVIRON["PIPE_FULL"]
   parse_default(dflt)
   if (proj != "") parse_override(proj)
+  # t-749b: the evaluator's fast evidence is the project's own test command, narrowed: a project that switches test-stamp off (no test
+  # command) has none either, so fast-evidence goes off with it and shows as off (its Wrapup Gates row and summary line, like any off node)
+  if (("test-stamp" in OFFSET) && ("fast-evidence" in SEEN) && !("fast-evidence" in OFFSET)) { OFFSET["fast-evidence"] = 1; NO++ }
   if (ENVIRON["PIPE_LIGHT"] != "") { print (LIGHT == "" ? "off" : LIGHT); exit 0 }
   # sort node indexes by order
   for (i = 1; i <= N; i++) S[i] = i

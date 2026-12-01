@@ -138,15 +138,15 @@ nodes:
     skip_on: lite,light,manual
     produces: acceptance.wrapup-row
     note: "no mutation-test row: run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
-  - id: test-stamp
+  - id: fast-evidence
     kind: step
     order: 95
     locked: false
-    when: "every close but Manual; a project with no test command switches it off"
+    when: "every close but Manual; off with test-stamp (a project with no test command)"
     prompt: skills/sprint/reference/complete-checklist.md
     skip_on: manual
-    produces: evidence.test-sh
-    note: "no fresh full-suite log: run sprint evidence stamp <id> test-sh --clean-copy -- <project test command> (complete-checklist.md step 3)"
+    produces: evidence.fast
+    note: "no fast evidence for the evaluator: run sprint fast-evidence <id> (the suites the change touches; complete-checklist.md step 3)"
   - id: eval
     kind: agent
     order: 100
@@ -155,6 +155,15 @@ nodes:
     prompt: skills/sprint/reference/eval.md
     produces: eval.verdict
     note: "no eval-report.md verdict: dispatch canon-evaluator with sprint gate-prompt <id> evaluator (complete-checklist.md step 3)"
+  - id: test-stamp
+    kind: step
+    order: 105
+    locked: false
+    when: "every close but Manual; a project with no test command switches it off"
+    prompt: skills/sprint/reference/complete-checklist.md
+    skip_on: manual
+    produces: evidence.test-sh
+    note: "no fresh full-suite log after the evaluator: run sprint evidence stamp <id> test-sh --clean-copy -- <project test command> (complete-checklist.md step 3; t-749b: once, after the last fix)"
   - id: close
     kind: step
     order: 110

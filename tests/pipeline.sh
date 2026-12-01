@@ -31,11 +31,12 @@ expect="10 start step on locked
 70 reviewer agent on open
 80 security-review gate on locked
 90 mutation-test gate on open
-95 test-stamp step on open
+95 fast-evidence step on open
 100 eval agent on locked
+105 test-stamp step on open
 110 close step on locked"
 assert_eq "$expect" "$("$P" resolve)"
-[[ "$("$P" check)" == "pipeline: ok (15 nodes)" ]] || fail "pipeline: check on the default did not say ok (15 nodes)"
+[[ "$("$P" check)" == "pipeline: ok (16 nodes)" ]] || fail "pipeline: check on the default did not say ok (16 nodes)"
 ids="$("$P" ids | tr '\n' ' ')"
 [[ "$ids" != *repo-check* ]] || fail "pipeline: repo-check is a node again (removed in t-0a7c)"
 mt="$("$P" resolve --full | grep -F "	mutation-test	")"; [[ "$mt" == *"needs python3 (skipped with a reason when it is missing)"* ]] || fail "pipeline: mutation-test does not say it needs python3: $mt"
@@ -172,11 +173,12 @@ break-it acceptance.wrapup-row reviewer
 reviewer review.done -
 security-review acceptance.wrapup-row -
 mutation-test acceptance.wrapup-row -
-test-stamp evidence.test-sh -
-eval eval.verdict -" "$("$ROOT/tools/pipeline.sh" resolve --full | awk -F'\t' '$12 != "-" { print $2, $12, $14 }')"
+fast-evidence evidence.fast -
+eval eval.verdict -
+test-stamp evidence.test-sh -" "$("$ROOT/tools/pipeline.sh" resolve --full | awk -F'\t' '$12 != "-" { print $2, $12, $14 }')"
 [[ -z "$("$ROOT/tools/pipeline.sh" resolve --full | awk -F'\t' '$12 != "-" && ($13 == "-" || index($13, "<id>") == 0) { print $2 }')" ]] \
   || fail "pipeline: a produced node has no note naming <id>"
-assert_eq "95	test-stamp	step	on	open	-	every close but Manual; a project with no test command switches it off	skills/sprint/reference/complete-checklist.md	-	manual	-	evidence.test-sh" \
+assert_eq "105	test-stamp	step	on	open	-	every close but Manual; a project with no test command switches it off	skills/sprint/reference/complete-checklist.md	-	manual	-	evidence.test-sh" \
   "$("$ROOT/tools/pipeline.sh" resolve --full | awk -F'\t' -v OFS='\t' '$2 == "test-stamp" { NF = 12; print }')"
 rm "$T/fk/skills/sprint/pipeline.yaml"
 FRC=0; FOUT="$("$T/fk/tools/pipeline.sh" resolve 2>&1)" || FRC=$?
@@ -204,7 +206,7 @@ out="$("$P" resolve --project "$T" --full | sed -n 4p)"; [[ "$(printf '%s' "$out
 full="$("$P" resolve --full)"
 yt="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "your-test" { print $3 "|" $5 "|" $11 }')"; [[ "$yt" == "you|locked|manual" ]] || fail "pipeline: your-test is not a locked you node that is only for manual: $yt"
 lite="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /lite/ { printf "%s ", $2 }')"; [[ "$lite" == "spec-check code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test " ]] || fail "pipeline: Lite skips $lite"
-man="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /manual/ { printf "%s ", $2 }')"; [[ "$man" == "reviewer mutation-test test-stamp " ]] || fail "pipeline: Manual skips $man"
+man="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /manual/ { printf "%s ", $2 }')"; [[ "$man" == "reviewer mutation-test fast-evidence test-stamp " ]] || fail "pipeline: Manual skips $man"
 for locked in start plan approve-plan build your-test security-review eval close; do [[ "$(printf '%s\n' "$full" | awk -F'\t' -v n="$locked" '$2 == n { print $10 }')" == "-" ]] || fail "pipeline: locked node $locked is skipped by a ticket option"; done
 refuse_default "node 'a': skip_on must be lite, light and/or manual, comma-joined" "${N1}    skip_on: bogus\n"
 refuse_default "node 'a': only must be manual" "${N1}    only: lite\n"
@@ -343,4 +345,11 @@ check_names "docs/wrapup-gates.md's pipeline line" $dl
 pl="$(grep -m1 '^| `wrapup.gate_started`' "$ROOT/docs/plugins.md" | sed 's/^[^(]*(//; s/).*$//' | grep -oE '`[a-z-]+`' | tr -d '`')"
 # shellcheck disable=SC2086
 check_names "docs/plugins.md's wrapup.gate_started gates" $pl
+# t-749b: a project with no test command (test-stamp off) has no fast evidence either: fast-evidence goes off with it (protects the
+# evaluator's gate-prompt, which would otherwise wait for a fast stamp that project cannot take); fast-evidence alone stays a choice
+d="$(mkproj 'extends: canon-default\noff: [test-stamp]\n')"
+assert_eq "95 fast-evidence step off open|105 test-stamp step off open" "$("$P" resolve --project "$d" | grep -E 'fast-evidence|test-stamp' | paste -sd'|' -)"
+d="$(mkproj 'extends: canon-default\noff: [fast-evidence]\n')"
+assert_eq "95 fast-evidence step off open|105 test-stamp step on open" "$("$P" resolve --project "$d" | grep -E 'fast-evidence|test-stamp' | paste -sd'|' -)"
+d="$(mkproj 'extends: canon-default\noff: [test-stamp, fast-evidence]\n')"; "$P" resolve --project "$d" >/dev/null || fail "pipeline: listing both off was refused"
 echo "PASS: pipeline ($CASES fuzz cases)"
