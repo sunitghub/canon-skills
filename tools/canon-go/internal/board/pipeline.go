@@ -310,7 +310,8 @@ func pipelineModelFor(id string) *pipelineModel {
 	return m
 }
 
-// pipelineView is the reply of GET and of a successful POST.
+// pipelineView is the reply of GET and of a successful POST. Its reader runs and the git check run at once (t-2e36): on Windows each
+// reader run starts Git Bash, and three in series made a project switch take seconds.
 func pipelineView(root string) map[string]any {
 	exists, text, problem := pipelineFileState(root)
 	out := map[string]any{"ok": true, "file": "canon-config/pipeline.yaml", "exists": exists, "text": text, "can_reset": exists && problem == ""}
@@ -318,12 +319,23 @@ func pipelineView(root string) map[string]any {
 		out["ok"], out["error"] = false, problem
 		return out
 	}
-	nodes, err := pipelineResolve(root)
+	var (
+		wg              sync.WaitGroup
+		nodes, def      []pipelineNode
+		err, derr, gerr error
+		dg              string
+		committed       bool
+	)
+	wg.Add(4)
+	go func() { defer wg.Done(); nodes, err = pipelineResolve(root) }()
+	go func() { defer wg.Done(); def, derr = pipelineDefault() }()
+	go func() { defer wg.Done(); dg, gerr = pipelineDigest(root) }()
+	go func() { defer wg.Done(); committed = !exists || pipelineCommitted(root) }()
+	wg.Wait()
 	if err != nil {
 		out["ok"], out["error"] = false, err.Error()
 		return out
 	}
-	def, derr := pipelineResolve("")
 	if derr != nil {
 		out["ok"], out["error"] = false, derr.Error()
 		return out
@@ -336,11 +348,49 @@ func pipelineView(root string) map[string]any {
 	out["templates"] = pipelineTemplates
 	out["template"] = pipelineTemplateOf(nodes, def)
 	out["light"] = pipelineLightOrOff(pipelineLightOf(text)) // t-6027: the Pipeline tab's checkbox
-	out["committed"] = !exists || pipelineCommitted(root)    // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
-	if dg, err := pipelineDigest(root); err == nil {
+	out["committed"] = committed                             // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
+	if gerr == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)
 	}
 	return out
+}
+
+// canon's default resolve depends only on the reader and skills/sprint/pipeline.yaml, so the board keeps the last one (t-2e36), keyed
+// by those files' bytes: an update that changes any of them is a new key. A failed resolve is never kept.
+var pipelineDefMemo struct {
+	sync.Mutex
+	key   string
+	nodes []pipelineNode
+}
+
+// pipelineDefaultKey hashes the reader, the pipeline.sh beside it (pipeline.cmd only starts it) and the default file it reads
+// (pipeline.sh: $SCRIPT_DIR/../skills/sprint/pipeline.yaml). A missing file hashes as empty.
+func pipelineDefaultKey() string {
+	tool := pipelineTool()
+	dir := filepath.Dir(tool)
+	h := sha256.New()
+	for _, f := range []string{tool, filepath.Join(dir, "pipeline.sh"), filepath.Join(dir, "..", "skills", "sprint", "pipeline.yaml")} {
+		b, _ := os.ReadFile(f) // #nosec G304 -- canon's own reader and default file, from toolsDir or PIPELINE_BIN
+		h.Write([]byte(f + "\x00"))
+		h.Write(b)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// pipelineDefault is pipelineResolve("") through the memo; it returns a copy, so a caller can change its nodes.
+func pipelineDefault() ([]pipelineNode, error) {
+	key := pipelineDefaultKey()
+	pipelineDefMemo.Lock()
+	defer pipelineDefMemo.Unlock()
+	if pipelineDefMemo.key != key || pipelineDefMemo.nodes == nil {
+		nodes, err := pipelineResolve("")
+		if err != nil {
+			return nil, err
+		}
+		pipelineDefMemo.key, pipelineDefMemo.nodes = key, nodes
+	}
+	return append([]pipelineNode(nil), pipelineDefMemo.nodes...), nil
 }
 
 // pipelineDigest is the digest `sprint start` records as a ticket's run_pipeline for a project with a file (tools/sprint's
@@ -496,7 +546,7 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if problem != "" {
 		return bad(http.StatusConflict, problem)
 	}
-	def, err := pipelineResolve("")
+	def, err := pipelineDefault()
 	if err != nil {
 		return bad(http.StatusInternalServerError, err.Error())
 	}

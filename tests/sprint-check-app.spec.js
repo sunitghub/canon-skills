@@ -23931,4 +23931,86 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect.poll(selected).toBe('fac-tab-line');
     await expect(page.locator('#fac-tab-line')).toBeFocused();
   });
+
+  // t-2e36: on Windows a project switch waited 2-3 s with the last project's card still live under the new name. Protects the
+  // Pipeline tab's project switch: the card is busy (spinner, aria-busy, inert) from the switch until the picked project's reply
+  // is drawn, a slower earlier reply never draws, an error clears the wait, and no path redraws the last project's copy meanwhile.
+  async function holdable(page) {
+    const { of } = await board(page);
+    Object.assign(of('proj-a'), { exists: true, text: 'extends: canon-default\n# marker proj-a\n' });
+    Object.assign(of('proj-b'), { exists: true, text: 'extends: canon-default\n# marker proj-b\n' });
+    const held = {};
+    await page.route('**/api/pipeline**', async r => {
+      const pid = new URL(r.request().url()).searchParams.get('project');
+      if (r.request().method() === 'GET' && held[pid]) {
+        const h = held[pid]; await h.gate;
+        if (h.fail) return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+      }
+      return r.fallback();
+    });
+    const hold = (pid, fail = false) => { let open; held[pid] = { gate: new Promise(res => { open = res; }), fail }; return () => { delete held[pid]; open(); }; };
+    return hold;
+  }
+  const card = page => page.locator('#fac-pipe-card');
+  const yamlText = page => page.locator('#fac-pipe-yaml');
+
+  test('switching project shows the card busy until that project is drawn (t-2e36)', async ({ page }) => {
+    const hold = await holdable(page);
+    await open(page, { collapsed: true });
+    await expect(yamlText(page)).toContainText('# marker proj-a');
+    const release = hold('proj-b');
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await expect.poll(() => page.evaluate(() => document.getElementById('fac-pipe-card').inert)).toBe(true);
+    await expect(page.locator('#fac-pipe-src .spin')).toHaveCount(1);
+    await expect(page.locator('#fac-pipe-src')).toContainText('Loading proj-b');
+    release();
+    await expect(yamlText(page)).toContainText('# marker proj-b');
+    await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
+    expect(await page.evaluate(() => document.getElementById('fac-pipe-card').inert)).toBe(false);
+    await expect(page.locator('#fac-pipe-src .spin')).toHaveCount(0);
+  });
+
+  test('a second switch wins: the earlier slow reply never draws and the card stays busy until the second is drawn (t-2e36)', async ({ page }) => {
+    const hold = await holdable(page);
+    await open(page, { collapsed: true });
+    const releaseB = hold('proj-b');
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    const releaseA = hold('proj-a');
+    await page.locator('#fac-pipe-project').selectOption('proj-a');
+    releaseB();
+    await page.waitForResponse(r => r.url().includes('project=proj-b'));
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(yamlText(page)).not.toContainText('# marker proj-b');
+    releaseA();
+    await expect(yamlText(page)).toContainText('# marker proj-a');
+    await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
+  });
+
+  test('a failed load clears the busy card and shows the error (t-2e36)', async ({ page }) => {
+    const hold = await holdable(page);
+    await open(page, { collapsed: true });
+    const release = hold('proj-b', true);
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    release();
+    await expect(card(page)).toContainText('The board answered 500');
+    await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
+    expect(await page.evaluate(() => document.getElementById('fac-pipe-card').inert)).toBe(false);
+  });
+
+  test('while a project loads, no path draws the last project\'s copy under its name (t-2e36)', async ({ page }) => {
+    const hold = await holdable(page);
+    await open(page, { collapsed: true });
+    const release = hold('proj-b');
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await page.evaluate(async () => { (await import('/static/cockpit-pipeline.js')).loadPipeline(false); });   // not awaited: it waits on the held reply
+    await expect(card(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#fac-pipe-src')).toContainText('Loading proj-b');   // a redraw of proj-a's copy would replace this line
+    release();
+    await expect(yamlText(page)).toContainText('# marker proj-b');
+    await expect(card(page)).not.toHaveAttribute('aria-busy', /.*/);
+  });
 });

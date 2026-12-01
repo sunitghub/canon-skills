@@ -43,13 +43,25 @@ export async function loadPipeline(force) {
   if (!pid) { renderEmpty(); return; }
   if (!force && pid === pipePid && pipeData) { render(pipeData); return; }
   pipePid = pid; const gen = ++pipeGen;
+  pipeData = null; pipeLoading(pid);   // t-2e36: nothing drawn from the last project's copy, and the wait is shown, until this reply lands
   let data;
   try {
     const r = await fetch('/api/pipeline?project=' + encodeURIComponent(pid));
     data = r.ok ? await r.json() : { ok: false, error: 'The board answered ' + r.status + '.' };
   } catch (e) { data = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
   if (gen !== pipeGen) return;   // the project changed while this was loading
+  pipeLoading('');
   pipeData = data; render(data);
+}
+
+// t-2e36: the card says it is loading (spinner and the project's name), is dimmed and takes no input until the reply for the
+// project now picked is drawn. On Windows a load can take seconds; without this the last project's card stayed live under the new name.
+function pipeLoading(pid) {
+  const card = $('fac-pipe-card');
+  if (!pid) { card.removeAttribute('aria-busy'); card.inert = false; return; }
+  const p = getProjects().find(x => x.id === pid);
+  card.setAttribute('aria-busy', 'true'); card.inert = true;
+  $('fac-pipe-src').innerHTML = `<span class="spin" aria-hidden="true"></span>Loading ${esc(p ? p.name : pid)}\u2026`;
 }
 
 function renderEmpty() {
