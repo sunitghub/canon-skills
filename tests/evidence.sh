@@ -1070,4 +1070,55 @@ tev "$WORK/tbboard"; assert_contains "$out" "fresh full.log exit=1"
 cd "$REPO"
 echo "evidence: on main the ticket's base decides which failing suites the ticket left untouched (t-749b)"
 
+# ── t-e398: a test-sh stamp reuses the pre-commit hook's clean-copy run of the same content ───────────────────────────────────────────
+# Prod path: `sprint evidence stamp <id> test-sh [--clean-copy] -- scripts/test.sh` and `sprint fast-evidence` (the close's test-stamp and
+# the evaluator's fast evidence). The hook keeps <git dir>/canon/full-suite/<tree>.log naming a temporary commit of the staged tree
+# (tests/git-precommit-hook.sh makes them for real); a reuse copies it, never runs the suite, and `check` reads it fresh by content.
+reset_repo
+mkdir -p scripts; printf '#!/usr/bin/env bash\ntouch "%s/suite-ran"\necho suite\n' "$WORK" > scripts/test.sh; chmod +x scripts/test.sh
+git add scripts; git commit -qm runner
+RC="$REPO/.git/canon/full-suite"
+ran() { [[ -e "$WORK/suite-ran" ]]; }
+pc_cache() {   # pc_cache <line 2 command> <exit>: stage a change to src/a.txt, keep a hook-style log for its tree, then commit it
+  echo "v$RANDOM" >> src/a.txt; git add src/a.txt
+  local tree tmpc; tree="$(git write-tree)"; tmpc="$(git commit-tree "$tree" -p HEAD -m tmp)"
+  mkdir -p "$RC"; printf 'HEAD %s %s\n$ %s\n# on fixture\nsuite\nexit %s\n' "$tmpc" "$T" "$1" "$2" > "$RC/$tree.log"
+  git commit -qm real; PCT="$tmpc"; PCLOG="$RC/$tree.log"
+}
+# reuse: the log is copied, nothing runs, the event says reused, and check reads the temporary commit fresh (same content)
+rm -f "$WORK/suite-ran"; rm -rf "$ED"; pc_cache scripts/test.sh 0
+ev stamp "$ID" test-sh -- scripts/test.sh; assert_eq 0 "$code"
+assert_contains "$out" "evidence: reused the pre-commit full run of tree"
+! ran || fail "evidence: t-e398: a matching pre-commit run was re-run instead of reused"
+assert_eq "$(cat "$PCLOG")" "$(cat "$ED/test-sh.log")"
+ev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0 (HEAD ${PCT:0:7}, same tree as graded $(git rev-parse --short=7 HEAD)"
+rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; assert_eq 0 "$code"
+assert_contains "$out" "evidence: reused the pre-commit full run of tree"; ! ran || fail "evidence: t-e398: --clean-copy re-ran a matching pre-commit run"
+# a neutral-only commit after it (a LEARNINGS row) keeps both the reuse and the freshness
+echo row >> LEARNINGS.md; git add LEARNINGS.md; git commit -qm learnings
+rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh -- scripts/test.sh; assert_contains "$out" "reused the pre-commit full run"; ! ran || fail "evidence: t-e398: a LEARNINGS-only commit stopped the reuse"
+ev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0 (HEAD ${PCT:0:7}, same tree as graded"
+# must-reject: each runs the command as before
+reject() { rm -f "$WORK/suite-ran" "$ED/test-sh.log" "$ED/test-sh-fast.log"; ev stamp "$ID" "$@"; ran || fail "evidence: t-e398: $MSG was reused: $out"; [[ "$out" != *reused* ]] || fail "evidence: t-e398: $MSG printed reused: $out"; }
+rm -rf "$RC"; pc_cache scripts/test.sh 1; MSG="a failing run"; reject test-sh -- scripts/test.sh
+rm -rf "$RC"; pc_cache "bash scripts/test.sh" 0; MSG="another command"; reject test-sh -- scripts/test.sh
+rm -rf "$RC"; pc_cache scripts/test.sh 0; echo later >> src/b.txt; git commit -qam later; MSG="another tree"; reject test-sh -- scripts/test.sh
+rm -rf "$RC"; pc_cache "scripts/test.sh --only tests/a.sh" 0; MSG="the name test-sh-fast"; reject test-sh-fast -- scripts/test.sh --only tests/a.sh
+rm -rf "$RC"; pc_cache scripts/test.sh 0; mv "$PCLOG" "$WORK/real.log"; ln -s "$WORK/real.log" "$PCLOG"; MSG="a symlinked cache log"; reject test-sh -- scripts/test.sh
+rm -rf "$RC"; pc_cache scripts/test.sh 0; mv "$RC" "$WORK/real-cache"; ln -s "$WORK/real-cache" "$RC"; MSG="a symlinked cache folder"; reject test-sh -- scripts/test.sh
+rm -f "$RC"; rm -rf "$WORK/real-cache"
+# freshness by content: a non-ancestor commit with one tracked file changed stays stale
+echo other > src/b.txt; git add src/b.txt; other="$(git commit-tree "$(git write-tree)" -p HEAD -m other)"; git reset -q --hard HEAD
+mkdir -p "$ED"; printf 'HEAD %s %s\n$ scripts/test.sh\nexit 0\n' "$other" "$T" > "$ED/test-sh.log"
+ev check "$ID"; assert_contains "$out" "stale test-sh.log exit=0 (HEAD ${other:0:7} is not an ancestor of"
+rm -rf "$RC" "$ED"; rm -f "$WORK/suite-ran"
+echo "evidence: a test-sh stamp reuses the pre-commit run of the same content, and check reads it fresh (t-e398)"
+# sprint fast-evidence: a change only the full suite covers (no suite map here) goes through the same stamp, so it reuses the run too
+rm -f "$WORK/suite-ran"; pc_cache scripts/test.sh 0
+set +e; out="$(cd "$REPO" && CANON_HOME="$WORK/canon-home" bash "$ROOT/tools/sprint" fast-evidence "$ID" 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"; assert_contains "$out" "the full suite is the fast evidence here"; assert_contains "$out" "reused the pre-commit full run"
+! ran || fail "evidence: t-e398: sprint fast-evidence re-ran a matching pre-commit run: $out"
+rm -rf "$RC" "$ED"
+echo "evidence: sprint fast-evidence reuses it too (t-e398)"
+
 echo "evidence: ok"

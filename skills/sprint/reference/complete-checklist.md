@@ -29,8 +29,8 @@ A broad "continue"/"finish" is not approval.
    show PRE hash), `sprint subagent-log --agent-id reviewer-<id> --agent-type reviewer` + cost flags, `--model`,
    `sprint check-review-notes <id>` (`shape refused`: re-dispatch). Row: `verdict: YES|NO — …
    (model: <m> — <source>)`. A NO is surfaced, not blocking.
-3. **Evaluator** (binding). First `security-review` (inline) on the final diff; commit its fixes. Then,
-   after all fixes (edit no tracked file while a stamp runs), once:
+3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
+   after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
      (`mutant-sweep --check` first), triage survivors;
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.

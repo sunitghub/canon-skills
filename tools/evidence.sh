@@ -49,27 +49,37 @@ refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
 id_re='^t-[a-z0-9]{4}$'
+stamp_re='^HEAD ([0-9a-f]{7,40}) ([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?Z?)$'
+exit_re='^exit (0|[1-9][0-9]{0,2})$'
+line2_of() { head -c 16384 -- "$1" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r'; }   # a longer line 2 is cut, so it parses as nothing
 LATE_STAMPS="mutant-sweep test-sh board-spec"   # t-c923: the costly stamps; one taken before the reviewer is stale once its fixes land (t-07b9 measured 6.2 h of 18.8 h)
 # t-2ce8: a full-suite log (`scripts/test.sh`, optionally `--jobs N`) and a suite re-run (the same plus one or more `--only <label>`);
 # t-b5a6: stamp refuses a full suite under any name but test-sh, the one name the close's test-stamp reads
 full_re='^\$ (bash )?(\./)?scripts/test\.sh( --jobs [1-9][0-9]{0,2})?$'
 only_re='^\$ (bash )?(\./)?scripts/test\.sh( --jobs [1-9][0-9]{0,2})?( --only [A-Za-z0-9._/-]+)+$'
 mode="${1-}"
-# t-0fd8: `stamp <id> <name> --clean-copy -- <command...>` stamps in a clean copy of HEAD, made and removed by evidence-copy.sh
-if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then exec bash "$SCRIPT_DIR/evidence-copy.sh" "$2" "$3" "${@:5}"; fi
-[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral ]] || usage
+# t-0fd8: `stamp <id> <name> --clean-copy -- <command...>` stamps in a clean copy of HEAD, made and removed by evidence-copy.sh; t-e398: the
+# hand-off waits until the reuse check in stamp mode, so a matching pre-commit run is copied, not re-run
+CLEAN_COPY=0
+if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then CLEAN_COPY=1; set -- "${@:1:3}" "${@:5}"; fi
+[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to ]] || usage
 shift
 id=""
 if [[ "$mode" == scope-audit || "$mode" == neutral ]]; then
   [[ $# -eq 0 ]] || usage
-else
+elif [[ "$mode" != precommit && "$mode" != stamp-to ]]; then   # t-e398: the two id-less modes parse their own arguments below
   [[ $# -ge 1 && "${1-}" =~ $id_re ]] || usage
   id="$1"; shift
 fi
+# nocache <why> — t-e398: `precommit` could not run the command at all; the hook reads this last line and runs the suite in place
+nocache() { echo "not cached: $*"; exit 125; }
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
-git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1 || die "this repository has no commit yet"
-if [[ "$mode" != scope-audit && "$mode" != neutral ]]; then
+if ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+  [[ "$mode" != precommit ]] || nocache "no commit yet"
+  die "this repository has no commit yet"
+fi
+if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to ]]; then
   "$SCRIPT_DIR/work-beat" touch || true   # t-187e
   tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # a plain clone has its own empty .tickets/: point this at the project's, and the stamp still names the clone's HEAD
   [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
@@ -235,6 +245,76 @@ scope_suites() {
 
 if [[ "$mode" == scope-audit ]]; then scope_audit; exit $?; fi
 
+# write_log <log> <command...> — the stamp's writer (t-e398: one owner for `stamp` and the id-less `stamp-to`): runs the command at HEAD and
+# writes `HEAD <sha> <time>`, `$ <command>`, `# on <machine>`, its output and `exit N` to a temp file beside <log>, moved over it only
+# when HEAD and the tracked files did not move meanwhile. Sets RC and SECS.
+write_log() {
+  local log="$1" head_sha os tmp t0; shift
+  head_sha="$(git -C "$root" rev-parse HEAD)"
+  tmp="$(mktemp "$(dirname "$log")/.stamp.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
+  os="$(machine_line)" && [[ -n "$os" ]] || os="$(uname -srm 2>/dev/null)" || os=unknown   # t-c542: canon-go machine, else uname
+  printf 'HEAD %s %s\n$ %s\n# on %s; bash %s.%s.%s\n' "$head_sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$cmd_text" "${os:-unknown}" \
+    "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}" > "$tmp"
+  t0=$SECONDS
+  set +e; "$@" < /dev/null >> "$tmp" 2>&1; RC=$?; set -e
+  SECS=$((SECONDS - t0))
+  if tracked_dirty || [[ "$(git -C "$root" rev-parse HEAD)" != "$head_sha" ]]; then
+    refuse "tracked files or HEAD changed while the command ran, so the stamp would name a tree that was not tested; nothing was written"
+  fi
+  if [[ -s "$tmp" && -n "$(tail -c1 "$tmp")" ]]; then printf '\n' >> "$tmp"; fi
+  printf 'exit %s\n' "$RC" >> "$tmp"
+  chmod 644 "$tmp"; mv -f "$tmp" "$log"; trap - EXIT   # mktemp makes it 0600; the other logs are 0644
+  HEAD_SHA="$head_sha"
+}
+
+# same_content <a> <b> — t-e398: 0 when the two commits differ in no tracked path outside the evidence-neutral ones (the freshness rule for a
+# log whose commit is not an ancestor: a pre-commit run's temporary commit has the tree the real commit got, never its sha)
+same_content() { git -C "$root" diff --quiet --no-renames "$1" "$2" -- . "${NEUTRAL[@]}" 2>/dev/null; }
+
+# cache_dir — t-e398: where the pre-commit hook keeps its clean-copy full-suite runs, one log per tree: <git common dir>/canon/full-suite
+cache_dir() {
+  local d; d="$(git -C "$root" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  [[ "$d" == /* ]] || d="$root/$d"
+  d="$(cd "$d" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/canon/full-suite' "$d"
+}
+
+# --- precommit (t-e398): `precommit -- <command...>`, run by the pre-commit hook on its full-suite path. Runs the command in a clean copy
+# of the staged tree (a temporary commit with HEAD as parent, made by commit-tree, never on a branch) and keeps the log in cache_dir
+# as <tree>.log (the newest 3). Exit: the command's; 125 with a last `not cached: <why>` line when it could not run it (the hook then
+# runs the suite in place, as before).
+if [[ "$mode" == precommit ]]; then
+  [[ $# -ge 2 && "$1" == -- ]] || usage
+  shift
+  git -C "$root" diff --quiet 2>/dev/null || nocache "unstaged changes (the copy holds only the staged tree)"
+  [[ -z "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]] || nocache "untracked files (the copy would not have them)"
+  tree="$(git -C "$root" write-tree 2>/dev/null)" || nocache "git write-tree failed"
+  tmpc="$(GIT_AUTHOR_NAME=canon GIT_AUTHOR_EMAIL=canon@localhost GIT_COMMITTER_NAME=canon GIT_COMMITTER_EMAIL=canon@localhost \
+    git -C "$root" commit-tree "$tree" -p HEAD -m "canon pre-commit run (t-e398)" 2>/dev/null)" || nocache "git commit-tree failed"
+  cdir="$(cache_dir)" || nocache "no git common dir"
+  for p in "$(dirname "$(dirname "$cdir")")/canon" "$(dirname "$cdir")" "$cdir"; do [[ ! -L "$p" ]] || nocache "$p is a symlink"; done
+  mkdir -p "$cdir" 2>/dev/null || nocache "could not make $cdir"
+  out="$cdir/$tree.log"
+  [[ ! -L "$out" ]] || nocache "$out is a symlink"
+  rm -f -- "$out"
+  set +e; bash "$SCRIPT_DIR/evidence-copy.sh" --at "$tmpc" --out "$out" -- "$@"; rc=$?; set -e
+  [[ -f "$out" && ! -L "$out" ]] || nocache "the clean copy could not run the command (evidence-copy exit $rc)"
+  ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do [[ -f "$f" && ! -L "$f" ]] && rm -f -- "$f"; done
+  exit "$rc"
+fi
+
+# --- stamp-to (t-e398): `stamp-to <absolute log path> -- <command...>`, the id-less stamp evidence-copy.sh --out runs inside its copy: the
+# same log, no ticket and no event (the hook's cache is not evidence until a ticket's stamp reuses it).
+if [[ "$mode" == stamp-to ]]; then
+  [[ $# -ge 3 && "$1" == /* && "$2" == -- ]] || usage
+  log="$1"; shift 2
+  [[ -d "$(dirname "$log")" && ! -L "$(dirname "$log")" && ! -L "$log" ]] || refuse "$log: its folder is missing or a link is on the path"
+  cmd_text="$(printf '%q ' "$@")"; cmd_text="${cmd_text% }"
+  if tracked_dirty; then refuse "tracked files differ from HEAD: a stamp names the commit that was tested"; fi
+  write_log "$log" "$@"
+  exit "$RC"
+fi
+
 if [[ "$mode" == stamp ]]; then
   [[ $# -ge 3 && "$2" == -- ]] || usage
   name="$1"; shift 2
@@ -249,34 +329,40 @@ if [[ "$mode" == stamp ]]; then
   if [[ "$name" != test-sh && "\$ $cmd_text" =~ $full_re ]]; then
     refuse "a full-suite run is stamped as test-sh (the close's test-stamp reads only test-sh.log): sprint evidence stamp $id test-sh -- $cmd_text"
   fi
+  # proj: t-e1c5: a stamp from a plain clone (CANON_TICKETS_DIR set) names the project that owns the ticket, not the clone's temp folder:
+  # the card's events read keeps only the board's project and its worktrees, so the clone's test-sh stamp never ended its row
+  proj="$root"; [[ -z "${CANON_TICKETS_DIR:-}" ]] || proj="$(cd "$tdir/.." 2>/dev/null && pwd -P)" || proj="$root"
+  # t-e398: a test-sh stamp copies the pre-commit hook's clean-copy run of the same content (newest first): exit 0, the same command, a
+  # commit that differs from HEAD only in neutral paths, a clean tree, no link anywhere. Anything else runs the command, as before.
+  if [[ "$name" == test-sh ]] && ! tracked_dirty && cdir="$(cache_dir)" && [[ -d "$cdir" && ! -L "$cdir" && ! -L "$(dirname "$cdir")" ]]; then
+    while IFS= read -r f; do
+      [[ -f "$f" && ! -L "$f" ]] || continue
+      first="$(head -n1 -- "$f" | tr -d '\r')"; [[ "$first" =~ $stamp_re ]] || continue
+      csha="${BASH_REMATCH[1]}"
+      [[ "$(line2_of "$f")" == "\$ $cmd_text" && "$(tail -n1 -- "$f" | tr -d '\r')" == "exit 0" ]] || continue
+      full="$(git -C "$root" rev-parse --verify -q "$csha^{commit}" 2>/dev/null)" || continue
+      same_content "$full" HEAD || continue
+      mkdir -p "$edir"
+      tmp="$(mktemp "$edir/.stamp.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
+      cp -- "$f" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$log"; trap - EXIT
+      echo "evidence: reused the pre-commit full run of tree ${f##*/} (commit ${full:0:7}, same content as HEAD $(git -C "$root" rev-parse --short HEAD)); wrote $log" >&2
+      canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=0" "seconds=0" "reused=1"
+      exit 0
+    done < <(ls -t -- "$cdir"/*.log 2>/dev/null)
+  fi
+  if (( CLEAN_COPY )); then exec bash "$SCRIPT_DIR/evidence-copy.sh" "$id" "$name" -- "$@"; fi
   if tracked_dirty; then refuse "tracked files differ from HEAD: commit first, because a stamp names the commit that was tested"; fi
   canon_setup_notes
-  head_sha="$(git -C "$root" rev-parse HEAD)"
   # t-c923: advisory, stderr only, never in the log: the stamp, the exit code and the event are the same with or without it.
   if [[ " $LATE_STAMPS " == *" $name "* && ! -f "$tdir/$id/review-notes.md" ]]; then
     echo "evidence: stamping $name before the reviewer: its fixes will make this log stale; run the reviewer first unless this tier skips it" >&2 || true   # a closed stderr must not stop the stamp under set -e
   fi
   mkdir -p "$edir"
-  tmp="$(mktemp "$edir/.stamp.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
-  os="$(machine_line)" && [[ -n "$os" ]] || os="$(uname -srm 2>/dev/null)" || os=unknown   # t-c542: canon-go machine, else uname
-  printf 'HEAD %s %s\n$ %s\n# on %s; bash %s.%s.%s\n' "$head_sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$cmd_text" "${os:-unknown}" \
-    "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}" > "$tmp"
-  t0=$SECONDS
-  set +e; "$@" < /dev/null >> "$tmp" 2>&1; rc=$?; set -e
-  secs=$((SECONDS - t0))
-  if tracked_dirty || [[ "$(git -C "$root" rev-parse HEAD)" != "$head_sha" ]]; then
-    refuse "tracked files or HEAD changed while the command ran, so the stamp would name a tree that was not tested; nothing was written"
-  fi
-  if [[ -s "$tmp" && -n "$(tail -c1 "$tmp")" ]]; then printf '\n' >> "$tmp"; fi
-  printf 'exit %s\n' "$rc" >> "$tmp"
-  chmod 644 "$tmp"; mv -f "$tmp" "$log"; trap - EXIT   # mktemp makes it 0600; the other logs are 0644
-  echo "evidence: wrote $log (HEAD ${head_sha:0:7}, exit $rc)" >&2
+  write_log "$log" "$@"
+  echo "evidence: wrote $log (HEAD ${HEAD_SHA:0:7}, exit $RC)" >&2
   # t-9113: one event per written stamp (the command ran, whatever its exit), so the activity log can count reruns; observer-only.
-  # t-e1c5: a stamp from a plain clone (CANON_TICKETS_DIR set) names the project that owns the ticket, not the clone's temp folder:
-  # the card's events read keeps only the board's project and its worktrees, so the clone's test-sh stamp never ended its row
-  proj="$root"; [[ -z "${CANON_TICKETS_DIR:-}" ]] || proj="$(cd "$tdir/.." 2>/dev/null && pwd -P)" || proj="$root"
-  canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$rc" "seconds=$secs"
-  exit "$rc"
+  canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$RC" "seconds=$SECS"
+  exit "$RC"
 fi
 
 # --- check (and fast-labels, which grades HEAD) ---
@@ -292,13 +378,10 @@ wt_dirty=0   # grading HEAD while tracked files are modified: a stamp cannot vou
 if [[ "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] && tracked_dirty; then wt_dirty=1; fi
 nfile="$(mktemp)"; trap 'rm -f "$nfile"' EXIT
 
-stamp_re='^HEAD ([0-9a-f]{7,40}) ([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?Z?)$'
-exit_re='^exit (0|[1-9][0-9]{0,2})$'
 safe() { printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9._ /=:+,()\\-' '?'; }
 
 shopt -s nullglob
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum -- "$1" | cut -d' ' -f1; else shasum -a 256 -- "$1" | cut -d' ' -f1; fi; }
-line2_of() { head -c 16384 -- "$1" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r'; }   # a longer line 2 is cut, so it parses as nothing
 
 # quarantine_only_diff <from> <to> — t-7f5f: 0 when every added or removed line of the board spec between the two commits is a
 # `// QUARANTINE t-xxxx: reason` comment (checked line by line on -U0), else 1. Any other line, or a diff git cannot produce, is 1.
@@ -351,6 +434,10 @@ classify_one() {
     return 0
   fi
   if ! git -C "$root" merge-base --is-ancestor "$full" "$graded" 2>/dev/null; then
+    # t-e398: a pre-commit run reused by a stamp names its temporary commit, which has the real commit's tree, never its sha
+    if (( ! wt_dirty )) && same_content "$full" "$graded"; then
+      KIND=fresh; LINE="fresh $base exit=$CODE (HEAD ${sha:0:7}, same tree as graded ${graded:0:7} outside the neutral paths, $when)$shown"; return 0
+    fi
     LINE="stale $base exit=$CODE (HEAD ${sha:0:7} is not an ancestor of ${graded:0:7})$shown"; return 0
   fi
   if ! git -C "$root" diff --name-only -z --no-renames "$full" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" 2>/dev/null; then

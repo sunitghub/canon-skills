@@ -9,6 +9,9 @@ if [ -n "$_CHAIN_HOOK" ] && [ -x "$_CHAIN_HOOK" ]; then
   "$_CHAIN_HOOK" "$@" || exit $?
 fi
 
+# t-e398: every exit from here on ends with one result line, so `git commit … | tail -1` can never hide a refusal (t-3a9c's release)
+trap '_hook_rc=$?; echo "[pre-commit] exit $_hook_rc"' EXIT
+
 # ── Secret scan (t-5988) ─────────────────────────────────────────────────────
 # A credential in a commit is in history for good: refuse it before the commit exists. `git commit --no-verify` is the deliberate override.
 SECRET_SCAN="$CANON_ROOT/tools/secret-scan.sh"
@@ -146,11 +149,31 @@ elif [[ -x "$TEST_RUNNER" ]]; then
   fi
   [ "${#ONLY_ARGS[@]}" -gt 0 ] || echo "[pre-commit] Running test suite..."
   _t0=$SECONDS
+  # t-e398: a full run on a clean tree goes to a clean copy of the staged tree and is kept by tree (evidence.sh precommit), so the
+  # ticket's test-sh stamp of the same content copies it instead of running the suite again. Anything else runs in place, as before.
+  _cached=0 _why="" _pc_rc=0
+  if [ "${#ONLY_ARGS[@]}" -eq 0 ]; then
+    if [ "${CANON_PRECOMMIT_IN_PLACE:-}" = 1 ]; then _why="CANON_PRECOMMIT_IN_PLACE=1"
+    elif [ ! -f "$CANON_ROOT/tools/evidence.sh" ]; then _why="this install has no tools/evidence.sh"
+    else
+      test_output="$(env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$CANON_ROOT/tools/evidence.sh" precommit -- scripts/test.sh 2>&1)" || _pc_rc=$?
+      _last="$(printf '%s\n' "$test_output" | tail -n1)"
+      if [ "$_pc_rc" -eq 125 ] && [ "${_last#not cached: }" != "$_last" ]; then _why="${_last#not cached: }"   # it could not run the suite at all
+      else _cached=1; fi
+    fi
+    [ "$_cached" = 1 ] || echo "[pre-commit] not cached: $_why (the full suite runs in place)"
+  fi
   # git exports its own repo into a hook (GIT_INDEX_FILE and GIT_PREFIX always, GIT_DIR from a linked worktree, GIT_WORK_TREE when the caller set it). A suite that runs
   # `git init`/`config`/`worktree` in a temp dir would act on THIS repo instead (t-ce0b). Only the suite is cleaned: the checks
-  # above and below need the commit's own index.
+  # above and below need the commit's own index (evidence.sh precommit keeps it: its write-tree reads the commit's index; its copy unsets them).
   # git (seen on 2.54) also exports the commit's GIT_AUTHOR_NAME/EMAIL/DATE: a suite test that commits would take your identity over its own config.
-  if ! test_output="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$TEST_RUNNER" ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)"; then
+  if [ "$_cached" = 1 ]; then
+    if [ "$_pc_rc" -ne 0 ]; then
+      echo "[pre-commit] BLOCKED — test suite failed (clean copy of the staged tree):"
+      echo "$test_output"
+      exit 1
+    fi
+  elif ! test_output="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$TEST_RUNNER" ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)"; then
     echo "[pre-commit] BLOCKED — test suite failed:"
     echo "$test_output"
     exit 1

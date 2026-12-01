@@ -280,7 +280,7 @@ mkdir -p "$cov_project/scripts" "$cov_project/tests" "$cov_project/docs" "$cov_p
 cat > "$cov_project/scripts/test.sh" <<'EOF'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' tests/a.sh tests/b.sh tests/c.sh; exit 0; fi
-printf 'args:[%s]\n' "$*" >> "$(dirname "$0")/../runs.log"
+printf 'args:[%s]\n' "$*" >> "$RUNS_LOG"   # absolute: a full run goes to a clean copy (t-e398)
 exit 0
 EOF
 chmod +x "$cov_project/scripts/test.sh"
@@ -294,7 +294,7 @@ cov_commit() {   # cov_commit <msg> <paths...>: change and stage the paths, comm
   local msg="$1" f; shift
   for f in "$@"; do printf 'more\n' >> "$cov_project/$f"; done
   git -C "$cov_project" add -- "$@"; rm -f "$cov_project/runs.log"
-  set +e; cov_out="$(cd "$cov_project" && git -c user.email=t@t -c user.name=t commit -m "$msg" 2>&1)"; cov_rc=$?; set -e
+  set +e; cov_out="$(cd "$cov_project" && RUNS_LOG="$cov_project/runs.log" git -c user.email=t@t -c user.name=t commit -m "$msg" 2>&1)"; cov_rc=$?; set -e
   cov_runs="$(cat "$cov_project/runs.log" 2>/dev/null || true)"
 }
 # (a) a mapped path: exactly the selected suites (@named picks a.sh, the row adds c.sh, b.sh names nothing), each with its path.
@@ -345,9 +345,77 @@ rel_out="$(bash "$ROOT/tools/covering-suites.sh" "$rel_repo" --staged)"
 [[ "$rel_out" != *ALL$'\t'* ]] || fail "t-0fe6: a staged release commit runs the full suite: $rel_out"
 grep -q "^LABEL	tests/changelog-release.sh	.*changelog.d/t-rel1.md" <<<"$rel_out" || fail "t-0fe6: the deleted fragment is not a staged path under changelog-release: $rel_out"
 
+# ── Cached full run (t-e398) ─────────────────────────────────────────────────
+# Prod path: every full-suite pre-commit run. On a clean tree it runs in a clean copy of the staged tree (a temporary commit, HEAD its
+# parent) and keeps the log by tree under <git common dir>/canon/full-suite, the newest 3, which the ticket's test-sh stamp reuses
+# (tests/evidence.sh). Any other state runs in place with one "not cached:" line and never blocks the commit for it. Every exit ends
+# with "[pre-commit] exit N".
+pc_project="$(make_project)"
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$cov_project" "$pc_project" "$scratch_home"' EXIT
+mkdir -p "$pc_project/scripts"
+cat > "$pc_project/scripts/test.sh" <<'EOF'
+#!/usr/bin/env bash
+pwd -P >> "$RUNS_LOG"
+[[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit 1; }
+echo "fixture suite ok"
+EOF
+chmod +x "$pc_project/scripts/test.sh"
+printf 'runs.log\ntmp-rel/\n' > "$pc_project/.gitignore"; printf 'a\n' > "$pc_project/app.sh"; mkdir -p "$pc_project/tmp-rel"
+git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base
+"$SKILLS" add sprint "$pc_project" >/dev/null
+git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "canon setup"
+pc_cache="$(cd "$pc_project" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/canon/full-suite"
+pc_n=0
+pc_commit() {   # pc_commit [env...]: change app.sh, stage it, commit through the hook; sets pc_rc, pc_out, pc_ran (the dirs the suite ran in)
+  pc_n=$((pc_n + 1)); printf 'v%s\n' "$pc_n" >> "$pc_project/app.sh"; git -C "$pc_project" add app.sh; rm -f "$pc_project/runs.log"
+  set +e; pc_out="$(cd "$pc_project" && env RUNS_LOG="$pc_project/runs.log" "$@" git -c user.email=t@t -c user.name=t commit -m "c$pc_n" 2>&1)"; pc_rc=$?; set -e
+  pc_ran="$(cat "$pc_project/runs.log" 2>/dev/null || true)"
+}
+# (a) clean tree: the clean copy runs it, the log is kept by the committed tree, in stamp format, and names a temporary commit whose
+# tree is the commit's and whose parent is the commit's parent.
+pc_commit
+assert_eq 0 "$pc_rc"
+[[ "$pc_out" != *"not cached"* ]] || fail "t-e398: a clean-tree full run was not cached: $pc_out"
+[[ -n "$pc_ran" && "$pc_ran" != "$(cd "$pc_project" && pwd -P)" ]] || fail "t-e398: the cached run did not run in a copy: '$pc_ran'"
+pc_tree="$(git -C "$pc_project" rev-parse 'HEAD^{tree}')"; pc_log="$pc_cache/$pc_tree.log"
+assert_file_exists "$pc_log"
+[[ "$(sed -n 1p "$pc_log")" =~ ^HEAD\ ([0-9a-f]{40})\  ]] || fail "t-e398: cache line 1 is not a stamp line: $(sed -n 1p "$pc_log")"
+pc_tmp="${BASH_REMATCH[1]}"
+assert_eq "$pc_tree" "$(git -C "$pc_project" rev-parse "$pc_tmp^{tree}")"
+assert_eq "$(git -C "$pc_project" rev-parse HEAD~1)" "$(git -C "$pc_project" rev-parse "$pc_tmp^")"
+assert_eq '$ scripts/test.sh' "$(sed -n 2p "$pc_log")"
+[[ "$(sed -n 3p "$pc_log")" == "# on "* ]] || fail "t-e398: cache line 3 is not the machine line"
+assert_grep "fixture suite ok" "$pc_log"; assert_eq "exit 0" "$(tail -n1 "$pc_log")"
+assert_eq "[pre-commit] exit 0" "$(printf '%s\n' "$pc_out" | grep '^\[pre-commit\]' | tail -n1)"
+# (b) the fallbacks: each runs in place, says why in one line, and the commit still passes
+printf 'u\n' > "$pc_project/untracked.txt"; pc_commit; rm -f "$pc_project/untracked.txt"
+assert_eq 0 "$pc_rc"; assert_contains "$pc_out" "[pre-commit] not cached: untracked files"
+assert_eq "$(cd "$pc_project" && pwd -P)" "$pc_ran"
+pc_commit CANON_PRECOMMIT_IN_PLACE=1
+assert_eq 0 "$pc_rc"; assert_contains "$pc_out" "[pre-commit] not cached: CANON_PRECOMMIT_IN_PLACE=1"
+assert_eq "$(cd "$pc_project" && pwd -P)" "$pc_ran"
+pc_commit TMPDIR=tmp-rel   # a relative TMPDIR: the secret scan still runs, evidence-copy refuses to copy into the checkout
+assert_eq 0 "$pc_rc"; assert_contains "$pc_out" "[pre-commit] not cached: the clean copy could not run the command"
+printf 'w\n' >> "$pc_project/.gitignore"; pc_commit; git -C "$pc_project" checkout -q -- .gitignore
+assert_eq 0 "$pc_rc"; assert_contains "$pc_out" "[pre-commit] not cached: unstaged changes"
+pc_first="$scratch_home/pc-first"; mkdir -p "$pc_first/scripts"; cp "$pc_project/scripts/test.sh" "$pc_first/scripts/"
+git -C "$pc_first" init -q; "$SKILLS" add sprint "$pc_first" >/dev/null; git -C "$pc_first" add -A
+set +e; pc_out="$(cd "$pc_first" && RUNS_LOG="$pc_first/runs.log" git -c user.email=t@t -c user.name=t commit -m first 2>&1)"; pc_rc=$?; set -e
+assert_eq 0 "$pc_rc"; assert_contains "$pc_out" "[pre-commit] not cached: no commit yet"
+# (c) a failing cached run blocks, and the last line says so
+pc_commit PC_FAIL=1
+[[ "$pc_rc" -ne 0 ]] || fail "t-e398: a failing cached run did not block the commit"
+assert_contains "$pc_out" "BLOCKED — test suite failed (clean copy of the staged tree)"
+assert_eq "[pre-commit] exit 1" "$(printf '%s\n' "$pc_out" | grep '^\[pre-commit\]' | tail -n1)"
+git -C "$pc_project" reset -q HEAD -- app.sh; git -C "$pc_project" checkout -q -- app.sh
+# (d) the cache keeps the newest 3
+pc_commit; pc_commit; pc_commit; pc_commit
+assert_eq 3 "$(find "$pc_cache" -name '*.log' -type f | wc -l | tr -d ' ')"
+assert_file_exists "$pc_cache/$(git -C "$pc_project" rev-parse 'HEAD^{tree}').log"
+
 # ── Non-git project: skip cleanly ───────────────────────────────────────────
 nogit_project="$(mktemp -d)"
-trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$nogit_project" "$scratch_home"' EXIT
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$pc_project" "$nogit_project" "$scratch_home"' EXIT
 printf '# Claude\n' > "$nogit_project/CLAUDE.md"
 printf '# Agents\n' > "$nogit_project/AGENTS.md"
 nogit_output="$("$SKILLS" add sprint "$nogit_project" 2>&1)"
@@ -357,7 +425,7 @@ assert_contains "$("$SKILLS" status "$nogit_project" 2>&1)" "[skipped — not a 
 
 # ── Remove uninstalls the hook (t-0bcd) ─────────────────────────────────────
 remove_project="$(make_project)"
-trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$nogit_project" "$remove_project" "$scratch_home"' EXIT
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$pc_project" "$nogit_project" "$remove_project" "$scratch_home"' EXIT
 "$SKILLS" add sprint "$remove_project" >/dev/null
 assert_file_exists "$remove_project/.git/hooks/pre-commit"
 "$SKILLS" remove sprint "$remove_project" >/dev/null
@@ -365,7 +433,7 @@ assert_file_exists "$remove_project/.git/hooks/pre-commit"
 
 # ── A linked worktree (.git is a FILE): add, status and remove use the common hooks dir (t-80fc) ──
 wt_main="$(make_project)"; wt_tree="$(mktemp -d)"; rm -rf "$wt_tree"
-trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$nogit_project" "$remove_project" "$wt_main" "$wt_tree" "$scratch_home"' EXIT
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$pc_project" "$nogit_project" "$remove_project" "$wt_main" "$wt_tree" "$scratch_home"' EXIT
 git -C "$wt_main" -c user.email=t@t -c user.name=t commit -q --allow-empty -m seed
 git -C "$wt_main" worktree add -q "$wt_tree"
 [[ -f "$wt_tree/.git" ]] || fail "expected the linked worktree to have a .git FILE"
@@ -382,7 +450,7 @@ assert_contains "$("$SKILLS" status "$wt_tree" 2>&1)" "pre-commit (git)         
 assert_contains "$("$SKILLS" status "$wt_tree" 2>&1)" "pre-commit (git)          [not wired]"
 # a .git pointer whose git dir is gone skips cleanly, as "not a git repo"
 broken="$(mktemp -d)"; printf 'gitdir: %s/missing\n' "$broken" > "$broken/.git"
-trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$nogit_project" "$remove_project" "$wt_main" "$wt_tree" "$broken" "$scratch_home"' EXIT
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$pc_project" "$nogit_project" "$remove_project" "$wt_main" "$wt_tree" "$broken" "$scratch_home"' EXIT
 broken_out="$("$SKILLS" add sprint "$broken" 2>&1)" || fail "skills.sh add failed on a broken .git pointer: $(printf '%s' "$broken_out" | tail -3)"
 assert_contains "$broken_out" "$broken/.git/hooks/pre-commit not found (not a git repo?)"
 

@@ -19,20 +19,33 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # _is_windows, _is_dir_link, _create_dir_link, _remove_dir_link
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> --clean-copy -- <command...>" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> --clean-copy -- <command...> | evidence-copy.sh --at <commit> --out <absolute log> -- <command...>" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
-[[ $# -ge 4 && "$3" == -- && "$1" =~ ^t-[a-z0-9]{4}$ && "$2" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || usage
-id="$1" name="$2"; shift 3
-
+# t-e398: `--at <commit> --out <absolute log> -- <command...>` (evidence.sh precommit, the pre-commit hook's full run): the copy is at
+# <commit> (a temporary commit of the staged tree), and inside it `evidence.sh stamp-to <log>` writes the same log with no ticket or event.
+at="" out=""
+if [[ "${1-}" == --at ]]; then
+  [[ $# -ge 5 && "$2" =~ ^[0-9a-f]{40}$ && "$3" == --out && "$4" == /* && "$5" == -- ]] || usage
+  at="$2" out="$4"; shift 5
+  [[ $# -ge 1 ]] || usage
+else
+  [[ $# -ge 4 && "$3" == -- && "$1" =~ ^t-[a-z0-9]{4}$ && "$2" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || usage
+  id="$1" name="$2"; shift 3
+fi
 
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
-sha="$(git -C "$root" rev-parse --verify -q HEAD)" || die "this repository has no commit yet"
+if [[ -n "$at" ]]; then sha="$(git -C "$root" rev-parse --verify -q "$at^{commit}")" || die "no commit $at"
+else sha="$(git -C "$root" rev-parse --verify -q HEAD)" || die "this repository has no commit yet"; fi
 prefix="$(git rev-parse --show-prefix 2>/dev/null || true)"   # the caller's subfolder: the command runs there in the copy, as a plain stamp would
 tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # evidence.sh's own rule: an inherited value wins; a land worktree's is the main checkout's
-tdir="$(cd "$tdir" 2>/dev/null && pwd -P)" || die "no tickets folder at ${CANON_TICKETS_DIR:-$(tickets_dir)}"
-[[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
+if [[ -z "$at" ]]; then
+  tdir="$(cd "$tdir" 2>/dev/null && pwd -P)" || die "no tickets folder at ${CANON_TICKETS_DIR:-$(tickets_dir)}"
+  [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
+else
+  tdir="$(cd "$tdir" 2>/dev/null && pwd -P)" || tdir="$root/.tickets"   # only the .tickets argument check below reads it
+fi
 [[ "${TMPDIR:-/tmp}" == /* ]] || die "TMPDIR '${TMPDIR}' is not an absolute path, so the clean copy would land inside this checkout; nothing was copied"
 
 # .tickets in the command resolves inside the copy, and what it writes is deleted with it (a board-spec --out): any argument naming
@@ -47,7 +60,9 @@ done
 # detached the caller's HEAD); the caller's repo, HEAD and prefix are read above, before this
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX
 
-# what the copy does not have: tracked changes, outside the evidence-neutral paths (evidence.sh neutral is their one owner)
+# what the copy does not have: tracked changes, outside the evidence-neutral paths (evidence.sh neutral is their one owner); the --at copy
+# is the staged tree itself, which the caller checked
+[[ -n "$at" ]] || {
 neutral=()
 while IFS= read -r p; do [[ -n "$p" ]] && neutral+=("$p"); done < <("$SCRIPT_DIR/evidence.sh" neutral)
 if changed="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null)"; then
@@ -55,6 +70,7 @@ if changed="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only
 else
   echo "evidence: could not list this checkout's changes (git diff failed); the clean copy has HEAD ${sha:0:7} only" >&2
 fi
+}
 
 D="" link="" nm="" probe=""
 cleanup() {
@@ -101,10 +117,15 @@ if [[ -d "$nm" ]]; then
   fi
 fi
 
-echo "evidence: stamping $name in a clean copy of HEAD ${sha:0:7} at $D/repo (removed afterwards)" >&2
 set +e
 run="$D/repo/$prefix"; [[ -d "$run" ]] || run="$D/repo"
-(cd "$run" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
+if [[ -n "$at" ]]; then
+  echo "evidence: running the full suite in a clean copy of the staged tree (commit ${sha:0:7}) at $D/repo (removed afterwards)" >&2
+  (cd "$run" && "$SCRIPT_DIR/evidence.sh" stamp-to "$out" -- "$@")
+else
+  echo "evidence: stamping $name in a clean copy of HEAD ${sha:0:7} at $D/repo (removed afterwards)" >&2
+  (cd "$run" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
+fi
 rc=$?
 set -e
 exit "$rc"
