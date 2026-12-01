@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.20] - 2026-12-01
+
+- Fixed: switching the project on Factory > Pipeline was slow on Windows (2-3 s), because each view ran the pipeline reader three times in series, and each run starts Git Bash. The runs now go at once, and the board caches canon's default resolve until the reader or its default file changes. While another project loads, the card shows a spinner with "Loading <name>…" and takes no input.
+
 ## [0.91.19] - 2026-12-01
 
 - Added: `CANON_NO_BROWSER=1` makes `canon` print `Cockpit: <url>` instead of opening a browser. The desktop preview sets it, so it shows the Cockpit in its own window with no browser tab beside it.
