@@ -8,6 +8,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [0.91.17] - 2026-12-01
 
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
 - Changed: the close runs the heavy stamps once, after the evaluator. The evaluator grades the fast evidence: `sprint fast-evidence <id>` (new) stamps `test-sh-fast` with exactly the suites `tests/suite-map.txt` selects for the ticket's change. When only the full suite will do, it stamps `scripts/test.sh` where the project has one; otherwise (a consumer project with no suite map, for one) it names the stamp to run with the project's own test command. That full-suite log then serves both steps. After the evaluator's pass, stamp the full suite and the full board spec once. Before the evaluator, a stale or red heavy log is shown as `defer` instead of blocking. `sprint complete` now refuses until the full-suite stamp and every evidence log are fresh and green (`sprint check-evidence <id> --close`). A fix after a red heavy run needs a fresh evaluator, as before. The Sprint progress card shows Fast evidence before the Evaluator and the full-suite stamp after it.
 - Changed: `evidence.sh check` counts a full board spec as still fresh after a change to Go `*_test.go` files only. On `main`, a failing full-suite log can now be covered by `--only` re-runs: the ticket's own base (`canon-go ticket-base`) tells which suites it changed. A `test-sh.log` that is a `scripts/test.sh --only` re-run no longer counts as the full suite.
 - Changed: `tests/sprint-check-app.spec.js` has its own `tests/suite-map.txt` row, so editing the board spec no longer runs the whole suite in pre-commit.
