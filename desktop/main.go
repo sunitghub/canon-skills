@@ -39,12 +39,13 @@ func versionLabel() string {
 }
 
 // Icons rendered from the Cockpit logo (desktop/build/). The tray icon on macOS is a template: black, tinted by the menu bar.
+// Elsewhere it is the app tile at 16-48 px in one .ico: Wails picks the size the tray's DPI needs, never a downscaled PNG.
 var (
 	//go:embed build/appicon.png
 	appIcon []byte
 	//go:embed build/tray/mac-template.png
 	trayTemplate []byte
-	//go:embed build/tray/tray.png
+	//go:embed build/tray/tray.ico
 	trayIcon []byte
 )
 
