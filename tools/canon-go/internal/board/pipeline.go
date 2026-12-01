@@ -364,18 +364,18 @@ var pipelineDefMemo struct {
 }
 
 // pipelineDefaultKey hashes the reader, the pipeline.sh beside it (pipeline.cmd only starts it) and the default file it reads
-// (pipeline.sh: $SCRIPT_DIR/../skills/sprint/pipeline.yaml). A missing file hashes as empty.
+// (pipeline.sh: $SCRIPT_DIR/../skills/sprint/pipeline.yaml): one sha256 per file, so bytes moving between files still change the key.
+// A missing file hashes as empty.
 func pipelineDefaultKey() string {
 	tool := pipelineTool()
 	dir := filepath.Dir(tool)
-	h := sha256.New()
+	var key strings.Builder
 	for _, f := range []string{tool, filepath.Join(dir, "pipeline.sh"), filepath.Join(dir, "..", "skills", "sprint", "pipeline.yaml")} {
 		b, _ := os.ReadFile(f) // #nosec G304 -- canon's own reader and default file, from toolsDir or PIPELINE_BIN
-		h.Write([]byte(f + "\x00"))
-		h.Write(b)
-		h.Write([]byte{0})
+		sum := sha256.Sum256(b)
+		key.WriteString(hex.EncodeToString(sum[:]))
 	}
-	return hex.EncodeToString(h.Sum(nil))
+	return key.String()
 }
 
 // pipelineDefault is pipelineResolve("") through the memo; it returns a copy, so a caller can change its nodes.
