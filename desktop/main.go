@@ -103,8 +103,7 @@ func (s *status) show(page string) string {
 func confirmStop(app *application.App, cfg corelink.Config) {
 	q := app.Dialog.Question().
 		SetTitle("Stop canon?").
-		SetMessage(fmt.Sprintf("This stops canon on port %d: the board, the daemon and every running agent session. "+
-			"Work a session has not saved is lost. The app quits too.", cfg.Port))
+		SetMessage("Ends every running agent session and quits the app.")
 	q.AddButton("Stop canon").OnClick(func() {
 		go func() {
 			if _, err := corelink.Stop(context.Background(), cfg); err != nil {
