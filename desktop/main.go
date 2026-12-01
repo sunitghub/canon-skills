@@ -51,7 +51,7 @@ type status struct {
 
 // ServeHTTP is every request to the app's own origin. It refuses Wails' runtime paths: desktop Wails does not
 // check the Origin of /wails/runtime, so any page in the window (the Cockpit, or a site it links to) could
-// otherwise reach the built-in runtime methods (open a URL, the clipboard, dialogs, quit) with no Services bound.
+// otherwise reach the built-in runtime methods (open a URL, the clipboard, dialogs, quit) although the app binds none of its own.
 func (s *status) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/wails/") {
 		http.NotFound(w, r)

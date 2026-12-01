@@ -37,7 +37,8 @@ func serveVersion(t *testing.T, port int) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err) // also called from a helper goroutine, where Fatal is not allowed
+		return
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
@@ -98,8 +99,15 @@ func TestEnsureAttachesWithoutRunningLauncher(t *testing.T) {
 func TestEnsureStartsLauncherWithNoBrowser(t *testing.T) {
 	port := freePort(t)
 	// The fake launcher records its env and args, then stays up as canon does; the test plays the board once it ran.
-	bin := fakeLauncher(t, `env > "$MARK/env"; echo "$@" > "$MARK/args"; pwd > "$MARK/pwd"; trap 'exit 0' TERM; sleep 30 & wait`+"\n")
+	bin := fakeLauncher(t, `echo $$ > "$MARK/pid"; env > "$MARK/env"; echo "$@" > "$MARK/args"; pwd > "$MARK/pwd"; trap 'exit 0' TERM; sleep 30 & wait`+"\n")
 	cfg := testConfig(t, port, bin, 10*time.Second)
+	t.Cleanup(func() { // the launcher stays up as canon does; end it by its recorded pid
+		if b, err := os.ReadFile(filepath.Join(cfg.Dir, "pid")); err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+			}
+		}
+	})
 	go func() {
 		for i := 0; i < 100; i++ {
 			if _, err := os.Stat(filepath.Join(cfg.Dir, "env")); err == nil {
@@ -172,10 +180,12 @@ func TestEnsureTimeoutNamesCommandAndStopsLauncher(t *testing.T) {
 	}
 }
 
-func TestLoginEnvReadsLoginShell(t *testing.T) {
+func TestLoginEnvReadsInteractiveLoginShell(t *testing.T) {
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "fakesh")
-	script := "#!/bin/sh\n[ \"$1 $2 $3\" = '-l -c env' ] || exit 7\necho 'PATH=/login/bin:/usr/bin'\necho 'CANON_FAKE=1'\n"
+	// An interactive login shell: rc-file noise before and after the env listing must not leak into the env.
+	script := "#!/bin/sh\n[ \"$1 $2 $3\" = '-l -i -c' ] || exit 7\necho 'NOISE=from-rc'\n" +
+		"PATH=/login/bin:/usr/bin CANON_FAKE=1 /bin/sh -c \"$4\"\necho 'TRAILER=from-rc'\n"
 	if err := os.WriteFile(shell, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +196,9 @@ func TestLoginEnvReadsLoginShell(t *testing.T) {
 	}
 	if envValue(env, "CANON_FAKE") != "1" {
 		t.Fatalf("login env lacks the shell's variables: %v", env)
+	}
+	if envValue(env, "NOISE") != "" || envValue(env, "TRAILER") != "" {
+		t.Fatalf("rc-file output leaked into the env: %v", env)
 	}
 }
 

@@ -14,8 +14,12 @@ import (
 // Launcher is the installed command the app runs to start core.
 const Launcher = "canon"
 
-// LoginEnv is the user's login-shell environment ($SHELL -l -c env), so a Dock or Finder launch, which gets
-// launchd's bare PATH, still finds canon, claude and git. On any failure it falls back to this process's env.
+// envMark brackets the env listing, so whatever the user's rc files print around it is ignored.
+const envMark = "__CANON_DESKTOP_ENV__"
+
+// LoginEnv is the user's interactive login-shell environment ($SHELL -l -i), so a Dock or Finder launch, which gets
+// launchd's bare PATH, still finds canon, claude and git: zsh reads ~/.zshrc, where installers put PATH, only when
+// interactive. On any failure it falls back to this process's env.
 func LoginEnv() []string {
 	shell := os.Getenv("SHELL")
 	if shell == "" {
@@ -23,12 +27,17 @@ func LoginEnv() []string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, shell, "-l", "-c", "env").Output() // #nosec G204 G702 -- the user's own login shell, fixed args: reading its env is the point
+	script := "printf '\\n%s\\n' " + envMark + "; env; printf '\\n%s\\n' " + envMark
+	out, err := exec.CommandContext(ctx, shell, "-l", "-i", "-c", script).Output() // #nosec G204 G702 -- the user's own login shell, fixed args: reading its env is the point
 	if err != nil {
 		return os.Environ()
 	}
+	parts := strings.Split(string(out), "\n"+envMark+"\n")
+	if len(parts) < 3 {
+		return os.Environ()
+	}
 	var env []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(parts[1], "\n") {
 		if k, _, ok := strings.Cut(line, "="); ok && k != "" && !strings.ContainsAny(k, " \t") {
 			env = append(env, line)
 		}
