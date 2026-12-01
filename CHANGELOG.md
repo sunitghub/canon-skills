@@ -6,6 +6,16 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.18] - 2026-12-01
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Changed: a full-suite pre-commit run on a clean tree runs in a clean copy of the staged tree and is kept by tree (`.git/canon/full-suite/`, the newest 3). The ticket's `test-sh` stamp and `sprint fast-evidence` reuse it instead of running the suite again, and print `reused`. They do this when the run passed, its command is the same, and its commit differs from HEAD only in records such as LEARNINGS or `.tickets/`. A dirty tree, or `CANON_PRECOMMIT_IN_PLACE=1`, runs in place as before and says why (`not cached: …`).
+- Changed: `evidence.sh check` counts a log as fresh when its commit has the same content as the graded head, even if it is not an ancestor (the reused pre-commit run names a temporary commit).
+- Changed: the pre-commit hook always ends with `[pre-commit] exit <N>`, so a piped `git commit` cannot hide a refusal.
+- Changed: `tests/board-spec-baseline.json`, `tools/cockpit-daemon.sha256` and `tools/covering-suites.sh` have their own `tests/suite-map.txt` rows: listing a board spec flake or committing a daemon manifest no longer runs the whole suite.
+- Note: the pre-commit hook changed. Existing projects get it with `canon update` (or `skills.sh refresh`).
+
 ## [0.91.17] - 2026-12-01
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
