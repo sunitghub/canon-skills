@@ -95,9 +95,15 @@ func main() {
 	}
 
 	st := &status{page: startingPage}
+	var open func() // set below, before Run; a second launch only arrives once the app runs
 	app := application.New(application.Options{
 		Name:        "canon",
 		Description: "canon Cockpit",
+		// One app per user: a second launch (another .exe double-click, a second binary) exits and shows this window.
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID:               "dev.getcanon.desktop",
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) { open() },
+		},
 		// The middleware is outermost in Wails' chain, so st answers every request before the runtime handlers.
 		Assets: application.AssetOptions{Handler: st, Middleware: func(http.Handler) http.Handler { return st }},
 		Mac: application.MacOptions{
@@ -139,7 +145,7 @@ func main() {
 			win.SetURL(st.show(errorPage(&corelink.StartError{Command: cfg.Launcher, Reason: err.Error()})))
 		}
 	}
-	open := func() {
+	open = func() {
 		win.Show()
 		win.Focus()
 		st.mu.Lock()
