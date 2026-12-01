@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.19] - 2026-12-01
+
+- Added: `CANON_NO_BROWSER=1` makes `canon` print `Cockpit: <url>` instead of opening a browser. The desktop preview sets it, so it shows the Cockpit in its own window with no browser tab beside it.
+- Added: `desktop/`, a preview desktop app (Wails v3, its own Go module, not in the release zip) that opens the Cockpit in a window: it attaches to a running board or starts it with the installed `canon`, and its tray or menu-bar menu has Open canon, Stop canon… and Quit. Unsigned local builds only (`desktop/build.sh`).
+
 ## [0.91.18] - 2026-12-01
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
