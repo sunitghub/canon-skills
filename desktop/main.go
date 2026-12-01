@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"html"
@@ -21,7 +22,16 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/icons"
+)
+
+// Icons rendered from the Cockpit logo (desktop/build/). The tray icon on macOS is a template: black, tinted by the menu bar.
+var (
+	//go:embed build/appicon.png
+	appIcon []byte
+	//go:embed build/tray/mac-template.png
+	trayTemplate []byte
+	//go:embed build/tray/tray.png
+	trayIcon []byte
 )
 
 const startingPage = `<!doctype html><meta charset="utf-8"><title>canon</title>
@@ -99,6 +109,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "canon",
 		Description: "canon Cockpit",
+		Icon:        appIcon,
 		// One app per user: a second launch (another .exe double-click, a second binary) exits and shows this window.
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "dev.getcanon.desktop",
@@ -118,9 +129,11 @@ func main() {
 		URL:    "/",
 	})
 	// Closing the window hides it; core and its sessions keep running. Quit in the tray menu ends only this app.
+	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		win.Hide()
 		e.Cancel()
+		go hideFromDock()
 	})
 
 	load := func() {
@@ -146,20 +159,25 @@ func main() {
 		}
 	}
 	open = func() {
-		win.Show()
-		win.Focus()
-		st.mu.Lock()
-		retry := st.failed && !st.loading
-		st.mu.Unlock()
-		if retry {
-			win.SetURL(st.show(startingPage))
-			go load()
-		}
+		go func() {
+			showInDock()
+			win.Show()
+			win.Focus()
+			st.mu.Lock()
+			retry := st.failed && !st.loading
+			st.mu.Unlock()
+			if retry {
+				win.SetURL(st.show(startingPage))
+				load()
+			}
+		}()
 	}
 
 	tray := app.SystemTray.New()
 	if runtime.GOOS == "darwin" {
-		tray.SetTemplateIcon(icons.SystrayMacTemplate)
+		tray.SetTemplateIcon(trayTemplate)
+	} else {
+		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })

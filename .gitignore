@@ -71,3 +71,4 @@ examples/
 # t-d997: the board spec map (tests/run-board-spec.sh --record-map), generated
 tests/.board-spec-map/
 desktop/bin/
+desktop/*.syso
