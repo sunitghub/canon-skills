@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 11-30-2026 23:30
+learnings-sweep last run: 12-01-2026 07:39
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-01 | [t-e398](.tickets/t-e398/learnings.md) | A clean copy must get the stamp's environment: the hook's `--at` copy left out CANON_TICKETS_DIR and the suites ran 4.5x slower; time a new path against the old before trusting it | UNPROMOTED |
 | 2026-12-01 | [t-749b](.tickets/t-749b/learnings.md) | Keep canon's tree untouched (tkt create, .tickets edits) while a full board spec runs: a tree change fails the run with exit 2, which the guard cannot cover, so t-749b's first post-evaluator spec was void and re-ran | UNPROMOTED |
 | 2026-11-30 | [t-323f](.tickets/t-323f/learnings.md) | Revert-prove every new spec before trusting it: two of t-323f's first card specs passed with their fix reverted (a fixture event already began the close; the board's own poll already refreshed the list), so one fix was unproven and was replaced | UNPROMOTED |
 | 2026-11-30 | [t-d997](.tickets/t-d997/learnings.md) | Measure a selection scheme by replaying real past changes before wiring it into a gate: a recorded per-test coverage map replayed on 20 board closes needed the full spec for 16 (new functions, imports, package vars, CSS/HTML), so the build stopped at slice 1 | UNPROMOTED |
@@ -76,7 +77,6 @@ learnings-sweep last run: 11-30-2026 23:30
 | 2026-11-21 | [t-9f86](.tickets/t-9f86/learnings.md) | A `go test -run` pattern is case-sensitive and a miss passes silently ('no tests to run', exit 0): run each Test Plan command once and read its count; and give a streaming route's negative test a deadline, or a removed guard hangs instead of failing | `dismissed (covered: skills/sprint/reference/start.md)` |
 | 2026-11-21 | [t-b277](.tickets/t-b277/learnings.md) | info/exclude hides only untracked files: a tracked file canon edits needs git update-index --skip-worktree, and only in the cloud clone; on the person's machine (sync-issues shares the import path) it would hide real edits | `dismissed` |
 | 2026-11-21 | [t-91da](.tickets/t-91da/learnings.md) | Measure a named flake before building a flake system: canon-uninstall.sh passed 12/12 at load ~70 and every kept FAILED: line was a branch's own pin; the time sink was late pins, now run by pre-gate in ~10 s | `dismissed` |
-| 2026-11-20 | [t-bc1e](.tickets/t-bc1e/learnings.md) | A path matched against event-log projects must be pwd -P resolved (canon_event records the physical path); a fixture pinned with pwd -P hides the symlink case: test one through a symlinked folder | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-20 | [t-9e7a](.tickets/t-9e7a/learnings.md) | When gates run as one parallel batch, label each result by the agent that returned it, never by arrival order, and keep each executor's report verbatim for its grader: a mislabel and a condensed copy each cost a re-grade | `promoted → skills/sprint/reference/complete.md` |
 | 2026-11-20 | [t-2ce8](.tickets/t-2ce8/learnings.md) | A pinned cap value lives in two places (tools/caps.tsv and tests/caps.sh) and the checklist phrase in doc-mirror-parity: run the lint/parity suites before the full stamp; revert-proof each guard, 4 of 22 survived the first round and three were real holes | `promoted → skills/sprint/reference/complete.md` |
 | 2026-11-20 | [t-eeb5](.tickets/t-eeb5/learnings.md) | Stamp after the gates' fixes: the full suite was stamped 4 times because stamps ran before the reviewer and security-review fixes (t-2ce8, P0); `git hash-object --stdin-paths` C-quotes a `"`-leading name | `promoted → standards/efficiency-notes.md` |
