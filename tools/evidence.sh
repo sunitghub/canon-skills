@@ -302,7 +302,10 @@ if [[ "$mode" == precommit ]]; then
   rm -f -- "$out"
   set +e; bash "$SCRIPT_DIR/evidence-copy.sh" --at "$tmpc" --out "$out" -- "$@"; rc=$?; set -e
   [[ -f "$out" && ! -L "$out" ]] || nocache "the clean copy could not run the command (evidence-copy exit $rc)"
-  ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do [[ -f "$f" && ! -L "$f" ]] && rm -f -- "$f"; done
+  # keep the newest 3; delete only a <tree>.log directly in the cache (a planted name with a newline must not aim rm elsewhere)
+  ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do
+    if [[ "$f" == "$cdir/"* && "${f##*/}" =~ ^[0-9a-f]{40,64}\.log$ && -f "$f" && ! -L "$f" ]]; then rm -f -- "$f"; fi   # a skip must not fail the run (set -e)
+  done
   exit "$rc"
 fi
 

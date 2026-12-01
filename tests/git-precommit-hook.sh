@@ -415,6 +415,11 @@ git -C "$pc_project" reset -q HEAD -- app.sh; git -C "$pc_project" checkout -q -
 pc_commit; pc_commit; pc_commit; pc_commit
 assert_eq 3 "$(find "$pc_cache" -name '*.log' -type f | wc -l | tr -d ' ')"
 assert_file_exists "$pc_cache/$(git -C "$pc_project" rev-parse 'HEAD^{tree}').log"
+# must-reject: a planted cache name with a newline names a second path (relative to the repo root); the prune never deletes it
+printf 'keep\n' > "$pc_project/runs.log.victim.log"
+pc_plant="$pc_cache/x"$'\n'"runs.log.victim.log"; : > "$pc_plant"; touch -t 200001010000 "$pc_plant"
+pc_commit; [[ "$pc_rc" == 0 ]] || fail "t-e398: a planted cache name failed the commit: $pc_out"
+assert_file_exists "$pc_project/runs.log.victim.log"; rm -f "$pc_plant"
 
 # ── Non-git project: skip cleanly ───────────────────────────────────────────
 nogit_project="$(mktemp -d)"

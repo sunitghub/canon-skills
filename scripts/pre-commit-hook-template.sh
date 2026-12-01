@@ -10,7 +10,7 @@ if [ -n "$_CHAIN_HOOK" ] && [ -x "$_CHAIN_HOOK" ]; then
 fi
 
 # t-e398: every exit from here on ends with one result line, so `git commit … | tail -1` can never hide a refusal (t-3a9c's release)
-trap '_hook_rc=$?; echo "[pre-commit] exit $_hook_rc"' EXIT
+trap 'echo "[pre-commit] exit $?"' EXIT
 
 # ── Secret scan (t-5988) ─────────────────────────────────────────────────────
 # A credential in a commit is in history for good: refuse it before the commit exists. `git commit --no-verify` is the deliberate override.
