@@ -287,6 +287,8 @@ skipped() {
 }
 go_board() { (cd "$ROOT/tools/canon-go" && go test ./cmd/... ./internal/artifact ./internal/board ./internal/common ./internal/door ./internal/events ./internal/settings ./internal/term ./internal/transcript ./internal/walk && go test -tags boardcover -run SpecCover ./internal/board); }   # t-8020: one module; t-d997: the spec map's flush route, built only with -tags boardcover
 go_daemon() { (cd "$ROOT/tools/canon-go" && go test ./internal/daemon); }
+# t-2453: the desktop app is its own module. Its main package links Wails' native frameworks, so it is tested on macOS only.
+go_desktop() { (cd "$ROOT/desktop" && go test ./internal/... && if [[ "$(uname -s)" == Darwin ]]; then go test .; fi); }
 
 run_all() {
 for test_file in "${tests[@]}"; do
@@ -296,9 +298,11 @@ done
 if (( DRY )) || command -v go >/dev/null 2>&1; then
   suite tools/canon-go/internal/board go_board
   suite tools/canon-go/internal/daemon go_daemon
+  suite desktop go_desktop
 else
   skipped "tools/canon-go/internal/board skipped (go absent)"
   skipped "tools/canon-go/internal/daemon skipped (go absent)"
+  skipped "desktop skipped (go absent)"
 fi
 
 if (( DRY )) || command -v node >/dev/null 2>&1; then
@@ -350,7 +354,7 @@ run_parallel() {
   local i n s w hit
   local -a B=()
   PLAN=1; run_all; PLAN=0
-  export ROOT RUN; export -f go_board go_daemon
+  export ROOT RUN; export -f go_board go_daemon go_desktop
   cat > "$RUN/worker.sh" <<'WORKER'
 i="$1"; cmd="$(cat "$RUN/jobs/$i.cmd")"
 export TMPDIR="$RUN/tmp/$i"; mkdir -p "$TMPDIR"

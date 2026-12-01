@@ -69,11 +69,11 @@ assert_eq 0 "$rc"; assert_contains "$out" "a-ran"; assert_contains "$out" "b-ran
 # t-9791: the runner forces git never to prompt on the tty: a prompt from the background batch group stops the whole group on a pty (board Check & merge)
 assert_contains "$out" "a-ran prompt=0"
 for skipped_line in "==> tools/canon-go/internal/board skipped (go absent)" \
-  "==> tools/canon-go/internal/daemon skipped (go absent)" "==> tests/sprint-check-gherkin.js skipped (node absent)"; do
+  "==> tools/canon-go/internal/daemon skipped (go absent)" "==> desktop skipped (go absent)" "==> tests/sprint-check-gherkin.js skipped (node absent)"; do
   assert_eq 1 "$(printf '%s\n' "$out" | grep -cxF "$skipped_line")"
 done
 set +e; out="$(PATH="$WORK/bin" bash "$P/scripts/test.sh" --list 2>&1)"; rc=$?; set -e
-assert_eq 0 "$rc"; assert_eq 24 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; [[ "$out" != *"==>"* ]] || fail "--list printed a run line: $out"
+assert_eq 0 "$rc"; assert_eq 25 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; [[ "$out" != *"==>"* ]] || fail "--list printed a run line: $out"
 
 # --- t-abb1: the parallel run -----------------------------------------------------------------------------------------------------
 X="$WORK/par"; runner_copy "$X" tests/a.sh tests/b.sh tests/c.sh tests/d.sh tests/e.sh tests/f.sh
@@ -150,7 +150,7 @@ done
 N="$WORK/node"; runner_copy "$N" tests/a.sh; echo 'echo a-ran' > "$N/tests/a.sh"
 mkdir -p "$WORK/nodebin"; printf '#!/bin/sh\necho "node-ran $(basename "$1")"\n' > "$WORK/nodebin/node"; chmod +x "$WORK/nodebin/node"
 set +e; out="$(PATH="$WORK/nodebin:$WORK/bin" bash "$N/scripts/test.sh" --jobs 4 2>&1)"; rc=$?; set -e
-assert_eq 0 "$rc"; assert_contains "$out" "==> tools/canon-go/internal/daemon skipped (go absent)"$'\n'"==> tests/sprint-check-gherkin.js"$'\n'"node-ran sprint-check-gherkin.js"
+assert_eq 0 "$rc"; assert_contains "$out" "==> tools/canon-go/internal/daemon skipped (go absent)"$'\n'"==> desktop skipped (go absent)"$'\n'"==> tests/sprint-check-gherkin.js"$'\n'"node-ran sprint-check-gherkin.js"
 assert_contains "$out" "node-ran sprint-check-api-scoping.js"
 # an interrupted run stops every process its suites started (not only xargs's own workers) and removes its folder
 I="$WORK/int"; runner_copy "$I" tests/a.sh tests/b.sh; mkdir -p "$WORK/int-tmp"

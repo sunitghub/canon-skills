@@ -25,6 +25,11 @@ _port_in_use() {
 
 open_browser() {
   local url="$1"
+  # t-2453: the desktop app runs canon and shows the Cockpit in its own window, so it asks for no browser.
+  if [[ "${CANON_NO_BROWSER:-}" == 1 ]]; then
+    echo "Cockpit: $url"
+    return 0
+  fi
   if command -v xdg-open >/dev/null 2>&1; then
     xdg-open "$url" &
   elif command -v wslview >/dev/null 2>&1; then
