@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-01-2026 00:15
+learnings-sweep last run: 11-30-2026 23:30
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-01 | [t-749b](.tickets/t-749b/learnings.md) | Keep canon's tree untouched (tkt create, .tickets edits) while a full board spec runs: a tree change fails the run with exit 2, which the guard cannot cover, so t-749b's first post-evaluator spec was void and re-ran | UNPROMOTED |
 | 2026-11-30 | [t-323f](.tickets/t-323f/learnings.md) | Revert-prove every new spec before trusting it: two of t-323f's first card specs passed with their fix reverted (a fixture event already began the close; the board's own poll already refreshed the list), so one fix was unproven and was replaced | UNPROMOTED |
 | 2026-11-30 | [t-d997](.tickets/t-d997/learnings.md) | Measure a selection scheme by replaying real past changes before wiring it into a gate: a recorded per-test coverage map replayed on 20 board closes needed the full spec for 16 (new functions, imports, package vars, CSS/HTML), so the build stopped at slice 1 | UNPROMOTED |
 | 2026-11-30 | [t-6027](.tickets/t-6027/learnings.md) | Adding a control to an existing form: run that form's existing spec group too, not only the new tests (t-e53c's pinned option list broke on the new pill and only the full board spec caught it, costing a second full suite run) | UNPROMOTED |
@@ -82,9 +83,4 @@ learnings-sweep last run: 12-01-2026 00:15
 | 2026-11-20 | [t-21d8](.tickets/t-21d8/learnings.md) | A cap value pinned in three places (tools/caps.tsv, tests/caps.sh:22, docs/releasing.md): raising it in two left the suite red; grep the number before changing a cap, or derive the test row from caps.tsv | `promoted → skills/sprint/reference/complete.md` |
 | 2026-11-20 | [t-f9b1](.tickets/t-f9b1/learnings.md) | Get the person's exact sequence before naming a cause: the first story (merge-pr moved master, then hung) was wrong — the user had run git pull in between — and the guessed fix targeted code that had run fine; when the code cannot name a hang, ship a trace and the recovery path, not a guess | `dismissed (covered: standards/efficiency.md)` |
 | 2026-11-20 | [t-a1f8](.tickets/t-a1f8/learnings.md) | A "not pass" signal is not a fail: the first plan painted every passing cloud result red, because none meant both "no report" and "could not read"; key a warning on the explicit bad value only, and derive a test list from a real setup run, not memory | `dismissed (covered: tools/sprint-check-app/CLAUDE.md)` |
-| 2026-11-19 | [t-154c](.tickets/t-154c/learnings.md) | A path one tool writes and another reads has one owner for its form: tkt wrote Git Bash's /c/... and the Windows daemon refused it at every IsAbs, so worktree sessions started in main; the spec check found a third reader (the page's ?cwd=) — list every reader of a path before fixing one | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-19 | [t-2f07](.tickets/t-2f07/learnings.md) | When a platform bans a string in pushed files, list every artifact that carries it (both gate reports, the Wrapup rows, the run log) and pair the prompt rule with an owner-approval fallback | `dismissed` |
-| 2026-11-19 | [t-e9aa](.tickets/t-e9aa/learnings.md) | An edit chained after `grep -c` never ran when the count was 0 (exit 1 short-circuits &&): run edits on their own and assert they applied | `promoted → standards/efficiency-notes.md` |
-| 2026-11-19 | [t-985c](.tickets/t-985c/learnings.md) | A list the UI reads only through the API (v1SprintKinds) needs its own pinning test; and a row-layout change needs every row shape rendered (the Manual Close row broke) | `promoted → tools/sprint-check-app/CLAUDE.md` |
-| 2026-11-19 | [t-d2ab](.tickets/t-d2ab/learnings.md) | An outcome named in a criterion (write_error) needs a test that forces it; the evaluator failed attempt 1 with two surviving mutants | `dismissed (covered: skills/sprint/reference/start.md)` |
 <!-- canon:learnings:END -->
