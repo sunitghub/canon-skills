@@ -44,7 +44,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -295,7 +295,7 @@ if [[ "$mode" == precommit ]]; then
   tmpc="$(GIT_AUTHOR_NAME=canon GIT_AUTHOR_EMAIL=canon@localhost GIT_COMMITTER_NAME=canon GIT_COMMITTER_EMAIL=canon@localhost \
     git -C "$root" commit-tree "$tree" -p HEAD -m "canon pre-commit run (t-e398)" 2>/dev/null)" || nocache "git commit-tree failed"
   cdir="$(cache_dir)" || nocache "no git common dir"
-  for p in "$(dirname "$(dirname "$cdir")")/canon" "$(dirname "$cdir")" "$cdir"; do [[ ! -L "$p" ]] || nocache "$p is a symlink"; done
+  for p in "$(dirname "$cdir")" "$cdir"; do [[ ! -L "$p" ]] || nocache "$p is a symlink"; done   # <git dir>/canon and its full-suite
   mkdir -p "$cdir" 2>/dev/null || nocache "could not make $cdir"
   out="$cdir/$tree.log"
   [[ ! -L "$out" ]] || nocache "$out is a symlink"

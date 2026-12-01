@@ -67,7 +67,7 @@ var kinds = map[string][]field{
 	"gate.started":      {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
 	"gate.finished":     {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}}, // t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items
 	"gate.rejected":     {{"ticket", 64}, {"role", 16}, {"reason", 32}},
-	"evidence.stamped":  {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}}, // t-9113: one per stamp, so reruns can be counted
+	"evidence.stamped":  {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}, {"reused", 1}}, // t-9113: one per stamp, so reruns can be counted; t-e398: reused=1 copied the pre-commit run
 	"session.needs_you": {{"session", 64}, {"ticket", 64}, {"agent", 16}},
 	"session.exited": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"reason", 16},
 		{"models", 120}, {"peak_context_pct", 4}, {"tokens_new", 12}, {"turns", 6}},
