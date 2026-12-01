@@ -182,8 +182,13 @@ func main() {
 	menu := app.NewMenu()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
-	menu.Add("Quit").OnClick(func(*application.Context) { app.Quit() })
+	// Quit ends only this app: the board and its sessions keep running (canon stop ends those).
+	menu.Add("Quit (canon keeps running)").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
+	tray.SetTooltip("canon")
+	if runtime.GOOS != "darwin" { // Windows and Linux: a left click opens the window, a right click the menu; macOS opens the menu on any click
+		tray.OnClick(open)
+	}
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { open() })
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { go load() })
