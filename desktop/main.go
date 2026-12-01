@@ -24,6 +24,20 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
+// version and commit are stamped by build.sh from canon's VERSION and git; a plain `go build` says dev.
+var (
+	version = "dev"
+	commit  = ""
+)
+
+// versionLabel is the tray menu's first line, so a glance says which build is running.
+func versionLabel() string {
+	if commit == "" {
+		return "canon desktop " + version
+	}
+	return "canon desktop " + version + " (" + commit + ")"
+}
+
 // Icons rendered from the Cockpit logo (desktop/build/). The tray icon on macOS is a template: black, tinted by the menu bar.
 var (
 	//go:embed build/appicon.png
@@ -180,6 +194,8 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
+	menu.Add(versionLabel()).SetEnabled(false)
+	menu.AddSeparator()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
 	// Quit ends only this app: the board and its sessions keep running (canon stop ends those).
