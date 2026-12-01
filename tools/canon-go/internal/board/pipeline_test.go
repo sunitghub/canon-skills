@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 const pipelineOrigin = "http://127.0.0.1:8423"
@@ -1119,4 +1120,87 @@ func TestPipelineDigestIsRunPipeline(t *testing.T) {
 	if _, m := pipelineGetReq(id); m["template"] != "trimmed-close" {
 		t.Errorf("the trimmed file is the Trimmed close template: %v", m["template"])
 	}
+}
+
+// pipelineSlowStub writes a reader under <dir>/tools that logs its args to <dir>/calls, sleeps, and prints two nodes; it resets the
+// default memo so each test starts cold.
+func pipelineSlowStub(t *testing.T, sleep string) (dir, stub, calls string) {
+	t.Helper()
+	dir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub, calls = filepath.Join(dir, "tools", "stub.sh"), filepath.Join(dir, "calls")
+	body := "#!/usr/bin/env bash\necho \"$*\" >> '" + calls + "'\nsleep " + sleep + "\n" +
+		"printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tAlways\\t-\\t-\\t-\\t-\\t-\\n20\\tx-gate\\tgate\\ton\\topen\\twrapup\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n'\n"
+	if err := os.WriteFile(stub, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PIPELINE_BIN", stub)
+	pipelineDefMemo.Lock()
+	pipelineDefMemo.key, pipelineDefMemo.nodes = "", nil
+	pipelineDefMemo.Unlock()
+	return dir, stub, calls
+}
+
+// Protects GET /api/pipeline (Factory > Pipeline's project switch, t-2e36): the reader runs overlap, so a view costs one run of
+// wall time, not three. A 0.4 s reader takes at least 1.2 s in series.
+func TestPipelineViewRunsReadersConcurrently(t *testing.T) {
+	id, _ := pipelineEnv(t)
+	_, _, calls := pipelineSlowStub(t, "0.4")
+	start := time.Now()
+	code, g := pipelineGetReq(id)
+	took := time.Since(start)
+	if code != 200 || g["ok"] != true || strings.Join(nodeIDs(g), " ") != "start x-gate" || g["digest"] == nil {
+		t.Fatalf("view = %d %v", code, g)
+	}
+	if b, _ := os.ReadFile(calls); strings.Count(string(b), "\n") != 3 {
+		t.Fatalf("the reader ran %q, want 3 runs", b)
+	}
+	if took >= time.Second {
+		t.Fatalf("one GET took %s with a 0.4 s reader: the runs did not overlap", took)
+	}
+}
+
+// Protects GET /api/pipeline (t-2e36): canon's default is resolved once and kept until the reader, the pipeline.sh beside it or
+// skills/sprint/pipeline.yaml changes, each alone.
+func TestPipelineDefaultResolveIsCached(t *testing.T) {
+	id, _ := pipelineEnv(t)
+	dir, stub, calls := pipelineSlowStub(t, "0")
+	sib, def := filepath.Join(dir, "tools", "pipeline.sh"), filepath.Join(dir, "skills", "sprint", "pipeline.yaml")
+	os.WriteFile(sib, []byte("# sibling\n"), 0o755)
+	os.MkdirAll(filepath.Dir(def), 0o755)
+	os.WriteFile(def, []byte("nodes: a\n"), 0o644)
+	defaults := func() int {
+		b, _ := os.ReadFile(calls)
+		n := 0
+		for _, l := range strings.Split(string(b), "\n") {
+			if l == "resolve --full" {
+				n++
+			}
+		}
+		return n
+	}
+	get := func(want int, why string) {
+		t.Helper()
+		if _, g := pipelineGetReq(id); g["ok"] != true {
+			t.Fatalf("%s: view = %v", why, g)
+		}
+		if got := defaults(); got != want {
+			t.Fatalf("%s: canon's default resolved %d times, want %d", why, got, want)
+		}
+	}
+	get(1, "first GET")
+	get(1, "second GET, nothing changed")
+	appendTo := func(f string) {
+		b, _ := os.ReadFile(f)
+		os.WriteFile(f, append(b, []byte("# changed\n")...), 0o755)
+	}
+	appendTo(stub)
+	get(2, "the reader changed")
+	appendTo(sib)
+	get(3, "the sibling pipeline.sh changed")
+	appendTo(def)
+	get(4, "skills/sprint/pipeline.yaml changed")
+	get(4, "nothing changed again")
 }

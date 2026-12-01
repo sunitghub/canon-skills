@@ -42,14 +42,27 @@ export async function loadPipeline(force) {
   const pid = pipePick();
   if (!pid) { renderEmpty(); return; }
   if (!force && pid === pipePid && pipeData) { render(pipeData); return; }
+  const drawn = pid === pipePid && pipeData;   // a reload of the project on screen (a tab visit, after a refused write) keeps its card live
   pipePid = pid; const gen = ++pipeGen;
+  if (!drawn) { pipeData = null; pipeLoading(pid); }   // t-2e36: nothing drawn from the last project's copy, and the wait is shown, until this reply lands
   let data;
   try {
     const r = await fetch('/api/pipeline?project=' + encodeURIComponent(pid));
     data = r.ok ? await r.json() : { ok: false, error: 'The board answered ' + r.status + '.' };
   } catch (e) { data = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
   if (gen !== pipeGen) return;   // the project changed while this was loading
+  pipeLoading('');
   pipeData = data; render(data);
+}
+
+// t-2e36: the card says it is loading (spinner and the project's name), is dimmed and takes no input until the reply for the
+// project now picked is drawn. On Windows a load can take seconds; without this the last project's card stayed live under the new name.
+function pipeLoading(pid) {
+  const card = $('fac-pipe-card');
+  if (!pid) { card.removeAttribute('aria-busy'); card.inert = false; return; }
+  const p = getProjects().find(x => x.id === pid);
+  card.setAttribute('aria-busy', 'true'); card.inert = true;
+  $('fac-pipe-src').innerHTML = `<span class="spin" aria-hidden="true"></span>Loading ${esc(p ? p.name : pid)}\u2026`;
 }
 
 function renderEmpty() {
@@ -185,7 +198,7 @@ async function send(body, okMsg, focusSel, tpl, ctl) {
     } catch (e) { res = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
     pipeBusy = false; $('fac-pipe-card').classList.remove('pl-busy');
   };
-  if (!(await confirmWrite(body, tpl, post, ctl))) { render(pipeData); return; }
+  if (!(await confirmWrite(body, tpl, post, ctl))) { if (pipeData) render(pipeData); return; }   // null: another project is loading
   if (!res || pid !== pipePid) return;   // nothing was sent, or the project changed meanwhile
   if (res.ok) {
     pipeData = res; render(res); toast(okMsg);

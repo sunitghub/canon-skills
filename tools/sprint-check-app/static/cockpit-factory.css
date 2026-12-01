@@ -61,6 +61,7 @@
   /* t-3a58: the Pipeline tab. Rows are a grid of tag, name and why, the wrapup arrows and the switch (or the locked note). */
   .pl-head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
   .pl-head .setting-k{flex:1;min-width:200px}
+  [id="fac-pipe-card"][aria-busy="true"] > :not(.pl-head){opacity:.45}   /* t-2e36: loading another project: the last one's card fades; the spinner line in .pl-head stays clear */
   .pl-src{font-size:12px;color:var(--text-muted)}
   .pl-src b{color:var(--text)}
   /* t-2087: the template choices, one card each, the description under the name */
