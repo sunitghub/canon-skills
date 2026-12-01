@@ -356,11 +356,12 @@ mkdir -p "$pc_project/scripts"
 cat > "$pc_project/scripts/test.sh" <<'EOF'
 #!/usr/bin/env bash
 pwd -P >> "$RUNS_LOG"
+printf '%s\n' "${CANON_TICKETS_DIR:-}" > "$RUNS_LOG.tickets"
 [[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit 1; }
 echo "fixture suite ok"
 EOF
 chmod +x "$pc_project/scripts/test.sh"
-printf 'runs.log\ntmp-rel/\n' > "$pc_project/.gitignore"; printf 'a\n' > "$pc_project/app.sh"; mkdir -p "$pc_project/tmp-rel"
+printf 'runs.log*\ntmp-rel/\n.tickets/\n' > "$pc_project/.gitignore"; mkdir -p "$pc_project/.tickets"; printf 'a\n' > "$pc_project/app.sh"; mkdir -p "$pc_project/tmp-rel"
 git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base
 "$SKILLS" add sprint "$pc_project" >/dev/null
 git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "canon setup"
@@ -386,6 +387,8 @@ assert_eq "$(git -C "$pc_project" rev-parse HEAD~1)" "$(git -C "$pc_project" rev
 assert_eq '$ scripts/test.sh' "$(sed -n 2p "$pc_log")"
 [[ "$(sed -n 3p "$pc_log")" == "# on "* ]] || fail "t-e398: cache line 3 is not the machine line"
 assert_grep "fixture suite ok" "$pc_log"; assert_eq "exit 0" "$(tail -n1 "$pc_log")"
+# the copy's suite gets the project's tickets folder, as a stamp's does (without it canon's suites ran 5x slower in the copy)
+assert_eq "$(cd "$pc_project/.tickets" && pwd -P)" "$(cat "$pc_project/runs.log.tickets")"
 assert_eq "[pre-commit] exit 0" "$(printf '%s\n' "$pc_out" | grep '^\[pre-commit\]' | tail -n1)"
 # (b) the fallbacks: each runs in place, says why in one line, and the commit still passes
 printf 'u\n' > "$pc_project/untracked.txt"; pc_commit; rm -f "$pc_project/untracked.txt"

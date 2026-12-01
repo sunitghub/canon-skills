@@ -1112,6 +1112,9 @@ echo other > src/b.txt; git add src/b.txt; other="$(git commit-tree "$(git write
 mkdir -p "$ED"; printf 'HEAD %s %s\n$ scripts/test.sh\nexit 0\n' "$other" "$T" > "$ED/test-sh.log"
 ev check "$ID"; assert_contains "$out" "stale test-sh.log exit=0 (HEAD ${other:0:7} is not an ancestor of"
 rm -rf "$RC" "$ED"; rm -f "$WORK/suite-ran"
+# precommit caches full runs only: an --only run is refused before anything runs, and no cache log is written
+ev precommit -- scripts/test.sh --only tests/a.sh; assert_eq 125 "$code"; assert_contains "$out" "precommit caches the full suite only"
+[[ ! -d "$RC" ]] || [[ -z "$(ls -A "$RC")" ]] || fail "evidence: t-e398: a refused precommit wrote a cache log"
 echo "evidence: a test-sh stamp reuses the pre-commit run of the same content, and check reads it fresh (t-e398)"
 # sprint fast-evidence: a change only the full suite covers (no suite map here) goes through the same stamp, so it reuses the run too
 rm -f "$WORK/suite-ran"; pc_cache scripts/test.sh 0

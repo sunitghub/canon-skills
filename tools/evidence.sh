@@ -286,6 +286,9 @@ cache_dir() {
 if [[ "$mode" == precommit ]]; then
   [[ $# -ge 2 && "$1" == -- ]] || usage
   shift
+  cmd_text="$(printf '%q ' "$@")"; cmd_text="${cmd_text% }"
+  # the cache holds full runs only: its file is named by tree alone, so an --only run must never replace a full one
+  [[ "\$ $cmd_text" =~ $full_re ]] || refuse "precommit caches the full suite only (scripts/test.sh [--jobs N]), not: $cmd_text"
   git -C "$root" diff --quiet 2>/dev/null || nocache "unstaged changes (the copy holds only the staged tree)"
   [[ -z "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]] || nocache "untracked files (the copy would not have them)"
   tree="$(git -C "$root" write-tree 2>/dev/null)" || nocache "git write-tree failed"
