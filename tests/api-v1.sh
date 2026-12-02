@@ -37,7 +37,8 @@ print(d)' "$@"; }
 
 PORT="$(free_port)"
 BIN="$(build_board "$BOARD_DIR")"
-(cd "$ROOT" && SPRINT_CHECK_ROOT="$PROJECT" CANON_HOME="$T/home" PIPELINE_BIN="$ROOT/tools/pipeline.sh" SPRINT_CHECK_NO_BROWSER=1 TMPDIR="$T" exec "$BIN" "$PORT") &
+# The fixtures are dated 2026-11-01: a real clock prunes them as older than the 30-day retention (same pin as sprint-token-spend.sh).
+(cd "$ROOT" && SPRINT_CHECK_ROOT="$PROJECT" CANON_HOME="$T/home" PIPELINE_BIN="$ROOT/tools/pipeline.sh" SPRINT_CHECK_NO_BROWSER=1 CANON_EVENTS_CLOCK=2026-11-03T00:00:00Z TMPDIR="$T" exec "$BIN" "$PORT") &
 GO_PID=$!
 disown "$GO_PID" 2>/dev/null || true
 for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/tickets" && break; sleep 0.1; done
