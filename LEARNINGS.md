@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 05:01
+learnings-sweep last run: 12-02-2026 08:45
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-02 | [t-f477](.tickets/t-f477/learnings.md) | Giving a state a new affordance (a button on a closed card) breaks the tests that pin its absence ("none on closed"): grep the spec for the old negative assertion during the build; here only the full board spec after the evaluator found it, costing a second evaluator and board spec | UNPROMOTED |
 | 2026-12-02 | [t-5eb5](.tickets/t-5eb5/learnings.md) | The close gates diff from the merge-base with origin, so pushing main after the wrapup gates (before the reviewer) gave the reviewer an empty diff; push only after the evaluator (the checklist line reads ambiguously) | UNPROMOTED |
 | 2026-12-02 | [t-f8a8](.tickets/t-f8a8/learnings.md) | Spec cases rewritten alongside a rule change lock the user's stated rule but are not independent proof; a whole-file revert in a scratch clone (4 placement cases failing) is what shows they bite | UNPROMOTED |
 | 2026-12-01 | [t-af26](.tickets/t-af26/learnings.md) | macOS `open -a <app> --env PORT=` does not reach an app that is already running (it only focuses it), so the launcher can pass the board's port only on a cold start; a desktop app attaching to a chosen port needs its own single-instance handoff (t-1cb0). | UNPROMOTED |
@@ -80,6 +81,4 @@ learnings-sweep last run: 12-02-2026 05:01
 | 2026-11-21 | [t-e85f](.tickets/t-e85f/learnings.md) | Price a sprint by cache reads too: canon re-read 42x plain's cached tokens (turns x context growth, ~45% of cost); fresh-token shares alone pointed at the wrong lever | `promoted → critique/canon-learnings.md` |
 | 2026-11-21 | [t-7ab9](.tickets/t-7ab9/learnings.md) | `awk -v` drops a regex's backslashes (`\.` matches any character), so a reach pin passed with its guard removed: write `[.]`/`[|]` in awk regexes and revert-prove every pin | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-21 | [t-9f86](.tickets/t-9f86/learnings.md) | A `go test -run` pattern is case-sensitive and a miss passes silently ('no tests to run', exit 0): run each Test Plan command once and read its count; and give a streaming route's negative test a deadline, or a removed guard hangs instead of failing | `dismissed (covered: skills/sprint/reference/start.md)` |
-| 2026-11-21 | [t-b277](.tickets/t-b277/learnings.md) | info/exclude hides only untracked files: a tracked file canon edits needs git update-index --skip-worktree, and only in the cloud clone; on the person's machine (sync-issues shares the import path) it would hide real edits | `dismissed` |
-| 2026-11-21 | [t-91da](.tickets/t-91da/learnings.md) | Measure a named flake before building a flake system: canon-uninstall.sh passed 12/12 at load ~70 and every kept FAILED: line was a branch's own pin; the time sink was late pins, now run by pre-gate in ~10 s | `dismissed` |
 <!-- canon:learnings:END -->
