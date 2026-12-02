@@ -6,6 +6,13 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.24] - 2026-12-02
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Added: a closed card shows **View ▸**, which opens its Cockpit tab read-only: the finished Sprint progress card, the worktree it ran in ("Closed: read-only.", no + New), the last agent in a disabled picker, Start disabled. The daemon refuses a new session for a closed or cancelled ticket (409) (t-f477)
+- Fixed: the Cockpit picker's "Last used" agent came from the daemon's launch project, so a ticket from another project (a Copilot run) showed Claude Code; it is now read from the ticket's own project (t-f477)
+
 ## [0.91.23] - 2026-12-02
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
