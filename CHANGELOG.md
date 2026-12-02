@@ -6,6 +6,14 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.27] - 2026-12-02
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Fixed: `sprint wrapup-row` calls run in parallel (a close's wrapup gates) lost rows while each printed success: they now take a per-ticket lock (`.docs-lock`; waits 15 s, then exits 1 naming it; a lock older than 5 minutes is taken over), and each reads its row back before reporting success (t-dd77)
+- Fixed: the manual-after-merge close ticks its [manual] boxes under the same lock (t-dd77)
+- Fixed: a race-detector flake in the daemon's scratch-adopt test (a late READY reset the idle clock)
+
 ## [0.91.26] - 2026-12-02
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
