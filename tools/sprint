@@ -2528,6 +2528,14 @@ cmd_gate_prompt() {
   else proto=".claude/skills/sprint/reference/$file"; fi
   ev="$(_gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
   [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
+  # t-bb74: sessions followed the checklist (gate-prompt, no pre), so the card never saw the spec check start. Record it here unless a
+  # pre is open: its scope and specdocs= are there and no verdict landed since (a skipped post must not hide a re-run). Never recurses:
+  # pre asks gate-prompt --check only for reviewer/evaluator.
+  local snap="$tdir/gate-snapshot.txt"
+  if [[ "$role" == speccheck ]] && ! { [[ -f "$snap.scope" ]] && grep -q '^specdocs=' "$snap" 2>/dev/null && ! [[ "$tdir/$name" -nt "$snap" ]]; }; then
+    bash "$SCRIPT_DIR/gate-snapshot.sh" pre "$snap" --role speccheck >&2 \
+      || { echo "gate-prompt: the spec checker must not run: gate-snapshot pre did not record" >&2; exit 1; }
+  fi
   m="$(_gate_prompt_model "$id" "$role")" || exit 1
   mline="${m#*$'\t'}"; m="${m%%$'\t'*}"
   local mhint="Put this Model line in your report as given:"

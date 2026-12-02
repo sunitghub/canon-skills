@@ -267,7 +267,8 @@ Start checklist — rules that need no reference read (each owned by the step na
 10. **Sprint brief.** First the **spec check** (t-9b13): once `acceptance.md` and `plan.md` are written, dispatch the
    spec checker (`sprint approve` refuses until its verdict is written, t-2bfe), unless `tools/pipeline.sh resolve --full --project <root>` says `spec-check` is off or one of the ticket's options is in
    its `skip_on` column (today `lite`: a `demo: true` ticket). Delete an old `.tickets/<id>/spec-review.md` first (a failed re-run must not leave the last verdict), then
-   `sprint gate-snapshot pre .tickets/<id>/gate-snapshot.txt --role speccheck`; the `Agent` tool with
+   `sprint gate-snapshot pre .tickets/<id>/gate-snapshot.txt --role speccheck` (`sprint gate-prompt <id> speccheck` records the pre itself
+   when none is open, t-bb74: the card shows the spec check running); the `Agent` tool with
    `subagent_type: "canon-spec-checker"` (fallback `general-purpose`), given `sprint gate-prompt <id> speccheck`'s output verbatim
    (t-63c6: it names spec-check.md, the `Model:` line and the absolute report path, or under Copilot the write-no-file rule; add
    nothing of your own); under Copilot `sprint relay-report <id> speccheck` then saves the review and logs the gate's finish (t-e371); then `sprint gate-snapshot post …` (exit 1: stop and show the person what it names,

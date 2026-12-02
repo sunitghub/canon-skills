@@ -170,7 +170,9 @@ if [[ "$mode" == pre ]]; then
   # t-9b13: the spec check grades acceptance.md and plan.md, which live under .tickets/ (left out above, where reports are written): their
   # digest is recorded so post can say if the gate changed what it grades
   wt_write_ok "$file" "$file.scope" || exit 1   # t-f7e6
-  { snapshot; echo "stash=${stash:-none}"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$file"
+  # t-bb74: set -e does not stop on a failed redirect of a { } group: without the check pre said "recorded" and logged gate.started
+  { snapshot; echo "stash=${stash:-none}"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$file" \
+    || { echo "gate-snapshot: pre could not write $file (nothing recorded)" >&2; exit 1; }
   echo "gate-snapshot: pre recorded in $file (branch $(field "$file" branch) at $(field "$file" head | cut -c1-7))."
   if [[ -n "$stash" ]]; then
     echo "gate-snapshot: recovery hash for uncommitted work: $stash (git stash apply $stash; never auto-apply)"

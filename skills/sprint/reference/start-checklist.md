@@ -8,8 +8,7 @@ hidden: true
 
 # Sprint Start — checklist
 
-The normal path. `start.md` holds each rule's full text and reasons: read only the section the last list
-names for a case that applies.
+The normal path. `start.md` holds each rule's full text: read only the section the last table names.
 
 ## Steps
 
@@ -20,35 +19,36 @@ names for a case that applies.
 2. **Skill check:** `tools/skills.sh list`; use a skill that covers the work.
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
    those are close-time downgrades.
-4. **Context:** `DECISIONS.md`: read the rows `sprint start` printed as related (`sprint decisions related <file or t-id>` for more), never the whole file, for a constraint or conflict, skipping fragments
-   marked `superseded-by:`; `HANDOFF.md`; `LEARNINGS.md` (when `sprint start` says 5 or more rows are UNPROMOTED, tell the user and offer `/promote-learnings`); closed tickets that touched the files you will
+4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
+   skipping `superseded-by:` fragments; `HANDOFF.md`; `LEARNINGS.md` (when `sprint start` says 5 or more rows are UNPROMOTED, tell the user and offer `/promote-learnings`); closed tickets that touched the files you will
    change.
-5. **Research:** inspect the files and callers; confirm the ticket's premise in the code (the bug reproduces, the thing is missing); note a few bullets in `research.md` first.
+5. **Research:** inspect the files and callers; confirm the ticket's premise in the code (the bug reproduces, the thing is missing); note bullets in `research.md`.
 6. **acceptance.md:**
    - `## Criteria`: binary conditions naming the exact field, value or output. Never cite `summary.md` or
      `eval-report.md` (not yet written when graded). A gitignored file
      (`DECISIONS.md`) is named as such, with "read it directly".
      A behavior criterion may read `When <trigger>, <system> <does response>.`; a doc or file stays free text. Ask about an ambiguous trigger, never guess it.
      A design guard the brief names is a criterion, or no gate grades it (t-1386).
-   - A criterion that needs a machine the grader does not have (the Windows VM) fails as not-run: put it on a
-     follow-up ticket (t-e566, t-353a).
+   - A criterion needing a machine the grader lacks (the Windows VM) fails as not-run: put it on a
+     follow-up ticket.
    - A criterion only a person can judge starts with `[manual]` (`sprint manual-qa` records it). A fix changing a criterion amends it, same step.
-   - `## Test Plan`: a command or check per criterion. Each line names the prod path it protects (a shipped
-     command, a board or daemon route a user hits, the release, or a close gate); a test with no prod path, or
-     one that repeats another, is not added. Each path, variant or theme a line names is graded alone.
+   - `## Test Plan`: a command or check per criterion. Each line names the prod path it protects (a shipped command, a board or daemon route, the release, a close gate); a test with
+     none, or repeating another, is not added. Each path, variant or theme a line names is graded alone.
      Evidence lives in `.tickets/<id>/evidence/`, written with
      `sprint evidence stamp <id> <name> -- <command>` on a clean tracked tree.
-   - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit (`scripts/test.sh --list` prints its label): an unregistered file never runs (t-a6d9 will lint it; t-0b89, t-014f; class: new-test-not-registered; id: P-071).
+   - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit (`scripts/test.sh --list` prints its label): an unregistered file never runs (P-071).
 7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer
    each ticket open question or write `carried forward: <question>`), and the tier with its reason.
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
-9. **Spec check:** (not Lite) `sprint gate-prompt <id> speccheck`; Copilot: `sprint relay-report <id> speccheck`.
-10. **Brief:** goal; tier, reason; applicable DECISIONS
+9. **Spec check:** (only Lite skips it; never skipped for size or for needing a subagent) `sprint gate-prompt <id> speccheck`
+   (records the start); dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
+   `sprint gate-snapshot post .tickets/<id>/gate-snapshot.txt`; `sprint subagent-log --agent-type speccheck`.
+10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;
-   criteria, Test Plan verbatim; spec findings; questions answered; blockers.
-11. **Wait for explicit approval.** No code before it. Fill `## Sign-off` (`Tier: <tier> | Risk: …`)
+   criteria, Test Plan verbatim; questions answered; blockers.
+11. **Wait for explicit approval.** No code before it; an approval given before the verdict does not count. Fill `## Sign-off` (`Tier: <tier> | Risk: …`)
     then `sprint approve <id>` (ticks the box, pins `## Approach`); read its echo against the brief: a gap goes in the file, re-approved before building. User model picks: `| Gate model:` (gates), `| Build model:`; Cockpit: end the turn after.
 
 ## While building

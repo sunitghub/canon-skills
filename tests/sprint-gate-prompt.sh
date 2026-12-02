@@ -315,7 +315,8 @@ starts() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"gate.
 pre() { set +e; out="$("$ROOT/tools/gate-snapshot.sh" pre "$t/gate-snapshot.txt" --role "$1" 2>&1)"; code=$?; set -e; }
 nothing_written() { [[ ! -e "$t/gate-snapshot.txt" && ! -e "$t/gate-snapshot.txt.scope" ]] || fail "t-40a9: a refused pre ($1) wrote its snapshot or scope"
   [[ -z "$(ls -A "$CANON_GATE_SCOPE_DIR" 2>/dev/null)" ]] || fail "t-40a9: a refused pre ($1) registered a gate scope"; }
-rm -f "$t/gate-snapshot.txt" "$t/gate-snapshot.txt.scope"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null || true   # ends the spec check pre the gp speccheck calls above recorded (t-bb74); the sections since committed, so it names changes
+rm -f "$t/gate-snapshot.txt"
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e
 assert_eq 0 "$code"; assert_eq "" "$out"   # ready: --check prints nothing
 mv "$t/evidence/test-sh.log" "$W/ts"
@@ -350,4 +351,37 @@ assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; asser
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator x 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "[--check]"   # only --check is a third word
+
+# 12. t-bb74: gate-prompt speccheck records the spec check's start itself: the checklist sessions follow never ran pre (Windows VM t-sho6,
+# t-lrvl: the card kept Spec check idle with no model). Protects `sprint gate-prompt speccheck`, the spec check dispatch at every sprint
+# start, and the card's running state (gate.started).
+spec_starts() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"gate.started"' | grep -F "\"ticket\":\"$id\"" | grep -F '"role":"speccheck"' || true; }
+nspec() { echo $(( $(spec_starts | grep -c . || true) - s0 )); }   # since this section began
+s0=0; s0="$(nspec)"
+rm -f "$t/gate-snapshot.txt" "$t/spec-review.md"
+reg '{"defaults":{"speccheck":{"claude":"claude-sonnet-5-5"}},'"$MODELS"'}'
+set +e; out="$("$SPRINT" gate-prompt "$id" speccheck --check 2>&1)"; code=$?; set -e   # (d) --check writes nothing
+assert_eq 0 "$code"; assert_eq 0 "$(nspec)"; nothing_written "speccheck --check"
+gp speccheck   # (a) no pre open: one start, with the model, the snapshot's specdocs=, the prompt alone on stdout
+assert_eq 0 "$code"; assert_eq 1 "$(nspec)"
+assert_contains "$(spec_starts)" '"model":"'
+grep -q '^specdocs=' "$t/gate-snapshot.txt" || fail "t-bb74: gate-prompt speccheck's pre wrote no specdocs= line"
+[[ -f "$t/gate-snapshot.txt.scope" ]] || fail "t-bb74: gate-prompt speccheck's pre registered no scope"
+assert_eq "You are canon's spec checker for ticket $id (Gate prompts). Repo: $project, branch $(git rev-parse --abbrev-ref HEAD)." "$(head -1 <<< "$out")"
+absent "$out" "gate-snapshot:"; assert_contains "$err" "gate-snapshot: pre recorded"
+gp speccheck; assert_eq 0 "$code"; assert_eq 1 "$(nspec)"   # (b) open: no second start
+touch -t 203001010000 "$t/spec-review.md"   # a verdict landed and post was skipped (the t-lrvl recheck): a re-run starts again
+gp speccheck; assert_eq 0 "$code"; assert_eq 2 "$(nspec)"
+rm -f "$t/spec-review.md"; gp speccheck; assert_eq 2 "$(nspec)"   # the re-run's pre is open now
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null   # (c) after post a re-run starts again
+gp speccheck; assert_eq 0 "$code"; assert_eq 3 "$(nspec)"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
+reg '{"defaults":{},'"$MODELS"'}'   # no pick: no model field
+gp speccheck; assert_eq 0 "$code"; assert_eq 4 "$(nspec)"
+absent "$(spec_starts | tail -1)" '"model"'
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
+rm -f "$t/gate-snapshot.txt"; mkdir "$t/gate-snapshot.txt"   # pre cannot write its snapshot: no prompt, exit 1
+gp speccheck; assert_eq 1 "$code"; assert_eq "" "$out"; assert_eq 4 "$(nspec)"
+assert_contains "$err" "gate-prompt: the spec checker must not run: gate-snapshot pre did not record"
+rmdir "$t/gate-snapshot.txt"
 echo "sprint-gate-prompt: ok"

@@ -409,6 +409,18 @@ done
 grep -qE '^[0-9]+\. \*\*Spec check:\*\*.*sprint gate-prompt <id> speccheck' "$ROOT/skills/sprint/reference/start-checklist.md" \
   || fail "doc-mirror-parity: start-checklist.md has no numbered 'Spec check' step naming sprint gate-prompt <id> speccheck (t-d826, Check T)"
 grep -qF -- 'sprint relay-report <id> speccheck' "$ROOT/skills/sprint/reference/start.md" || fail "doc-mirror-parity: start.md does not name the spec check's Copilot relay (t-63c6, Check T)"
+# t-bb74: sessions follow the checklist alone (Windows VM t-sho6, t-lrvl): its spec-check step names the whole sequence, is never skipped
+# for size, and the brief and approval come after the verdict; start.md says gate-prompt records the pre
+SCL="$ROOT/skills/sprint/reference/start-checklist.md"
+step9="$(awk '/^9\. \*\*Spec check:\*\*/ { on = 1 } /^10\. / { on = 0 } on' "$SCL")"
+for p in 'sprint gate-snapshot post' 'subagent-log' 'never skipped'; do
+  [[ "$step9" == *"$p"* ]] || fail "doc-mirror-parity: start-checklist.md step 9 lost '$p' (t-bb74, Check T)"
+done
+for np in '10:after the verdict' '11:before the verdict does not count'; do
+  step="$(awk -v n="${np%%:*}" '$0 ~ "^" n "\\. " { on = 1; print; next } /^[0-9]+\. |^## / { on = 0 } on' "$SCL")"
+  [[ "$step" == *"${np#*:}"* ]] || fail "doc-mirror-parity: start-checklist.md step ${np%%:*} lost '${np#*:}' (t-bb74, Check T)"
+done
+grep -qF -- 'records the pre itself' "$ROOT/skills/sprint/reference/start.md" || fail "doc-mirror-parity: start.md does not say gate-prompt records the spec check's pre (t-bb74, Check T)"
 EVAL="$ROOT/skills/sprint/reference/eval.md"
 [[ "$(grep -c 'sprint run-id' "$EVAL")" -ge 2 ]] || fail "doc-mirror-parity: eval.md lost 'sprint run-id' in steps 1 and 8 (t-63c6, Check T)"
 for f in "$EVAL" "$COMPLETE" "$ROOT/skills/sprint/reference/complete-checklist.md"; do
