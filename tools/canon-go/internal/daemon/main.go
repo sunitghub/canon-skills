@@ -394,8 +394,8 @@ func (s *server) handleCockpit(w http.ResponseWriter, r *http.Request) {
 		// read no .cockpit-agent there and showed Claude Code after a Copilot run.
 		root := s.cfg.projectRoot
 		if cwd != "" {
-			if r, ok := s.resolveProjectForCwd(cwd); ok {
-				root = r
+			if p, ok := s.resolveProjectForCwd(cwd); ok {
+				root = p
 			}
 		}
 		if !isScratch(ticket) && ticketReadOnly(s.ticketStatusIn(root, ticket)) {

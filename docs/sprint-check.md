@@ -164,7 +164,7 @@ Every card on the board shows **▶ Start** (OPEN) or **▶ Resume** (IN_PROGRES
 click it to switch the board itself into cockpit mode and launch or resume a
 sprint agent without leaving the browser — no second terminal.
 
-**Done cards (`t-f477`).** A closed card shows **View ▸** instead: it opens the ticket's Cockpit tab read-only, with the finished
+**Done cards (`t-f477`).** A closed card with nothing left to merge shows **View ▸** instead (a branch still to merge keeps **Check & merge**): it opens the ticket's Cockpit tab read-only, with the finished
 Sprint progress card, the worktree it ran in (preselected, nothing to pick or create: "Closed: read-only."), and the agent it last
 ran on in a disabled picker. Start is disabled ("Closed: read-only. Reopen the ticket to work on it."), and the daemon refuses a new
 session for a closed or cancelled ticket (409); a session still running one can be reattached. The ticket's docs, Sign-off and tags
