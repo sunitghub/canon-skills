@@ -38,13 +38,14 @@ for (const k of [...groups.keys()].sort()) {
   const sumCost = kept.reduce((a, r) => a + (num(r.cost_usd) || 0), 0), sumPass = kept.reduce((a, r) => a + (num(r.passed) || 0), 0);
   const canon = !isPlain(arm);   // canon, canon-lean (t-8882) and any canon label (t-e9df) carry the split
   const mCost = mean(kept.map(r => num(r.cost_usd))), mMin = mean(kept.map(r => num(r.minutes))), mPass = mean(kept.map(r => num(r.passed)));
-  const pl = canon ? plainAt(step) : null, xc = pl && ratio(mCost, pl.cost), xm = pl && ratio(mMin, pl.min);
-  const two = xc === null || xm === null || mPass === null || pl.passed === null ? 'n/a' : xc <= 2 + 1e-9 && xm <= 2 + 1e-9 && mPass >= pl.passed ? 'yes' : 'no';
+  const pl = canon ? plainAt(step) : null, xc = pl ? ratio(mCost, pl.cost) : null, xm = pl ? ratio(mMin, pl.min) : null;
+  let two = 'n/a';
+  if (xc !== null && xm !== null && mPass !== null && pl.passed !== null) two = xc <= 2 + 1e-9 && xm <= 2 + 1e-9 && mPass >= pl.passed ? 'yes' : 'no';
   const mPlan = mean(kept.map(r => num(r.planning))), mImpl = mean(kept.map(r => num(r.implementation))), mGates = mean(kept.map(r => num(r.gates)));
   const share = mPlan === null || mImpl === null || mGates === null || !(mPlan + mImpl + mGates) ? 'n/a' : Math.round(100 * mGates / (mPlan + mImpl + mGates)) + '%';
   out.push(`| ${arm} | ${step} | ${close} | ${kept.length} | ${dropped.length} | ${fmt(mCost)} | ${fmt(mMin, 1)} | ` +
     `${fmt(mPass, 1)} / ${kept[0] ? kept[0].total : 'n/a'} | ${kept.length && sumPass > 0 ? (sumCost / sumPass).toFixed(3) : 'n/a'} | ` +
-    (canon ? `${fmt(xc ?? null)} | ${fmt(xm ?? null)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} |`
+    (canon ? `${fmt(xc)} | ${fmt(xm)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} |`
            : 'n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |'));
 }
 console.log(out.join('\n'));
