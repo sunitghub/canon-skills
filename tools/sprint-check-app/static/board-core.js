@@ -11,7 +11,7 @@ export const COLUMNS = [
 ];
 const STATUS_ORDER = COLUMNS.map(c => c.status);
 
-// t-0447: a ticket tagged `now` shows in this lane (first, only while it holds a card) instead of its status lane. Not in COLUMNS:
+// t-0447, t-f8a8: an open ticket tagged `now` shows in this lane (first, only while it holds a card) instead of its status lane. Not in COLUMNS:
 // the sidebar counts by status, and a ticket is never "now" in the file.
 export const NOW_COLUMN = { status: 'now', label: 'NOW', cls: 'col-now' };
 export const NOW_TAG = 'now';
