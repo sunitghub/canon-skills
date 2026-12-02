@@ -437,7 +437,7 @@ cat > "$WORK/app-stub" <<'SH'
 echo "APP $CANON_COCKPIT_PORT" >> "$CC_APP_LOG"
 SH
 chmod +x "$WORK/app-stub"
-mkdir -p "$WORK/fake/canon.app"; : > "$WORK/not-exec-app"
+mkdir -p "$WORK/fake/canon.app" "$WORK/apphome/Applications/canon.app"; : > "$WORK/not-exec-app"
 # app_run <VAR=value>... -- [canon args]: canon on a fresh port (appended last) with a serving stub board; sets A_PORT A_OUT A_OPENS
 # A_APPS A_ENV (the board's CANON_DESKTOP_APP); stops the launcher once something opened or the URL was printed
 app_run() {
@@ -472,7 +472,17 @@ app_run CANON_DESKTOP_APP="$WORK/not-exec-app" --   # (e) a path that is not exe
 [[ "$A_OUT" == *"the canon app did not start"* && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] \
   || fail "canon: non-executable app should fall back to the browser: out '$A_OUT' opens '$A_OPENS'"
 
-app_run CANON_DESKTOP_APP="$WORK/no-such-app" --   # (f) a missing path is named and the browser opens
+app_run CANON_DESKTOP_APP="$WORK/fake" --   # (e) a folder that is not a .app: the same fallback, never run
+[[ "$A_OUT" == *"the canon app did not start"* && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] \
+  || fail "canon: a non-.app folder should fall back to the browser: out '$A_OUT' opens '$A_OPENS'"
+
+if [[ "$(uname -s)" == Darwin && ! -e /Applications/canon.app ]]; then   # the default lookup, macOS: ~/Applications/canon.app
+  app_run -u CANON_DESKTOP_APP HOME="$WORK/apphome" --
+  [[ "$A_OPENS" == "APPOPEN -a $WORK/apphome/Applications/canon.app --env CANON_COCKPIT_PORT=$A_PORT" ]] \
+    || fail "canon: ~/Applications/canon.app should open through open -a, got '$A_OPENS' (out: $A_OUT)"
+fi
+
+app_run CANON_DESKTOP_APP="$WORK/no-such-app" HOME="$WORK/apphome" --   # (f) a missing path is named and the browser opens (no default lookup)
 [[ "$A_OUT" == *"canon: CANON_DESKTOP_APP not found: $WORK/no-such-app"* && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] \
   || fail "canon: missing CANON_DESKTOP_APP should be named and the browser opened: out '$A_OUT' opens '$A_OPENS'"
 
@@ -481,6 +491,7 @@ app_run CANON_DESKTOP_APP="$WORK/app-stub" -- --browser   # (g) --browser: the t
 [[ "$A_ENV" == "$WORK/app-stub" ]] || fail "canon --browser: the board's CANON_DESKTOP_APP should be the caller's own, got '$A_ENV'"
 app_run CANON_DESKTOP_APP=off --
 [[ -z "$A_APPS" && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] || fail "CANON_DESKTOP_APP=off: want the tab only, got apps '$A_APPS' opens '$A_OPENS'"
+[[ "$A_OUT" != *"not found"* && "$A_OUT" != *"did not start"* ]] || fail "CANON_DESKTOP_APP=off: the plain browser path should say nothing about the app: $A_OUT"
 
 app_run CANON_DESKTOP_APP="$WORK/app-stub" CANON_NO_BROWSER=1 --   # (i) the app's own start of canon opens neither
 [[ -z "$A_APPS" && -z "$A_OPENS" ]] || fail "canon: CANON_NO_BROWSER=1 with an app should open nothing, got apps '$A_APPS' opens '$A_OPENS'"
@@ -494,6 +505,10 @@ for _ in $(seq 1 50); do curl -s -f -o /dev/null --max-time 1 "http://127.0.0.1:
 rout="$(CANON_DESKTOP_APP="$WORK/app-stub" CC_APP_LOG="$WORK/apps.log" CC_PORT="$rp" CC_OPEN_LOG="$WORK/open2.log" PATH="$WORK/ostub:$PATH" "$LT/canon" "$rp" 2>&1)" \
   || fail "canon: the already-running path should exit 0: $rout"
 for _ in $(seq 1 30); do [[ -s "$WORK/apps.log" ]] && break; sleep 0.1; done
+: > "$WORK/open2.log"   # bare `canon --browser` (the port from CANON_COCKPIT_PORT) opens the tab on that board
+bout="$(CANON_COCKPIT_PORT="$rp" CANON_DESKTOP_APP="$WORK/app-stub" CC_APP_LOG="$WORK/apps.log" CC_PORT="$rp" CC_OPEN_LOG="$WORK/open2.log" \
+  PATH="$WORK/ostub:$PATH" "$LT/canon" --browser 2>&1)" || fail "canon --browser (no port) should exit 0: $bout"
+[[ "$(cat "$WORK/open2.log")" == "OPEN http://127.0.0.1:$rp/cockpit UP" ]] || fail "canon --browser (no port): want the tab on $rp, got '$(cat "$WORK/open2.log")'"
 kill "$rpid" 2>/dev/null || true; wait "$rpid" 2>/dev/null || true
 [[ "$(cat "$WORK/apps.log")" == "APP $rp" && "$rout" == *"already running"*"Opening the canon app."* ]] \
   || fail "canon: already running: want the app on $rp, got '$(cat "$WORK/apps.log")' (out: $rout)"
@@ -501,6 +516,12 @@ kill "$rpid" 2>/dev/null || true; wait "$rpid" 2>/dev/null || true
 # (h) --browser takes only a port; (j) help names it
 if out="$("$LT/canon" --browser abc 2>&1)"; then fail "canon --browser abc should exit 1"; fi
 [[ "$out" == *"Unknown argument: abc"* ]] || fail "canon --browser abc: want 'Unknown argument: abc', got: $out"
+for bad in help 1x; do   # a subcommand or a part-number is refused too (the case below would run help or take 1x as a port)
+  if out="$("$LT/canon" --browser "$bad" 2>&1)"; then fail "canon --browser $bad should exit 1"; fi
+  [[ "$out" == *"Unknown argument: $bad"* ]] || fail "canon --browser $bad: want 'Unknown argument: $bad', got: $out"
+done
+if out="$("$LT/canon" --brow help 2>&1)"; then fail "canon --brow help should exit 1"; fi
+[[ "$out" == *"Unknown argument: --brow"* ]] || fail "canon --brow: only --browser is the flag, got: $out"
 help_out="$("$LT/canon" help)"
 grep -q '^  canon --browser' <<<"$help_out" || fail "canon help should list '  canon --browser'"
 
