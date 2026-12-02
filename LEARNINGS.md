@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 08:45
+learnings-sweep last run: 12-02-2026 11:20
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-02 | [t-bb74](.tickets/t-bb74/learnings.md) | `set -e` does not stop on a failed redirect of a `{ }` group: `gate-snapshot pre` said "recorded" and logged gate.started after a failed snapshot write; a guard that relies on `set -e` there needs an explicit `\|\| exit`, proved by a test that forces the failure. | UNPROMOTED |
 | 2026-12-02 | [t-f477](.tickets/t-f477/learnings.md) | Giving a state a new affordance (a button on a closed card) breaks the tests that pin its absence ("none on closed"): grep the spec for the old negative assertion during the build; here only the full board spec after the evaluator found it, costing a second evaluator and board spec | UNPROMOTED |
 | 2026-12-02 | [t-5eb5](.tickets/t-5eb5/learnings.md) | The close gates diff from the merge-base with origin, so pushing main after the wrapup gates (before the reviewer) gave the reviewer an empty diff; push only after the evaluator (the checklist line reads ambiguously) | UNPROMOTED |
 | 2026-12-02 | [t-f8a8](.tickets/t-f8a8/learnings.md) | Spec cases rewritten alongside a rule change lock the user's stated rule but are not independent proof; a whole-file revert in a scratch clone (4 placement cases failing) is what shows they bite | UNPROMOTED |
@@ -79,6 +80,4 @@ learnings-sweep last run: 12-02-2026 08:45
 | 2026-11-22 | [t-0829](.tickets/t-0829/learnings.md) | A new Go package must be added to scripts/test.sh go_board and to the release suites' fixture repos as well as tools/src-key.sh, or its tests never run and src-key fails in the fixtures | `promoted → standards/efficiency-notes.md` |
 | 2026-11-21 | [t-4084](.tickets/t-4084/learnings.md) | A fallback that can write is no fallback for a read-only gate: accepting general-purpose let the session author its own report; and run a harness integration live before the design settles | `dismissed (covered: skills/sprint/reference/shared-gate-protocol.md)` |
 | 2026-11-21 | [t-e85f](.tickets/t-e85f/learnings.md) | Price a sprint by cache reads too: canon re-read 42x plain's cached tokens (turns x context growth, ~45% of cost); fresh-token shares alone pointed at the wrong lever | `promoted → critique/canon-learnings.md` |
-| 2026-11-21 | [t-7ab9](.tickets/t-7ab9/learnings.md) | `awk -v` drops a regex's backslashes (`\.` matches any character), so a reach pin passed with its guard removed: write `[.]`/`[|]` in awk regexes and revert-prove every pin | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-21 | [t-9f86](.tickets/t-9f86/learnings.md) | A `go test -run` pattern is case-sensitive and a miss passes silently ('no tests to run', exit 0): run each Test Plan command once and read its count; and give a streaming route's negative test a deadline, or a removed guard hangs instead of failing | `dismissed (covered: skills/sprint/reference/start.md)` |
 <!-- canon:learnings:END -->

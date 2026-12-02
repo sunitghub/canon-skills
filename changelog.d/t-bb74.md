@@ -1,0 +1,3 @@
+- Fixed: the Sprint progress card showed Spec check idle (no model) while the spec check ran, because sessions following the start checklist never ran `gate-snapshot pre`; `sprint gate-prompt <id> speccheck` now records the start itself unless one is open, and a re-run after a verdict shows as running again (t-bb74)
+- Fixed: `gate-snapshot pre` said "recorded" and logged the gate's start when it could not write its snapshot; it now exits 1 (t-bb74)
+- Changed: the start checklist's spec-check step names the whole sequence (gate-prompt, dispatch, relay under Copilot, post, subagent-log), is never skipped for size, and the brief and approval come only after the verdict (t-bb74)
