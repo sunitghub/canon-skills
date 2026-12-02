@@ -1,4 +1,4 @@
-import { COLLAPSE_STATUSES, COLUMNS, COL_LIMIT, NOW_COLUMN, NOW_DONE_DAYS, NOW_TAG, SHELL_TAB, docSlug, freshShellSessions, hiddenLanes, loadData, state, toggleHiddenLane } from './board-core.js';
+import { COLLAPSE_STATUSES, COLUMNS, COL_LIMIT, NOW_COLUMN, NOW_TAG, SHELL_TAB, docSlug, freshShellSessions, hiddenLanes, loadData, state, toggleHiddenLane } from './board-core.js';
 import { ticketTags, age, ciBadge, liteBadge, manualBadge, divergenceLine, effectiveStatus, esc, escAttr, idQueryDropped, normalizeSearch, outcomeRatio, ticketMatchesQuery, ticketTitleMatches, typeBadge, whyQueryFromInput, worktreeRun } from './board-helpers.js';
 import { openModal } from './board-modal.js';
 import { tagChipsHTML } from './board-tags.js';
@@ -344,29 +344,17 @@ export function renderBoard() {
   // t-3942: while searching, a title hit leads its lane; the sort is stable, so the order is otherwise unchanged
   const titleHit = query ? (a, b) => ticketTitleMatches(b) - ticketTitleMatches(a) : () => 0;
   const byNew = (a, b) => (b.created || '').localeCompare(a.created || '');
-  // t-0447: the `now` tag decides the lane; status and the closed time decide the order inside it. A closed ticket older than
-  // NOW_DONE_DAYS (or a cancelled one) is not NOW's, so it sits in its status lane. No closed time (a worktree's copy) counts as recent.
-  const inNow = t => {
-    if (!ticketTags(t).includes(NOW_TAG)) return false;
-    const st = effectiveStatus(t);
-    if (st === 'open' || st === 'in_progress') return true;
-    if (st !== 'closed') return false;
-    const at = Date.parse(t.closed);
-    return !(at < Date.now() - NOW_DONE_DAYS * 86400000);
-  };
-  const nowCards = tickets.filter(inNow);
+  // t-0447, t-f8a8: NOW is the "up next" lane: an open `now` ticket sits there and in no other lane; once started, closed or
+  // cancelled it sits in its status lane like any ticket (the tag stays).
+  const inNow = t => ticketTags(t).includes(NOW_TAG) && effectiveStatus(t) === 'open';
+  const nowCards = tickets.filter(inNow).sort((a, b) => titleHit(a, b) || byNew(a, b));
   const nowIds = new Set(nowCards.map(t => t.id));
-  const nowActive = [
-    ...nowCards.filter(t => effectiveStatus(t) === 'in_progress').sort((a, b) => titleHit(a, b) || (waiting(b) - waiting(a)) || byNew(a, b)),
-    ...nowCards.filter(t => effectiveStatus(t) === 'open').sort((a, b) => titleHit(a, b) || byNew(a, b)),
-  ];
-  const nowDone = nowCards.filter(t => effectiveStatus(t) === 'closed').sort((a, b) => titleHit(a, b) || byNew(a, b));
   const lanes = nowCards.length ? [NOW_COLUMN, ...COLUMNS] : COLUMNS;
   // at least one lane stays shown: if every lane here is hidden (NOW came or went), none are
   const folded = lanes.every(l => hiddenLanes().has(l.status)) ? new Set() : hiddenLanes();
   const shownCount = lanes.filter(l => !folded.has(l.status)).length;
   const eye = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
-  const laneCards = col => col.status === NOW_COLUMN.status ? [...nowActive, ...nowDone]
+  const laneCards = col => col.status === NOW_COLUMN.status ? nowCards
     : tickets
       .filter(t => effectiveStatus(t) === col.status && !nowIds.has(t.id))
       .sort((a, b) => titleHit(a, b) || (col.status === 'in_progress' ? waiting(b) - waiting(a) : 0) || byNew(a, b));
@@ -379,15 +367,13 @@ export function renderBoard() {
         </button>`;
   }).join('');
   board.innerHTML = lanes.filter(l => !folded.has(l.status)).map(col => {
-    const isNow = col.status === NOW_COLUMN.status;
     const cards = laneCards(col);
-    const needsHere = col.status === 'in_progress' || isNow ? cards.filter(t => effectiveStatus(t) === 'in_progress' && waiting(t)).length : 0;
-    // the cap holds the closed cards: Open and In Progress show all of theirs (NOW's Done group follows Done's rule)
-    const limited = isNow ? !state.expandedCols.has(col.status) : COLLAPSE_STATUSES.has(col.status) && !state.expandedCols.has(col.status);
-    const visible = limited ? (isNow ? [...nowActive, ...nowDone.slice(0, COL_LIMIT)] : cards.slice(0, COL_LIMIT)) : cards;
+    const needsHere = col.status === 'in_progress' ? cards.filter(t => effectiveStatus(t) === 'in_progress' && waiting(t)).length : 0;
+    // the cap holds the closed cards: NOW, Open and In Progress show all of theirs
+    const limited = COLLAPSE_STATUSES.has(col.status) && !state.expandedCols.has(col.status);
+    const visible = limited ? cards.slice(0, COL_LIMIT) : cards;
     const hidden  = cards.length - visible.length;
-    const capped  = isNow ? nowDone.length > COL_LIMIT : cards.length > COL_LIMIT;
-    const firstDone = isNow ? visible.findIndex(t => effectiveStatus(t) === 'closed') : -1;
+    const capped  = cards.length > COL_LIMIT;
     return `
       <div class="column ${esc(col.cls)}">
         <div class="column-header">
@@ -400,7 +386,7 @@ export function renderBoard() {
         </div>
         <div class="column-body" data-status="${esc(col.status)}">
           ${visible.length
-            ? visible.map((t, i) => (i === firstDone ? '<div class="column-subhead">Done</div>' : '') + cardHTML(t, state.boardFirstRender ? i : undefined, isNow)).join('')
+            ? visible.map((t, i) => cardHTML(t, state.boardFirstRender ? i : undefined)).join('')
             : '<div class="column-empty">empty</div>'}
           ${hidden > 0
             ? `<button class="col-show-more" data-status="${esc(col.status)}">${hidden} older</button>`
@@ -798,9 +784,7 @@ async function resumeWorking(t) {
   if (r && r.ok) openCockpit(t.id);
 }
 
-const statusChipLabel = st => ({ open: 'Open', in_progress: 'In progress', closed: 'Done' })[st] || st;
-
-function cardHTML(t, idx, inNow) {
+function cardHTML(t, idx) {
   const { ready, label, short, full, acceptanceIncomplete, acceptanceUnchecked, planIncomplete } = readiness(t);
   const animClass = (idx !== undefined) ? ' animate-in' : '';
   const animStyle = (idx !== undefined) ? ` style="--i:${idx}"` : '';
@@ -832,11 +816,10 @@ function cardHTML(t, idx, inNow) {
     startBtn = `<button class="card-start resume" data-id="${esc(t.id)}" title="Resume this sprint in the cockpit">▶ Resume</button>`;
   }
   return `
-    <div class="card${live && ckRowState(live) === 'needs-you' ? ' s-need' : ''}${inNow && t.status === 'closed' ? ' card-now-done' : ''}${animClass}" data-id="${esc(t.id)}" data-priority="${pri}" draggable="true" tabindex="0"${animStyle}>
+    <div class="card${live && ckRowState(live) === 'needs-you' ? ' s-need' : ''}${animClass}" data-id="${esc(t.id)}" data-priority="${pri}" draggable="true" tabindex="0"${animStyle}>
       ${live ? cardStateHTML(t, live) : ''}
       <div class="card-head">
         <button type="button" class="card-id" data-copy-id="${esc(t.id)}" title="Copy ${esc(t.id)}" aria-label="Copy ticket id ${esc(t.id)}">${esc(t.id)}</button>
-        ${inNow ? `<span class="card-status-chip st-${esc(effectiveStatus(t))}">${esc(statusChipLabel(effectiveStatus(t)))}</span>` : ''}
         <button class="card-menu-btn" type="button" data-id="${esc(t.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="Card menu for ${esc(t.id)}" title="Copy ID, copy folder path, open">⋯</button>
         ${typeBadge(t.type)}
         ${ciBadge(t)}

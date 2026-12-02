@@ -191,19 +191,6 @@
       font-size: 11px; font-weight: 700; color: var(--badge-fg); background: var(--text);
     }
 
-    /* t-0447: NOW's Done group: a muted sub-header, closed cards greyed */
-    .column-subhead {
-      font-size: 11px; font-weight: 750; letter-spacing: .07em; text-transform: uppercase;
-      color: var(--text-dim); padding: var(--sp-2) var(--sp-1) 0;
-    }
-    .card.card-now-done { opacity: .6; }
-    .card-status-chip {
-      font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap;
-      padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted);
-    }
-    .card-status-chip.st-in_progress { color: var(--col-progress); }
-    .card-status-chip.st-closed { color: var(--col-done); }
-
     /* Discarded column is visually de-emphasized */
     .col-discarded  .column-body   { opacity: .55; }
     .col-discarded  .column-header { opacity: .6; }

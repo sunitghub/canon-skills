@@ -15,7 +15,6 @@ const STATUS_ORDER = COLUMNS.map(c => c.status);
 // the sidebar counts by status, and a ticket is never "now" in the file.
 export const NOW_COLUMN = { status: 'now', label: 'NOW', cls: 'col-now' };
 export const NOW_TAG = 'now';
-export const NOW_DONE_DAYS = 7;   // a closed `now` ticket leaves NOW for Done this long after its `closed:` time
 
 // ── Mock data (fallback when server not running) ──────────────────────────
 

@@ -223,8 +223,8 @@ created: 2026-06-27
 	}
 }
 
-// Prod path: GET /api/tickets feeds the board's NOW lane (t-0447): `tags` picks the lane and `closed` (tkt's close marker)
-// decides when a closed ticket leaves it; an open ticket carries no `closed`.
+// Prod path: GET /api/tickets feeds the board's NOW lane (t-0447): `tags` picks the lane; `closed` (tkt's close marker) is
+// served for a closed ticket only, as /api/v1 serves it too.
 func TestTicketsServeClosedAndTags(t *testing.T) {
 	setupTestProject(t)
 	writeFile(t, filepath.Join(ticketsDir, "t-done", "ticket.md"), "---\nid: t-done\nstatus: closed\ntags: now,board\nclosed: 2026-10-20T08:30:00Z\n---\n# Done one\n")

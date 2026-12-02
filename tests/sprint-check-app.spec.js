@@ -22732,53 +22732,59 @@ test.describe('NOW lane and hidden lanes (t-0447)', () => {
     await expect(page.locator('.column-body[data-status="now"]')).toHaveCount(0);
   });
 
-  // Protects the NOW order (in progress, open, muted Done group) and the 7-day rule on the /api/tickets `closed` time.
-  test('NOW orders in progress, open, then a muted Done group; closed 8 days ago is in Done only (t-0447) @webkit', async ({ page }) => {
-    const wip = write({ status: 'in_progress' }), opn = write({ status: 'open' });
-    const recent = write({ status: 'closed', closed: daysAgo(2) }), old = write({ status: 'closed', closed: daysAgo(8), created: daysAgo(0) });   // newest created: first in Done, ahead of the 5-card cap
+  const tagsOnDisk = id => /^tags: (.*)$/m.exec(fs.readFileSync(path.join(dir(id), 'ticket.md'), 'utf8'))[1];
+
+  // Protects renderBoard's placement (t-f8a8, amends t-0447): NOW holds only open `now` tickets; a started, closed (even 2 days ago)
+  // or cancelled one sits in its status lane, and the tag stays on disk. Fixtures carry the newest `created` to sit above Done's cap.
+  test('NOW holds only open now tickets; in progress, closed and cancelled ones sit in their status lanes (t-f8a8) @webkit', async ({ page }) => {
+    const opn = write({ status: 'open' }), wip = write({ status: 'in_progress', created: daysAgo(0) });
+    const recent = write({ status: 'closed', closed: daysAgo(2), created: daysAgo(0) }), gone = write({ status: 'cancelled', created: daysAgo(0) });
     await open(page);
-    expect(await ids(cardsIn(page, 'now'))).toEqual([wip, opn, recent]);
-    await expect(page.locator('.column-body[data-status="now"] .column-subhead')).toHaveText('Done');
-    expect(await ids(page.locator('.column-body[data-status="now"] > *:is(.column-subhead, .card)'))).toEqual([wip, opn, undefined, recent]);
-    const op = el => el.evaluate(e => parseFloat(getComputedStyle(e).opacity));
-    expect(await op(page.locator(`.card[data-id="${recent}"]`))).toBeLessThan(1);
-    expect(await op(page.locator(`.card[data-id="${wip}"]`))).toBe(1);
-    await expect(page.locator(`.card[data-id="${wip}"] .card-status-chip`)).toHaveText('In progress');
-    await expect(page.locator(`.card[data-id="${opn}"] .card-status-chip`)).toHaveText('Open');
-    await expect(page.locator(`#board .card[data-id="${old}"]`)).toHaveCount(1);
-    expect(await ids(cardsIn(page, 'closed'))).toContain(old);
-    expect(await ids(cardsIn(page, 'closed'))).not.toContain(recent);
-    // the API carries `closed` for a closed ticket and omits it for an open one
-    const list = await (await page.request.get(`${BASE}/api/tickets`)).json();
-    expect(list.find(t => t.id === recent).closed).toBe(fs.readFileSync(path.join(dir(recent), 'ticket.md'), 'utf8').match(/^closed: (.*)$/m)[1]);
-    expect('closed' in list.find(t => t.id === opn)).toBe(false);
+    expect(await ids(cardsIn(page, 'now'))).toEqual([opn]);
+    for (const [id, lane] of [[wip, 'in_progress'], [recent, 'closed'], [gone, 'cancelled']]) {
+      expect(await ids(cardsIn(page, lane))).toContain(id);
+      await expect(page.locator(`#board .card[data-id="${id}"]`)).toHaveCount(1);
+      expect(tagsOnDisk(id)).toBe('now');
+    }
+    await expect(page.locator('.column-body[data-status="now"] .column-subhead')).toHaveCount(0);
+    await expect(page.locator('#board .card-status-chip')).toHaveCount(0);
   });
 
-  // Protects the status drop (POST /api/ticket/<id>/status) for a card that sits in NOW: it stays in NOW with the new chip, once.
-  test('dropping a NOW card on a status lane changes its status and it stays in NOW (t-0447) @webkit', async ({ page }) => {
+  // Protects NOW's presence rule: a board whose only `now` ticket is in progress has no NOW lane (NOW shows only with a card).
+  test('a board whose only now ticket is in progress has no NOW lane (t-f8a8)', async ({ page }) => {
+    const wip = write({ status: 'in_progress' });
+    await open(page);
+    await expect(page.locator('.column-body[data-status="now"]')).toHaveCount(0);
+    await expect(page.locator('#board .column')).toHaveCount(4);
+    expect(await ids(cardsIn(page, 'in_progress'))).toContain(wip);
+  });
+
+  // Protects the status drop (POST /api/ticket/<id>/status) for a NOW card: it moves to In Progress, once, keeps its tag, and NOW goes.
+  test('dropping a NOW card on In Progress moves it there and NOW goes (t-f8a8) @webkit', async ({ page }) => {
     const id = write({ status: 'open' });
     await open(page);
     await page.locator(`.card[data-id="${id}"]`).dragTo(page.locator('.column-body[data-status="in_progress"]'));
     await expect.poll(() => statusOnDisk(id)).toBe('in_progress');
-    await expect(page.locator(`.card[data-id="${id}"] .card-status-chip`)).toHaveText('In progress');
+    await expect.poll(async () => ids(cardsIn(page, 'in_progress'))).toContain(id);
     await expect(page.locator(`#board .card[data-id="${id}"]`)).toHaveCount(1);
-    expect(await ids(cardsIn(page, 'now'))).toContain(id);
-    expect(await ids(cardsIn(page, 'in_progress'))).not.toContain(id);
+    await expect(page.locator('.column-body[data-status="now"]')).toHaveCount(0);
+    expect(tagsOnDisk(id)).toBe('now');
   });
 
-  // Protects the 8 s loadData re-render: past one tick nothing moves, vanishes or shows twice.
+  // Protects the 8 s loadData re-render: past one tick nothing in NOW moves, vanishes or shows twice, and a started now ticket stays out.
   test('after a re-render nothing in NOW moves or duplicates (t-0447)', async ({ page }) => {
     test.setTimeout(60000);
-    const a = write({ status: 'in_progress' }), b = write({ status: 'open' }), c = write({ status: 'closed', closed: daysAgo(1) });
+    const a = write({ status: 'open', created: daysAgo(0) }), b = write({ status: 'open', created: daysAgo(1) }), c = write({ status: 'in_progress' });
     let polls = 0;
     page.on('request', q => { if (new URL(q.url()).pathname === '/api/tickets' && q.method() === 'GET') polls++; });
     await open(page);
     const before = await ids(page.locator('#board .card'));
     const start = polls;
-    expect(await ids(cardsIn(page, 'now'))).toEqual([a, b, c]);
+    expect(await ids(cardsIn(page, 'now'))).toEqual([a, b]);
     await expect.poll(() => polls, { timeout: 30000 }).toBeGreaterThan(start + 1);   // a poll after the first one has landed
     await expect.poll(() => page.locator(`#board .card[data-id="${b}"]`).count()).toBe(1);
-    expect(await ids(cardsIn(page, 'now'))).toEqual([a, b, c]);
+    expect(await ids(cardsIn(page, 'now'))).toEqual([a, b]);
+    expect(await ids(cardsIn(page, 'in_progress'))).toContain(c);
     for (const id of [a, b, c]) expect(await page.locator(`#board .card[data-id="${id}"]`).count()).toBe(1);
     expect(await ids(page.locator('#board .card'))).toEqual(before);
   });
