@@ -194,6 +194,16 @@ export async function renderCockpitWorktree(t) {
     tab.worktreeCwd = '';
   }
 
+  // t-f477: a closed or cancelled ticket is a record: show where it ran (its own worktree, else Main), selected so the pane mounts,
+  // and nothing to pick or create. Returned before any handler is bound.
+  if (t.status === 'closed' || t.status === 'cancelled') {
+    const own = others.find(e => e.own);
+    tab.worktreeCwd = own ? own.path : '';   // openCockpit starts a non-open tab at '' (Main): the run's own worktree wins
+    box.innerHTML = `<div class="ck-worktree-active-note" id="ck-worktree-note">Closed: read-only.</div>`
+      + (own ? rowHTML(own.path, own.branch || '(detached)', own.path) : rowHTML('', 'Main checkout', mainEntry ? mainEntry.path : ''));
+    box.querySelectorAll('.ck-worktree-row').forEach(r => r.setAttribute('aria-disabled', 'true'));
+    return;
+  }
   // t-2241: rows only for worktrees this ticket can use — Main, its own, and free
   // ones. Worktrees another ticket still needs (server `held_by`) collapse into one
   // unselectable "N worktrees unavailable" group (reasons per row). Once the ticket's

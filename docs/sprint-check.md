@@ -164,6 +164,13 @@ Every card on the board shows **▶ Start** (OPEN) or **▶ Resume** (IN_PROGRES
 click it to switch the board itself into cockpit mode and launch or resume a
 sprint agent without leaving the browser — no second terminal.
 
+**Done cards (`t-f477`).** A closed card shows **View ▸** instead: it opens the ticket's Cockpit tab read-only, with the finished
+Sprint progress card, the worktree it ran in (preselected, nothing to pick or create: "Closed: read-only."), and the agent it last
+ran on in a disabled picker. Start is disabled ("Closed: read-only. Reopen the ticket to work on it."), and the daemon refuses a new
+session for a closed or cancelled ticket (409); a session still running one can be reattached. The ticket's docs, Sign-off and tags
+were already read-only. To work on it again, move it out of Done. The picker's "Last used" agent is read from the ticket's own
+project, so a ticket from another project shows the agent it really ran on.
+
 **Working (`t-187e`).** When you start an agent by hand in a plain terminal (`sprint start` there), the Cockpit knows nothing about it, and Resume would start a second agent on the same ticket. So the commands an agent runs (`sprint start` / `continue`, `tkt start`, `evidence.sh stamp`, `gate-snapshot.sh`, `subagent-log.sh`) write a small heartbeat, `.tickets/ACTIVE.beat` (the ticket, the time, this machine and the agent's process id when it can be found; `tkt close` and `sprint complete` remove it). While `.tickets/ACTIVE` names the ticket and the heartbeat is fresh, its card shows a **● Working** pill instead of Resume. Fresh means: the agent's process is still alive and the last command was under 4 hours ago, or, when no process could be checked (another machine, Windows, an agent canon does not recognise), the last command was under 10 minutes ago. When the agent stops, or the machine restarts, the pill goes back to Resume within a few seconds with nothing to clean up. A Cockpit session's heartbeat also names its session (`COCKPIT_SESSION`), and ending that session (End, Save & End, the idle reaper, Kill, or the agent exiting) removes exactly that heartbeat, so the card shows Resume at once, on Windows too (t-25f1); another agent's heartbeat is never touched. Click the pill for how long ago and where; **Resume anyway** starts the Cockpit session as Resume does. A live Cockpit session still shows Open / Answer. It is a label only: it never blocks anything, and only the ticket this checkout's `ACTIVE` names can show it (an agent in another worktree keeps its own `ACTIVE`).
 
 - **What it does:** a background daemon (`canon-go daemon`, the same program as the board, t-bdb0) owns a real

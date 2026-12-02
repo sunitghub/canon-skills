@@ -10511,3 +10511,98 @@ func TestCockpitPageStartedPoll(t *testing.T) {
 		t.Error("checkStarted must post once and run every 5 s")
 	}
 }
+
+// t-f477: the page reads the ticket's own project (?cwd=): its last agent (a Copilot run in another project showed Claude Code),
+// and a closed or cancelled ticket is read-only; the daemon refuses a new session for it.
+func TestCockpitPageClosedReadOnly(t *testing.T) {
+	bin, argvFile, _ := fakeSprint(t)
+	_, base := newTestServer(t, bin)
+	other := t.TempDir()
+	initGitRepo(t, other)
+	for id, status := range map[string]string{"t-c001": "closed", "t-c002": "cancelled", "t-c003": "open"} {
+		writeTicketStatus(t, other, id, status)
+		os.WriteFile(filepath.Join(other, ".tickets", id, ".cockpit-agent"), []byte("copilot\n"), 0o644)
+	}
+	get := func(ticket string) string {
+		resp, err := http.Get(base + "/cockpit?ticket=" + ticket + "&embed=1&cwd=" + url.QueryEscape(other))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	for _, id := range []string{"t-c001", "t-c002"} {
+		page := get(id)
+		for _, want := range []string{`var READONLY = "1" === "1";`, `var AGENT = "copilot" || "claude";`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s: want %s", id, want)
+			}
+		}
+	}
+	open := get("t-c003")
+	for _, want := range []string{`var READONLY = "" === "1";`, `var AGENT = "copilot" || "claude";`, `Last used: Copilot CLI`} {
+		if !strings.Contains(open, want) {
+			t.Errorf("open ticket: want %s", want)
+		}
+	}
+	if strings.Contains(open, "__COCKPIT_READONLY__") {
+		t.Error("the read-only placeholder was not replaced")
+	}
+	// The daemon refuses a new session for a closed or cancelled ticket; an open one starts.
+	for _, id := range []string{"t-c001", "t-c002"} {
+		resp := startSessionCwd(t, base, id, other, bootTok)
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusConflict || !strings.Contains(string(b), "is closed") {
+			t.Errorf("start %s: %d %s, want 409 is closed", id, resp.StatusCode, b)
+		}
+	}
+	if _, err := os.Stat(argvFile); err == nil {
+		t.Fatal("a refused start spawned an agent")
+	}
+	if resp := startSessionCwd(t, base, "t-c003", other, bootTok); resp.StatusCode != http.StatusOK {
+		t.Fatalf("start of an open ticket: %d", resp.StatusCode)
+	}
+}
+
+// t-f477: one applyReadOnly runs at load and after every path that re-enables Start or the picker; start() itself refuses
+// unless it reattaches to a session still running the closed ticket.
+func TestCockpitPageReadOnlyGuards(t *testing.T) {
+	b, err := webFS.ReadFile("web/cockpit.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	body := func(sig string) string {
+		i := strings.Index(page, sig)
+		if i < 0 {
+			t.Fatalf("%s missing", sig)
+		}
+		f := page[i:]
+		return f[:strings.Index(f, "\n  }\n")]
+	}
+	if !strings.Contains(body("async function start(){"), `if(READONLY && !(liveAttach && !session)) return;`) {
+		t.Error("start() must refuse on a read-only page unless it reattaches")
+	}
+	for _, sig := range []string{"async function checkLive(){", "function unlockStart(){"} {
+		if !strings.Contains(body(sig), "applyReadOnly();") {
+			t.Errorf("%s must re-apply read-only", sig)
+		}
+	}
+	if !strings.Contains(body("async function kill(){"), "unlockStart();") {
+		t.Error("kill must end in unlockStart (which re-applies read-only)")
+	}
+	if !strings.Contains(page, `liveAttach = false; applyReadOnly();`) || !strings.Contains(page, `applyReadOnly(); checkLive(); }`) {
+		t.Error("the exit frame and the page load must apply read-only")
+	}
+	ro := body("function applyReadOnly(){")
+	for _, want := range []string{"sel.disabled = true;", "btn.disabled = !attach;", "h.textContent = RO_HINT;"} {
+		if !strings.Contains(ro, want) {
+			t.Errorf("applyReadOnly lacks %q", want)
+		}
+	}
+	if !strings.Contains(page, `var RO_HINT = "Closed: read-only. Reopen the ticket to work on it.";`) {
+		t.Error("read-only hint text changed")
+	}
+}

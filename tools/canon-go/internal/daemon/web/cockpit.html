@@ -140,6 +140,19 @@
   var MODE = "__COCKPIT_MODE__";               // t-57ab: "term" = the restricted terminal (scratch only), else ""
   var AGENT = "__COCKPIT_AGENT__" || "claude"; // t-0d67: default picker selection (last-used)
   var AGENT_HINT = "__COCKPIT_AGENT_HINT__";   // e.g. "Last used: Claude Code · model: sonnet"
+  // t-f477: a closed or cancelled ticket is a record: no new session, the picker shows its last agent, disabled. A session still
+  // running it (checkLive finds one) can be reattached; the daemon refuses any new start (409).
+  var READONLY = "__COCKPIT_READONLY__" === "1";
+  var RO_HINT = "Closed: read-only. Reopen the ticket to work on it.";
+  var liveAttach = false;
+  function applyReadOnly(){
+    if(!READONLY) return;
+    var sel = document.getElementById("agentSel"), btn = document.getElementById("startBtn"), h = document.getElementById("agentHint");
+    var attach = liveAttach && !session;
+    if(sel) sel.disabled = true;
+    if(btn){ btn.disabled = !attach; if(!attach) btn.classList.remove("pulse"); }
+    if(h && !session && !attach) h.textContent = RO_HINT;
+  }
   (function initAgentPicker(){
     var sel = document.getElementById("agentSel");
     if(sel && (AGENT === "claude" || AGENT === "pi" || AGENT === "copilot")) sel.value = AGENT;
@@ -571,6 +584,7 @@ function canonPrefixKeys(emit) {
   }
 
   async function start(){
+    if(READONLY && !(liveAttach && !session)) return;   // t-f477: only a reattach to a session still running a closed ticket
     var ticket = document.getElementById("ticket").value.trim();
     if(!/^[ts]-[a-z0-9]{4}$/.test(ticket)){ term.writeln("\r\n\x1b[31minvalid id (expected a ticket t-xxxx or a scratch session s-xxxx)\x1b[0m"); return; }
     document.getElementById("startBtn").classList.remove("pulse");
@@ -763,6 +777,7 @@ function canonPrefixKeys(emit) {
           unlockStart();
           document.getElementById("startBtn").disabled = false;
           document.getElementById("killBtn").disabled = true;
+          liveAttach = false; applyReadOnly();
           // A Save & End in flight needs the parent told we're done here too —
           // the daemon's own save-fallback force-kills without ever finding the
           // marker/file-settle (saveAndEnd's deadline.C branch calls killSession
@@ -814,6 +829,7 @@ function canonPrefixKeys(emit) {
     termEnded();
     setStatus("","killed"); document.getElementById("killBtn").disabled = true; document.getElementById("startBtn").disabled = false; session=null; sessTok=null;
     resetTermModes(false);
+    liveAttach = false;
     unlockStart();
   }
 
@@ -871,11 +887,14 @@ function canonPrefixKeys(emit) {
       btn.textContent = START_LABEL;
       h.textContent = AGENT_HINT;
     }
+    liveAttach = !!live;
+    applyReadOnly();
   }
   function unlockStart(){
     document.getElementById("agentSel").disabled = false;
     document.getElementById("startBtn").textContent = START_LABEL;
     document.getElementById("agentHint").textContent = AGENT_HINT;
+    applyReadOnly();
   }
   async function checkShared(){
     if(!session){ checkLive(); return; }
@@ -908,7 +927,7 @@ function canonPrefixKeys(emit) {
   document.getElementById("ticket").addEventListener("keydown", function(e){ if(e.key==="Enter") start(); });
   if(PREFILL){ document.getElementById("ticket").value = PREFILL; }
   if(EMBED === "1"){ document.body.classList.add("embed"); }
-  if(PREFILL){ document.getElementById("startBtn").classList.add("pulse"); checkLive(); }
+  if(PREFILL){ document.getElementById("startBtn").classList.add("pulse"); applyReadOnly(); checkLive(); }
 })();
 </script>
 </body>

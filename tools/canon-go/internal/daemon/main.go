@@ -388,18 +388,30 @@ func (s *server) handleCockpit(w http.ResponseWriter, r *http.Request) {
 	// it — claude's plan.md Gate model; pi runs its own default.
 	agentDefault := "claude"
 	agentHint := ""
+	readOnly := ""
 	if ticket != "" {
-		if b, err := os.ReadFile(filepath.Join(s.ticketsDir(), ticket, ".cockpit-agent")); err == nil {
+		// t-f477: the ticket's own project (the page's cwd), not the daemon's launch project: a ticket from another project
+		// read no .cockpit-agent there and showed Claude Code after a Copilot run.
+		root := s.cfg.projectRoot
+		if cwd != "" {
+			if r, ok := s.resolveProjectForCwd(cwd); ok {
+				root = r
+			}
+		}
+		if !isScratch(ticket) && ticketReadOnly(s.ticketStatusIn(root, ticket)) {
+			readOnly = "1"
+		}
+		if b, err := os.ReadFile(filepath.Join(s.sessionStateDir(root, ticket), ".cockpit-agent")); err == nil {
 			if k, ok := agentKind(strings.TrimSpace(string(b))); ok {
 				agentDefault = k
 				switch k {
 				case "pi":
 					agentHint = "Last used: Pi \u00b7 model: pi default"
 				case "copilot":
-					m, _, _ := s.sessionModel(s.cfg.projectRoot, ticket, "copilot")
+					m, _, _ := s.sessionModel(root, ticket, "copilot")
 					agentHint = "Last used: Copilot CLI \u00b7 model: " + agentDisplayModel(m)
 				default:
-					m, _, _ := s.sessionModel(s.cfg.projectRoot, ticket, common.RegistryAgent)
+					m, _, _ := s.sessionModel(root, ticket, common.RegistryAgent)
 					agentHint = "Last used: Claude Code \u00b7 model: " + agentDisplayModel(m)
 				}
 			}
@@ -413,6 +425,7 @@ func (s *server) handleCockpit(w http.ResponseWriter, r *http.Request) {
 	page = strings.ReplaceAll(page, "__COCKPIT_MODE__", mode)
 	page = strings.ReplaceAll(page, "__COCKPIT_AGENT__", agentDefault)
 	page = strings.ReplaceAll(page, "__COCKPIT_AGENT_HINT__", agentHint)
+	page = strings.ReplaceAll(page, "__COCKPIT_READONLY__", readOnly)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	io.WriteString(w, page) // #nosec G705 -- every value substituted above is validated (ticket and cwd by regex, parentOrigin by parentOriginRe, mode and agent from fixed sets)
@@ -583,6 +596,11 @@ func (s *server) handleStart(w http.ResponseWriter, r *http.Request) {
 		// elevated su shell on Windows, or an agent's own permission prompt. The page that spawned the session stored
 		// the pair in its origin's localStorage; another browser gets "attached" and must End to start again.
 		writeJSON(w, map[string]any{"session": existing.sid, "attached": true, "cwd": existing.cwd, "requested": s.resolveRequestedEcho(body.Cwd)})
+		return
+	}
+	// t-f477: a closed or cancelled ticket is read-only: a session still running it (above) can be reattached, a new one never starts.
+	if !scratch && ticketReadOnly(s.ticketStatusIn(projectRoot, body.Ticket)) {
+		http.Error(w, "ticket "+body.Ticket+" is closed: reopen it to work on it", http.StatusConflict)
 		return
 	}
 	var wt *scratchWorktree
@@ -2308,6 +2326,9 @@ func scratchNoteLine(se *session, wt *scratchWorktree, files, commits int, noGit
 	}
 	return fmt.Sprintf("- %s — %s: %s in %s — %s", time.Now().Format("2006-01-02 15:04"), name, strings.Join(left, ", "), place, reason)
 }
+
+// ticketReadOnly: a closed or cancelled ticket's Cockpit is a record, not a workplace (t-f477).
+func ticketReadOnly(status string) bool { return status == "closed" || status == "cancelled" }
 
 // adoptedTicket reports whether a ticket took over a scratch session (t-f553): its saved
 // conversation id and directory are reused even before the sprint marks it in_progress.

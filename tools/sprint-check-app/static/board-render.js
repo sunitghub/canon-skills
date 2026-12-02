@@ -806,6 +806,8 @@ function cardHTML(t, idx) {
       : `<button class="card-start open" data-id="${esc(t.id)}" title="Open this ticket's live session">Open ▸</button>`;
   } else if (ghOut(t) || wtMerge(t) || wtFinish(t) || ghTestClose(t)) {
     startBtn = ghButtonHTML(t);   // t-718b: out on GitHub — one stage button instead of Start (one place at a time); t-2906: a worktree branch to merge; t-788f: Test & close
+  } else if (t.status === 'closed') {   // t-f477: the finished run's card, read-only; opening it starts nothing
+    startBtn = `<button class="card-start view" data-id="${esc(t.id)}" title="View this ticket's finished run (read-only)">View ▸</button>`;
   } else if (run) {
     startBtn = `<button class="card-start resume" data-id="${esc(t.id)}" title="Resume this sprint — it's in progress in worktree ${escAttr(run.branch)}">▶ Resume</button>`;
   } else if (t.status === 'open') {

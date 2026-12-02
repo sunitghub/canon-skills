@@ -238,6 +238,9 @@
     }
     .ck-worktree-row:hover { border-color: var(--accent); background: var(--accent-dim); }
     .ck-worktree-row:hover .ck-worktree-radio { border-color: var(--accent); }
+    .ck-worktree-row[aria-disabled="true"] { cursor: default; }   /* t-f477: a closed ticket's row is where it ran, not a choice */
+    .ck-worktree-row[aria-disabled="true"]:hover { background: var(--surface-raised); }
+    .ck-worktree-row[aria-disabled="true"]:not(.selected):hover { border-color: var(--border); }
     .ck-worktree-row:last-child { margin-bottom: 0; }
     .ck-worktree-row.selected { border-color: var(--accent); }
     .ck-worktree-radio {

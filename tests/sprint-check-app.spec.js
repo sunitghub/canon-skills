@@ -9573,6 +9573,79 @@ test.describe('cockpit in board (t-ddc8)', () => {
     }
   });
 
+  // t-f477: a Done ticket's card opens its finished run read-only: View ▸ on the card (only for closed), and the rail's worktree
+  // panel shows where it ran (preselected, so the pane mounts) with nothing to pick or create. Protects the board card and the panel.
+  const closedWorktrees = id => route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+    { path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true, ticket_present: true },
+    { path: '/tmp/wt-f477/own', branch: `sprint/${id}`, is_main: false, own: true, tickets_visible: true, ticket_present: true },
+    { path: '/tmp/wt-f477/free', branch: 'feat/free', is_main: false, tickets_visible: true, ticket_present: true },
+  ]) });
+  async function expectReadOnlyPanel(page) {
+    await expect(page.locator('#ck-worktree-note')).toHaveText('Closed: read-only.');
+    await expect(page.locator('#ck-worktree .ck-worktree-new, #ck-worktree .ck-worktree-new-plus')).toHaveCount(0);
+    await expect(page.locator('#ck-worktree-change')).toHaveCount(0);
+    await expect(page.locator('#ck-worktree [data-github]')).toHaveCount(0);
+    const row = page.locator('#ck-worktree .ck-worktree-row');
+    await expect(row).toHaveCount(1);                                     // where it ran, nothing else to choose
+    await expect(row).toHaveAttribute('data-cwd', '/tmp/wt-f477/own');
+    await expect(row).toHaveClass(/selected/);
+    await expect(row).toHaveAttribute('aria-disabled', 'true');
+    await row.click();
+    expect(await page.evaluate(async () => (await import('/static/board-cockpit.js')).cockpitState.worktreeCwd)).toBe('/tmp/wt-f477/own');
+    await expect(page.locator('#ck-term-msg')).not.toContainText('Select a worktree above');   // the pane mounts
+  }
+
+  test('a closed card offers View ▸, which opens its run read-only and starts nothing (t-f477)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'ckf477');
+    try {
+      writeTicket(id, 'closed');
+      await stubCockpit(page);
+      await githubDoctorReady(page);
+      await page.route('**/api/worktrees**', closedWorktrees(id));
+      const starts = [];
+      await page.route('**/session/start', route => { starts.push(route.request().url()); route.fulfill({ status: 409, body: 'closed' }); });
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#board-search').fill(id);
+      const btn = page.locator(`.card[data-id="${id}"] .card-start`);
+      await expect(btn).toHaveCount(1);
+      await expect(btn).toHaveClass(/\bview\b/);
+      await expect(btn).toHaveText('View ▸');
+      await expect(btn).toHaveAttribute('title', "View this ticket's finished run (read-only)");
+      await btn.click();
+      await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+      await expectReadOnlyPanel(page);
+      expect(starts).toEqual([]);
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+    }
+  });
+
+  test('a cancelled ticket opened in the Cockpit is read-only too; an open card has no View and keeps + New (t-f477)', async ({ page }) => {
+    const cid = newTicketId(PROJECT_ROOT, 'ckf47c'), oid = newTicketId(PROJECT_ROOT, 'ckf47o');
+    try {
+      writeTicket(cid, 'cancelled');
+      writeTicket(oid, 'open', { acceptanceCriteria: ['- [ ] c'] });
+      await stubCockpit(page);
+      await githubDoctorReady(page);
+      await page.route('**/api/worktrees**', route => closedWorktrees(new URL(route.request().url()).searchParams.get('ticket'))(route));
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#board-search').fill(oid);
+      await expect(page.locator(`.card[data-id="${oid}"] .card-start.view`)).toHaveCount(0);
+      await expect(page.locator(`.card[data-id="${oid}"] .card-start`)).toHaveText('▶ Start');
+      await page.evaluate(async id => (await import('/static/board-cockpit-rail.js')).openCockpit(id), cid);
+      await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+      await expectReadOnlyPanel(page);
+      await page.evaluate(async id => (await import('/static/board-cockpit-rail.js')).openCockpit(id), oid);
+      await expect(page.locator('#ck-worktree-note')).not.toHaveText('Closed: read-only.');
+      await expect(page.locator('.ck-worktree-new-plus')).toHaveCount(1);
+    } finally {
+      removeTestTicket(PROJECT_ROOT, cid);
+      removeTestTicket(PROJECT_ROOT, oid);
+    }
+  });
+
   test('a fresh OPEN cockpit selects no worktree row until one is picked (t-470d)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'ck470d');
     try {
