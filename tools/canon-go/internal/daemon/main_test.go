@@ -4,7 +4,6 @@ package daemon
 
 import (
 	"bufio"
-	"canon/internal/events"
 	"bytes"
 	"context"
 	"crypto/sha512"
@@ -29,6 +28,7 @@ import (
 	"time"
 
 	"canon/internal/common"
+	"canon/internal/events"
 
 	pty "github.com/aymanbagabas/go-pty"
 )
@@ -6997,6 +6997,23 @@ func TestScratchAdoptStarted(t *testing.T) {
 		t.Fatalf("adopted in_progress ticket must resume with no sprint prompt:\n%s", argv)
 	}
 
+	// A scratch session whose agent ended on its own offers nothing: there is no conversation left to continue.
+	st3 := startScratchSession(t, base, "s-ef56", "")
+	s.mu.Lock()
+	se3 := s.sessions[st3.Session]
+	s.mu.Unlock()
+	writeTicketStatus(t, root, "t-a010", "in_progress")
+	writeStarted(t, home, proj, "t-a010", st3.Session, time.Now())
+	if _, body := getSession(t, base, st3, "started-ticket"); !strings.Contains(body, `"ticket":"t-a010"`) {
+		t.Fatalf("live s-ef56 is offered t-a010: %s", body)
+	}
+	se3.mu.Lock()
+	se3.exited = true
+	se3.mu.Unlock()
+	if code, body := getSession(t, base, st3, "started-ticket"); code == http.StatusOK && strings.Contains(body, "t-a010") {
+		t.Fatalf("an exited scratch session still offers its ticket: %d %s", code, body)
+	}
+
 	// Only a scratch agent session has the route.
 	tk := startScratchSession(t, base, "t-ab12", "")
 	if code, _ := getSession(t, base, tk, "started-ticket"); code != http.StatusConflict {
@@ -10464,7 +10481,6 @@ func TestNaturalExitClearsOwnBeat(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
-
 
 // t-5eb5: the scratch tab's page asks started-ticket only for a live scratch agent session (never a Terminal) and posts
 // ticket-promoted once per session, so the board's Continue as offer appears once and "Not now" stays dismissed.

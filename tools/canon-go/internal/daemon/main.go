@@ -1815,6 +1815,10 @@ func (s *server) handleStartedTicket(w http.ResponseWriter, r *http.Request, se 
 		return
 	}
 	ticket := ""
+	if se.isExited() { // the agent ended on its own: no conversation left to continue
+		writeJSON(w, map[string]string{"ticket": ""})
+		return
+	}
 	for _, t := range startedTickets(se) {
 		if s.startedAdoptProblem(se, t) == "" {
 			ticket = t
