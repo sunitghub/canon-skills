@@ -6890,6 +6890,7 @@ func TestScratchAdoptStarted(t *testing.T) {
 	se.mu.Lock()
 	proj, began := se.projectRoot, se.started
 	se.mu.Unlock()
+	waitFirstOutput(t, se)                    // a late READY resets the clock (t-bcb8)
 	setActive(se, time.Now().Add(-time.Hour)) // idle: its turn is over
 	now := time.Now()
 
@@ -6970,6 +6971,7 @@ func TestScratchAdoptStarted(t *testing.T) {
 	if code, _ := getSession(t, base, st, "adopt"); code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET adopt: %d, want 405", code)
 	}
+	waitFirstOutput(t, se) // a late READY resets the clock (t-bcb8)
 	setActive(se, time.Now().Add(-time.Hour))
 	if code, body := postSession(t, base, st, "adopt", `{"ticket":"t-a008"}`); code != http.StatusOK || !strings.Contains(body, `"ticket":"t-a008"`) {
 		t.Fatalf("adopt: %d %s", code, body)
@@ -7059,6 +7061,7 @@ func TestScratchAdoptStartedWorktree(t *testing.T) {
 	s.mu.Lock()
 	se := s.sessions[wt.Session]
 	s.mu.Unlock()
+	waitFirstOutput(t, se) // a late READY resets the clock (t-bcb8)
 	setActive(se, time.Now().Add(-time.Hour))
 	writeTicketStatus(t, root, "t-cd34", "in_progress")
 	writeStarted(t, home, wt.Cwd, "t-cd34", wt.Session, time.Now()) // sprint start ran in the worktree
@@ -8467,22 +8470,28 @@ func endBody(s *server, sid, mode string) map[string]string {
 // makeIdle backdates a session's last activity past the 15 s working window, as if it sat at its prompt. t-bcb8: only once
 // the agent's first output has arrived: output resets the clock, so under load a late READY landed after the backdate
 // and Reap now answered 409 "it is working".
-func makeIdle(t *testing.T, s *server, sid string) {
+// waitFirstOutput waits for a session's first output (the fake agent's READY), so a backdated clock is not reset by it afterwards.
+func waitFirstOutput(t *testing.T, se *session) {
 	t.Helper()
-	s.mu.Lock()
-	se := s.sessions[sid]
-	s.mu.Unlock()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		se.mu.Lock()
 		started := len(se.buf) > 0
 		se.mu.Unlock()
 		if started {
-			break
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("session %s printed nothing to wait for before going idle", sid)
+			t.Fatalf("session %s printed nothing to wait for before going idle", se.sid)
 		}
 	}
+}
+
+func makeIdle(t *testing.T, s *server, sid string) {
+	t.Helper()
+	s.mu.Lock()
+	se := s.sessions[sid]
+	s.mu.Unlock()
+	waitFirstOutput(t, se)
 	se.mu.Lock()
 	se.lastActivity = time.Now().Add(-time.Minute)
 	se.mu.Unlock()
