@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.23] - 2026-12-02
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Added: a scratch session whose agent runs `sprint start <id>` itself offers **Continue as <id>**: `sprint start` records the scratch session on `sprint.started` (`session`), and adopt takes an in-progress ticket only when this session started it, it has no saved conversation and no other session runs it, once the agent's turn ends; the ticket resumes the same conversation with nothing typed. Update `tools/sprint` and `canon-go` together (an older `canon-go` refuses the new event field) (t-5eb5)
+
 ## [0.91.22] - 2026-12-02
 
 - Changed: the board's NOW lane holds only open `now` tickets; a started one shows in In Progress, a closed one in Done and a cancelled one in Discarded, keeping its tag (the 7-day Done group and the NOW status chip are gone) (t-f8a8)
