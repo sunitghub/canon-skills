@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 15:26
+learnings-sweep last run: 12-02-2026 16:54
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-02 | [t-fe6e](.tickets/t-fe6e/learnings.md) | A new id-less mode in a shared script must join every id-less exemption list: `evidence.sh emit-run` missed the ticket-folder check and died in a project with no `.tickets/`; only a test run outside canon's own tree (no `.tickets/`, no `VERSION`) caught it and a second stderr leak. | UNPROMOTED |
 | 2026-12-02 | [t-e9df](.tickets/t-e9df/learnings.md) | A "within noise" claim needs the gap checked against the spread per step, not by eye: the verdict called every canon-arm gap noise while step 3's Lean close + light row was outside t-e85f's spread (reviewer caught it); and a test file never registered in `scripts/test.sh` (bench-vs-plain since t-e85f) is never in the full-suite evidence. | UNPROMOTED |
 | 2026-12-02 | [t-bb74](.tickets/t-bb74/learnings.md) | `set -e` does not stop on a failed redirect of a `{ }` group: `gate-snapshot pre` said "recorded" and logged gate.started after a failed snapshot write; a guard that relies on `set -e` there needs an explicit `\|\| exit`, proved by a test that forces the failure. | UNPROMOTED |
 | 2026-12-02 | [t-f477](.tickets/t-f477/learnings.md) | Giving a state a new affordance (a button on a closed card) breaks the tests that pin its absence ("none on closed"): grep the spec for the old negative assertion during the build; here only the full board spec after the evaluator found it, costing a second evaluator and board spec | UNPROMOTED |

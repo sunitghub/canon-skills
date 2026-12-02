@@ -1,0 +1,3 @@
+- Added: every `scripts/test.sh` run the pre-commit hook or a stamp wraps is logged as a `test.run` event plus one `test.suite` per suite (seconds, failed), read from the log's own suite-times block; `scripts/test.sh` itself still writes no event (t-fe6e)
+- Added: `canon-go test-stats [--days N] [--json]` prints, per release, the full-suite runs and median minutes, the 10 slowest suites and flake % (a suite that both failed and passed on one clean tree) (t-fe6e)
+- Added: `bench/vs-plain/report.sh` shows `cache hit`, mean `cache read` and mean `turns` per arm, step and close (t-fe6e)
