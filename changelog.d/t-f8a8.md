@@ -1,0 +1,1 @@
+- Changed: the board's NOW lane holds only open `now` tickets; a started one shows in In Progress, a closed one in Done and a cancelled one in Discarded, keeping its tag (the 7-day Done group and the NOW status chip are gone) (t-f8a8)
