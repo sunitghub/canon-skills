@@ -92,6 +92,8 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 		return gateClustersCLI(args[1:], stdout, stderr), true
 	case "gate-insights": // t-9113: first-pass rate, retries, cost and reruns from the activity log; read-only
 		return gateInsightsCLI(args[1:], stdout, stderr), true
+	case "test-stats": // t-fe6e: full-suite minutes, slowest suites and flake % per release from test.run/test.suite events; read-only
+		return testStatsCLI(args[1:], stdout, stderr), true
 	case "gate-corpus": // t-a05d: what the closed tickets' gate reports say, counted from their fixed shapes; read-only
 		return gateCorpusCLI(args[1:], stdout, stderr), true
 	case "api": // t-0b89: `api schema [--json]` prints the /api/v1 and event schemas; read-only

@@ -244,6 +244,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   integrity [--json] [--gate] [--online]
   gate-clusters [--days N] [--json]
   gate-insights [--days N] [--json]
+  test-stats [--days N] [--json]
   gate-corpus [--json]
   finding-classes [--last N] [--json] [--start] [--table <file>]   finding classes that repeat across tickets (t-70f2)
   stage-model <step> <agent> <seed>   Admin's pick for one step and agent, as --model takes it (t-3425)

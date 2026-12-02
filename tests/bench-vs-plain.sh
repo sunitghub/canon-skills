@@ -245,5 +245,11 @@ rep2="$("$B/report.sh" "$T/rep2.tsv")"
 [[ "$rep2" == *"| canon+c | 1 | full | 1 | 0 | 1.00 | 2.0 | 19.0 / 24 | 0.053 | 2.00 | 2.00 | no | 1k | 1k | 1k | 33% | n/a |"* ]] || fail "report: a lower score is no at 2x: $rep2"
 [[ "$rep2" == *"| canon+a | 2 | light | 1 | 0 | 1.00 | 2.0 | 20.0 / 24 | 0.050 | n/a | n/a | n/a | n/a | 1k | 1k | n/a | n/a |"* ]] || fail "report: no plain at the step and a missing phase read n/a: $rep2"
 [[ "$rep2" == *"| plain@h | 1 | n/a | 1 | 0 | 0.50 | 1.0 | 20.0 / 24 | 0.025 | n/a |"* ]] || fail "report: a labelled plain arm has no canon columns: $rep2"
+# t-fe6e: cache hit is the ratio of the sums (190k of 300k = 63.3%), not the mean of each row's ratio (70%); a zero sum reads n/a
+rc3() { printf 'd\t%s\t1\t1\tok\t\tc\tm\te\t1.00\t%s\t1\t%s\t%s\t2.0\t%s\t20\t24\t1k\t1k\t1k\tn/a\ts\tfull\n' "$@"; }   # arm input cache_read cache_write turns
+{ head -1 "$T/r1.tsv"; rc3 canon+z 10000 90000 0 4; rc3 canon+z 100000 100000 0 7; rc3 canon+zero 0 0 0 3; } > "$T/rep3.tsv"
+rep3="$("$B/report.sh" "$T/rep3.tsv")"
+assert_eq "| 63.3% | 95k | 5.5 |" "$(grep '^| canon+z |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* |$')" "report: cache hit, cache read, turns"
+assert_eq "| n/a | 0k | 3.0 |" "$(grep '^| canon+zero |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* |$')" "report: a zero sum reads n/a"
 
 echo "bench-vs-plain: ok"

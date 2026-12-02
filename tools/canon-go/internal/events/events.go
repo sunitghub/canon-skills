@@ -64,10 +64,15 @@ var kinds = map[string][]field{
 		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"user_turns", 6}, {"models", 120}, {"minutes", 8}, {"cost_usd", 12},
 		{"unpriced", 120}, {"denied_tools", 200}},
 	// t-8854: close gates and Cockpit sessions
-	"gate.started":      {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
-	"gate.finished":     {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}}, // t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items
-	"gate.rejected":     {{"ticket", 64}, {"role", 16}, {"reason", 32}},
-	"evidence.stamped":  {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}, {"reused", 1}}, // t-9113: one per stamp, so reruns can be counted; t-e398: reused=1 copied the pre-commit run
+	"gate.started":     {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
+	"gate.finished":    {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}}, // t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items
+	"gate.rejected":    {{"ticket", 64}, {"role", 16}, {"reason", 32}},
+	"evidence.stamped": {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}, {"reused", 1}}, // t-9113: one per stamp, so reruns can be counted; t-e398: reused=1 copied the pre-commit run
+	// t-fe6e: one test.run per scripts/test.sh run that evidence.sh wraps (the pre-commit hook, a stamp), from the log's own suite-times block;
+	// trigger = pre-commit | pre-commit-in-place | stamp | manual, scope = full | only, tree = the clean tree it ran (empty when the working tree
+	// was not clean), seconds = the log's own total, failed = the count of failed suites. One test.suite per suite line: failed is 0 or 1.
+	"test.run":          {{"run_id", 16}, {"trigger", 24}, {"name", 32}, {"ticket", 64}, {"tree", 64}, {"version", 32}, {"scope", 8}, {"suites", 6}, {"failed", 6}, {"exit", 4}, {"seconds", 8}},
+	"test.suite":        {{"run_id", 16}, {"label", 160}, {"seconds", 8}, {"failed", 1}},
 	"session.needs_you": {{"session", 64}, {"ticket", 64}, {"agent", 16}},
 	"session.exited": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"reason", 16},
 		{"models", 120}, {"peak_context_pct", 4}, {"tokens_new", 12}, {"turns", 6}},

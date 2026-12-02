@@ -44,7 +44,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -62,12 +62,12 @@ mode="${1-}"
 # hand-off waits until the reuse check in stamp mode, so a matching pre-commit run is copied, not re-run
 CLEAN_COPY=0
 if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then CLEAN_COPY=1; set -- "${@:1:3}" "${@:5}"; fi
-[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to ]] || usage
+[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to || "$mode" == emit-run ]] || usage
 shift
 id=""
 if [[ "$mode" == scope-audit || "$mode" == neutral ]]; then
   [[ $# -eq 0 ]] || usage
-elif [[ "$mode" != precommit && "$mode" != stamp-to ]]; then   # t-e398: the two id-less modes parse their own arguments below
+elif [[ "$mode" != precommit && "$mode" != stamp-to && "$mode" != emit-run ]]; then   # t-e398: the two id-less modes parse their own arguments below
   [[ $# -ge 1 && "${1-}" =~ $id_re ]] || usage
   id="$1"; shift
 fi
@@ -267,6 +267,35 @@ write_log() {
   HEAD_SHA="$head_sha"
 }
 
+# emit_test_run <trigger> <log> <exit> <tree> <project> <scope> [<ticket> <name>] — t-fe6e: a scripts/test.sh log's run as events: one test.run
+# and one test.suite per line of its `== suite times (s), in run order` block (`<seconds> <label>`, ` (failed)` appended for a failed
+# suite; any other line is skipped). No block: nothing (another project's test command). A board binary whose `api schema` lacks test.run
+# (it predates t-fe6e; `canon-go event` exits 0 whatever it writes) gets one stderr line and no event. Observer-only: always returns 0.
+emit_test_run() {
+  local trigger="$1" log="$2" rc="$3" tree="$4" p="$5" scope="$6" tk="${7:-}" nm="${8:-}" b sch body total run_id ver n=0 nf=0 t label failed
+  local extra=() re='^([0-9]+) ([^ ]+)( \(failed\))?$'
+  [[ -f "$log" ]] || return 0
+  body="$(awk '/^== suite times \(s\), in run order$/ { on = 1; seen = 1; next } /^== / { on = 0 } on { print } END { if (!seen) exit 3 }' "$log")" || return 0
+  b="$(board_bin)"; sch="$("$b" api schema 2>/dev/null)" || sch=""
+  if ! grep -qF '"test.run"' <<<"$sch"; then
+    echo "evidence: the board binary ($b) predates the test.run event, so this test run is not logged: rebuild it (scripts/build-zip.sh)" >&2 || true
+    return 0
+  fi
+  total="$(awk '/^== total [0-9]+s for / { sub(/^== total /, ""); sub(/s for .*/, ""); print; exit }' "$log")"
+  while IFS= read -r t; do [[ "$t" =~ $re ]] || continue; n=$((n + 1)); [[ -z "${BASH_REMATCH[3]}" ]] || nf=$((nf + 1)); done <<<"$body"
+  run_id="$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')"
+  ver="$(tr -d ' \t\r\n' < "$root/VERSION" 2>/dev/null)" || ver=""
+  [[ -z "$tk" ]] || extra+=("ticket=$tk"); [[ -z "$nm" ]] || extra+=("name=$nm")
+  canon_event test.run evidence "$p" "run_id=$run_id" "trigger=$trigger" "tree=$tree" "version=$ver" "scope=$scope" \
+    "suites=$n" "failed=$nf" "exit=$rc" "seconds=$total" ${extra[@]+"${extra[@]}"}
+  while IFS= read -r t; do
+    [[ "$t" =~ $re ]] || continue
+    label="${BASH_REMATCH[2]}"; failed=0; [[ -z "${BASH_REMATCH[3]}" ]] || failed=1
+    canon_event test.suite evidence "$p" "run_id=$run_id" "label=$label" "seconds=${BASH_REMATCH[1]}" "failed=$failed"
+  done <<<"$body"
+  return 0
+}
+
 # same_content <a> <b> — t-e398: 0 when the two commits differ in no tracked path outside the evidence-neutral ones (the freshness rule for a
 # log whose commit is not an ancestor: a pre-commit run's temporary commit has the tree the real commit got, never its sha)
 same_content() { git -C "$root" diff --quiet --no-renames "$1" "$2" -- . "${NEUTRAL[@]}" 2>/dev/null; }
@@ -302,6 +331,7 @@ if [[ "$mode" == precommit ]]; then
   rm -f -- "$out"
   set +e; bash "$SCRIPT_DIR/evidence-copy.sh" --at "$tmpc" --out "$out" -- "$@"; rc=$?; set -e
   [[ -f "$out" && ! -L "$out" ]] || nocache "the clean copy could not run the command (evidence-copy exit $rc)"
+  emit_test_run pre-commit "$out" "$rc" "$tree" "$root" full || true   # t-fe6e
   # keep the newest 3; delete only a <tree>.log directly in the cache (a planted name with a newline must not aim rm elsewhere)
   ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do
     if [[ "$f" == "$cdir/"* && "${f##*/}" =~ ^[0-9a-f]{40,64}\.log$ && -f "$f" && ! -L "$f" ]]; then rm -f -- "$f"; fi   # a skip must not fail the run (set -e)
@@ -368,7 +398,24 @@ if [[ "$mode" == stamp ]]; then
   echo "evidence: wrote $log (HEAD ${HEAD_SHA:0:7}, exit $RC)" >&2
   # t-9113: one event per written stamp (the command ran, whatever its exit), so the activity log can count reruns; observer-only.
   canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$RC" "seconds=$SECS"
+  scope=full; [[ " $cmd_text " != *" --only "* ]] || scope=only
+  emit_test_run stamp "$log" "$RC" "$(git -C "$root" rev-parse "$HEAD_SHA^{tree}" 2>/dev/null || true)" "$proj" "$scope" "$id" "$name" || true   # t-fe6e
   exit "$RC"
+fi
+
+# --- emit-run (t-fe6e): `emit-run <pre-commit-in-place|manual> <log> <exit> [only]`, the pre-commit hook's in-place and --only runs (and a
+# log logged on purpose): the run's events from its log. tree = the staged tree only when the working tree has no unstaged or untracked
+# change (the run tested exactly that tree), else empty, so a dirty run never pairs with a clean one in a flake count.
+if [[ "$mode" == emit-run ]]; then
+  [[ ( $# -eq 3 || ( $# -eq 4 && "$4" == only ) ) && ( "$1" == pre-commit-in-place || "$1" == manual ) && "$3" =~ ^[0-9]{1,3}$ ]] || usage
+  [[ -f "$2" && ! -L "$2" ]] || die "emit-run: no such log file: $2"
+  scope=full; [[ "${4-}" != only ]] || scope=only
+  tree=""
+  if git -C "$root" diff --quiet 2>/dev/null && [[ -z "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]]; then
+    tree="$(git -C "$root" write-tree 2>/dev/null)" || tree=""
+  fi
+  emit_test_run "$1" "$2" "$3" "$tree" "$root" "$scope" || true
+  exit 0
 fi
 
 # --- check (and fast-labels, which grades HEAD) ---

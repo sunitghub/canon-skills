@@ -462,4 +462,54 @@ trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$r
 broken_out="$("$SKILLS" add sprint "$broken" 2>&1)" || fail "skills.sh add failed on a broken .git pointer: $(printf '%s' "$broken_out" | tail -3)"
 assert_contains "$broken_out" "$broken/.git/hooks/pre-commit not found (not a git repo?)"
 
+# ── Test-run events (t-fe6e) ────────────────────────────────────────────────
+# Prod path: every `git commit` through canon's hook logs the suite run as test.run + test.suite (tests/events.sh pins the fields): the
+# clean-copy run as trigger=pre-commit with the staged tree; an in-place run (a fallback, or --only coverage) through `evidence.sh emit-run`
+# as pre-commit-in-place, with the tree only when nothing unstaged or untracked was there. The hook's exit is the same either way.
+fe_project="$(make_project)"
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$cov_project" "$pc_project" "$fe_project" "$scratch_home"' EXIT
+use_fresh_board "$scratch_home/bin"
+export CANON_HOME="$scratch_home/fe-canon"
+mkdir -p "$fe_project/scripts" "$fe_project/tests"
+cat > "$fe_project/scripts/test.sh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list" ]]; then printf '%s\n' tests/a.sh tests/b.sh; exit 0; fi
+printf '\n== suite times (s), in run order\n'
+if [[ "${1:-}" == --only ]]; then printf '2 %s\n' "$2"; else printf '2 tests/a.sh\n4 tests/b.sh\n'; fi
+printf '== total 6s for 2 suite(s)\n'
+EOF
+chmod +x "$fe_project/scripts/test.sh"
+: > "$fe_project/tests/a.sh"; : > "$fe_project/tests/b.sh"; printf 'x\n' > "$fe_project/app.sh"; mkdir -p "$fe_project/docs"; printf 'd\n' > "$fe_project/docs/g.md"
+printf 'docs/*.md tests/a.sh\n' > "$fe_project/tests/suite-map.txt"
+printf '.tickets/\n' > "$fe_project/.gitignore"
+git -C "$fe_project" add -A; git -C "$fe_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base
+"$SKILLS" add sprint "$fe_project" >/dev/null
+git -C "$fe_project" add -A; git -C "$fe_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "canon setup"
+fe_proj_p="$(cd "$fe_project" && pwd -P)"
+fe_runs() {   # each test.run of the project: trigger tree scope suites
+  cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | python3 -c '
+import json, sys
+for l in sys.stdin:
+    e = json.loads(l)
+    if e["kind"] == "test.run" and e["project"] == sys.argv[1]:
+        d = e["data"]; print(d["trigger"], d.get("tree", "") or "-", d["scope"], d["suites"])' "$fe_proj_p"
+}
+fe_commit() {   # fe_commit <path> [env...]: change and stage the path, commit through the hook; sets fe_rc, fe_out
+  local f="$1"; shift; printf 'more\n' >> "$fe_project/$f"; git -C "$fe_project" add -- "$f"
+  set +e; fe_out="$(cd "$fe_project" && env "$@" git -c user.email=t@t -c user.name=t commit -m "fe $f" 2>&1)"; fe_rc=$?; set -e
+}
+fe_commit app.sh
+assert_eq 0 "$fe_rc"
+assert_eq "pre-commit $(git -C "$fe_project" rev-parse 'HEAD^{tree}') full 2" "$(fe_runs | tail -1)" "the clean-copy run: trigger pre-commit, the committed tree"
+printf 'u\n' > "$fe_project/untracked.txt"; fe_commit app.sh; rm -f "$fe_project/untracked.txt"
+assert_eq 0 "$fe_rc"; assert_contains "$fe_out" "not cached: untracked files"
+assert_eq "pre-commit-in-place - full 2" "$(fe_runs | tail -1)" "an in-place run beside an untracked file: no tree"
+fe_commit app.sh CANON_PRECOMMIT_IN_PLACE=1
+assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') full 2" "$(fe_runs | tail -1)" "an in-place run of a clean tree: its tree"
+fe_commit docs/g.md
+assert_eq 0 "$fe_rc"
+assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') only 1" "$(fe_runs | tail -1)" "--only coverage: scope only"
+assert_eq 4 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit"
+unset CANON_HOME
+
 printf 'git-precommit-hook: ok\n'

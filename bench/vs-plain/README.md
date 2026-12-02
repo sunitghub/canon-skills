@@ -50,7 +50,8 @@ bench/vs-plain/report.sh                    # the Markdown table from results/re
   - `contaminated`: the session's transcript reads `vs-plain/hidden`, your canon project list or Cockpit files changed during the session, or (canon) the session changed a tracked file of its canon clone.
   `report.sh` averages only `ok` rows and lists the others.
 - `report.sh` (t-e9df), per arm, step and close: `x plain $` and `x plain min` (the mean over the mean of the ok `plain…` rows at that step), `gate share` (gates over planning + implementation + gates), and `≤2x`: `yes` only when both ratios are at most 2 and the mean passed is at least plain's (the within-2x-of-plain line).
-- canon only: `planning`, `implementation` and `gates` come from `sprint token-spend` (tokens, not $). `gate_runs` lists each gate's tokens and minutes from the subagent log. A value with no data reads `n/a`, never 0.
+- `report.sh` also gives `cache hit` (the sum of cache reads over the sum of input, cache reads and cache writes, over kept rows), the mean `cache read` and the mean `turns` (t-fe6e): canon's cost is the volume it re-reads, not a low hit ratio.
+- canon only: `planning`, `implementation` and `gates` come from `sprint token-spend` (tokens, not $). `gate_runs` lists each gate's tokens and minutes from the session's own subagent log, which a headless session fills incompletely (t-e9df: spec check and reviewer rows missing on some steps); `gates` comes from the transcripts and is the one to trust. A value with no data reads `n/a`, never 0.
 
 ## Safety
 

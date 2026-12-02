@@ -5,6 +5,8 @@
 # t-e9df: rows also split by the close that ran (run.sh's close column: light | full | n/a); each canon group is set against the
 # mean of the ok plain rows at its step (x plain $, x plain min), its gate share (gates over planning + implementation + gates), and
 # the 2x line (<=2x: yes only when both ratios are at most 2 and its mean passed is at least plain's).
+# t-fe6e: every group also gets cache hit (the sum of cache_read over the sum of input + cache_read + cache_write, kept rows), the mean
+# cache read and the mean turns: canon's cost is the volume it re-reads, not a low hit ratio (t-e9df: 95-96% hit, 2.4-5.3M read a step).
 #   bench/vs-plain/report.sh [results.tsv]
 set -euo pipefail
 BENCH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -28,8 +30,8 @@ const isPlain = arm => arm.startsWith('plain');
 const plainAt = step => { const k = rows.filter(r => isPlain(r.arm) && r.step === step && r.status === 'ok');
   return k.length ? { cost: mean(k.map(r => num(r.cost_usd))), min: mean(k.map(r => num(r.minutes))), passed: mean(k.map(r => num(r.passed))) } : null; };
 const ratio = (a, b) => a === null || b === null || !b ? null : a / b;
-const out = ['| arm | step | close | kept | dropped | mean $ | mean min | passed (mean / total) | $ per passing test | x plain $ | x plain min | ≤2x | planning | implementation | gates | gate share | spec check + reviewer tok |',
-             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+const out = ['| arm | step | close | kept | dropped | mean $ | mean min | passed (mean / total) | $ per passing test | x plain $ | x plain min | ≤2x | planning | implementation | gates | gate share | spec check + reviewer tok | cache hit | cache read | turns |',
+             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
 const notes = [];
 for (const k of [...groups.keys()].sort()) {
   const all = groups.get(k), kept = all.filter(r => r.status === 'ok'), dropped = all.filter(r => r.status !== 'ok');
@@ -43,10 +45,13 @@ for (const k of [...groups.keys()].sort()) {
   if (xc !== null && xm !== null && mPass !== null && pl.passed !== null) two = xc <= 2 + 1e-9 && xm <= 2 + 1e-9 && mPass >= pl.passed ? 'yes' : 'no';
   const mPlan = mean(kept.map(r => num(r.planning))), mImpl = mean(kept.map(r => num(r.implementation))), mGates = mean(kept.map(r => num(r.gates)));
   const share = mPlan === null || mImpl === null || mGates === null || !(mPlan + mImpl + mGates) ? 'n/a' : Math.round(100 * mGates / (mPlan + mImpl + mGates)) + '%';
+  const sums = kept.reduce((s, r) => { const i = num(r.input_tokens), c = num(r.cache_read), w = num(r.cache_write);
+    return i === null || c === null || w === null ? s : { read: s.read + c, all: s.all + i + c + w }; }, { read: 0, all: 0 });
+  const cache = `${sums.all > 0 ? (100 * sums.read / sums.all).toFixed(1) + '%' : 'n/a'} | ${tok(mean(kept.map(r => num(r.cache_read))))} | ${fmt(mean(kept.map(r => num(r.turns))), 1)} |`;
   out.push(`| ${arm} | ${step} | ${close} | ${kept.length} | ${dropped.length} | ${fmt(mCost)} | ${fmt(mMin, 1)} | ` +
     `${fmt(mPass, 1)} / ${kept[0] ? kept[0].total : 'n/a'} | ${kept.length && sumPass > 0 ? (sumCost / sumPass).toFixed(3) : 'n/a'} | ` +
-    (canon ? `${fmt(xc)} | ${fmt(xm)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} |`
-           : 'n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |'));
+    (canon ? `${fmt(xc)} | ${fmt(xm)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} | ${cache}`
+           : `n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ${cache}`));
 }
 console.log(out.join('\n'));
 if (notes.length) console.log('\nDropped rows (not in the means):\n' + notes.join('\n'));

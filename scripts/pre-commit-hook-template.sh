@@ -173,10 +173,21 @@ elif [[ -x "$TEST_RUNNER" ]]; then
       echo "$test_output"
       exit 1
     fi
-  elif ! test_output="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$TEST_RUNNER" ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)"; then
-    echo "[pre-commit] BLOCKED — test suite failed:"
-    echo "$test_output"
-    exit 1
+  else
+    _ip_rc=0
+    test_output="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$TEST_RUNNER" ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)" || _ip_rc=$?
+    # t-fe6e: the in-place run's suites as events (the clean-copy run above logs its own); observer-only, never changes the outcome
+    if [ -f "$CANON_ROOT/tools/evidence.sh" ] && _ip_log="$(mktemp "${TMPDIR:-/tmp}/canon-precommit-run.XXXXXX" 2>/dev/null)"; then
+      printf '%s\n' "$test_output" > "$_ip_log" 2>/dev/null || true
+      _ip_scope=""; [ "${#ONLY_ARGS[@]}" -eq 0 ] || _ip_scope=only
+      bash "$CANON_ROOT/tools/evidence.sh" emit-run pre-commit-in-place "$_ip_log" "$_ip_rc" $_ip_scope </dev/null >/dev/null || true
+      rm -f "$_ip_log"
+    fi
+    if [ "$_ip_rc" -ne 0 ]; then
+      echo "[pre-commit] BLOCKED — test suite failed:"
+      echo "$test_output"
+      exit 1
+    fi
   fi
   echo "[pre-commit] Tests passed ($((SECONDS - _t0))s)."
 fi

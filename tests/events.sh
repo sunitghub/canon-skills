@@ -419,4 +419,78 @@ assert_contains "$(event_line manual_qa.recorded "$cid")" '"data":{"by":"tester"
 (cd "$C" && "$ROOT/tools/sprint" manual-qa "$cid" --by tester --step "looks right|pass" --step "broke|fail" >/dev/null)
 assert_contains "$(event_line manual_qa.recorded "$cid")" '"result":"fail"'
 
-echo "events: ok (tkt, sprint and board writers; parity; 60 KB body kept out; observer-only; 16 writers; day files; close.started once per sprint, the Close model line, manual_qa.recorded)"
+# 10. t-fe6e: a scripts/test.sh log's suite-times block becomes one test.run and one test.suite per good line. Prod paths: evidence.sh stamp
+# (every close's stamps), its --clean-copy, and emit-run (the pre-commit hook's in-place and --only runs; the hook itself: tests/git-precommit-hook.sh).
+# test_runs <project>: each test.run of that project as `k=v ...` (run_id left out), then its test.suite lines as `  label seconds failed`.
+test_runs() {
+  python3 - "$EV" "$1" <<'PY'
+import glob, json, os, sys
+runs, suites = [], {}
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.jsonl"))):
+    for line in open(f):
+        e = json.loads(line)
+        if e.get("project") != sys.argv[2]: continue
+        d = e["data"]
+        if e["kind"] == "test.run": runs.append(d)
+        elif e["kind"] == "test.suite": suites.setdefault(d["run_id"], []).append(d)
+for d in runs:
+    print(" ".join("%s=%s" % (k, d.get(k, "")) for k in ("trigger", "name", "ticket", "tree", "version", "scope", "suites", "failed", "exit", "seconds")))
+    for x in suites.get(d["run_id"], []): print("  %s %s %s" % (x["label"], x["seconds"], x["failed"]))
+PY
+}
+FE="$W/fe6e"; mkproj "$FE"; feid="$(cd "$FE" && "$TKT" create "Suites")"
+printf '1.2.3\n' > "$FE/VERSION"
+cat > "$FE/fake-suite.sh" <<'SH'
+#!/usr/bin/env bash
+printf '==> tests/a.sh\nok\n\n== suite times (s), in run order\n3 tests/a.sh\n5 tests/b.sh (failed)\nnot a suite line\n12 tools/canon-go/internal/x\n== slowest 10 (s)\n12 tools/canon-go/internal/x\n== total 7s for 3 suite(s)\n'
+exit "${1:-0}"
+SH
+printf '.tickets/\n' > "$FE/.gitignore"
+git -C "$FE" add -A; git -C "$FE" -c user.email=t@t -c user.name=t commit -qm suites
+fe_tree="$(git -C "$FE" rev-parse 'HEAD^{tree}')"
+SUITES=$'  tests/a.sh 3 0\n  tests/b.sh 5 1\n  tools/canon-go/internal/x 12 0'
+rc=0; (cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" suite -- bash fake-suite.sh 1 >/dev/null 2>&1) || rc=$?; assert_eq 1 "$rc"
+assert_eq "trigger=stamp name=suite ticket=$feid tree=$fe_tree version=1.2.3 scope=full suites=3 failed=1 exit=1 seconds=7
+$SUITES" "$(test_runs "$FE")" "a stamp's run: one test.run, one test.suite per good line, the malformed line skipped"
+fe_rid="$(grep -h '"kind":"test.run"' "$EV"/*.jsonl | grep -o '"run_id":"[0-9a-f]*"' || true)"
+[[ "${fe_rid%%$'\n'*}" =~ ^\"run_id\":\"[0-9a-f]{16}\"$ ]] || fail "test.run's run_id is 16 hex"
+(cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" suite-only -- bash fake-suite.sh 0 --only tests/a.sh >/dev/null 2>&1)
+assert_contains "$(test_runs "$FE" | grep '^trigger' | tail -1)" "name=suite-only ticket=$feid tree=$fe_tree version=1.2.3 scope=only suites=3 failed=1 exit=0"
+n_before="$(test_runs "$FE" | grep -c '^trigger')"
+(cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" plain -- bash -c 'echo no block here' >/dev/null 2>&1)
+assert_eq "$n_before" "$(test_runs "$FE" | grep -c '^trigger')" "a log with no suite-times block: no test.run"
+# a test-sh stamp that reuses the hook's clean-copy run of the same tree writes evidence.stamped reused=1 and no second test.run
+fe_cache="$(cd "$FE" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/canon/full-suite"; mkdir -p "$fe_cache"
+{ printf 'HEAD %s 2026-12-02T00:00:00Z\n$ scripts/test.sh\n# on test\n' "$(git -C "$FE" rev-parse HEAD)"; bash "$FE/fake-suite.sh"; printf 'exit 0\n'; } > "$fe_cache/$fe_tree.log"
+(cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" test-sh -- scripts/test.sh >/dev/null 2>&1)
+assert_contains "$(event_line evidence.stamped "$feid")" '"reused":"1"'
+assert_eq "$n_before" "$(test_runs "$FE" | grep -c '^trigger')" "a reused stamp: no second test.run"
+rm -rf "$fe_cache"
+# --clean-copy: the copy's stamp names the real project and HEAD's tree
+(cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" suite-cc --clean-copy -- bash fake-suite.sh 0 >/dev/null 2>&1)
+assert_contains "$(test_runs "$FE" | grep '^trigger' | tail -1)" "trigger=stamp name=suite-cc ticket=$feid tree=$fe_tree version=1.2.3 scope=full"
+# emit-run: a clean working tree gives the staged tree; an untracked file gives none (that run did not test one tree)
+bash "$FE/fake-suite.sh" > "$W/fe-run.log" || true
+(cd "$FE" && "$ROOT/tools/evidence.sh" emit-run pre-commit-in-place "$W/fe-run.log" 0 only >/dev/null 2>&1)
+assert_eq "trigger=pre-commit-in-place name= ticket= tree=$fe_tree version=1.2.3 scope=only suites=3 failed=1 exit=0 seconds=7" "$(test_runs "$FE" | grep '^trigger' | tail -1)"
+printf 'x\n' > "$FE/untracked.txt"
+(cd "$FE" && "$ROOT/tools/evidence.sh" emit-run manual "$W/fe-run.log" 0 >/dev/null 2>&1)
+assert_eq "trigger=manual name= ticket= tree= version=1.2.3 scope=full suites=3 failed=1 exit=0 seconds=7" "$(test_runs "$FE" | grep '^trigger' | tail -1)"
+rm -f "$FE/untracked.txt"
+rc=0; (cd "$FE" && "$ROOT/tools/evidence.sh" emit-run stamp "$W/fe-run.log" 0 >/dev/null 2>&1) || rc=$?; assert_eq 2 "$rc" "emit-run refuses a trigger it does not own"
+# a board binary that predates test.run: one stderr line naming the rebuild, no test.run or test.suite, the stamp's exit unchanged
+STUB="$W/old-board"; cat > "$STUB" <<SH
+#!/usr/bin/env bash
+case "\$1" in
+  --help) echo "usage: canon-go event <kind> [--actor x]" ;;
+  api) echo '{"events":{"kinds":{"evidence.stamped":[]}}}' ;;
+  event) echo "\$2" >> "$W/old-board.calls" ;;
+esac
+exit 0
+SH
+chmod +x "$STUB"
+rc=0; err="$(cd "$FE" && SPRINT_CHECK_BIN="$STUB" "$ROOT/tools/evidence.sh" stamp "$feid" suite-old -- bash fake-suite.sh 3 2>&1 >/dev/null)" || rc=$?
+assert_eq 3 "$rc"; assert_contains "$err" "scripts/build-zip.sh"
+assert_eq "evidence.stamped" "$(cat "$W/old-board.calls")" "an old binary: no test.run or test.suite sent to it"
+
+echo "events: ok (tkt, sprint and board writers; parity; 60 KB body kept out; observer-only; 16 writers; day files; close.started once per sprint, the Close model line, manual_qa.recorded; test.run/test.suite from evidence.sh)"
