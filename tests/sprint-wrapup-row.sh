@@ -69,6 +69,58 @@ assert_eq 1 "$code"; assert_contains "$out" 'Usage: sprint wrapup-row <id> <gate
 assert_eq "$before" "$(cat "$acc")"
 assert_eq "$n" "$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"
 
+# 6. t-dd77: parallel calls never lose a row (each copied back its own read: 8 calls left 1 row). Prod path: the Wrapup Gates table
+# every close reads, and wrapup.gate_finished, which the card draws each inline gate from.
+id3="$("$TKT" create "Parallel rows" | awk '{ print $NF }')"; mkdir -p ".tickets/$id3"; acc3=".tickets/$id3/acceptance.md"; lk=".tickets/$id3/.docs-lock"
+printf '# Acceptance\n\n## Criteria\n- [ ] x\n' > "$acc3"
+rows3() { awk '/^##[[:space:]]+Wrapup Gates[[:space:]]*$/ { f = 1; next } /^##[[:space:]]/ { f = 0 } f && /^\| [^G-]/' "$acc3"; }
+par() {   # par <notes> <gate...>: one wrapup-row per gate, all at once; fails if any exits non-zero
+  local n="$1" g pids=() p bad=0; shift
+  for g in "$@"; do "$SPRINT" wrapup-row "$id3" "$g" ran "$n" >/dev/null 2>&1 & pids+=($!); done
+  for p in "${pids[@]}"; do wait "$p" || bad=1; done
+  [[ "$bad" == 0 ]] || fail "a parallel wrapup-row exited non-zero"
+}
+par n g1 g2 g3 g4 g5 g6 g7 g8
+assert_eq $'| g1 | ran | n |\n| g2 | ran | n |\n| g3 | ran | n |\n| g4 | ran | n |\n| g5 | ran | n |\n| g6 | ran | n |\n| g7 | ran | n |\n| g8 | ran | n |' \
+  "$(rows3 | sort)" "8 parallel calls: exactly g1..g8"
+[[ ! -e "$lk" ]] || fail "the lock outlived the calls"
+# 2 replace existing rows, 2 add new gates: exactly 4 rows, the replaced ones carry the new notes
+printf '# Acceptance\n\n## Wrapup Gates\n| Gate | Status | Notes |\n|---|---|---|\n| doc-audit | skipped | old |\n| code-simplifier | skipped | old |\n' > "$acc3"
+par new doc-audit code-simplifier code-reviewer docs
+assert_eq $'| code-reviewer | ran | new |\n| code-simplifier | ran | new |\n| doc-audit | ran | new |\n| docs | ran | new |' "$(rows3 | sort)" "replace + add in parallel"
+
+# a fresh lock held by another writer: exit 1 within 20 s naming .docs-lock; the file, the events and the lock stay as they were
+mkdir "$lk"; printf 'other\n' > "$lk/owner"
+before3="$(cat "$acc3")"; n3="$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"; s0=$SECONDS
+wr "$id3" break-it skipped "x"
+assert_eq 1 "$code"; assert_contains "$out" ".docs-lock"
+(( SECONDS - s0 <= 20 )) || fail "a held lock took $((SECONDS - s0)) s to refuse (bound 20 s)"
+assert_eq "$before3" "$(cat "$acc3")"; assert_eq "$n3" "$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"
+assert_eq other "$(cat "$lk/owner")" "someone else's lock is left in place"
+# the same lock aged past 5 minutes (a crashed writer): taken over, the row lands, no lock left
+touch -t "$(date -v-10M +%Y%m%d%H%M.%S 2>/dev/null || date -d '-10 min' +%Y%m%d%H%M.%S)" "$lk"
+wr "$id3" break-it skipped "stale taken over"
+assert_eq 0 "$code"; assert_contains "$(rows3)" "| break-it | skipped | stale taken over |"
+[[ ! -e "$lk" && -z "$(ls -d ".tickets/$id3"/.docs-lock* 2>/dev/null)" ]] || fail "the stale takeover left a lock folder"
+# a refusal takes no lock and leaves none
+wr "$id3" Bad-Gate ran x; assert_eq 1 "$code"; [[ ! -e "$lk" ]] || fail "a refusal left .docs-lock"
+
+# a write that did not land: a cat shim prints nothing for the temp file holding this row, so the copy-back writes an empty file and the
+# row is not there: exit 1, no success line, no event
+SHIM="$(mktemp -d)"; cat > "$SHIM/cat" <<'SH'
+#!/bin/bash
+for a in "$@"; do [[ -f "$a" ]] && /usr/bin/grep -q 'never lands' "$a" && exit 0; done
+exec /bin/cat "$@"
+SH
+chmod +x "$SHIM/cat"
+n3="$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"
+set +e; out="$(PATH="$SHIM:$PATH" "$SPRINT" wrapup-row "$id3" docs ran "never lands" 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "did not land"
+[[ "$out" != *"Wrapup Gates row docs"* ]] || fail "a write that did not land printed success"
+assert_eq "$n3" "$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"
+[[ ! -e "$lk" ]] || fail "a failed write left .docs-lock"
+rm -rf "$SHIM"
+
 # 5. --help lists it
 assert_contains "$("$SPRINT" --help 2>&1 || true)" '  wrapup-row <id> <gate> ran|skipped "<notes>"'
 

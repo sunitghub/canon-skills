@@ -1815,9 +1815,11 @@ _complete_manual_merged() {
   _manual_qa_state "$id"   # the check above ran in a subshell: read the test's state here for the closing line
   acc="$tdir/acceptance.md"; day="$(date -u +%Y-%m-%d)"
   if [[ -f "$acc" ]]; then   # writable: checked above
+    _docs_lock "$tdir" || exit 1   # t-dd77: a late wrapup-row may be writing; a timeout changes nothing and closes nothing
     tmp="$(mktemp "$tdir/.acceptance.XXXXXX")"
     awk -v d="$day" 'tolower($0) ~ /\[manual\]/ && match($0, /^[[:space:]]*[-*] \[ \]/) { sub(/\[ \]/, "[x]"); $0 = $0 " — manual-qa.md " d } { print }' "$acc" > "$tmp" \
       && cat "$tmp" > "$acc"; rm -f "$tmp"
+    _docs_unlock
   fi
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id"
@@ -2379,8 +2381,36 @@ _gate_admin_line() {
 
 # sprint wrapup-row <id> <gate> ran|skipped "<notes>" — t-bcc1: writes or replaces one ## Wrapup Gates row (adding the section) and
 # emits wrapup.gate_finished, which the progress card reads. Refuses, writing nothing, a bad gate, status or multi-line notes.
+# _docs_lock <ticket dir> / _docs_unlock — t-dd77: one writer at a time for a ticket's acceptance.md (parallel wrapup-row calls lost
+# rows: each copied back its own read). An mkdir lock (atomic, also in Git Bash) holding an owner id; waits up to ~15 s, then returns 1
+# with a message (going on would be the lost update itself; tkt's .merge-lock warns and goes on because a re-check guards it). A lock
+# older than 5 minutes is a crashed writer's: it is renamed away first (a rename is atomic, so of two waiters only one takes it), and
+# put back if it turns out fresh. Unlock removes the lock only while it still holds this call's owner id.
+DOCS_LOCK="" DOCS_OWNER=""
+_docs_lock() {
+  local l="$1/.docs-lock" g="$1/.docs-lock.stale.$$" i
+  DOCS_OWNER="$$.$RANDOM.$RANDOM"
+  for ((i = 0; i < 150; i++)); do
+    if mkdir "$l" 2>/dev/null; then printf '%s\n' "$DOCS_OWNER" > "$l/owner"; DOCS_LOCK="$l"; return 0; fi
+    if [[ -n "$(find "$l" -maxdepth 0 -mmin +5 2>/dev/null)" ]] && mv -- "$l" "$g" 2>/dev/null; then
+      if [[ -n "$(find "$g" -maxdepth 0 -mmin +5 2>/dev/null)" ]]; then rm -rf -- "$g"; continue; fi
+      if [[ -e "$l" ]]; then rm -rf -- "$g"; else mv -- "$g" "$l" 2>/dev/null || rm -rf -- "$g"; fi   # a fresh lock: put it back
+    fi
+    sleep 0.1
+  done
+  echo "sprint: $l is held by another sprint command (waited 15 s); run this again, or remove $l if no sprint command is running" >&2
+  return 1
+}
+_docs_unlock() {
+  local t=""
+  [[ -n "$DOCS_LOCK" ]] || return 0
+  [[ -f "$DOCS_LOCK/owner" ]] && t="$(< "$DOCS_LOCK/owner")"
+  [[ "$t" != "$DOCS_OWNER" ]] || rm -rf -- "$DOCS_LOCK"
+  DOCS_LOCK=""
+}
+
 cmd_wrapup_row() {
-  local id="${1:-}" gate="${2:-}" status="${3:-}" notes="${4:-}" tdir acc tmp
+  local id="${1:-}" gate="${2:-}" status="${3:-}" notes="${4:-}" tdir acc rc=0
   if [[ -z "$id" || -z "$gate" || -z "$status" || $# -ne 4 ]]; then
     echo 'Usage: sprint wrapup-row <id> <gate> ran|skipped "<notes>"' >&2; exit 1
   fi
@@ -2389,8 +2419,20 @@ cmd_wrapup_row() {
   [[ "$notes" != *$'\n'* && "$notes" != *$'\r'* ]] || { echo "sprint wrapup-row: the notes are one line" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"; acc="$tdir/acceptance.md"
   [[ -f "$acc" ]] || { echo "sprint wrapup-row: no acceptance.md for $id" >&2; exit 1; }
+  _docs_lock "$tdir" || exit 1
+  ( _wrapup_row_write "$acc" "$gate" "| $gate | $status | ${notes//|/\\|} |" ) || rc=$?
+  _docs_unlock
+  (( rc == 0 )) || exit "$rc"
+  canon_event wrapup.gate_finished sprint "$(project_root)" "ticket=$id" "gate=$gate" "result=$status"
+  echo "$id: Wrapup Gates row $gate: $status"
+}
+
+# _wrapup_row_write <acceptance.md> <gate> <row> — under _docs_lock: replace or add the gate's row, then read it back (t-dd77: a write
+# that did not land never reports success). Runs in a subshell, so its exits end only the write.
+_wrapup_row_write() {
+  local acc="$1" gate="$2" tmp
   tmp="$(mktemp)"
-  WR_ROW="| $gate | $status | ${notes//|/\\|} |" WR_GATE="$gate" awk '
+  WR_ROW="$3" WR_GATE="$gate" awk '
     function flush() { if (!done) { if (!table) { print "| Gate | Status | Notes |"; print "|---|---|---|" } print ENVIRON["WR_ROW"]; done = 1 } }
     /^##[[:space:]]/ { if (insec) flush(); insec = ($0 ~ /^##[[:space:]]+Wrapup Gates[[:space:]]*$/); seen = seen || insec; table = 0; print; next }
     insec && /^\|/ {
@@ -2403,8 +2445,8 @@ cmd_wrapup_row() {
     END { if (insec) flush(); else if (!seen) { print ""; print "## Wrapup Gates"; print "| Gate | Status | Notes |"; print "|---|---|---|"; print ENVIRON["WR_ROW"] } }' "$acc" > "$tmp" \
     && { wt_write_ok "$acc" || { rm -f "$tmp"; exit 1; }; } && cat "$tmp" > "$acc"
   rm -f "$tmp"
-  canon_event wrapup.gate_finished sprint "$(project_root)" "ticket=$id" "gate=$gate" "result=$status"
-  echo "$id: Wrapup Gates row $gate: $status"
+  WR_ROW="$3" awk '/^##[[:space:]]/ { insec = ($0 ~ /^##[[:space:]]+Wrapup Gates[[:space:]]*$/); next } insec && $0 == ENVIRON["WR_ROW"] { f = 1 } END { exit !f }' "$acc" \
+    || { echo "sprint wrapup-row: the $gate row did not land in $acc; run it again" >&2; exit 1; }
 }
 
 # sprint run-id — t-63c6: an evaluator run-id, `<epoch-seconds>-<number>`, the shape the close checks. One command for every harness: a

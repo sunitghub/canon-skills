@@ -103,6 +103,8 @@ cp "$W/f.ok" "$f"
 rc=0; out="$("$SPRINT" complete "$other" 2>&1)" || rc=$?   # t-c9fb: the full close asks for the yes first
 [[ "$rc" != 0 && "$out" != *"manual-after-merge"* ]] || fail "sprint complete <active id> did not take the full close: $out"
 assert_contains "$out" "no close confirmation since this sprint started"
+# t-dd77: a late wrapup-row holds the ticket's .docs-lock: the close waits, then exits 1 naming it; nothing ticked, closed or recorded
+mkdir "$t/.docs-lock"; refused ".docs-lock"; rmdir "$t/.docs-lock"
 # the close: ticks the [manual] criteria, closes the ticket, records the two events with tier manual-merged
 out="$("$SPRINT" complete "$id" 2>&1)" || fail "the manual-after-merge close refused: $out"
 assert_contains "$out" "Sprint completed: $id (manual-after-merge"; assert_contains "$out" "your test of the merged code here: "
@@ -110,6 +112,7 @@ assert_contains "$out" "Next: commit .tickets/$id and push"
 assert_grep '^status: closed$' "$f"
 assert_grep "^- \[x\] \[manual\] The file opens in a spreadsheet — manual-qa.md $(date -u +%Y-%m-%d)$" "$t/acceptance.md"
 assert_eq 2 "$(events)"
+[[ ! -e "$t/.docs-lock" ]] || fail "t-dd77: the manual-after-merge close left its .docs-lock"
 grep -h '"kind":"close.confirmed"' "$CANON_HOME"/events/*.jsonl | grep '"tier":"manual-merged"' >/dev/null || fail "close.confirmed has no tier manual-merged"
 assert_grep '^status: in_progress$' ".tickets/$other/ticket.md"   # the active sprint is untouched
 
