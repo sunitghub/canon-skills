@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 03:02
+learnings-sweep last run: 12-02-2026 05:01
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-02 | [t-5eb5](.tickets/t-5eb5/learnings.md) | The close gates diff from the merge-base with origin, so pushing main after the wrapup gates (before the reviewer) gave the reviewer an empty diff; push only after the evaluator (the checklist line reads ambiguously) | UNPROMOTED |
 | 2026-12-02 | [t-f8a8](.tickets/t-f8a8/learnings.md) | Spec cases rewritten alongside a rule change lock the user's stated rule but are not independent proof; a whole-file revert in a scratch clone (4 placement cases failing) is what shows they bite | UNPROMOTED |
 | 2026-12-01 | [t-af26](.tickets/t-af26/learnings.md) | macOS `open -a <app> --env PORT=` does not reach an app that is already running (it only focuses it), so the launcher can pass the board's port only on a cold start; a desktop app attaching to a chosen port needs its own single-instance handoff (t-1cb0). | UNPROMOTED |
 | 2026-12-01 | [t-2e36](.tickets/t-2e36/learnings.md) | A busy state set on every fetch also fired on a reload of the project already drawn (each Pipeline tab visit force-reloads), dimming the card; mark busy only when the loading target differs from what is drawn, and test the product's real caller, not a stand-in call. | UNPROMOTED |
