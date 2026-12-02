@@ -1,0 +1,2 @@
+- Fixed: `sprint wrapup-row` calls run in parallel (a close's wrapup gates) lost rows while each printed success: they now take a per-ticket lock (`.docs-lock`; waits 15 s, then exits 1 naming it; a lock older than 5 minutes is taken over), and each reads its row back before reporting success (t-dd77)
+- Fixed: the manual-after-merge close ticks its [manual] boxes under the same lock (t-dd77)
