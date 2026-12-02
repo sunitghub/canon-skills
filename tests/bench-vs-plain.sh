@@ -6,6 +6,8 @@
 # and report.sh keeps only ok rows (naming the dropped ones) with $ per passing test n/a at 0 passes. Also the hidden tests against
 # baseline-3/: steps 1-2 pass and step 3 fails as shipped, and all pass once the plant is fixed. Prod path: the bench whose numbers
 # t-508e puts in the README (the cost of canon vs plain Claude Code), and its canon-lean arm (t-8882: the lean-tools ship decision).
+# t-e9df: --label, --pipeline, the close column, the header refusal, report.sh's x-plain / 2x / gate-share columns and the arm files:
+# the before/after per-door-gates scoreboard (the within-2x-of-plain line).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -55,6 +57,8 @@ case "${STUB_MODE:-ok}" in
        printf -- '---\nid: t-0001\nstatus: closed\ncreated: 2026-01-01T00:00:00Z\n---\n' > .tickets/t-0001/ticket.md
        printf -- '---\nid: t-ffff\nstatus: in_progress\ncreated: 2026-01-02T00:00:00Z\n---\n' > .tickets/t-ffff/ticket.md
        echo '{"agent_type":"evaluator","tokens":900,"minutes":3,"ticket":"t-0001"}' >> .claude/subagent-runs.jsonl ;;
+  closedlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: closed\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
+  openlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   open) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\n---\n' > .tickets/t-abcd/ticket.md ;;
 esac
 echo '{"is_error":false,"total_cost_usd":0.25,"num_turns":7,"session_id":"s1","modelUsage":{"claude-sonnet-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":10}}}'
@@ -66,11 +70,11 @@ export HOME="$T/home" CLAUDE_CONFIG_DIR="$T/claude-config" XDG_CONFIG_HOME="$T/h
 mkdir -p "$HOME" "$T/tmpd"
 repo_before="$(git -C "$ROOT" status --porcelain)"
 
-# bench <mode> <arm> <steps> -> the last result row's fields: status reason cost passed total planning gates gate_runs
+# bench <mode> <arm> <steps> [run.sh options] -> the last result row's fields: status reason cost passed total planning gates gate_runs
 echo 0 > "$T/n"
 bench() {
   local n; n=$(($(cat "$T/n") + 1)); echo "$n" > "$T/n"; : > "$STUB_LOG"
-  STUB_MODE="$1" STUB_HIDDEN="$B/hidden" BENCH_WORK="$T/w$n" BENCH_HOST="$T/host$n" TMPDIR="$T/tmpd" "$B/run.sh" "$2" 1 --steps "$3" --results "$T/r$n.tsv" >/dev/null 2>"$T/err$n" \
+  STUB_MODE="$1" STUB_HIDDEN="$B/hidden" BENCH_WORK="$T/w$n" BENCH_HOST="$T/host$n" TMPDIR="$T/tmpd" "$B/run.sh" "$2" 1 --steps "$3" --results "$T/r$n.tsv" "${@:4}" >/dev/null 2>"$T/err$n" \
     || fail "run.sh $1 $2 exited non-zero: $(cat "$T/err$n")"
   tail -1 "$T/r$n.tsv" | awk -F'\t' '{ print $5 "|" $6 "|" $10 "|" $17 "|" $18 "|" $19 "|" $21 "|" $22 }'
 }
@@ -152,6 +156,65 @@ export STUB_PLANTED="$T/planted"
 [[ "$(bench ok canon 1)" == "incomplete|no sprint ticket was created|"* ]] || fail "no sprint at all is incomplete"
 assert_eq "$repo_before" "$(git -C "$ROOT" status --porcelain)" "the repo's tree is unchanged after the canon runs"
 
+# --- t-e9df: --label names the row's arm, --pipeline replaces the seeded pipeline.yaml in the start commit, close says which close ran
+# last_arm_close: the newest results file's last row, arm and close (the 24th column)
+last_arm_close() { tail -1 "$T/r$(cat "$T/n").tsv" | awk -F'\t' '{ print $2 "|" $24 }'; }
+printf 'extends: canon-default\n# a fixture unlike the seed\nlight-check: off\n' > "$T/pipe.yaml"
+bench closedlight canon 3 --label canon@x+y --pipeline "$T/pipe.yaml" >/dev/null
+n="$(cat "$T/n")"
+assert_eq "canon@x+y|light" "$(last_arm_close)" "--label is the row's arm; light: true on the closed ticket reads light"
+for st in 1 3; do   # step 1 and step 3 each start a new project: both get the file, in their start commit
+  pp="$(cat "$T/host$n/proj-$st.path")"
+  assert_eq "$(cat "$T/pipe.yaml")" "$(git -C "$pp" show HEAD~0:canon-config/pipeline.yaml 2>&1 || true)" "--pipeline is the project's pipeline.yaml (step $st)"
+  assert_eq "$(cat "$T/pipe.yaml")" "$(git -C "$pp" show "$(git -C "$pp" rev-list --max-parents=0 HEAD)":canon-config/pipeline.yaml 2>&1 || true)" "--pipeline is in the start commit (step $st)"
+done
+bench closed canon 1 >/dev/null
+assert_eq "canon|full" "$(last_arm_close)" "no light: field on the closed ticket reads full; no --label keeps the arm"
+pp="$(cat "$T/host$(cat "$T/n")/proj-1.path")"
+assert_eq "light-check: on" "$(git -C "$pp" show HEAD:canon-config/pipeline.yaml | grep '^light-check:')" "with no --pipeline the seeded light check stays on"
+bench openlight canon 1 >/dev/null
+assert_eq "canon|n/a" "$(last_arm_close)" "a ticket that never closed reads n/a, whatever its light field"
+bench ok plain 1 --label plain@z >/dev/null
+assert_eq "plain@z|n/a" "$(last_arm_close)" "plain reads n/a"
+# refusals: exit 2 (usage) before any session, no results file
+refuse() {   # refuse <want exit> <what> <run.sh args...>
+  local want="$1" what="$2" rc=0; shift 2; : > "$STUB_LOG"; rm -f "$T/refused.tsv"
+  STUB_MODE=ok BENCH_WORK="$T/wr" BENCH_HOST="$T/hr" TMPDIR="$T/tmpd" "$B/run.sh" "$@" --results "$T/refused.tsv" >/dev/null 2>"$T/refuse.err" || rc=$?
+  assert_eq "$want" "$rc" "$what: exit code"
+  [[ ! -s "$STUB_LOG" ]] || fail "$what: a session ran"
+}
+refuse 2 "plain --pipeline" plain 1 --pipeline "$T/pipe.yaml"
+refuse 2 "a missing --pipeline file" canon 1 --pipeline "$T/nope.yaml"
+ln -s "$T/pipe.yaml" "$T/pipe-link.yaml"
+refuse 2 "a symlinked --pipeline file" canon 1 --pipeline "$T/pipe-link.yaml"
+[[ ! -e "$T/refused.tsv" ]] || fail "a refused option wrote a results file"
+refuse 2 "a label not starting with the arm" canon 1 --label foo
+refuse 2 "a plain label on canon" canon 1 --label plain@x
+refuse 2 "a label with a tab" plain 1 --label "plain$(printf '\t')x"
+refuse 2 "a trailing bare --label" plain 1 --steps 1 --label
+# a trailing bare option is checked separately: --results must come last there
+rc=0; STUB_MODE=ok BENCH_WORK="$T/wr" BENCH_HOST="$T/hr" TMPDIR="$T/tmpd" "$B/run.sh" canon 1 --results "$T/refused.tsv" --pipeline >/dev/null 2>&1 || rc=$?
+assert_eq 2 "$rc" "a trailing bare --pipeline exits 2"
+# a results file under an older header: refused before any session, the file named and unchanged
+printf 'date\tarm\trun\n' > "$T/old.tsv"; : > "$STUB_LOG"; rc=0
+STUB_MODE=ok BENCH_WORK="$T/wo" BENCH_HOST="$T/ho" TMPDIR="$T/tmpd" "$B/run.sh" plain 1 --steps 1 --results "$T/old.tsv" >/dev/null 2>"$T/old.err" || rc=$?
+[[ "$rc" != 0 ]] || fail "an older header must be refused"
+grep -qF "$T/old.tsv" "$T/old.err" || fail "the refusal names the file: $(cat "$T/old.err")"
+[[ ! -s "$STUB_LOG" ]] || fail "the header refusal came after a session"
+assert_eq "$(printf 'date\tarm\trun')" "$(cat "$T/old.tsv")" "the older file is unchanged"
+
+# --- the arm files (t-e9df): exact text, and canon's own pipeline reader takes each with the light check it names
+for f in "light-off:extends: canon-default|light-check: off|:off" "lean-close-light-off:extends: canon-default|off: [reviewer]|light-check: off|:off" \
+         "lean-close:extends: canon-default|off: [reviewer]|light-check: on|:on"; do
+  name="${f%%:*}"; rest="${f#*:}"; text="${rest%:*}"; light="${rest##*:}"
+  assert_eq "$(printf '%s' "$text" | tr '|' '\n')" "$(cat "$B/pipeline-$name.yaml")" "pipeline-$name.yaml text"
+  assert_eq 1 "$(tail -c1 "$B/pipeline-$name.yaml" | wc -l | tr -d ' ')" "pipeline-$name.yaml ends in one newline"
+  [[ "$(grep -c $'\r' "$B/pipeline-$name.yaml")" -eq 0 ]] || fail "pipeline-$name.yaml has a CR"
+  mkdir -p "$T/pp-$name/canon-config"; cp "$B/pipeline-$name.yaml" "$T/pp-$name/canon-config/pipeline.yaml"
+  "$ROOT/tools/pipeline.sh" check --project "$T/pp-$name" >/dev/null || fail "pipeline.sh refuses pipeline-$name.yaml"
+  assert_eq "$light" "$("$ROOT/tools/pipeline.sh" light --project "$T/pp-$name")" "pipeline-$name.yaml light check"
+done
+
 # --- report.sh: means over ok rows only, dropped rows named, $ per passing test n/a at 0 passes
 { head -1 "$T/r1.tsv"
   printf 'd\tplain\t1\t1\tok\t\tc\tm\te\t0.50\t1\t1\t1\t1\t2.0\t3\t20\t24\tn/a\tn/a\tn/a\tn/a\ts\n'
@@ -161,9 +224,26 @@ assert_eq "$repo_before" "$(git -C "$ROOT" status --porcelain)" "the repo's tree
   printf 'd\tcanon-lean\t1\t1\tok\t\tc\tm\te\t1.00\t1\t1\t1\t1\t8.0\t3\t24\t24\t5k\t6k\t7k\treviewer=4000tok/2min\ts\n'
 } > "$T/rep.tsv"
 rep="$("$B/report.sh" "$T/rep.tsv")"
-[[ "$rep" == *"| plain | 1 | 2 | 1 | 1.00 | 3.0 | 20.0 / 24 | 0.050 | n/a | n/a | n/a | n/a |"* ]] || fail "report: plain means over the 2 ok rows: $rep"
-[[ "$rep" == *"| canon | 1 | 1 | 0 | 2.00 | 9.0 | 0.0 / 24 | n/a | 10k | 20k | 30k | 3k |"* ]] || fail "report: canon split, 0 passes -> n/a: $rep"
-[[ "$rep" == *"| canon-lean | 1 | 1 | 0 | 1.00 | 8.0 | 24.0 / 24 | 0.042 | 5k | 6k | 7k | 4k |"* ]] || fail "report: canon-lean carries the canon split: $rep"
+[[ "$rep" == *"| plain | 1 | n/a | 2 | 1 | 1.00 | 3.0 | 20.0 / 24 | 0.050 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |"* ]] || fail "report: plain means over the 2 ok rows: $rep"
+[[ "$rep" == *"| canon | 1 | n/a | 1 | 0 | 2.00 | 9.0 | 0.0 / 24 | n/a | 2.00 | 3.00 | no | 10k | 20k | 30k | 50% | 3k |"* ]] || fail "report: canon split, 0 passes -> n/a: $rep"
+[[ "$rep" == *"| canon-lean | 1 | n/a | 1 | 0 | 1.00 | 8.0 | 24.0 / 24 | 0.042 | 1.00 | 2.67 | no | 5k | 6k | 7k | 39% | 4k |"* ]] || fail "report: canon-lean carries the canon split: $rep"
 [[ "$rep" == *"- plain run 3 step 1: failed (rate limited)"* ]] || fail "report: the dropped row is named"
+# t-e9df: the 2x line at its edge, a lower score, a split by close, a labelled plain arm as the reference, and no plain at a step
+r24() { printf 'd\t%s\t1\t%s\tok\t\tc\tm\te\t%s\t1\t1\t1\t1\t%s\t3\t%s\t24\t%s\t%s\t%s\tn/a\ts\t%s\n' "$@"; }   # arm step cost min passed plan impl gates close
+{ head -1 "$T/r1.tsv"
+  r24 plain@h 1 0.50 1.0 20 n/a n/a n/a n/a
+  r24 canon+a 1 1.00 2.0 20 1k 1k 2k light
+  r24 canon+a 1 0.80 2.2 20 1k 1k 2k full
+  r24 canon+b 1 1.05 2.0 20 1k 2k 1k light
+  r24 canon+c 1 1.00 2.0 19 1k 1k 1k full
+  r24 canon+a 2 1.00 2.0 20 n/a 1k 1k light
+} > "$T/rep2.tsv"
+rep2="$("$B/report.sh" "$T/rep2.tsv")"
+[[ "$rep2" == *"| canon+a | 1 | light | 1 | 0 | 1.00 | 2.0 | 20.0 / 24 | 0.050 | 2.00 | 2.00 | yes | 1k | 1k | 2k | 50% | n/a |"* ]] || fail "report: exactly 2x at the same score is yes: $rep2"
+[[ "$rep2" == *"| canon+a | 1 | full | 1 | 0 | 0.80 | 2.2 | 20.0 / 24 | 0.040 | 1.60 | 2.20 | no | 1k | 1k | 2k | 50% | n/a |"* ]] || fail "report: split by close; time over 2x is no: $rep2"
+[[ "$rep2" == *"| canon+b | 1 | light | 1 | 0 | 1.05 | 2.0 | 20.0 / 24 | 0.053 | 2.10 | 2.00 | no | 1k | 2k | 1k | 25% | n/a |"* ]] || fail "report: 2.1x cost is no: $rep2"
+[[ "$rep2" == *"| canon+c | 1 | full | 1 | 0 | 1.00 | 2.0 | 19.0 / 24 | 0.053 | 2.00 | 2.00 | no | 1k | 1k | 1k | 33% | n/a |"* ]] || fail "report: a lower score is no at 2x: $rep2"
+[[ "$rep2" == *"| canon+a | 2 | light | 1 | 0 | 1.00 | 2.0 | 20.0 / 24 | 0.050 | n/a | n/a | n/a | n/a | 1k | 1k | n/a | n/a |"* ]] || fail "report: no plain at the step and a missing phase read n/a: $rep2"
+[[ "$rep2" == *"| plain@h | 1 | n/a | 1 | 0 | 0.50 | 1.0 | 20.0 / 24 | 0.025 | n/a |"* ]] || fail "report: a labelled plain arm has no canon columns: $rep2"
 
 echo "bench-vs-plain: ok"

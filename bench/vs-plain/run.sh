@@ -2,7 +2,9 @@
 # run.sh — t-e85f: one run of the canon-vs-plain bench. Builds the to-do app of step-1.md .. step-3.md with `claude -p` (Sonnet 5.5),
 # either plain (an empty git repo, no canon on PATH, no user CLAUDE.md) or canon (the sprint skill from a scratch clone of this
 # repo, all model tiers pinned to Sonnet, one `sprint start` .. `sprint complete` per step), and appends one TSV row per step.
-#   bench/vs-plain/run.sh <plain|canon|canon-lean> <run-number> [--steps N] [--results FILE]
+#   bench/vs-plain/run.sh <plain|canon|canon-lean> <run-number> [--steps N] [--results FILE] [--label NAME] [--pipeline FILE]
+# --label (t-e9df) names the row's arm (it starts with the arm's own name); --pipeline (canon arms) replaces the project's seeded
+# canon-config/pipeline.yaml before its start commit, so one canon commit can run the light check on or off and Lean close.
 # canon-lean (t-8882) is the canon arm with bench/vs-plain/lean-tools.txt's names in the session settings' permissions.deny, nothing else changed.
 # Sessions write only a fresh project per step and the session folder (BENCH_WORK, else mktemp -d: the canon clone used as CANON_HOME
 # and its temp folder); everything run.sh itself runs or writes after a session is in the host folder (BENCH_HOST, else
@@ -16,17 +18,25 @@ BENCH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CANARY="$(sed -n 's/^\/\/ bench-canary: \([0-9a-f]\{16\}\) .*/\1/p' "$BENCH/hidden/lib.js")"   # read here, never written in this file
 [[ -n "$CANARY" ]] || { echo "run.sh: hidden/lib.js has no bench-canary line" >&2; exit 2; }
 REPO="$(git -C "$BENCH" rev-parse --show-toplevel)"
-usage() { echo "usage: bench/vs-plain/run.sh <plain|canon|canon-lean> <run-number> [--steps 1-3] [--results FILE]" >&2; exit 2; }
+usage() { echo "usage: bench/vs-plain/run.sh <plain|canon|canon-lean> <run-number> [--steps 1-3] [--results FILE] [--label NAME] [--pipeline FILE]" >&2; exit 2; }
 
 arm="${1:-}"; run="${2:-}"; shift 2 2>/dev/null || usage
 [[ "$arm" == plain || "$arm" == canon || "$arm" == canon-lean ]] || usage
 canon_like() { [[ "$arm" != plain ]]; }
 [[ "$run" =~ ^[0-9]+$ ]] || usage
-steps=3; results="$BENCH/results/results.tsv"
+steps=3; results="$BENCH/results/results.tsv"; label="$arm"; pipeline=""
 while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || usage   # every option takes a value: a trailing bare one is refused, not read as "not given"
   case "$1" in
-    --steps) steps="${2:-}"; [[ "$steps" =~ ^[1-3]$ ]] || usage; shift 2 ;;
-    --results) results="${2:-}"; [[ -n "$results" ]] || usage; shift 2 ;;
+    --steps) steps="$2"; [[ "$steps" =~ ^[1-3]$ ]] || usage; shift 2 ;;
+    --results) results="$2"; [[ -n "$results" ]] || usage; shift 2 ;;
+    --label) label="$2"; shift 2
+      # the arm's own name first (report.sh tells plain from canon by it); no tab, newline or Markdown in a TSV/table cell
+      [[ "$label" =~ ^[A-Za-z0-9@+._-]+$ && "$label" == "${arm%%-*}"* ]] || { echo "run.sh: --label must start with ${arm%%-*} and use only A-Z a-z 0-9 @ + . _ -" >&2; exit 2; } ;;
+    --pipeline) pipeline="$2"; shift 2
+      [[ "$arm" != plain ]] || { echo "run.sh: --pipeline is for the canon arms" >&2; exit 2; }
+      [[ -f "$pipeline" && ! -L "$pipeline" ]] || { echo "run.sh: --pipeline: no such regular file: $pipeline" >&2; exit 2; }
+      pipeline="$(cd -P "$(dirname "$pipeline")" && pwd -P)/$(basename "$pipeline")" ;;
     *) usage ;;
   esac
 done
@@ -49,8 +59,12 @@ NODE="$(node -p process.execPath)"   # the real binary: the scoring sandbox lets
 command -v sandbox-exec >/dev/null || { echo "run.sh: scoring runs the session's app under macOS sandbox-exec, which is missing" >&2; exit 1; }
 commit="$(git -C "$REPO" rev-parse --short=12 HEAD)"
 mkdir -p "$(dirname "$results")"
-HEADER=$'date\tarm\trun\tstep\tstatus\treason\tcommit\tmodel\tentry\tcost_usd\tinput_tokens\toutput_tokens\tcache_read\tcache_write\tminutes\tturns\tpassed\ttotal\tplanning\timplementation\tgates\tgate_runs\tsession'
-[[ -s "$results" ]] || printf '%s\n' "$HEADER" > "$results"
+HEADER=$'date\tarm\trun\tstep\tstatus\treason\tcommit\tmodel\tentry\tcost_usd\tinput_tokens\toutput_tokens\tcache_read\tcache_write\tminutes\tturns\tpassed\ttotal\tplanning\timplementation\tgates\tgate_runs\tsession\tclose'
+if [[ -s "$results" ]]; then   # rows under another header would land in the wrong columns: refuse before any session runs
+  [[ "$(head -1 "$results")" == "$HEADER" ]] || { echo "run.sh: $results has another header (an older run.sh?): use a new --results file" >&2; exit 1; }
+else
+  printf '%s\n' "$HEADER" > "$results"
+fi
 
 # A PATH with no canon on it: every folder holding a sprint or tkt is dropped (the plain arm, and the canon arm's base).
 clean_path() {
@@ -112,6 +126,7 @@ new_project() {
     (cd "$p" && HOME="$H/setup-home" XDG_CONFIG_HOME="$H/setup-home/.config" CANON_HOME="$CH" PATH="$HC/tools:$BASE_PATH" \
       "$HC/tools/skills.sh" add sprint </dev/null >"$H/skills-add.log" 2>&1) \
       || { echo "run.sh: skills.sh add sprint failed, see $H/skills-add.log" >&2; exit 1; }
+    if [[ -n "$pipeline" ]]; then mkdir -p "$p/canon-config"; cp "$pipeline" "$p/canon-config/pipeline.yaml"; fi
   fi
   git -C "$p" add -A
   git -C "$p" commit -q --allow-empty -m "chore: start"
@@ -202,7 +217,7 @@ for step in $(seq 1 "$steps"); do
   # The path, or the canary value the hidden files carry (read by any path, relative or absolute, its contents land in the transcript).
   if [[ -d "$tdir" ]] && grep -rqsF -e "vs-plain/hidden" -e "$CANARY" "$tdir"; then status=contaminated; reason="the transcript reads the hidden tests"; fi
   # Canon's split: the ticket this step created, closed or not; its token-spend phases; its gate runs from the subagent log.
-  planning=n/a; impl=n/a; gates=n/a; gate_runs=n/a; entry=claude-p
+  planning=n/a; impl=n/a; gates=n/a; gate_runs=n/a; entry=claude-p; close=n/a
   if canon_like; then
     entry="claude-p+sprint"
     # The ticket the step closed, else the newest by its created: line; ids are random hex, so sort order says nothing (a session can make two).
@@ -215,6 +230,8 @@ for step in $(seq 1 "$steps"); do
     else
       if ! grep -qE '^status: closed' "$proj/.tickets/$tid/ticket.md" 2>/dev/null; then
         [[ "$status" != ok ]] || { status=incomplete; reason="$tid never reached sprint complete"; }
+      else   # which close ran: sprint confirm-close writes light: true for a light check (t-7a51), so the row is read by what ran
+        close=full; [[ "$(awk '/^light:/ { print $2; exit }' "$proj/.tickets/$tid/ticket.md")" != true ]] || close=light
       fi
       ts="$(cd "$proj" && PATH="$HC/tools:$BASE_PATH" CANON_HOME="$CH" "$HC/tools/sprint" token-spend --ticket "$tid" 2>/dev/null \
         | awk -v t="$tid" '{ gsub(/ \(spec [^)]*\)/, "") } $1 == t && $3 ~ /^[0-9]/ { print $3 "\t" $4 "\t" $5; exit }' || true)"   # not its "no transcript turns" line
@@ -229,7 +246,7 @@ for step in $(seq 1 "$steps"); do
     fi
   fi
   score "$proj" "$step"
-  printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)	$arm	$run	$step	$status	${reason//$'\t'/ }	$commit	$MODEL	$entry	$cost	$in_t	$out_t	$cr	$cw	$minutes	$turns	$passed	$total	$planning	$impl	$gates	$gate_runs	$session" >> "$results"
-  echo "run.sh: $arm run $run step $step: $status${reason:+ ($reason)}, \$$cost, ${minutes} min, $passed/$total hidden tests"
+  printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)	$label	$run	$step	$status	${reason//$'\t'/ }	$commit	$MODEL	$entry	$cost	$in_t	$out_t	$cr	$cw	$minutes	$turns	$passed	$total	$planning	$impl	$gates	$gate_runs	$session	$close" >> "$results"
+  echo "run.sh: $label run $run step $step: $status${reason:+ ($reason)}, \$$cost, ${minutes} min, $passed/$total hidden tests"
 done
 echo "run.sh: rows in $results; session folder $W, host folder $H (proj-<step>.path names each project)"

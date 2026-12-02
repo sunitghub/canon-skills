@@ -2,6 +2,9 @@
 # report.sh — t-e85f: the canon-vs-plain table from run.sh's rows, as Markdown. Per arm and step: kept rows (status ok) and dropped
 # ones (failed, incomplete, contaminated, named with their reasons below the table), mean $, mean minutes, hidden tests passed,
 # $ per passing test (sum of $ over sum of passes; n/a when nothing passed), and for canon the mean token-spend phases and gate tokens.
+# t-e9df: rows also split by the close that ran (run.sh's close column: light | full | n/a); each canon group is set against the
+# mean of the ok plain rows at its step (x plain $, x plain min), its gate share (gates over planning + implementation + gates), and
+# the 2x line (<=2x: yes only when both ratios are at most 2 and its mean passed is at least plain's).
 #   bench/vs-plain/report.sh [results.tsv]
 set -euo pipefail
 BENCH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -20,20 +23,29 @@ const tok = x => x === null ? 'n/a' : x >= 1e6 ? (x / 1e6).toFixed(1) + 'M' : Ma
 const gateTok = (r, names) => { if (!r.gate_runs || r.gate_runs === 'n/a') return null; let s = 0, any = false;
   for (const g of r.gate_runs.split(';')) { const m = /^([^=]+)=([0-9]+)tok/.exec(g); if (m && names.includes(m[1])) { s += Number(m[2]); any = true; } } return any ? s : null; };
 const groups = new Map();
-for (const r of rows) { const k = `${r.arm}\t${r.step}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
-const out = ['| arm | step | kept | dropped | mean $ | mean min | passed (mean / total) | $ per passing test | planning | implementation | gates | spec check + reviewer tok |',
-             '|---|---|---|---|---|---|---|---|---|---|---|---|'];
+for (const r of rows) { const k = `${r.arm}\t${r.step}\t${r.close || 'n/a'}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+const isPlain = arm => arm.startsWith('plain');
+const plainAt = step => { const k = rows.filter(r => isPlain(r.arm) && r.step === step && r.status === 'ok');
+  return k.length ? { cost: mean(k.map(r => num(r.cost_usd))), min: mean(k.map(r => num(r.minutes))), passed: mean(k.map(r => num(r.passed))) } : null; };
+const ratio = (a, b) => a === null || b === null || !b ? null : a / b;
+const out = ['| arm | step | close | kept | dropped | mean $ | mean min | passed (mean / total) | $ per passing test | x plain $ | x plain min | ≤2x | planning | implementation | gates | gate share | spec check + reviewer tok |',
+             '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
 const notes = [];
 for (const k of [...groups.keys()].sort()) {
   const all = groups.get(k), kept = all.filter(r => r.status === 'ok'), dropped = all.filter(r => r.status !== 'ok');
   for (const r of dropped) notes.push(`- ${r.arm} run ${r.run} step ${r.step}: ${r.status} (${r.reason || 'no reason'})`);
-  const [arm, step] = k.split('\t');
+  const [arm, step, close] = k.split('\t');
   const sumCost = kept.reduce((a, r) => a + (num(r.cost_usd) || 0), 0), sumPass = kept.reduce((a, r) => a + (num(r.passed) || 0), 0);
-  const canon = arm !== 'plain';   // canon and canon-lean (t-8882) carry the split
-  out.push(`| ${arm} | ${step} | ${kept.length} | ${dropped.length} | ${fmt(mean(kept.map(r => num(r.cost_usd))))} | ${fmt(mean(kept.map(r => num(r.minutes))), 1)} | ` +
-    `${fmt(mean(kept.map(r => num(r.passed))), 1)} / ${kept[0] ? kept[0].total : 'n/a'} | ${kept.length && sumPass > 0 ? (sumCost / sumPass).toFixed(3) : 'n/a'} | ` +
-    (canon ? `${tok(mean(kept.map(r => num(r.planning))))} | ${tok(mean(kept.map(r => num(r.implementation))))} | ${tok(mean(kept.map(r => num(r.gates))))} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} |`
-           : 'n/a | n/a | n/a | n/a |'));
+  const canon = !isPlain(arm);   // canon, canon-lean (t-8882) and any canon label (t-e9df) carry the split
+  const mCost = mean(kept.map(r => num(r.cost_usd))), mMin = mean(kept.map(r => num(r.minutes))), mPass = mean(kept.map(r => num(r.passed)));
+  const pl = canon ? plainAt(step) : null, xc = pl && ratio(mCost, pl.cost), xm = pl && ratio(mMin, pl.min);
+  const two = xc === null || xm === null || mPass === null || pl.passed === null ? 'n/a' : xc <= 2 + 1e-9 && xm <= 2 + 1e-9 && mPass >= pl.passed ? 'yes' : 'no';
+  const mPlan = mean(kept.map(r => num(r.planning))), mImpl = mean(kept.map(r => num(r.implementation))), mGates = mean(kept.map(r => num(r.gates)));
+  const share = mPlan === null || mImpl === null || mGates === null || !(mPlan + mImpl + mGates) ? 'n/a' : Math.round(100 * mGates / (mPlan + mImpl + mGates)) + '%';
+  out.push(`| ${arm} | ${step} | ${close} | ${kept.length} | ${dropped.length} | ${fmt(mCost)} | ${fmt(mMin, 1)} | ` +
+    `${fmt(mPass, 1)} / ${kept[0] ? kept[0].total : 'n/a'} | ${kept.length && sumPass > 0 ? (sumCost / sumPass).toFixed(3) : 'n/a'} | ` +
+    (canon ? `${fmt(xc ?? null)} | ${fmt(xm ?? null)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} |`
+           : 'n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |'));
 }
 console.log(out.join('\n'));
 if (notes.length) console.log('\nDropped rows (not in the means):\n' + notes.join('\n'));

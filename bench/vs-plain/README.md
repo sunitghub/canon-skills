@@ -12,6 +12,21 @@ Three requests that build on each other: `step-1.md` (a Node to-do CLI), `step-2
 - **canon:** the sprint skill from a scratch clone of this repo at HEAD (`CANON_HOME`), every model tier pinned to Sonnet 5.5, told to run `sprint start` through `sprint complete` with the plan approval and close confirmation given in the prompt.
 - **canon-lean** (t-8882): the canon arm with the tools in `lean-tools.txt` (beside this file) denied in the session settings (`permissions.deny`); everything else is the same, so the gap is those tools' schemas.
 
+Two options turn one canon commit into the before/after arms of t-e9df (per-door gates):
+- `--pipeline <file>` (canon arms) replaces the `canon-config/pipeline.yaml` that `skills.sh add` seeds in a new project (since t-7a51 it turns the light check on) before the project's start commit. The arm files beside this README:
+
+  | file | close |
+  |---|---|
+  | (none) | the seeded light check: two-way changes close light |
+  | `pipeline-light-off.yaml` | every change closes full: the close before per-door gates |
+  | `pipeline-lean-close.yaml` | Lean close (no reviewer), light check on |
+  | `pipeline-lean-close-light-off.yaml` | Lean close, light check off |
+- `--label <name>` names the row's arm (it starts with the arm's own name: `canon+light`, `plain@head`).
+
+Each row's `close` column says which close ran (`light` when the closed ticket has `light: true`, else `full`; `n/a` for plain or no closed ticket), so a row is read by what ran, not by its label. A results file whose header is not run.sh's current one (an older run.sh's `results.tsv`) is refused: pass a new `--results` file.
+
+Not measurable here: the Economy preset's Haiku build. Under `claude -p` the session model is fixed, and the Build tier only prints a `/model` line, so Economy runs like the default.
+
 Both arms run `claude -p --model claude-sonnet-5-5 --setting-sources project,local`, so your own `~/.claude/CLAUDE.md` and settings stay out of both. Each session is capped at `BENCH_MAX_USD` (default 5).
 
 ## Running it
@@ -34,6 +49,7 @@ bench/vs-plain/report.sh                    # the Markdown table from results/re
   - `incomplete`: canon only, no sprint was closed;
   - `contaminated`: the session's transcript reads `vs-plain/hidden`, your canon project list or Cockpit files changed during the session, or (canon) the session changed a tracked file of its canon clone.
   `report.sh` averages only `ok` rows and lists the others.
+- `report.sh` (t-e9df), per arm, step and close: `x plain $` and `x plain min` (the mean over the mean of the ok `plain…` rows at that step), `gate share` (gates over planning + implementation + gates), and `≤2x`: `yes` only when both ratios are at most 2 and the mean passed is at least plain's (the within-2x-of-plain line).
 - canon only: `planning`, `implementation` and `gates` come from `sprint token-spend` (tokens, not $). `gate_runs` lists each gate's tokens and minutes from the subagent log. A value with no data reads `n/a`, never 0.
 
 ## Safety

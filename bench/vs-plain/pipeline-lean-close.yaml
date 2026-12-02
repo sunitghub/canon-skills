@@ -1,0 +1,3 @@
+extends: canon-default
+off: [reviewer]
+light-check: on
