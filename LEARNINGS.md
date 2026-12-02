@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-01-2026 19:29
+learnings-sweep last run: 12-02-2026 03:02
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-02 | [t-f8a8](.tickets/t-f8a8/learnings.md) | Spec cases rewritten alongside a rule change lock the user's stated rule but are not independent proof; a whole-file revert in a scratch clone (4 placement cases failing) is what shows they bite | UNPROMOTED |
 | 2026-12-01 | [t-af26](.tickets/t-af26/learnings.md) | macOS `open -a <app> --env PORT=` does not reach an app that is already running (it only focuses it), so the launcher can pass the board's port only on a cold start; a desktop app attaching to a chosen port needs its own single-instance handoff (t-1cb0). | UNPROMOTED |
 | 2026-12-01 | [t-2e36](.tickets/t-2e36/learnings.md) | A busy state set on every fetch also fired on a reload of the project already drawn (each Pipeline tab visit force-reloads), dimming the card; mark busy only when the loading target differs from what is drawn, and test the product's real caller, not a stand-in call. | UNPROMOTED |
 | 2026-12-01 | [t-2453](.tickets/t-2453/learnings.md) | The desktop app's CANON_NO_BROWSER opt-out works only with a canon release that reads it (VM 0.91.15 still opened a tab): ship app and launcher change together; and a Windows tray icon needs a bold glyph saved per size in an .ico, not one thin PNG Windows downscales | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 12-01-2026 19:29
 | 2026-11-21 | [t-9f86](.tickets/t-9f86/learnings.md) | A `go test -run` pattern is case-sensitive and a miss passes silently ('no tests to run', exit 0): run each Test Plan command once and read its count; and give a streaming route's negative test a deadline, or a removed guard hangs instead of failing | `dismissed (covered: skills/sprint/reference/start.md)` |
 | 2026-11-21 | [t-b277](.tickets/t-b277/learnings.md) | info/exclude hides only untracked files: a tracked file canon edits needs git update-index --skip-worktree, and only in the cloud clone; on the person's machine (sync-issues shares the import path) it would hide real edits | `dismissed` |
 | 2026-11-21 | [t-91da](.tickets/t-91da/learnings.md) | Measure a named flake before building a flake system: canon-uninstall.sh passed 12/12 at load ~70 and every kept FAILED: line was a branch's own pin; the time sink was late pins, now run by pre-gate in ~10 s | `dismissed` |
-| 2026-11-20 | [t-9e7a](.tickets/t-9e7a/learnings.md) | When gates run as one parallel batch, label each result by the agent that returned it, never by arrival order, and keep each executor's report verbatim for its grader: a mislabel and a condensed copy each cost a re-grade | `promoted → skills/sprint/reference/complete.md` |
 <!-- canon:learnings:END -->
