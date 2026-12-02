@@ -385,5 +385,9 @@ absent "$(spec_starts | tail -1)" '"model"'
 rm -f "$t/gate-snapshot.txt"; mkdir "$t/gate-snapshot.txt"   # pre cannot write its snapshot: no prompt, exit 1
 gp speccheck; assert_eq 1 "$code"; assert_eq "" "$out"; assert_eq 5 "$(nspec)"
 assert_contains "$err" "gate-prompt: the spec checker must not run: gate-snapshot pre did not record"
+assert_contains "$err" "gate-snapshot: pre could not write"
 rmdir "$t/gate-snapshot.txt"
+printf '# Spec check: %s\n\n## Verdict\nREADY — x\n' "$id" > "$t/spec-review.md"   # the reviewer waits for the spec verdict (t-2bfe)
+gp reviewer; assert_eq 0 "$code"; assert_eq 5 "$(nspec)"   # only the spec check records its own pre
+[[ ! -e "$t/gate-snapshot.txt" ]] || fail "t-bb74: gate-prompt reviewer wrote a snapshot"
 echo "sprint-gate-prompt: ok"
