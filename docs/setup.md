@@ -51,7 +51,7 @@ If prompted to add canon tools to PATH, answer `y`, then run the printed `source
 
 **Open the Cockpit**
 
-Run `canon`. It opens the Cockpit at `http://127.0.0.1:8899/cockpit`; a second run focuses the same window. To use another port, run `canon <port>` or set `CANON_COCKPIT_PORT`.
+Run `canon`. It opens the Cockpit at `http://127.0.0.1:8899/cockpit`; a second run focuses the same window. To use another port, run `canon <port>` or set `CANON_COCKPIT_PORT`. When the canon desktop app is installed (macOS `/Applications/canon.app` or `~/Applications/canon.app`; Windows `%LOCALAPPDATA%\Programs\canon\canon-desktop.exe`; or the path in `CANON_DESKTOP_APP`), `canon` opens the Cockpit in the app window instead of a browser tab; `canon --browser` opens the tab anyway, and `CANON_DESKTOP_APP=off` turns the app off.
 
 ### Uninstall
 
