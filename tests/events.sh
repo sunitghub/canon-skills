@@ -478,6 +478,12 @@ printf 'x\n' > "$FE/untracked.txt"
 assert_eq "trigger=manual name= ticket= tree= version=1.2.3 scope=full suites=3 failed=1 exit=0 seconds=7" "$(test_runs "$FE" | grep '^trigger' | tail -1)"
 rm -f "$FE/untracked.txt"
 rc=0; (cd "$FE" && "$ROOT/tools/evidence.sh" emit-run stamp "$W/fe-run.log" 0 >/dev/null 2>&1) || rc=$?; assert_eq 2 "$rc" "emit-run refuses a trigger it does not own"
+# emit-run needs no ticket folder: the hook calls it in any project, one with no .tickets/ too (reviewer Act On)
+NT="$W/fe6e-no-tickets"; mkdir -p "$NT"; git -C "$NT" init -q; printf 'x\n' > "$NT/f"
+git -C "$NT" add f; git -C "$NT" -c user.email=t@t -c user.name=t commit -qm init
+rc=0; err="$(cd "$NT" && "$ROOT/tools/evidence.sh" emit-run pre-commit-in-place "$W/fe-run.log" 0 2>&1 >/dev/null)" || rc=$?
+assert_eq 0 "$rc" "emit-run in a project with no .tickets/"; assert_eq "" "$err" "emit-run with no .tickets/: nothing on stderr"
+assert_contains "$(test_runs "$(cd "$NT" && pwd -P)" | grep '^trigger')" "trigger=pre-commit-in-place"
 # a board binary that predates test.run: one stderr line naming the rebuild, no test.run or test.suite, the stamp's exit unchanged
 STUB="$W/old-board"; cat > "$STUB" <<SH
 #!/usr/bin/env bash

@@ -79,7 +79,7 @@ if ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
   [[ "$mode" != precommit ]] || nocache "no commit yet"
   die "this repository has no commit yet"
 fi
-if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to ]]; then
+if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to && "$mode" != emit-run ]]; then
   "$SCRIPT_DIR/work-beat" touch || true   # t-187e
   tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # a plain clone has its own empty .tickets/: point this at the project's, and the stamp still names the clone's HEAD
   [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
@@ -284,7 +284,7 @@ emit_test_run() {
   total="$(awk '/^== total [0-9]+s for / { sub(/^== total /, ""); sub(/s for .*/, ""); print; exit }' "$log")"
   while IFS= read -r t; do [[ "$t" =~ $re ]] || continue; n=$((n + 1)); [[ -z "${BASH_REMATCH[3]}" ]] || nf=$((nf + 1)); done <<<"$body"
   run_id="$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')"
-  ver="$(tr -d ' \t\r\n' < "$root/VERSION" 2>/dev/null)" || ver=""
+  ver="$(tr -d ' \t\r\n' 2>/dev/null < "$root/VERSION")" || ver=""   # stderr first: a project with no VERSION says nothing
   [[ -z "$tk" ]] || extra+=("ticket=$tk"); [[ -z "$nm" ]] || extra+=("name=$nm")
   canon_event test.run evidence "$p" "run_id=$run_id" "trigger=$trigger" "tree=$tree" "version=$ver" "scope=$scope" \
     "suites=$n" "failed=$nf" "exit=$rc" "seconds=$total" ${extra[@]+"${extra[@]}"}
