@@ -12096,7 +12096,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     }
   });
 
-  test('card affordance is status-gated: Start on open, Resume on in-progress, none on closed', async ({ page }) => {
+  test('card affordance is status-gated: Start on open, Resume on in-progress, View on closed (t-f477)', async ({ page }) => {
     const stamp = Date.now();
     const openId = newTicketId(PROJECT_ROOT, 'ckopen');
     const progId = newTicketId(PROJECT_ROOT, 'ckprog');
@@ -12115,7 +12115,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator(`.card[data-id="${progId}"] .card-start`)).toHaveText('▶ Resume');
 
       await page.locator('#board-search').fill(doneId);
-      await expect(page.locator(`.card[data-id="${doneId}"] .card-start`)).toHaveCount(0);
+      await expect(page.locator(`.card[data-id="${doneId}"] .card-start`)).toHaveText('View ▸');
     } finally {
       for (const id of [openId, progId, doneId]) removeTestTicket(PROJECT_ROOT, id);
     }
