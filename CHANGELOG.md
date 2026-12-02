@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.21] - 2026-12-02
+
+- Added: `canon` opens the Cockpit in the desktop app when it is installed (macOS `/Applications/canon.app` or `~/Applications/canon.app`, Windows `%LOCALAPPDATA%\Programs\canon\canon-desktop.exe`, or the path in `CANON_DESKTOP_APP`), on the board's port; with no app, or when the app does not start, it opens the browser as before. `canon --browser` keeps the browser tab. (t-af26)
+
 ## [0.91.20] - 2026-12-01
 
 - Fixed: switching the project on Factory > Pipeline was slow on Windows (2-3 s), because each view ran the pipeline reader three times in series, and each run starts Git Bash. The runs now go at once, and the board caches canon's default resolve until the reader or its default file changes. While another project loads, the card shows a spinner with "Loading <name>…" and takes no input.

@@ -1,1 +1,0 @@
-- Added: `canon` opens the Cockpit in the desktop app when it is installed (macOS `/Applications/canon.app` or `~/Applications/canon.app`, Windows `%LOCALAPPDATA%\Programs\canon\canon-desktop.exe`, or the path in `CANON_DESKTOP_APP`), on the board's port; with no app, or when the app does not start, it opens the browser as before. `canon --browser` keeps the browser tab. (t-af26)
