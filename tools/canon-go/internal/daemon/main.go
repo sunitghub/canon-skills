@@ -46,6 +46,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1402,6 +1403,8 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 		s.handlePromote(w, r, se)
 	case "adopt":
 		s.handleAdopt(w, r, se)
+	case "started-ticket":
+		s.handleStartedTicket(w, r, se)
 	case "changes":
 		s.handleChanges(w, r, se)
 	case "end-scratch":
@@ -1693,7 +1696,26 @@ func (s *server) handleAdopt(w http.ResponseWriter, r *http.Request, se *session
 	}
 	// Only a fresh ticket: an id the agent got wrong must not take over another ticket's
 	// conversation or directory (Save-then-end adopts without asking).
-	if _, err := os.Stat(filepath.Join(ticketDir, ".cockpit-session-id")); err == nil || s.ticketStatusIn(root, body.Ticket) != "open" {
+	switch s.ticketStatusIn(root, body.Ticket) {
+	case "open":
+		if _, err := os.Stat(filepath.Join(ticketDir, ".cockpit-session-id")); err == nil {
+			http.Error(w, "ticket "+body.Ticket+" is not a new ticket — adopt only the one just created", http.StatusConflict)
+			return
+		}
+	case "in_progress":
+		// t-5eb5: a sprint this session's own agent started. Adopt ends the session, so never mid-turn.
+		if msg := s.startedAdoptProblem(se, body.Ticket); msg != "" {
+			http.Error(w, msg, http.StatusConflict)
+			return
+		}
+		se.mu.Lock()
+		st, _, _, _ := sessionStateLocked(se, time.Now())
+		se.mu.Unlock()
+		if st == "working" {
+			http.Error(w, "The agent is still working: continue when its turn ends.", http.StatusConflict)
+			return
+		}
+	default:
 		http.Error(w, "ticket "+body.Ticket+" is not a new ticket — adopt only the one just created", http.StatusConflict)
 		return
 	}
@@ -1717,6 +1739,89 @@ func (s *server) handleAdopt(w http.ResponseWriter, r *http.Request, se *session
 	se.debugf("adopted by %s — ending the scratch session", body.Ticket)
 	s.killSession(se)
 	writeJSON(w, map[string]string{"ticket": body.Ticket, "cwd": cwd})
+}
+
+// startedBy reports whether scratch session se ran `sprint start <ticket>` itself (t-5eb5): a sprint.started event for the
+// ticket names se's session (tools/sprint records COCKPIT_SESSION from a scratch tab), in se's project root or folder, no
+// older than se. The log is agent-writable, so this is a hint the callers back with file and live-session checks.
+func startedBy(se *session, ticket string) bool {
+	return slices.Contains(startedTickets(se), ticket)
+}
+
+// startedTickets lists the tickets se's agent started, newest first, reading only the day files from the one before se
+// started (a day file is named by its UTC date).
+func startedTickets(se *session) []string {
+	if !isScratch(se.ticket) {
+		return nil
+	}
+	first := se.started.UTC().AddDate(0, 0, -1).Format("2006-01-02")
+	since := se.started.Truncate(time.Millisecond) // an event's time is kept to the millisecond
+	var out []string
+	for _, path := range events.DayFiles(events.Home()) {
+		if filepath.Base(path) < first {
+			break // newest first: every later file is older
+		}
+		var day []string
+		_ = events.EachIn(path, func(ev events.Event) {
+			t := ev.Data["ticket"]
+			if ev.Kind != "sprint.started" || ev.Data["session"] != se.sid || !ticketRe.MatchString(t) || ev.TS.Before(since) ||
+				!(common.SamePath(ev.Project, se.projectRoot) || common.SamePath(ev.Project, se.cwd)) {
+				return
+			}
+			day = append([]string{t}, slices.DeleteFunc(day, func(x string) bool { return x == t })...)
+		})
+		for _, t := range day {
+			if !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// startedAdoptProblem is why se may not take over in_progress ticket (t-5eb5), or "": se started it, it has no saved
+// conversation of its own, and no live session runs it.
+func (s *server) startedAdoptProblem(se *session, ticket string) string {
+	refused := "ticket " + ticket + " was not started by this session — adopt only a ticket it created or started"
+	root := se.projectRoot
+	if s.ticketStatusIn(root, ticket) != "in_progress" || !startedBy(se, ticket) {
+		return refused
+	}
+	dir := filepath.Join(s.ticketsDirIn(root), ticket)
+	for _, f := range []string{".cockpit-session-id", ".cockpit-copilot-session-id"} {
+		if _, err := os.Lstat(filepath.Join(dir, f)); err == nil {
+			return "ticket " + ticket + " already has a saved conversation — open it from the board"
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.sessions {
+		if o != se && o.ticket == ticket && common.SamePath(o.projectRoot, root) && !o.isExited() {
+			return "ticket " + ticket + " is open in another session"
+		}
+	}
+	return ""
+}
+
+// handleStartedTicket answers the scratch tab's poll (t-5eb5): the newest ticket this session's agent started that adopt
+// would take, or "". The page then offers Continue as that ticket.
+func (s *server) handleStartedTicket(w http.ResponseWriter, r *http.Request, se *session) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !isScratch(se.ticket) || se.agent == "term" {
+		http.Error(w, "only a scratch agent session starts tickets", http.StatusConflict)
+		return
+	}
+	ticket := ""
+	for _, t := range startedTickets(se) {
+		if s.startedAdoptProblem(se, t) == "" {
+			ticket = t
+			break
+		}
+	}
+	writeJSON(w, map[string]string{"ticket": ticket})
 }
 
 // copyTicketDir copies a ticket folder's regular files and subfolders (never symlinks)

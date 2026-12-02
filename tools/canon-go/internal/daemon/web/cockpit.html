@@ -886,6 +886,21 @@ function canonPrefixKeys(emit) {
     }catch(e){}
   }
   setInterval(checkShared, 5000);
+  // t-5eb5: a scratch agent whose own `sprint start` began a ticket's sprint: offer Continue as that ticket, once per session.
+  var startedOffered = "";
+  async function checkStarted(){
+    if(!session || !SCRATCH || MODE === "term" || startedOffered === session) return;
+    var sid = session;
+    try{
+      var r = await fetch("/session/"+sid+"/started-ticket", { headers: authHeaders(sessTok) });
+      if(!r.ok) return;
+      var t = String((await r.json()).ticket || "");
+      if(session !== sid || startedOffered === sid || !/^t-[a-z0-9]{4}$/.test(t)) return;
+      startedOffered = sid;
+      try{ toParent({ source: "canon-cockpit", type: "ticket-promoted", ticket: t }); }catch(e){}
+    }catch(e){}
+  }
+  setInterval(checkStarted, 5000);
 
   document.getElementById("startBtn").addEventListener("click", start);
   document.getElementById("killBtn").addEventListener("click", kill);

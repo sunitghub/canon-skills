@@ -154,8 +154,12 @@ EOF
   [[ -z "$run_preset" ]] || set_or_add_field "$tdir/ticket.md" run_preset "$run_preset"
   [[ -z "$run_pipeline" ]] || set_or_add_field "$tdir/ticket.md" run_pipeline "$run_pipeline"
   local start_base; start_base="$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" || start_base=""   # t-7a51: the door's base
+  # t-5eb5: started inside a Cockpit scratch session: name that session, so its tab can offer Continue as this ticket
+  local scratch_sid=""
+  [[ "${COCKPIT_TICKET:-}" =~ ^s-[a-z0-9]{4}$ && "${COCKPIT_SESSION:-}" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && scratch_sid="$COCKPIT_SESSION"
   canon_event sprint.started sprint "$(project_root)" "ticket=$id" ${GATE_AGENTS:+"gate_agents=$GATE_AGENTS"} \
-    ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"} ${start_base:+"base=$start_base"}
+    ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"} ${start_base:+"base=$start_base"} \
+    ${scratch_sid:+"session=$scratch_sid"}
   cat <<EOF
 Sprint started: $id
 Ticket: $tdir/ticket.md

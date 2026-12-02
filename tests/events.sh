@@ -6,6 +6,7 @@
 set -euo pipefail
 export SPRINT_CHECK_NO_BROWSER=1   # the board starts here
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+unset COCKPIT_TICKET COCKPIT_SESSION   # t-5eb5: a run inside a Cockpit session must not add `session` to sprint.started
 CANON_GATE_SCOPE_DIR="$(mktemp -d)/registry"; export CANON_GATE_SCOPE_DIR   # t-b7df: gate-snapshot pre registers a gate scope; keep it out of the shared /tmp
 command -v python3 >/dev/null 2>&1 || fail "events: python3 is required (this test's JSON reader)"
 
@@ -73,6 +74,31 @@ P2="$W/proj2"; mkproj "$P2"
 sid="$(cd "$P2" && "$TKT" list 2>/dev/null | awk 'NR==1{print $1}')"
 assert_contains "$(events sprint.started)" "sprint.started sprint $sid"
 assert_eq "data host id kind project schema source ts | base run_agent run_pipeline run_preset ticket | 1 16 $P2" "$(shape sprint.started sprint)"   # t-2a21: the run's agent, pipeline and preset
+# t-5eb5: started in a Cockpit scratch session, sprint.started names the session (the tab's Continue as offer reads it); only a scratch
+# COCKPIT_TICKET and a well-formed COCKPIT_SESSION count
+sess_of() { python3 - "$EV" "$1" <<'PY'
+import glob, json, os, sys
+last = None
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.jsonl"))):
+    for line in open(f):
+        e = json.loads(line)
+        if e["kind"] == "sprint.started" and e["data"].get("ticket") == sys.argv[2]: last = e
+print(last["data"].get("session", "-") if last else "no-event")
+PY
+}
+sstart() {   # <title> <env...>: a fresh project (one active sprint each), sprint start under that env; prints the id
+  local p="$W/scr-$RANDOM" t; mkproj "$p"; t="$(cd "$p" && "$TKT" create "$1")"
+  (cd "$p" && env "${@:2}" "$SPRINT" start "$t" >"$W/sstart.out" 2>&1) || cat "$W/sstart.out" >&2
+  echo "$t"
+}
+t1="$(sstart "Scratch one" COCKPIT_TICKET=s-ab12 COCKPIT_SESSION=Ab_9-z)"
+assert_eq "Ab_9-z" "$(sess_of "$t1")"
+t2="$(sstart "Ticket tab" COCKPIT_TICKET=t-ab12 COCKPIT_SESSION=Ab_9-z)"
+assert_eq "-" "$(sess_of "$t2")"
+t3="$(sstart "No session" COCKPIT_TICKET=s-ab12)"
+assert_eq "-" "$(sess_of "$t3")"
+t4="$(sstart "Bad session" COCKPIT_TICKET=s-ab12 "COCKPIT_SESSION=a b")"
+assert_eq "-" "$(sess_of "$t4")"
 
 # 3. the board: + New and a status move, with the same shape as tkt's
 port="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"

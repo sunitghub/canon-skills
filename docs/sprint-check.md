@@ -281,7 +281,13 @@ sprint agent without leaving the browser — no second terminal.
   the scratch session and opens the ticket, whose Start resumes the same Claude
   conversation with `sprint start <id>` (Copilot/Pi keep the directory but start fresh).
   Adopt takes only a new ticket (status open, no saved session), so a wrong id in the
-  agent's output can't take over another ticket. The resume needs a saved transcript: a
+  agent's output can't take over another ticket. When the scratch agent runs `sprint start <id>`
+  itself (`t-5eb5`), the tab offers the same **Continue as <id>** within a few seconds: `sprint start`
+  records the scratch session on its `sprint.started` event, and only a ticket this session started
+  (in this project, after the session began, with no saved conversation and no other live session) is
+  taken. Continue waits for the agent's turn to end ("The agent is still working"), since it ends the
+  scratch session; the ticket then resumes the same conversation with nothing typed, the sprint already
+  running. The resume needs a saved transcript: a
   daemon launched from inside a Claude Code session inherits `CLAUDECODE`/`CLAUDE_CODE_*`,
   which stops the spawned `claude` from saving one — start the board from a plain shell.
   End asks **Save this session as a ticket?** — Save runs the same promote and ends

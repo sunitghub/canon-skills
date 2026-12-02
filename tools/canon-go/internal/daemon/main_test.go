@@ -4,6 +4,7 @@ package daemon
 
 import (
 	"bufio"
+	"canon/internal/events"
 	"bytes"
 	"context"
 	"crypto/sha512"
@@ -6831,6 +6832,227 @@ func TestScratchAdopt(t *testing.T) {
 	}
 }
 
+// ── t-5eb5: a scratch agent's own sprint start ────────────────────────────────
+
+// writeStarted appends a sprint.started line to the events log under home, as tools/sprint writes it (session optional).
+func writeStarted(t *testing.T, home, project, ticket, session string, at time.Time) {
+	t.Helper()
+	data := map[string]string{"ticket": ticket}
+	if session != "" {
+		data["session"] = session
+	}
+	b, err := events.Line("sprint.started", "sprint", project, data, at.UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "events")
+	os.MkdirAll(dir, 0o700)
+	f, err := os.OpenFile(filepath.Join(dir, at.UTC().Format("2006-01-02")+".jsonl"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Write(append(b, '\n'))
+	f.Close()
+}
+
+func getSession(t *testing.T, base string, st scratchStarted, action string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, base+"/session/"+st.Session+"/"+action, nil)
+	req.Header.Set("Authorization", "Bearer "+st.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func setActive(se *session, at time.Time) {
+	se.mu.Lock()
+	se.lastActivity, se.status = at, "running"
+	se.mu.Unlock()
+}
+
+// The adopt guard for a ticket the scratch agent started itself: every input it must refuse, the offer route, the handover,
+// and the resume (no sprint start / continue typed into the running sprint).
+func TestScratchAdoptStarted(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	bin, argvFile, _ := fakeSprint(t)
+	_, base, s := newTestServerWithAddr(t, bin)
+	root := s.cfg.projectRoot
+	st := startScratchSession(t, base, "s-ab12", "")
+	scratchID, _ := os.ReadFile(filepath.Join(s.sessionStateDir(root, "s-ab12"), ".cockpit-session-id"))
+	s.mu.Lock()
+	se := s.sessions[st.Session]
+	s.mu.Unlock()
+	se.mu.Lock()
+	proj, began := se.projectRoot, se.started
+	se.mu.Unlock()
+	setActive(se, time.Now().Add(-time.Hour)) // idle: its turn is over
+	now := time.Now()
+
+	// Nothing started yet: no offer.
+	if code, body := getSession(t, base, st, "started-ticket"); code != http.StatusOK || !strings.Contains(body, `"ticket":""`) {
+		t.Fatalf("started-ticket before any sprint: %d %s", code, body)
+	}
+	cases := []struct{ id, why string }{
+		{"t-a001", "another session's event"},
+		{"t-a002", "another project's event"},
+		{"t-a003", "an event older than the session"},
+		{"t-a004", "no event"},
+		{"t-a005", "a saved claude conversation"},
+		{"t-a006", "a saved copilot conversation"},
+		{"t-a007", "a live session on the ticket"},
+		{"t-a009", "a closed ticket"},
+	}
+	for _, c := range cases {
+		status := "in_progress"
+		if c.id == "t-a009" {
+			status = "closed"
+		}
+		writeTicketStatus(t, root, c.id, status)
+		dir := filepath.Join(root, ".tickets", c.id)
+		switch c.id {
+		case "t-a001":
+			writeStarted(t, home, proj, c.id, "other-session", now)
+		case "t-a002":
+			writeStarted(t, home, filepath.Join(t.TempDir(), "elsewhere"), c.id, st.Session, now)
+		case "t-a003":
+			writeStarted(t, home, proj, c.id, st.Session, began.Add(-time.Minute))
+		case "t-a004":
+		default:
+			writeStarted(t, home, proj, c.id, st.Session, now)
+		}
+		if c.id == "t-a005" {
+			os.WriteFile(filepath.Join(dir, ".cockpit-session-id"), []byte("keep-me\n"), 0o600)
+		}
+		if c.id == "t-a006" {
+			os.WriteFile(filepath.Join(dir, ".cockpit-copilot-session-id"), []byte("keep-me\n"), 0o600)
+		}
+	}
+	live := &session{sid: "live-a007", ticket: "t-a007", projectRoot: root}
+	s.mu.Lock()
+	s.sessions[live.sid] = live
+	s.mu.Unlock()
+	for _, c := range cases {
+		if code, body := postSession(t, base, st, "adopt", `{"ticket":"`+c.id+`"}`); code != http.StatusConflict {
+			t.Errorf("adopt with %s (%s): %d %s, want 409", c.why, c.id, code, body)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".tickets", c.id, ".cockpit-adopted")); !os.IsNotExist(err) {
+			t.Errorf("a refused adopt (%s) marked %s adopted", c.why, c.id)
+		}
+	}
+	if b, _ := os.ReadFile(filepath.Join(root, ".tickets", "t-a005", ".cockpit-session-id")); string(b) != "keep-me\n" {
+		t.Fatalf("a refused adopt overwrote the session id: %q", b)
+	}
+	if code, body := getSession(t, base, st, "started-ticket"); code != http.StatusOK || !strings.Contains(body, `"ticket":""`) {
+		t.Fatalf("started-ticket offered a ticket adopt refuses: %d %s", code, body)
+	}
+	s.mu.Lock()
+	delete(s.sessions, live.sid)
+	s.mu.Unlock()
+	if code, body := getSession(t, base, st, "started-ticket"); !strings.Contains(body, `"ticket":"t-a007"`) {
+		t.Fatalf("with the live session gone, t-a007 is offered: %d %s", code, body)
+	}
+
+	// The ticket this session started: offered (newest first), refused mid-turn, adopted once the turn ends.
+	writeTicketStatus(t, root, "t-a008", "in_progress")
+	writeStarted(t, home, proj, "t-a008", st.Session, time.Now())
+	if code, body := getSession(t, base, st, "started-ticket"); code != http.StatusOK || !strings.Contains(body, `"ticket":"t-a008"`) {
+		t.Fatalf("started-ticket: %d %s, want t-a008", code, body)
+	}
+	setActive(se, time.Now())
+	if code, body := postSession(t, base, st, "adopt", `{"ticket":"t-a008"}`); code != http.StatusConflict || !strings.Contains(body, "still working") {
+		t.Fatalf("adopt mid-turn: %d %s, want 409 still working", code, body)
+	}
+	if code, _ := getSession(t, base, st, "adopt"); code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET adopt: %d, want 405", code)
+	}
+	setActive(se, time.Now().Add(-time.Hour))
+	if code, body := postSession(t, base, st, "adopt", `{"ticket":"t-a008"}`); code != http.StatusOK || !strings.Contains(body, `"ticket":"t-a008"`) {
+		t.Fatalf("adopt: %d %s", code, body)
+	}
+	td := filepath.Join(root, ".tickets", "t-a008")
+	if id, _ := os.ReadFile(filepath.Join(td, ".cockpit-session-id")); strings.TrimSpace(string(id)) == "" || string(id) != string(scratchID) {
+		t.Fatalf("conversation id not handed over: %q vs %q", id, scratchID)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for !se.isExited() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !se.isExited() {
+		t.Fatal("the scratch session must end after adopt")
+	}
+	// Starting the adopted in_progress ticket resumes the conversation and types nothing into the running sprint.
+	claudeDir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeDir)
+	os.MkdirAll(filepath.Join(claudeDir, "projects", "p"), 0o755)
+	os.WriteFile(filepath.Join(claudeDir, "projects", "p", strings.TrimSpace(string(scratchID))+".jsonl"), []byte("{}\n"), 0o644)
+	os.Remove(argvFile)
+	startScratchSession(t, base, "t-a008", "")
+	argv := waitFile(t, argvFile, 3*time.Second)
+	if !strings.Contains(argv, "ARG:--resume\nARG:"+strings.TrimSpace(string(scratchID))+"\n") || strings.Contains(argv, "ARG:sprint ") {
+		t.Fatalf("adopted in_progress ticket must resume with no sprint prompt:\n%s", argv)
+	}
+
+	// Only a scratch agent session has the route.
+	tk := startScratchSession(t, base, "t-ab12", "")
+	if code, _ := getSession(t, base, tk, "started-ticket"); code != http.StatusConflict {
+		t.Fatalf("started-ticket on a ticket session: %d, want 409", code)
+	}
+	st2 := startScratchSession(t, base, "s-cd34", "")
+	s.mu.Lock()
+	se2 := s.sessions[st2.Session]
+	s.mu.Unlock()
+	se2.mu.Lock()
+	se2.agent = "term"
+	se2.mu.Unlock()
+	if code, _ := getSession(t, base, st2, "started-ticket"); code != http.StatusConflict {
+		t.Fatalf("started-ticket on a terminal: %d, want 409", code)
+	}
+}
+
+// In a scratch worktree, adopting the ticket its agent started copies the ticket folder into the worktree.
+func TestScratchAdoptStartedWorktree(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	bin, _, _ := fakeSprint(t)
+	root := t.TempDir()
+	initGitRepo(t, root)
+	os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".tickets/\n"), 0o644)
+	for _, args := range [][]string{{"add", ".gitignore"}, {"commit", "-q", "-m", "ignore"}} {
+		exec.Command("git", append([]string{"-C", root}, args...)...).Run()
+	}
+	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(), addr: "127.0.0.1:8455"})
+	ts := httptest.NewServer(s.handler())
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { killAllSessions(s) })
+	resolved, _ := filepath.EvalSymlinks(root)
+	t.Cleanup(func() {
+		exec.Command("git", "-C", root, "worktree", "prune").Run()
+		os.RemoveAll(filepath.Join(filepath.Dir(resolved), filepath.Base(resolved)+"-worktrees"))
+	})
+	startScratchSession(t, ts.URL, "s-aa01", root)
+	wt := startScratchSession(t, ts.URL, "s-bb02", root)
+	if !strings.Contains(wt.Cwd, "-worktrees") {
+		t.Fatalf("expected a worktree, got %q", wt.Cwd)
+	}
+	s.mu.Lock()
+	se := s.sessions[wt.Session]
+	s.mu.Unlock()
+	setActive(se, time.Now().Add(-time.Hour))
+	writeTicketStatus(t, root, "t-cd34", "in_progress")
+	writeStarted(t, home, wt.Cwd, "t-cd34", wt.Session, time.Now()) // sprint start ran in the worktree
+	if code, body := postSession(t, ts.URL, wt, "adopt", `{"ticket":"t-cd34"}`); code != http.StatusOK {
+		t.Fatalf("adopt: %d %s", code, body)
+	}
+	if b, err := os.ReadFile(filepath.Join(wt.Cwd, ".tickets", "t-cd34", "ticket.md")); err != nil || !strings.Contains(string(b), "in_progress") {
+		t.Fatalf("the ticket must be copied into the worktree: %v %q", err, b)
+	}
+}
+
 func TestScratchAdoptKeepsWorktree(t *testing.T) {
 	t.Parallel()
 	bin, _, _ := fakeSprint(t)
@@ -10243,3 +10465,33 @@ func TestNaturalExitClearsOwnBeat(t *testing.T) {
 	}
 }
 
+
+// t-5eb5: the scratch tab's page asks started-ticket only for a live scratch agent session (never a Terminal) and posts
+// ticket-promoted once per session, so the board's Continue as offer appears once and "Not now" stays dismissed.
+func TestCockpitPageStartedPoll(t *testing.T) {
+	b, err := webFS.ReadFile("web/cockpit.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	i := strings.Index(page, "async function checkStarted(){")
+	if i < 0 {
+		t.Fatal("checkStarted missing")
+	}
+	fn := page[i:]
+	fn = fn[:strings.Index(fn, "\n  }\n")]
+	for _, want := range []string{
+		`if(!session || !SCRATCH || MODE === "term" || startedOffered === session) return;`,
+		`fetch("/session/"+sid+"/started-ticket", { headers: authHeaders(sessTok) })`,
+		`if(session !== sid || startedOffered === sid || !/^t-[a-z0-9]{4}$/.test(t)) return;`,
+		`startedOffered = sid;`,
+		`type: "ticket-promoted", ticket: t`,
+	} {
+		if !strings.Contains(fn, want) {
+			t.Errorf("checkStarted lacks %q", want)
+		}
+	}
+	if strings.Count(fn, "toParent(") != 1 || !strings.Contains(page, "setInterval(checkStarted, 5000);") {
+		t.Error("checkStarted must post once and run every 5 s")
+	}
+}
