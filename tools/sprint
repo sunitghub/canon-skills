@@ -1816,7 +1816,7 @@ _complete_manual_merged() {
   acc="$tdir/acceptance.md"; day="$(date -u +%Y-%m-%d)"
   if [[ -f "$acc" ]]; then   # writable: checked above
     _docs_lock "$tdir" || exit 1   # t-dd77: a late wrapup-row may be writing; a timeout changes nothing and closes nothing
-    tmp="$(mktemp "$tdir/.acceptance.XXXXXX")"
+    tmp="$(mktemp "$tdir/.acceptance.XXXXXX")" || { _docs_unlock; exit 1; }
     awk -v d="$day" 'tolower($0) ~ /\[manual\]/ && match($0, /^[[:space:]]*[-*] \[ \]/) { sub(/\[ \]/, "[x]"); $0 = $0 " — manual-qa.md " d } { print }' "$acc" > "$tmp" \
       && cat "$tmp" > "$acc"; rm -f "$tmp"
     _docs_unlock
@@ -2379,8 +2379,6 @@ _gate_admin_line() {
   echo "model: $m (Admin $label default, $agent${note:+; $note})"
 }
 
-# sprint wrapup-row <id> <gate> ran|skipped "<notes>" — t-bcc1: writes or replaces one ## Wrapup Gates row (adding the section) and
-# emits wrapup.gate_finished, which the progress card reads. Refuses, writing nothing, a bad gate, status or multi-line notes.
 # _docs_lock <ticket dir> / _docs_unlock — t-dd77: one writer at a time for a ticket's acceptance.md (parallel wrapup-row calls lost
 # rows: each copied back its own read). An mkdir lock (atomic, also in Git Bash) holding an owner id; waits up to ~15 s, then returns 1
 # with a message (going on would be the lost update itself; tkt's .merge-lock warns and goes on because a re-check guards it). A lock
@@ -2409,6 +2407,8 @@ _docs_unlock() {
   DOCS_LOCK=""
 }
 
+# sprint wrapup-row <id> <gate> ran|skipped "<notes>" — t-bcc1: writes or replaces one ## Wrapup Gates row (adding the section) and
+# emits wrapup.gate_finished, which the progress card reads. Refuses, writing nothing, a bad gate, status or multi-line notes.
 cmd_wrapup_row() {
   local id="${1:-}" gate="${2:-}" status="${3:-}" notes="${4:-}" tdir acc rc=0
   if [[ -z "$id" || -z "$gate" || -z "$status" || $# -ne 4 ]]; then
