@@ -8,8 +8,6 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [0.91.22] - 2026-12-02
 
-The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
-
 - Changed: the board's NOW lane holds only open `now` tickets; a started one shows in In Progress, a closed one in Done and a cancelled one in Discarded, keeping its tag (the 7-day Done group and the NOW status chip are gone) (t-f8a8)
 
 ## [0.91.21] - 2026-12-02
