@@ -45,6 +45,46 @@ open_browser() {
   fi
 }
 
+# t-af26: the installed desktop app, or nothing. CANON_DESKTOP_APP names it (off: never the app); until t-a01c's installer fixes a
+# path, these are the places a person puts the app they built with desktop/build.sh.
+find_desktop_app() {
+  local set="${CANON_DESKTOP_APP:-}" c
+  if [[ "$set" == off ]]; then return 0; fi
+  if [[ -n "$set" ]]; then
+    if [[ -e "$set" ]]; then printf '%s\n' "$set"; else echo "canon: CANON_DESKTOP_APP not found: $set" >&2; fi
+    return 0
+  fi
+  if _is_windows; then
+    [[ -n "${LOCALAPPDATA:-}" && -f "$LOCALAPPDATA/Programs/canon/canon-desktop.exe" ]] && printf '%s\n' "$LOCALAPPDATA/Programs/canon/canon-desktop.exe"
+    return 0
+  fi
+  [[ "$(uname -s)" == Darwin ]] || return 0
+  for c in /Applications/canon.app "${HOME:-}/Applications/canon.app"; do
+    [[ -d "$c" ]] && { printf '%s\n' "$c"; return 0; }
+  done
+  return 0
+}
+
+# open_cockpit <url> <port> [browser] — the app window when the desktop app is installed (it attaches to the board on <port>), else
+# the browser. "browser" (canon --browser) skips the app. The app's own start of canon sets CANON_NO_BROWSER, so it never opens itself.
+open_cockpit() {
+  local url="$1" port="$2" app=""
+  if [[ "${CANON_NO_BROWSER:-}" != 1 && "${3:-}" != browser ]]; then app="$(find_desktop_app)"; fi
+  if [[ -z "$app" ]]; then open_browser "$url"; return 0; fi
+  local ok=0
+  if [[ "$app" == *.app ]]; then
+    open -a "$app" --env "CANON_COCKPIT_PORT=$port" >/dev/null 2>&1 && ok=1
+  elif _is_windows && [[ "$app" == *.exe ]]; then
+    CANON_COCKPIT_PORT="$port" MSYS_NO_PATHCONV=1 cmd.exe /c start "" "$(cygpath -w "$app")" >/dev/null 2>&1 && ok=1
+  elif [[ -f "$app" && -x "$app" ]]; then
+    CANON_COCKPIT_PORT="$port" "$app" >/dev/null 2>&1 &
+    ok=1
+  fi
+  if [[ "$ok" == 1 ]]; then echo "Opening the canon app." >&2; return 0; fi
+  echo "canon: the canon app did not start; opening the browser." >&2
+  open_browser "$url"
+}
+
 # start_cockpit_server <port> — background the Go board (t-15d8: every OS, no Python); sets SERVER_PID. The caller opens the browser.
 # The binary is fetched, not committed (t-9383): on Windows only when missing and never built; on macOS/Linux at every start, which
 # is a stamp check when current and builds an unreleased board or daemon change from source where Go is installed. SPRINT_CHECK_BIN

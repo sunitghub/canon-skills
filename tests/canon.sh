@@ -368,6 +368,7 @@ import http.server, os, sys, time
 if sys.argv[1] != 'board': sys.exit(9)   # t-bdb0: the launcher starts `canon-go board <port>`
 port = int(sys.argv[2]); mode = os.environ.get('STUB_MODE', 'serve')
 open(os.environ['STUB_PIDFILE'], 'w').write(str(os.getpid()))
+if os.environ.get('STUB_ENVFILE'): open(os.environ['STUB_ENVFILE'], 'w').write(os.environ.get('CANON_DESKTOP_APP', '<unset>'))
 if mode == 'exit': sys.exit(3)
 if mode == 'never': time.sleep(600)
 time.sleep(float(os.environ.get('STUB_DELAY', '0')))
@@ -381,6 +382,7 @@ chmod +x "$WORK/board-stub"
 for o in open xdg-open; do
   cat > "$WORK/ostub/$o" <<'SH'
 #!/usr/bin/env bash
+if [[ "${1:-}" == -a ]]; then echo "APPOPEN $*" >> "$CC_OPEN_LOG"; exit "${CC_OPEN_RC:-0}"; fi   # t-af26: open -a <app> --env …
 if curl -s -f -o /dev/null --max-time 1 "http://127.0.0.1:$CC_PORT/api/version"; then s=UP; else s=DOWN; fi
 echo "OPEN $1 $s" >> "$CC_OPEN_LOG"
 SH
@@ -392,7 +394,7 @@ free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",
 run_launcher() {
   local mode="$1" delay="$2" wait="$3" lp lpid
   lp="$(free_port)"; : > "$WORK/open2.log"; rm -f "$WORK/stub.pid"
-  STUB_PIDFILE="$WORK/stub.pid" CC_PORT="$lp" CC_OPEN_LOG="$WORK/open2.log" STUB_MODE="$mode" STUB_DELAY="$delay" CANON_BOARD_WAIT_SECS="$wait" \
+  CANON_DESKTOP_APP=off STUB_PIDFILE="$WORK/stub.pid" CC_PORT="$lp" CC_OPEN_LOG="$WORK/open2.log" STUB_MODE="$mode" STUB_DELAY="$delay" CANON_BOARD_WAIT_SECS="$wait" \
     COCKPIT_DAEMON_BIN=/bin/true SPRINT_CHECK_BIN="$WORK/board-stub" PATH="$WORK/ostub:$PATH" "$LT/canon" "$lp" >"$WORK/launch.out" 2>&1 &
   lpid=$!
   if [[ "$mode" == serve ]]; then   # the launcher blocks after opening: wait for the opener, then stop it
@@ -419,7 +421,7 @@ done
 
 # t-2453: the desktop app runs canon with CANON_NO_BROWSER=1; the board starts, nothing opens, the URL is printed.
 nb_port="$(free_port)"; : > "$WORK/open2.log"; rm -f "$WORK/stub.pid"
-CANON_NO_BROWSER=1 STUB_PIDFILE="$WORK/stub.pid" CC_PORT="$nb_port" CC_OPEN_LOG="$WORK/open2.log" STUB_MODE=serve STUB_DELAY=0 \
+CANON_DESKTOP_APP=off CANON_NO_BROWSER=1 STUB_PIDFILE="$WORK/stub.pid" CC_PORT="$nb_port" CC_OPEN_LOG="$WORK/open2.log" STUB_MODE=serve STUB_DELAY=0 \
   COCKPIT_DAEMON_BIN=/bin/true SPRINT_CHECK_BIN="$WORK/board-stub" PATH="$WORK/ostub:$PATH" "$LT/canon" "$nb_port" >"$WORK/launch.out" 2>&1 &
 nb_pid=$!
 for _ in $(seq 1 120); do grep -q '^Cockpit: ' "$WORK/launch.out" && break; sleep 0.1; done
@@ -427,6 +429,80 @@ kill "$nb_pid" 2>/dev/null || true; wait "$nb_pid" 2>/dev/null || true; sleep 0.
 grep -q "^Cockpit: http://127.0.0.1:$nb_port/cockpit" "$WORK/launch.out" || fail "canon: CANON_NO_BROWSER=1 should print the Cockpit URL: $(cat "$WORK/launch.out")"
 [[ ! -s "$WORK/open2.log" ]] || fail "canon: CANON_NO_BROWSER=1 still opened a browser: $(cat "$WORK/open2.log")"
 if [[ ! -s "$WORK/stub.pid" ]] || pid_alive "$(cat "$WORK/stub.pid")"; then fail "canon: the stub board never started or is still running after the CANON_NO_BROWSER launch"; fi
+
+# t-af26: with the desktop app installed, `canon` opens the app (on the board's port) instead of a browser tab. Protects the `canon`
+# command: the app found by CANON_DESKTOP_APP or a .app, the fallbacks to the browser, --browser, and the app's own start of canon.
+cat > "$WORK/app-stub" <<'SH'
+#!/usr/bin/env bash
+echo "APP $CANON_COCKPIT_PORT" >> "$CC_APP_LOG"
+SH
+chmod +x "$WORK/app-stub"
+mkdir -p "$WORK/fake/canon.app"; : > "$WORK/not-exec-app"
+# app_run <VAR=value>... -- [canon args]: canon on a fresh port (appended last) with a serving stub board; sets A_PORT A_OUT A_OPENS
+# A_APPS A_ENV (the board's CANON_DESKTOP_APP); stops the launcher once something opened or the URL was printed
+app_run() {
+  local envs=() apid
+  while [[ "$1" != -- ]]; do envs+=("$1"); shift; done; shift
+  A_PORT="$(free_port)"; : > "$WORK/open2.log"; : > "$WORK/apps.log"; rm -f "$WORK/stub.pid" "$WORK/stub.env"
+  env "${envs[@]}" STUB_PIDFILE="$WORK/stub.pid" STUB_ENVFILE="$WORK/stub.env" CC_PORT="$A_PORT" CC_OPEN_LOG="$WORK/open2.log" \
+    CC_APP_LOG="$WORK/apps.log" STUB_MODE=serve STUB_DELAY=0 COCKPIT_DAEMON_BIN=/bin/true SPRINT_CHECK_BIN="$WORK/board-stub" \
+    PATH="$WORK/ostub:$PATH" "$LT/canon" "$@" "$A_PORT" >"$WORK/launch.out" 2>&1 &
+  apid=$!
+  for _ in $(seq 1 120); do
+    { [[ -s "$WORK/open2.log" || -s "$WORK/apps.log" ]] || grep -q '^Cockpit: ' "$WORK/launch.out"; } && break; sleep 0.1
+  done
+  sleep 0.3; kill "$apid" 2>/dev/null || true; wait "$apid" 2>/dev/null || true; sleep 0.2
+  A_OUT="$(cat "$WORK/launch.out")"; A_OPENS="$(cat "$WORK/open2.log")"; A_APPS="$(cat "$WORK/apps.log")"; A_ENV="$(cat "$WORK/stub.env" 2>/dev/null || true)"
+  [[ -s "$WORK/stub.pid" ]] && ! pid_alive "$(cat "$WORK/stub.pid")" || fail "canon: the stub board never started or outlived the launcher (t-af26)"
+}
+
+app_run CANON_DESKTOP_APP="$WORK/app-stub" --   # (a) a found app gets the board's port and no tab opens
+[[ "$A_APPS" == "APP $A_PORT" ]] || fail "canon: the app should start with CANON_COCKPIT_PORT=$A_PORT, got '$A_APPS' (out: $A_OUT)"
+[[ -z "$A_OPENS" ]] || fail "canon: a browser opened beside the app: $A_OPENS"
+[[ "$A_OUT" == *"Opening the canon app."* ]] || fail "canon: 'Opening the canon app.' missing: $A_OUT"
+
+app_run CANON_DESKTOP_APP="$WORK/fake/canon.app" --   # (c) a .app goes through open -a with the port in --env
+[[ "$A_OPENS" == "APPOPEN -a $WORK/fake/canon.app --env CANON_COCKPIT_PORT=$A_PORT" ]] || fail "canon: .app launch: want open -a … --env CANON_COCKPIT_PORT=$A_PORT, got '$A_OPENS'"
+
+app_run CANON_DESKTOP_APP="$WORK/fake/canon.app" CC_OPEN_RC=1 --   # (d) open -a fails: the fallback line, then the browser
+[[ "$A_OUT" == *"canon: the canon app did not start; opening the browser."* ]] || fail "canon: failed open -a: fallback line missing: $A_OUT"
+grep -q "^OPEN http://127.0.0.1:$A_PORT/cockpit UP" "$WORK/open2.log" || fail "canon: failed open -a should open the browser: $A_OPENS"
+
+app_run CANON_DESKTOP_APP="$WORK/not-exec-app" --   # (e) a path that is not executable: the same fallback
+[[ "$A_OUT" == *"the canon app did not start"* && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] \
+  || fail "canon: non-executable app should fall back to the browser: out '$A_OUT' opens '$A_OPENS'"
+
+app_run CANON_DESKTOP_APP="$WORK/no-such-app" --   # (f) a missing path is named and the browser opens
+[[ "$A_OUT" == *"canon: CANON_DESKTOP_APP not found: $WORK/no-such-app"* && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] \
+  || fail "canon: missing CANON_DESKTOP_APP should be named and the browser opened: out '$A_OUT' opens '$A_OPENS'"
+
+app_run CANON_DESKTOP_APP="$WORK/app-stub" -- --browser   # (g) --browser: the tab, not the app, and nothing exported to the board
+[[ -z "$A_APPS" && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] || fail "canon --browser: want the tab only, got apps '$A_APPS' opens '$A_OPENS'"
+[[ "$A_ENV" == "$WORK/app-stub" ]] || fail "canon --browser: the board's CANON_DESKTOP_APP should be the caller's own, got '$A_ENV'"
+app_run CANON_DESKTOP_APP=off --
+[[ -z "$A_APPS" && "$A_OPENS" == "OPEN http://127.0.0.1:$A_PORT/cockpit UP" ]] || fail "CANON_DESKTOP_APP=off: want the tab only, got apps '$A_APPS' opens '$A_OPENS'"
+
+app_run CANON_DESKTOP_APP="$WORK/app-stub" CANON_NO_BROWSER=1 --   # (i) the app's own start of canon opens neither
+[[ -z "$A_APPS" && -z "$A_OPENS" ]] || fail "canon: CANON_NO_BROWSER=1 with an app should open nothing, got apps '$A_APPS' opens '$A_OPENS'"
+grep -q "^Cockpit: http://127.0.0.1:$A_PORT/cockpit" "$WORK/launch.out" || fail "canon: CANON_NO_BROWSER=1 should print the URL: $A_OUT"
+
+# (b) the board already answers on the port: canon does not start a second one and opens the app
+rp="$(free_port)"; : > "$WORK/apps.log"
+STUB_PIDFILE="$WORK/run.pid" STUB_MODE=serve STUB_DELAY=0 CC_PORT="$rp" "$WORK/board-stub" board "$rp" >/dev/null 2>&1 &
+rpid=$!
+for _ in $(seq 1 50); do curl -s -f -o /dev/null --max-time 1 "http://127.0.0.1:$rp/api/version" && break; sleep 0.1; done
+rout="$(CANON_DESKTOP_APP="$WORK/app-stub" CC_APP_LOG="$WORK/apps.log" CC_PORT="$rp" CC_OPEN_LOG="$WORK/open2.log" PATH="$WORK/ostub:$PATH" "$LT/canon" "$rp" 2>&1)" \
+  || fail "canon: the already-running path should exit 0: $rout"
+for _ in $(seq 1 30); do [[ -s "$WORK/apps.log" ]] && break; sleep 0.1; done
+kill "$rpid" 2>/dev/null || true; wait "$rpid" 2>/dev/null || true
+[[ "$(cat "$WORK/apps.log")" == "APP $rp" && "$rout" == *"already running"*"Opening the canon app."* ]] \
+  || fail "canon: already running: want the app on $rp, got '$(cat "$WORK/apps.log")' (out: $rout)"
+
+# (h) --browser takes only a port; (j) help names it
+if out="$("$LT/canon" --browser abc 2>&1)"; then fail "canon --browser abc should exit 1"; fi
+[[ "$out" == *"Unknown argument: abc"* ]] || fail "canon --browser abc: want 'Unknown argument: abc', got: $out"
+help_out="$("$LT/canon" help)"
+grep -q '^  canon --browser' <<<"$help_out" || fail "canon help should list '  canon --browser'"
 
 run_launcher exit 0 10
 [[ -z "$L_OPENS" && "$L_CODE" == 1 ]] || fail "canon: board that exits at once: want no open and exit 1, got code $L_CODE opens '$L_OPENS'"
@@ -436,4 +512,4 @@ run_launcher never 0 2
 [[ -z "$L_OPENS" && "$L_CODE" == 1 ]] || fail "canon: board that never answers: want no open and exit 1, got code $L_CODE opens '$L_OPENS'"
 [[ "$L_OUT" == *"did not answer on port"* ]] || fail "canon: timeout message missing: $L_OUT"
 
-echo "canon: ok (t-302d browser opens only after /api/version answers (0.2/1.5/3.0 s starts, dead board, silent board); t-2453 CANON_NO_BROWSER=1 opens nothing and prints the URL; single-instance no-2nd-server; /cockpit serves Projects page with section bar + Add + quote-safe escaping; Phase 2a tab bar + iframe /?project= + localStorage persistence + project-scoped card stats; app.html carries the project fetch wrapper + theme sync; Phase 3 embed marker strips version/daemon/theme/help, keeps CI, folder-path breadcrumb, scoped to canon-proj-embed not body.embed; Phase 2b-i Admin view — daemon status/version/uptime/restart + 3 tiles incl Active projects + sessions list, reusing existing endpoints, uptime_secs plumbed; shell Help/tour overlay wired to the footer button + Versions from existing endpoints; Skill Eval view with its ← Board, and no Upkeep left in the shell (t-0e8b); Phase 2b-iii in-tab agent session reuse + live-session poller + guarded closeTab/close-warn modal + scoped beforeunload + origin-checked shell→board Save&End bridge; t-7485/t-96c3 per-project Skills row + register efficiency/sprint from IMPORTANT_SKILLS, reordered meta, divider, larger actions, red ✕; t-65b0 board blue-grey dark theme (light untouched) + embed rail hide + card bottom-row/tooltips; t-1b88 Add-Project Browse folder picker via /api/browse-dirs; t-340d hide dotfolders by default + Show-hidden toggle; t-07c8 git relaxed to a warning + no-store HTML; t-5849 canon-styled cockpitConfirm replaces native confirm/prompt; t-5c3c soft nudge to register sprint skill on explicit project open, session-scoped dismiss, no restore-time banner storm)"
+echo "canon: ok (t-302d browser opens only after /api/version answers (0.2/1.5/3.0 s starts, dead board, silent board); t-2453 CANON_NO_BROWSER=1 opens nothing and prints the URL; t-af26 the desktop app opens instead of a tab (port passed, .app via open -a --env, fallbacks, --browser, already running); single-instance no-2nd-server; /cockpit serves Projects page with section bar + Add + quote-safe escaping; Phase 2a tab bar + iframe /?project= + localStorage persistence + project-scoped card stats; app.html carries the project fetch wrapper + theme sync; Phase 3 embed marker strips version/daemon/theme/help, keeps CI, folder-path breadcrumb, scoped to canon-proj-embed not body.embed; Phase 2b-i Admin view — daemon status/version/uptime/restart + 3 tiles incl Active projects + sessions list, reusing existing endpoints, uptime_secs plumbed; shell Help/tour overlay wired to the footer button + Versions from existing endpoints; Skill Eval view with its ← Board, and no Upkeep left in the shell (t-0e8b); Phase 2b-iii in-tab agent session reuse + live-session poller + guarded closeTab/close-warn modal + scoped beforeunload + origin-checked shell→board Save&End bridge; t-7485/t-96c3 per-project Skills row + register efficiency/sprint from IMPORTANT_SKILLS, reordered meta, divider, larger actions, red ✕; t-65b0 board blue-grey dark theme (light untouched) + embed rail hide + card bottom-row/tooltips; t-1b88 Add-Project Browse folder picker via /api/browse-dirs; t-340d hide dotfolders by default + Show-hidden toggle; t-07c8 git relaxed to a warning + no-store HTML; t-5849 canon-styled cockpitConfirm replaces native confirm/prompt; t-5c3c soft nudge to register sprint skill on explicit project open, session-scoped dismiss, no restore-time banner storm)"

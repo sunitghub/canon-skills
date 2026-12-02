@@ -29,8 +29,9 @@ usage() {
 canon — the single-window Canon Cockpit shell
 
 Usage:
-  canon                    Open the Cockpit (registered projects); single-instance
+  canon                    Open the Cockpit (registered projects) in the desktop app when installed, else the browser; single-instance
   canon <port>             Use a specific port (default 8899)
+  canon --browser [<port>] Open the Cockpit in the browser even when the desktop app is installed
   canon status [--json]    Board and daemon state, version, sessions by state
   canon sessions [--json]  Every live agent session across projects
   canon events [--limit N] [--project DIR] [--json]
@@ -820,6 +821,11 @@ board_cmd() {
 }
 
 main() {
+  local opener=""
+  if [[ "${1:-}" == --browser ]]; then   # t-af26: the browser even when the desktop app is installed; a local flag, never exported
+    opener=browser; shift
+    [[ -z "${1:-}" || "$1" =~ ^[0-9]+$ ]] || { echo "Unknown argument: $1" >&2; usage >&2; exit 1; }
+  fi
   case "${1:-}" in
     help|--help|-h) usage; exit 0 ;;
     version|--version|-V)
@@ -852,7 +858,7 @@ main() {
   # Cockpit and just open its URL — never start a second server.
   if _port_in_use "$port"; then
     echo "The Cockpit is already running on port $port. Opening it." >&2
-    open_browser "$url"
+    open_cockpit "$url" "$port" "$opener"
     exit 0
   fi
 
@@ -872,7 +878,7 @@ main() {
     *) trap - INT TERM EXIT; kill "$SERVER_PID" 2>/dev/null || true
        echo "canon: the board did not answer on port $port within $(_board_wait_secs)s." >&2; exit 1 ;;
   esac
-  open_browser "$url"
+  open_cockpit "$url" "$port" "$opener"
   wait "$SERVER_PID"
 }
 
