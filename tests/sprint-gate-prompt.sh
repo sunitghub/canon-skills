@@ -375,13 +375,15 @@ gp speccheck; assert_eq 0 "$code"; assert_eq 2 "$(nspec)"
 rm -f "$t/spec-review.md"; gp speccheck; assert_eq 2 "$(nspec)"   # the re-run's pre is open now
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null   # (c) after post a re-run starts again
 gp speccheck; assert_eq 0 "$code"; assert_eq 3 "$(nspec)"
+grep -v '^specdocs=' "$t/gate-snapshot.txt" > "$W/snap"; cat "$W/snap" > "$t/gate-snapshot.txt"   # another gate's pre (scope, no specdocs=)
+gp speccheck; assert_eq 0 "$code"; assert_eq 4 "$(nspec)"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 reg '{"defaults":{},'"$MODELS"'}'   # no pick: no model field
-gp speccheck; assert_eq 0 "$code"; assert_eq 4 "$(nspec)"
+gp speccheck; assert_eq 0 "$code"; assert_eq 5 "$(nspec)"
 absent "$(spec_starts | tail -1)" '"model"'
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 rm -f "$t/gate-snapshot.txt"; mkdir "$t/gate-snapshot.txt"   # pre cannot write its snapshot: no prompt, exit 1
-gp speccheck; assert_eq 1 "$code"; assert_eq "" "$out"; assert_eq 4 "$(nspec)"
+gp speccheck; assert_eq 1 "$code"; assert_eq "" "$out"; assert_eq 5 "$(nspec)"
 assert_contains "$err" "gate-prompt: the spec checker must not run: gate-snapshot pre did not record"
 rmdir "$t/gate-snapshot.txt"
 echo "sprint-gate-prompt: ok"
