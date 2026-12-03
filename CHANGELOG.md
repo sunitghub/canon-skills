@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
 ## [0.91.29] - 2026-12-03
 
 - Fixed: `tools/mutant-sweep` counts a pytest `FAILED <path>::<name>` line as an assertion kill (`KILLED`), not `KILLED(crash)`, so the mutation triage is right for Python projects (t-1816)
