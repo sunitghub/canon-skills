@@ -6,6 +6,14 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.28] - 2026-12-03
+
+The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+
+- Changed: the advisory reviewer no longer starts while a deterministic check is red: `sprint gate-prompt <id> reviewer` and `gate-snapshot pre --role reviewer` refuse while `pre-gate.log` is missing, stale or red, or a `test-sh*.log` is red (fresh or stale), naming the log and the command to re-run (`sprint pre-gate-check <id>`, `sprint fast-evidence <id>`). A suite log that passed, stale or absent, never blocks it (t-0517)
+- Changed: before the evaluator, a fresh red full-suite or full board spec log is refused instead of deferred (t-0517)
+- Added: `gate.rejected` carries `check` (the red or stale log) with the new reason `check_red`; update the board binary with `canon update` (t-0517)
+
 ## [0.91.27] - 2026-12-02
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
