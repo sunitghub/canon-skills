@@ -2,7 +2,7 @@
 # covering-suites — t-2912: which `scripts/test.sh --list` suites cover a set of changed paths, read from the project's
 # tests/suite-map.txt (the one owner of the map). The pre-commit hook runs only these; the close's full stamp stays the gate.
 #
-# Usage: covering-suites.sh <project root> --staged | <project root> <path>...
+# Usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>...
 #
 # Prints one of:
 #   ALL<TAB><reason>                  (one or more lines): run the full suite; each line names a path that forced it
@@ -16,14 +16,19 @@
 # path parts). A path is mapped when a row matches it; the union of every matching row is taken, and a mapped path that
 # selects no suite (an `@named` row no suite names it under) runs the full suite. A path that is itself a
 # --list label selects itself. Every scoped run adds the whole-repo pins in tests/pre-gate-suites.txt.
+# t-1941: `@named:<text>` selects every suite whose source contains <text> (a hub's helper variable, e.g. `$SPRINT`). `HUB` marks a hub
+# row (tools/sprint, tools/tkt, ...): ALL for every reader, except `--precommit` (the pre-commit hook only), where the row's other tokens
+# select. The close's readers (evidence.sh check's covered rule, sprint fast-evidence) never pass it, so a hub change still needs the full
+# stamp: text selection is never complete (t-2633). A label may also be a `scripts/test.sh --list-optional` suite, which no full run starts.
 # Self-check on every run: each row's labels must be --list labels (a stale label would select the wrong suites). A pattern
 # that matches nothing is harmless: an unmatched path runs the full suite (changelog.d/ is empty after each release).
 
 set -euo pipefail
 
-usage() { echo "usage: covering-suites.sh <project root> --staged | <project root> <path>..." >&2; exit 2; }
+usage() { echo "usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>..." >&2; exit 2; }
 [[ $# -ge 2 ]] || usage
 ROOT="$1"; shift
+PRECOMMIT=0; if [[ "$1" == "--precommit" ]]; then PRECOMMIT=1; shift; [[ $# -ge 1 ]] || usage; fi
 [[ -d "$ROOT" ]] || { echo "covering-suites: no such folder: $ROOT" >&2; exit 2; }
 MAP_NAME="tests/suite-map.txt"   # one literal: evidence.sh scope-audit reads a tests path followed by a variable as a suite built at run time
 MAP="$ROOT/$MAP_NAME"
@@ -40,11 +45,20 @@ fi
 if [[ ! -f "$MAP" ]]; then printf 'ALL\tno tests/suite-map.txt\n'; exit 0; fi
 
 # t-ef9c: evidence.sh check names a copy of the graded runner instead, because check runs nothing from the tree it judges: the labels are
-# its `"$ROOT/<label>"` lines and `suite <label> …` lines, read as text (tests/evidence.sh pins that they include every --list label on canon's runner).
+# its `"$ROOT/<label>"` lines (the OPTIONAL list's too) and `suite <label> …` lines, read as text (tests/evidence.sh pins that they include every --list label on canon's runner).
 if [[ -n "${CANON_SUITE_RUNNER:-}" ]]; then
   LABELS="$(sed -nE -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
   [[ -n "$LABELS" ]] || { echo "covering-suites: $CANON_SUITE_RUNNER names no suite" >&2; exit 1; }
-else LABELS="$(bash "$ROOT/scripts/test.sh" --list 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list failed" >&2; exit 1; }; fi
+  RUN_LABELS="$(sed -nE -e '/^OPTIONAL=\(/,/^\)/d' -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
+else
+  LABELS="$(bash "$ROOT/scripts/test.sh" --list 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list failed" >&2; exit 1; }
+  # t-1941: asked only of a runner that offers --list-optional: a project's own runner may treat an unknown flag as a full run
+  _opt=""; RUN_LABELS="$LABELS"   # @named searches only these: an OPTIONAL suite is selected by its own label alone
+  if grep -qF -- '--list-optional' "$ROOT/scripts/test.sh" 2>/dev/null; then
+    _opt="$(bash "$ROOT/scripts/test.sh" --list-optional 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list-optional failed" >&2; exit 1; }
+  fi
+  if [[ -n "$_opt" ]]; then LABELS+="$NL$_opt"; fi
+fi
 [[ -n "$LABELS" ]] || { echo "covering-suites: scripts/test.sh --list printed no suites" >&2; exit 1; }
 is_label() { grep -qxF -- "$1" <<<"$LABELS"; }
 
@@ -56,17 +70,24 @@ ROWS="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$MAP" | grep -v '^[[:space:]]*$
 while read -r pat toks; do
   [[ -n "$toks" ]] || { echo "covering-suites: tests/suite-map.txt row '$pat' lists no suite" >&2; exit 1; }
   for t in $toks; do
-    case "$t" in ALL|@named) ;; *) is_label "$t" || { echo "covering-suites: tests/suite-map.txt row '$pat': '$t' is not a scripts/test.sh --list label" >&2; exit 1; } ;; esac
+    case "$t" in
+      ALL|@named|HUB) ;;
+      @named:?*) ;;
+      @named:) echo "covering-suites: tests/suite-map.txt row '$pat': '@named:' needs the text to look for" >&2; exit 1 ;;
+      *) is_label "$t" || { echo "covering-suites: tests/suite-map.txt row '$pat': '$t' is not a scripts/test.sh --list label (nor --list-optional)" >&2; exit 1; } ;;
+    esac
   done
 done <<<"$ROWS"
 
 # Suites whose source names <path>: the path as written, or its last two parts (`reference/complete.md` from a skill folder).
-named() {
-  local p="$1" short files="" l
-  short="$(basename "$(dirname "$p")")/$(basename "$p")"
-  while IFS= read -r l; do if [[ -f "$ROOT/$l" ]]; then files+="$ROOT/$l$NL"; fi; done <<<"$LABELS"
+# named_text <text>...: suites whose source contains any <text> (t-1941: `@named:<text>`).
+named() { local p="$1"; named_text "$p" "$(basename "$(dirname "$p")")/$(basename "$p")"; }
+named_text() {
+  local files="" l t pats=()
+  for t in "$@"; do pats+=(-e "$t"); done
+  while IFS= read -r l; do if [[ -f "$ROOT/$l" ]]; then files+="$ROOT/$l$NL"; fi; done <<<"$RUN_LABELS"
   [[ -n "$files" ]] || return 0
-  printf '%s' "$files" | tr '\n' '\0' | xargs -0 grep -lF -e "$p" -e "$short" 2>/dev/null | sed "s|^$ROOT/||" || true
+  printf '%s' "$files" | tr '\n' '\0' | xargs -0 grep -lF "${pats[@]}" 2>/dev/null | sed "s|^$ROOT/||" || true
 }
 
 FULL=""; SEL=""   # SEL: "<label>\t<path>" lines, in the order found
@@ -80,10 +101,13 @@ while IFS= read -r p; do
     # shellcheck disable=SC2254
     case "$p" in $pat) ;; *) continue ;; esac
     mapped=1
+    if (( ! PRECOMMIT )) && [[ " $toks " == *" HUB "* ]]; then FULL+="$p: tests/suite-map.txt row '$pat' is a hub$NL"; continue; fi
     for t in $toks; do
       case "$t" in
         ALL) FULL+="$p: tests/suite-map.txt row '$pat' says ALL$NL" ;;
+        HUB) ;;
         @named) while IFS= read -r l; do if [[ -n "$l" ]]; then add "$l" "$p"; fi; done <<<"$(named "$p")" ;;
+        @named:*) while IFS= read -r l; do if [[ -n "$l" ]]; then add "$l" "$p"; fi; done <<<"$(named_text "${t#@named:}")" ;;
         *) add "$t" "$p" ;;
       esac
     done

@@ -1,10 +1,12 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 20:32
+learnings-sweep last run: 12-03-2026 12:35
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-03 | [t-a1e2](.tickets/t-a1e2/learnings.md) | bash's `type -aP` lists only the hashed path for a command the shell already ran, so a "skip the wrapper" lookup needs `hash -r` first; and a `#!`-skip also passes over a legitimate first-on-PATH shim (pyenv `python3`) | UNPROMOTED |
+| 2026-12-03 | [t-1941](.tickets/t-1941/learnings.md) | A text-match test selector must match how suites reach a tool, not its path: `@named` missed every `"$SKILLS"` caller and a prefix match pulled in tools/sprint-check* (87 suites, slower than the full run); a library sourced by tests/helpers.sh can never be narrowed | UNPROMOTED |
 | 2026-12-03 | [t-0517](.tickets/t-0517/learnings.md) | A "the gate already refuses" premise was false: t-749b's heavy-log defer never read the exit code, so a fresh red full suite let the evaluator run; check every input of a deferral rule before narrowing scope on it. | UNPROMOTED |
 | 2026-12-02 | [t-dd77](.tickets/t-dd77/learnings.md) | A read-modify-write that prints success must read its own write back: parallel `wrapup-row` calls each reported success while 7 of 8 rows were lost; the lock fixes the race, the read-back makes any future miss loud. | UNPROMOTED |
 | 2026-12-02 | [t-fe6e](.tickets/t-fe6e/learnings.md) | A new id-less mode in a shared script must join every id-less exemption list: `evidence.sh emit-run` missed the ticket-folder check and died in a project with no `.tickets/`; only a test run outside canon's own tree (no `.tickets/`, no `VERSION`) caught it and a second stderr leak. | UNPROMOTED |

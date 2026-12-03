@@ -39,13 +39,44 @@ type Config struct {
 	Dir      string // working folder for the launcher; canon refuses a drive root or system folder
 	LogPath  string // the launcher's output goes here, never to a pipe the app would close on Quit
 	Wait     time.Duration
+	// AppVersion is this app's version, named on the mismatch pages (t-84b7).
+	AppVersion string
 }
 
-// StartError is what the error page shows: the command that was run and the end of its output.
+// StartError is what the error page shows: its title ("" means "canon could not start"), the reason, the command that was run
+// or should be, and the end of the launcher's output.
 type StartError struct {
+	Title   string
 	Command string
 	Reason  string
 	Tail    string
+}
+
+// checkError turns a check that did not pass into the page the window shows instead of the Cockpit (t-84b7).
+func checkError(r Result, cfg Config) *StartError {
+	core := r.CoreVersion
+	if core == "" {
+		core = "unknown"
+	}
+	switch r.Verdict {
+	case CoreOlder:
+		return &StartError{Title: "canon is older than this app", Command: "canon update",
+			Reason: fmt.Sprintf("The running canon (version %s) is too old for this app (version %s): it does not speak protocol %d, which the app needs to confirm it. Run canon update, then choose Stop canon… from the menu-bar or tray icon and open canon again. Running sessions keep running until you stop canon.", core, cfg.AppVersion, WantProtocol)}
+	case AppOlder:
+		return &StartError{Title: "This app is older than canon",
+			Reason: fmt.Sprintf("The running canon (version %s) is newer than this app (version %s). Update the app, then open it again.", core, cfg.AppVersion)}
+	default:
+		return &StartError{Title: fmt.Sprintf("canon could not be confirmed on port %d", cfg.Port),
+			Reason: fmt.Sprintf("A program answered on port %d but could not prove it is your canon (%s; key looked for in %s). The app did not open it. Stop that program, or set CANON_COCKPIT_PORT to canon's port.", cfg.Port, r.Reason, r.KeyDir)}
+	}
+}
+
+// attach checks the board on cfg.Port and returns the Cockpit URL only when it is this user's canon on the same protocol.
+func attach(ctx context.Context, cfg Config) (string, error) {
+	if r := Check(ctx, cfg.Port, cfg.Env); r.Verdict != OK {
+		return "", checkError(r, cfg)
+	}
+	return CockpitURL(cfg.Port), nil
 }
 
 func (e *StartError) Error() string { return e.Reason + " (" + e.Command + ")" }
@@ -66,12 +97,13 @@ func Up(port int) bool {
 }
 
 // Ensure attaches to a board already answering on cfg.Port, or runs the launcher with CANON_NO_BROWSER=1 and
-// waits up to cfg.Wait for it to answer. It returns the Cockpit URL, or a *StartError for the error page.
+// waits up to cfg.Wait for it to answer. Either way the board must pass Check first (t-84b7). It returns the Cockpit URL,
+// or a *StartError for the error page.
 // started is true when Ensure ran the launcher.
 func Ensure(ctx context.Context, cfg Config) (url string, started bool, err error) {
-	url = CockpitURL(cfg.Port)
 	if Up(cfg.Port) {
-		return url, false, nil
+		url, err := attach(ctx, cfg)
+		return url, false, err
 	}
 	path, lerr := lookPath(cfg.Launcher, envValue(cfg.Env, "PATH"))
 	if lerr != nil {
@@ -118,7 +150,8 @@ func Ensure(ctx context.Context, cfg Config) (url string, started bool, err erro
 		select {
 		case werr := <-exited:
 			if Up(cfg.Port) { // canon's single-instance path exits 0 once another start already serves the port
-				return url, true, nil
+				url, err := attach(ctx, cfg)
+				return url, true, err
 			}
 			reason := "canon exited before the Cockpit answered"
 			if werr != nil {
@@ -133,7 +166,8 @@ func Ensure(ctx context.Context, cfg Config) (url string, started bool, err erro
 			return "", true, &StartError{Command: command, Reason: ctx.Err().Error(), Tail: Tail(cfg.LogPath)}
 		case <-tick.C:
 			if Up(cfg.Port) {
-				return url, true, nil
+				url, err := attach(ctx, cfg)
+				return url, true, err
 			}
 		}
 	}

@@ -101,6 +101,16 @@ check_keys '/api/v1/sprint/{ticket}' "$B/sprint/t-aaaa"; check_keys /api/v1/sess
 check_keys '/api/v1/sessions/{id}/state' "$B/sessions/t-aaaa/state"
 check_keys /api/v1/events "$B/events"
 check_keys /api/v1/pipeline "$B/pipeline"
+# t-84b7: the handshake. Its proof is the HMAC of the challenge and port under the key the board wrote to $CANON_HOME/cockpit (pinned).
+CH=00112233445566778899aabbccddeeff
+check_keys /api/v1/hello "$B/hello?challenge=$CH"
+[[ "$(stat -f %Lp "$T/home/cockpit/board-key" 2>/dev/null || stat -c %a "$T/home/cockpit/board-key")" == 600 ]] || fail "api-v1: board-key is not 0600"
+assert_eq "ok" "$(curl -s "$B/hello?challenge=$CH" | python3 -c '
+import hashlib,hmac,json,sys
+r=json.load(sys.stdin); key=bytes.fromhex(open(sys.argv[1]).read().strip())
+want=hmac.new(key, ("canon-hello/1\n%s\n%s" % (sys.argv[2], sys.argv[3])).encode(), hashlib.sha256).hexdigest()
+print("ok" if r["proof"]==want and r["protocol"]==1 and r["port"]==int(sys.argv[3]) else r)' "$T/home/cockpit/board-key" "$CH" "$PORT")"
+assert_eq "400" "$(curl -s -o /dev/null -w '%{http_code}' "$B/hello?challenge=XYZ")"
 # t-5ef8: each pipeline node serves exactly the schema's pipeline_node keys, in the reader's run order (the Sprint progress card's rows)
 pn="$(curl -s "$B/pipeline" | python3 -c '
 import json,sys
@@ -118,7 +128,7 @@ assert_eq "4 900" "$(printf '%s\n' "$stream_schema" | tail -2 | paste -sd' ' -)"
 
 # ── refusals: Host, verbs, CORS, bad ids ──
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
-for route in sessions sessions/t-aaaa tickets tickets/t-aaaa sprint/t-aaaa events events/stream pipeline; do
+for route in sessions sessions/t-aaaa tickets tickets/t-aaaa sprint/t-aaaa events events/stream pipeline hello; do
   assert_eq "403" "$(code -H 'Host: evil.example' "$B/$route")"
   for m in POST PUT DELETE; do assert_eq "405" "$(code -X "$m" "$B/$route")"; done
 done
@@ -128,7 +138,7 @@ for m in OPTIONS POST; do   # a GET of the stream would stream: only its refusal
   hdr="$(curl -s -D - -o /dev/null -X "$m" -H 'Origin: http://evil.example' "$B/events/stream")"
   if grep -qi '^access-control-' <<<"$hdr"; then fail "api-v1: $m /events/stream sent an Access-Control header"; fi
 done
-for target in tickets sessions sprint/t-aaaa events pipeline tickets/nope tickets/t-zzzz; do
+for target in tickets sessions sprint/t-aaaa events pipeline hello "hello?challenge=$CH" tickets/nope tickets/t-zzzz; do
   for m in GET OPTIONS POST; do
     hdr="$(curl -s -D - -o /dev/null -X "$m" -H 'Origin: http://evil.example' "$B/$target")"
     if grep -qi '^access-control-' <<<"$hdr"; then fail "api-v1: $m /$target sent an Access-Control header"; fi
