@@ -325,7 +325,7 @@ assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/b.sh]" "$cov_runs"
 assert_contains "$cov_out" "[pre-commit] Covering suites (tests/suite-map.txt): 1 of 3"; assert_contains "$cov_out" "tests/b.sh  <- src/app.sh"
 assert_eq "ALL	src/app.sh: tests/suite-map.txt row 'src/*.sh' is a hub" "$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" src/app.sh)"
 # the runner, the test hub and the map have no row in canon's map: ALL under --precommit too (a commit to them runs everything)
-for p in scripts/test.sh tests/helpers.sh tests/suite-map.txt; do
+for p in scripts/test.sh tests/helpers.sh tests/suite-map.txt tools/platform-lib.sh; do   # platform-lib: tests/helpers.sh sources it
   grep -q "^ALL	$p: no row in tests/suite-map.txt$" <<<"$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit "$p")" || fail "t-1941: $p is not ALL under --precommit"
 done
 # canon's own tools/sprint row: its callers, exactly. Not the OPTIONAL bench suite (which names tools/sprint: @named never searches an
@@ -335,6 +335,7 @@ grep -qxF tests/sprint.sh <<<"$hub_sel" || fail "t-1941: tools/sprint does not s
 grep -qF 'tools/sprint' "$ROOT/tests/bench-vs-plain.sh" || fail "t-1941: fixture: tests/bench-vs-plain.sh no longer names tools/sprint"
 ! grep -qxF tests/bench-vs-plain.sh <<<"$hub_sel" || fail "t-1941: @named searched the OPTIONAL suite tests/bench-vs-plain.sh"
 ! grep -qxF tests/sprint-check-editor.js <<<"$hub_sel" || fail "t-1941: tools/sprint selects a tools/sprint-check-app suite by prefix"
+grep -qxF tests/skills-sprint-deps.sh <<<"$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit tools/skills.sh | cut -f2)" || fail "t-1941: tools/skills.sh misses a suite that calls it as \$SKILLS"
 printf 'src/*.sh HUB @named:\n' > "$cov_project/tests/suite-map.txt"
 set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh 2>&1)"; hub_rc=$?; set -e
 assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "'@named:' needs the text to look for"

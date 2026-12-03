@@ -958,6 +958,8 @@ want_labels="$(bash "$ROOT/scripts/test.sh" --list)"; nl="$(grep -c . <<< "$want
 got_sel="$(cd "$ROOT" && CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" bash tools/covering-suites.sh "$ROOT" $want_labels $(bash "$ROOT/scripts/test.sh" --list-optional) 2>&1)" || fail "evidence: t-ef9c: covering-suites.sh failed on the runner-text labels: $got_sel"
 [[ "$(grep -c $'^ALL\t' <<< "$got_sel" || true)" -eq 0 ]] || fail "evidence: t-ef9c: a --list label fell to ALL under the runner-text labels: $(grep $'^ALL\t' <<< "$got_sel")"
 while IFS= read -r l; do grep -qxF -- "$l" <<< "$(awk -F'\t' '$1 == "LABEL" { print $2 }' <<< "$got_sel")" || fail "evidence: t-ef9c: runner-text labels miss --list label $l"; done <<< "$want_labels"
+hub_text="$(cd "$ROOT" && CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" bash tools/covering-suites.sh "$ROOT" --precommit tools/sprint 2>&1)"   # t-1941: @named never searches an OPTIONAL suite
+[[ "$hub_text" == *$'LABEL\ttests/sprint.sh\t'* && "$hub_text" != *bench-vs-plain* ]] || fail "evidence: t-1941: runner-text --precommit tools/sprint searched the OPTIONAL suite or missed tests/sprint.sh: $hub_text"
 grep -qx $'LABEL\ttests/bench-vs-plain.sh\ttests/bench-vs-plain.sh' <<< "$got_sel" || fail "evidence: t-1941: the runner-text labels miss the OPTIONAL suite tests/bench-vs-plain.sh: $(grep bench <<< "$got_sel")"
 echo "evidence: a late fix's full-suite log is covered by re-runs of exactly the suites tests/suite-map.txt selects (t-ef9c)"
 
