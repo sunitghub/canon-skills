@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -168,6 +169,36 @@ func TestEnsureLauncherExitsEarly(t *testing.T) {
 	}
 	if !strings.Contains(se.Command, filepath.Join(bin, "canon")) {
 		t.Errorf("early exit: command %q does not name the launcher", se.Command)
+	}
+}
+
+// canon's single-instance path exits 0 when another start already serves the port: the app must still check that board,
+// not load whatever answers (t-84b7).
+func TestEnsureChecksTheBoardWhenTheLauncherExitsBecauseOneServes(t *testing.T) {
+	port := freePort(t)
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probes atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, _ *http.Request) {
+		if probes.Add(1) == 1 { // Ensure's first look finds no board, so it runs the launcher
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	mux.HandleFunc("/api/v1/hello", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(helloBody(WantProtocol, "0.92.0", "00")))
+	})
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	cfg := testConfig(t, port, fakeLauncher(t, "exit 0\n"), 5*time.Second)
+	url, started, err := Ensure(context.Background(), cfg)
+	var se *StartError
+	if url != "" || !started || !errors.As(err, &se) || !strings.Contains(se.Title, "could not be confirmed") {
+		t.Fatalf("launcher exited, unproven board: url %q started %v err %#v", url, started, err)
 	}
 }
 

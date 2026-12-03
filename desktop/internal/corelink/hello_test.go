@@ -125,8 +125,7 @@ func TestCheckRefusesWithoutAUsableKey(t *testing.T) {
 	}
 	for name, body := range map[string]string{
 		"uppercase": strings.Repeat("AB", 32), "short": hex.EncodeToString(testKey)[:60], "non-hex": strings.Repeat("zz", 32),
-		"over cap": hex.EncodeToString(testKey) + strings.Repeat("\n", 5000), "crlf": hex.EncodeToString(testKey) + "\r\n",
-	} {
+		"over cap": hex.EncodeToString(testKey) + strings.Repeat("\n", 5000), "crlf": hex.EncodeToString(testKey) + "\r\n",	} {
 		dir, env := stateWithKey(t, nil)
 		os.WriteFile(filepath.Join(dir, "board-key"), []byte(body), 0o600)
 		if r := Check(context.Background(), port, env); r.Verdict != Unverified {

@@ -68,4 +68,7 @@ func TestCheckPagesAndRetry(t *testing.T) {
 	if got := st.result("http://127.0.0.1:8899/cockpit", nil, "canon"); got != "http://127.0.0.1:8899/cockpit" || st.wantsRetry() {
 		t.Errorf("a passed check: %q retry %v", got, st.wantsRetry())
 	}
+	if st := (&status{failed: true, loading: true}); st.wantsRetry() {
+		t.Error("Open canon would start a second check while one is running")
+	}
 }

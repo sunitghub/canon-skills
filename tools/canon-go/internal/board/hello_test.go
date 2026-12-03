@@ -210,6 +210,7 @@ func TestBoardKeyRefusals(t *testing.T) {
 		"crlf":       func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(good+"\r\n"), 0o600) },
 		"empty":      func(t *testing.T, dir, path string) { os.WriteFile(path, nil, 0o600) },
 		"non-hex":    func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(strings.Repeat("zz", 32)), 0o600) },
+		"prefixed":   func(t *testing.T, dir, path string) { os.WriteFile(path, []byte("x"+good), 0o600) },
 		"nbsp after": func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(good+" "), 0o600) },
 	}
 	for name, plant := range cases {
