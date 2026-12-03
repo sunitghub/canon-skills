@@ -1728,6 +1728,7 @@ cmd_complete() {
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close
+  _rule_audit_line "$id"   # t-8bf0: bulk-read misses, recorded; advice only
   local _tier; _tier="$(_signoff_tier "$tdir/plan.md")"
   _close_hint "$id" "$(project_root)" "$_tier"   # t-bc1e: why a slow close was slow; advisory (close.confirmed is the person's yes, t-c9fb)
   # t-7e76: a node this project's pipeline removed leaves one event each (the declared wrapup.gate_finished, result=removed)
@@ -3074,9 +3075,32 @@ cmd_token_spend() {
   fi
   root="$(cd "$(project_root)" && pwd -P)"   # physical, as the events record it (canon_event)
   local -a wt=()
-  while IFS= read -r p; do [[ -n "$p" && "$p" != "$root" ]] && wt+=(--worktree "$p"); done \
-    < <(git -C "$root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')
+  while IFS= read -r p; do [[ -n "$p" ]] && wt+=(--worktree "$p"); done < <(_worktree_paths "$root")
   "$bin" token-spend --project "$root" ${wt[@]+"${wt[@]}"} "$@"
+}
+
+# _rule_audit_line <id> — t-8bf0: records the ticket's bulk-read misses (rule.deviation) and prints one line when there are any.
+# Silent with no transcript, on an older board or on any error: it never fails a close.
+_rule_audit_line() {
+  local out
+  out="$(cmd_rule_audit --ticket "$1" --record 2>/dev/null </dev/null)" || return 0
+  [[ "$out" =~ ^rule-audit:\ ([1-9][0-9]*)\ ([0-9]+)$ ]] || return 0
+  echo "[sprint] Rule audit: ${BASH_REMATCH[1]} bulk-read deviation(s) (~$(( (BASH_REMATCH[2] + 500) / 1000 ))k tokens): sprint rule-audit --ticket $1"
+}
+
+# cmd_rule_audit [--last N | --ticket <id>] [--record] — t-8bf0: bulk-read misses per closed sprint (internal/board/ruleaudit.go), given
+# the root, the worktrees and this install's skills/bulk-read/SKILL.md (the threshold's owner).
+cmd_rule_audit() {
+  local bin root p; local -a wt=()
+  bin="$(board_has 'rule-audit --project')" || { echo "rule-audit: the installed board binary predates it: run 'canon update'." >&2; return 1; }
+  root="$(cd "$(project_root)" && pwd -P)"   # physical, as the events record it (canon_event)
+  while IFS= read -r p; do [[ -n "$p" ]] && wt+=(--worktree "$p"); done < <(_worktree_paths "$root")
+  "$bin" rule-audit --project "$root" ${wt[@]+"${wt[@]}"} --skill "$SCRIPT_DIR/../skills/bulk-read/SKILL.md" "$@"
+}
+
+# _worktree_paths <root> — the checkout's linked worktrees, one per line (the root itself left out)
+_worktree_paths() {
+  git -C "$1" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | { grep -vxF -- "$1" || true; }
 }
 
 # _close_hint <id> <root> <tier> — t-bc1e: one advisory line saying why a close was slow, read from the activity log ($CANON_HOME/events, the
@@ -3332,6 +3356,7 @@ main() {
     manual-qa) cmd_manual_qa "$@" ;;
     gate-cost) cmd_gate_cost "$@" ;;
     token-spend) cmd_token_spend "$@" ;;
+    rule-audit) cmd_rule_audit "$@" ;;
     decisions) cmd_decisions "$@" ;;
     # t-96f1: run through sprint so PowerShell reaches them via sprint.cmd (it opens a bare .sh by file association)
     # t-ec24: the close's first command says when the session's history is the cost; printed here, outside the stamped log

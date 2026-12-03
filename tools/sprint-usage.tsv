@@ -44,5 +44,6 @@ Records and cost	subagent-log <args>	Run tools/subagent-log.sh (same args, exit 
 Records and cost	decisions related <path|t-xxxx>... [--limit N|--all]	DECISIONS.md rows naming files or tickets; archive <row> --by <t-id>; mark <row> <date> "<text>"
 Records and cost	gate-cost [--last N]	Close-gate cost from .claude/subagent-runs.jsonl: median and worst tokens and minutes by gate and tier
 Records and cost	token-spend [--last N] [--ticket <id> [--record]]	Where closed sprints' tokens went: by phase and model, cache reads, peak context
+Records and cost	rule-audit [--last N | --ticket <id>]	Rule misses from the transcripts (bulk-read: whole reads of big files never edited)
 @footer	The CLI owns deterministic workflow state. The agent owns orientation, gray-area
 @footer	resolution, impact analysis, implementation, review and test judgment.

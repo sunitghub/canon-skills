@@ -249,6 +249,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   transcript-report <agent-transcript.jsonl> <first-line-prefix>
   copilot-report [--second] [--record] [--from N] [--to N] <copilot-home> <agent> <ticket> <protocol-file> <first-line-prefix>
   token-spend --project <root> [--worktree <path>]... [--last N] [--ticket <id> [--record]]   per-phase and per-gate token cost (t-0829)
+  rule-audit --project <root> [--worktree <path>]... (--ticket <id> | --last N) [--record] [--skill <file>]   in-session rule misses (t-8bf0)
   integrity [--json] [--gate] [--online]
   gate-clusters [--days N] [--json]
   gate-insights [--days N] [--json]

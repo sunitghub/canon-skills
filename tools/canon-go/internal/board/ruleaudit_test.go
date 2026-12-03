@@ -1,0 +1,213 @@
+package board
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// t-8bf0: `canon-go rule-audit`. Prod paths: `sprint complete`'s `rule-audit --ticket <id> --record` (the rule.deviation events and the
+// `rule-audit: <N> <tokens>` line the close's advice line reads) and `canon-go rule-audit` (the table). The close's shell side is
+// tests/sprint-token-spend.sh.
+
+const raSkill300 = "2. **Under 300 lines (default threshold, adjustable):** just `Read` it directly.\n"
+
+// raUse is an assistant line with one tool_use; input is its JSON object.
+func raUse(ts, id, name, input string) string {
+	return fmt.Sprintf(`{"type":"assistant","message":{"model":"m","id":"msg_%s","role":"assistant","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]},"timestamp":"2026-10-01T%s.000Z","cwd":"CWD"}`,
+		id, id, name, input, ts)
+}
+
+// raRes is a Read's result line for a whole file of n lines ending in a newline (content "x\n" per line: n/2 tokens); Claude Code's
+// totalLines counts the empty line after the last newline.
+func raRes(ts, id string, n int) string {
+	c, _ := json.Marshal(strings.Repeat("x\n", n))
+	return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"tool_use_id":"%s","type":"tool_result","content":"..."}]},"toolUseResult":{"type":"text","file":{"filePath":"f","content":%s,"numLines":%d,"startLine":1,"totalLines":%d}},"timestamp":"2026-10-01T%s.000Z","cwd":"CWD"}`,
+		id, c, n+1, n+1, ts)
+}
+
+// read is a Read tool_use and its result of an n-line file; extra is more input (`,"offset":10`).
+func raReadPair(ts, id, file string, n int, extra string) []string {
+	return []string{raUse(ts, id, "Read", `{"file_path":"`+file+`"`+extra+`}`), raRes(ts, id, n)}
+}
+
+func (f *tsFix) skill(body string) string {
+	p := filepath.Join(filepath.Dir(f.root), "SKILL.md")
+	f.write(p, body)
+	return p
+}
+
+func (f *tsFix) audit(args ...string) (string, string, int) {
+	f.t.Helper()
+	var out, errb bytes.Buffer
+	rc := ruleAuditCLI(append([]string{"--project", f.root}, args...), &out, &errb)
+	return out.String(), errb.String(), rc
+}
+
+// deviations: the rule.deviation events written, as field maps.
+func (f *tsFix) deviations() []map[string]string {
+	f.t.Helper()
+	var got []map[string]string
+	b, _ := os.ReadFile(filepath.Join(f.home, "events", "2026-10-05.jsonl"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if rawField(l, "kind") != "rule.deviation" {
+			continue
+		}
+		var e struct{ Data map[string]string }
+		if err := json.Unmarshal([]byte(l), &e); err != nil {
+			f.t.Fatal(err)
+		}
+		got = append(got, e.Data)
+	}
+	return got
+}
+
+// The fixture sprint t-aaaa, 10:00 to 11:00: four deviations (a.go 400 lines, f.go exactly 300, j.go edited only before its read, the
+// sonnet subagent's h.go), and none
+// for b.go (299 lines), c.go (offset), d.go (edited later in main), e.go (a subagent edits it later), g.go (before the sprint), i.go
+// and l.go (haiku runs, by alias or full id: bulk-read's own dispatch); the spill file (Claude Code's saved tool output, 400 lines) is counted apart.
+func raFixture(t *testing.T) (*tsFix, string) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "", "11:00:00")
+	var m []string
+	m = append(m, raReadPair("09:00:00", "toolu_g", "/p/g.go", 400, "")...)
+	m = append(m, raUse("10:00:30", "toolu_je", "Edit", `{"file_path":"/p/j.go","old_string":"x","new_string":"y"}`))
+	m = append(m, raReadPair("10:01:00", "toolu_a", "/p/a.go", 400, "")...)
+	m = append(m, raReadPair("10:02:00", "toolu_b", "/p/b.go", 299, "")...)
+	m = append(m, raReadPair("10:03:00", "toolu_c", "/p/c.go", 400, `,"offset":10`)...)
+	m = append(m, raReadPair("10:04:00", "toolu_d", "/p/d.go", 300, "")...)
+	m = append(m, raReadPair("10:05:00", "toolu_e", "/p/e.go", 300, "")...)
+	m = append(m, raReadPair("10:06:00", "toolu_f", "/p/f.go", 300, "")...)
+	m = append(m, raReadPair("10:06:45", "toolu_k", filepath.Join(claudeDir(f.root, f.cfg), "s1", "tool-results", "b1.txt"), 400, "")...)
+	m = append(m, raReadPair("10:06:30", "toolu_j", "/p/j.go", 300, "")...)
+	m = append(m, raUse("10:07:00", "toolu_de", "Edit", `{"file_path":"/p/d.go","old_string":"x","new_string":"y"}`))
+	f.main("s1", m...)
+	sub := append(raReadPair("10:08:00", "toolu_h", "/p/h.go", 300, ""),
+		raUse("10:09:00", "toolu_ee", "Write", `{"file_path":"/p/e.go","content":"y"}`))
+	f.sub("a1", "general-purpose", "explore", sub...)
+	f.write(filepath.Join(claudeDir(f.root, f.cfg), "s1", "subagents", "agent-a1.meta.json"), `{"agentType":"general-purpose","model":"sonnet"}`)
+	f.sub("a2", "", "", raReadPair("10:10:00", "toolu_i", "/p/i.go", 300, "")...)
+	f.write(filepath.Join(claudeDir(f.root, f.cfg), "s1", "subagents", "agent-a2.meta.json"), `{"agentType":"general-purpose","model":"haiku"}`)
+	f.sub("a3", "", "", raReadPair("10:10:30", "toolu_l", "/p/l.go", 300, "")...) // the model's full id: still the Light tier
+	f.write(filepath.Join(claudeDir(f.root, f.cfg), "s1", "subagents", "agent-a3.meta.json"), `{"agentType":"Explore","model":"claude-haiku-5-5"}`)
+	return f, f.skill(raSkill300)
+}
+
+// Protects `sprint complete`'s rule.deviation record: which reads are misses, and the five fields each event carries.
+func TestRuleAuditRecordsDeviations(t *testing.T) {
+	f, skill := raFixture(t)
+	out, errs, rc := f.audit("--ticket", "t-aaaa", "--record", "--skill", skill)
+	if rc != 0 || out != "rule-audit: 4 650\n" { // a.go 200 + f.go, j.go, h.go 150 tokens each
+		t.Fatalf("rc %d out %q err %q", rc, out, errs)
+	}
+	got := f.deviations()
+	if len(got) != 4 {
+		t.Fatalf("events: %v", got)
+	}
+	files := ""
+	for _, d := range got {
+		if len(d) != 5 || d["ticket"] != "t-aaaa" || d["rule"] != "bulk-read" || !strings.HasPrefix(d["tool_use"], "toolu_") {
+			t.Errorf("event fields: %v", d)
+		}
+		files += d["file"] + ":" + d["lines"] + " "
+	}
+	if files != "/p/a.go:400 /p/f.go:300 /p/j.go:300 /p/h.go:300 " {
+		t.Errorf("deviations %q", files)
+	}
+	// a re-run close writes none twice
+	if out, _, _ := f.audit("--ticket", "t-aaaa", "--record", "--skill", skill); out != "rule-audit: 4 650\n" || len(f.deviations()) != 4 {
+		t.Errorf("second record: %q, %d events", out, len(f.deviations()))
+	}
+}
+
+// Protects `canon-go rule-audit`'s table: Read calls, reads of big files, big whole reads and their tokens, deviations and theirs;
+// --last 1 shows only the later of two closed sprints.
+func TestRuleAuditTableAndLast(t *testing.T) {
+	f, skill := raFixture(t)
+	out, _, rc := f.audit("--ticket", "t-aaaa", "--skill", skill)
+	// reads in the window: a..f, j, k, h, i, l = 11; at or over 300 lines: a c d e f j k h i l = 10; whole: a d e f j k h i l = 9,
+	// 200*2+150*7 = 1450 tokens; spill: k, 200
+	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %10d %9s", "t-aaaa", 11, 10, 9, tsH(1450), 1, "200", 4, "650")
+	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-aaaa  /p/a.go  400 lines  ~200 tokens") {
+		t.Fatalf("table:\n%s\nwant row %q", out, row)
+	}
+	f.events("t-bbbb", "12:00:00", "", "13:00:00")
+	out, _, _ = f.audit("--last", "1", "--skill", skill)
+	if strings.Contains(out, "t-aaaa") || !strings.Contains(out, "t-bbbb     no transcript") {
+		t.Errorf("--last 1:\n%s", out)
+	}
+	if out, _, _ = f.audit("--last", "2", "--skill", skill); !strings.Contains(out, row) || !strings.Contains(out, "t-bbbb") {
+		t.Errorf("--last 2:\n%s", out)
+	}
+}
+
+// Protects the one-owner rule: the threshold is bulk-read's SKILL.md's own number.
+func TestRuleAuditThresholdFromSkill(t *testing.T) {
+	real := filepath.Join("..", "..", "..", "..", "skills", "bulk-read", "SKILL.md")
+	b, err := os.ReadFile(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := 0
+	for _, l := range strings.Split(string(b), "\n") {
+		if i := strings.Index(l, "**Under "); i >= 0 && strings.Contains(l, "(default threshold") {
+			fmt.Sscanf(l[i:], "**Under %d lines", &want)
+		}
+	}
+	if n, err := raThreshold(real); err != nil || n != want || want == 0 {
+		t.Fatalf("real SKILL.md: %d %v, its line says %d", n, err, want)
+	}
+	f, _ := raFixture(t)
+	s500 := f.skill(strings.Replace(raSkill300, "300", "500", 1))
+	if out, _, _ := f.audit("--ticket", "t-aaaa", "--record", "--skill", s500); out != "rule-audit: 0 0\n" {
+		t.Errorf("threshold 500: %q", out)
+	}
+	bad := f.skill("2. **Under some lines:** read it.\n")
+	if out, errs, rc := f.audit("--ticket", "t-aaaa", "--record", "--skill", bad); rc != 1 || out != "" || !strings.Contains(errs, "no `**Under N lines (default threshold` line") {
+		t.Errorf("no threshold line: rc %d out %q err %q", rc, out, errs)
+	}
+	if len(f.deviations()) != 0 {
+		t.Errorf("events written: %v", f.deviations())
+	}
+}
+
+// Protects the close's fail-open: no transcript records nothing and says 0 0; a missing SKILL.md exits 1 and records nothing.
+func TestRuleAuditFailsOpen(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "", "11:00:00")
+	skill := f.skill(raSkill300)
+	if out, _, rc := f.audit("--ticket", "t-aaaa", "--record", "--skill", skill); rc != 0 || out != "rule-audit: 0 0\n" {
+		t.Errorf("no transcript: rc %d %q", rc, out)
+	}
+	if out, _, rc := f.audit("--ticket", "t-aaaa", "--record", "--skill", skill+".gone"); rc != 1 || out != "" {
+		t.Errorf("missing SKILL.md: rc %d %q", rc, out)
+	}
+	if len(f.deviations()) != 0 {
+		t.Errorf("events written: %v", f.deviations())
+	}
+}
+
+// Protects `canon api schema`: the kind is listed with its five fields.
+func TestRuleAuditKindInSchema(t *testing.T) {
+	var out, errb bytes.Buffer
+	if rc := apiCLI([]string{"schema", "--json"}, &out, &errb); rc != 0 {
+		t.Fatal(errb.String())
+	}
+	var s struct {
+		Events struct {
+			Kinds map[string][]struct{ Name string } `json:"kinds"`
+		} `json:"events"`
+	}
+	json.Unmarshal(out.Bytes(), &s)
+	var names []string
+	for _, fi := range s.Events.Kinds["rule.deviation"] {
+		names = append(names, fi.Name)
+	}
+	if strings.Join(names, " ") != "ticket rule file lines tool_use" {
+		t.Errorf("rule.deviation fields: %v", names)
+	}
+}

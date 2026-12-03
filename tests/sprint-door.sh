@@ -2,7 +2,8 @@
 # sprint-door (t-7932) — `sprint door` reads the diff alone and says one-way or two-way: base..HEAD (gate_base or --base-ref), or a past
 # ticket's `Closes:` commits (--history); every doubt (no base, an empty diff, no such commit) is one-way; an older canon-go is exit 2;
 # it writes nothing. And `sprint complete` prints the door after `Sprint completed:` and records door/door_why on sprint.completed.
-# Protects `sprint door` and the door every active close records (t-7a51 reads it).
+# Protects `sprint door` and the door every active close records (t-7a51 reads it). Also (t-8bf0, here for close_case): the close's
+# `[sprint] Rule audit:` advice line from `canon-go rule-audit --record`, silent on an older board, 0 deviations or an error.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
@@ -135,4 +136,19 @@ door: one-way
 ev="$(event_line sprint.completed "$ID")"
 assert_contains "$ev" '"door":"one-way"'; assert_contains "$ev" "\"door_why\":\"doubt: this install's canon-go has no door\""
 
-echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; tests and docs never hit; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door)"
+# 10. t-8bf0: the close runs rule-audit --record with this install's bulk-read SKILL.md and prints one advice line for N > 0
+printf '#!/usr/bin/env bash\nif [[ "$1" == --help ]]; then if [[ -n "${RA_OLD:-}" ]]; then "%s" --help | grep -v rule-audit; else "%s" --help; fi; exit 0; fi\nif [[ "$1" == rule-audit ]]; then printf "%%s\\n" "$*" >> "%s"; [[ -n "${RA_OUT:-}" ]] && printf "%%s\\n" "$RA_OUT"; exit "${RA_RC:-0}"; fi\nexec "%s" "$@"\n' \
+  "$real_bin" "$real_bin" "$work/ra.calls" "$real_bin" > "$work/ra"; chmod +x "$work/ra"
+export SPRINT_CHECK_BIN="$work/ra"
+RA_OUT="rule-audit: 2 9000" close_case src/app.js 'console.log(4)'
+assert_contains "$out" "[sprint] Rule audit: 2 bulk-read deviation(s) (~9k tokens): sprint rule-audit --ticket $ID"
+assert_contains "$(tail -1 "$work/ra.calls")" "--skill $ROOT/tools/../skills/bulk-read/SKILL.md --ticket $ID --record"
+for ra in "RA_OUT=rule-audit: 0 0" "RA_RC=1" "RA_OLD=1"; do
+  rm -f "$work/ra.calls"
+  export "${ra?}"; close_case src/app.js "console.log('$ra')"; unset RA_OUT RA_RC RA_OLD
+  [[ "$out" != *"Rule audit"* ]] || fail "$ra: printed a Rule audit line: $out"
+  if [[ "$ra" == RA_OLD=1 ]]; then [[ ! -f "$work/ra.calls" ]] || fail "an older board was asked for rule-audit"; fi
+done
+export SPRINT_CHECK_BIN="$real_bin"
+
+echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; tests and docs never hit; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"

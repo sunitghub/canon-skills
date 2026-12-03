@@ -178,7 +178,7 @@ func TestHomeAndKinds(t *testing.T) {
 	if got := Home(); got != "/pinned" {
 		t.Errorf("Home() with CANON_HOME = %q", got)
 	}
-	want := "branch.merged budget.exceeded budget.warned build.switch close.confirmed close.started context.threshold eval.compared evidence.stamped gate.cost gate.finished gate.rejected gate.started github.merged github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded plan.approved plan.written session.exited session.github session.needs_you session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
+	want := "branch.merged budget.exceeded budget.warned build.switch close.confirmed close.started context.threshold eval.compared evidence.stamped gate.cost gate.finished gate.rejected gate.started github.merged github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded plan.approved plan.written rule.deviation session.exited session.github session.needs_you session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
 	if got := strings.Join(Kinds(), " "); got != want {
 		t.Errorf("kinds %q, want %q", got, want)
 	}
@@ -215,6 +215,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"evidence.stamped":      {"ticket", "name", "exit", "seconds"},                                                                      // t-9113
 		"test.run":              {"run_id", "trigger", "name", "ticket", "tree", "version", "scope", "suites", "failed", "exit", "seconds"}, // t-fe6e
 		"test.suite":            {"run_id", "label", "seconds", "failed"},                                                                   // t-fe6e
+		"rule.deviation":        {"ticket", "rule", "file", "lines", "tool_use"},                                                            // t-8bf0
 		"sprint.cost": {"ticket", "planning", "implementation", "gates", "cache_read", "turns", "gate_runs", "models", "builder", "same_model", // t-7e26, t-b6ad
 			"plan_calls", "plan_input", "plan_cache_read", "plan_cache_write", "plan_output", "plan_peak", // t-0829: the main session per phase
 			"build_calls", "build_input", "build_cache_read", "build_cache_write", "build_output", "build_peak",

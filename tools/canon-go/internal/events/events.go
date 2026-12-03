@@ -73,6 +73,7 @@ var kinds = map[string][]field{
 	// was not clean), seconds = the log's own total, failed = the count of failed suites. One test.suite per suite line: failed is 0 or 1.
 	"test.run":          {{"run_id", 16}, {"trigger", 24}, {"name", 32}, {"ticket", 64}, {"tree", 64}, {"version", 32}, {"scope", 8}, {"suites", 6}, {"failed", 6}, {"exit", 4}, {"seconds", 8}},
 	"test.suite":        {{"run_id", 16}, {"label", 160}, {"seconds", 8}, {"failed", 1}},
+	"rule.deviation":    {{"ticket", 64}, {"rule", 24}, {"file", 300}, {"lines", 8}, {"tool_use", 64}}, // t-8bf0: one per bulk-read miss sprint complete finds in the transcripts
 	"session.needs_you": {{"session", 64}, {"ticket", 64}, {"agent", 16}},
 	"session.exited": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"reason", 16},
 		{"models", 120}, {"peak_context_pct", 4}, {"tokens_new", 12}, {"turns", 6}},
