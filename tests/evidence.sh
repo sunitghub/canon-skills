@@ -954,7 +954,7 @@ cd "$REPO"
 # so a path that is a label selects itself and nothing falls to ALL for want of a label
 want_labels="$(bash "$ROOT/scripts/test.sh" --list)"; nl="$(grep -c . <<< "$want_labels")"
 (( nl > 50 )) || fail "evidence: t-ef9c: scripts/test.sh --list printed $nl labels"
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086,SC2046   # labels are word lists by design
 got_sel="$(cd "$ROOT" && CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" bash tools/covering-suites.sh "$ROOT" $want_labels $(bash "$ROOT/scripts/test.sh" --list-optional) 2>&1)" || fail "evidence: t-ef9c: covering-suites.sh failed on the runner-text labels: $got_sel"
 [[ "$(grep -c $'^ALL\t' <<< "$got_sel" || true)" -eq 0 ]] || fail "evidence: t-ef9c: a --list label fell to ALL under the runner-text labels: $(grep $'^ALL\t' <<< "$got_sel")"
 while IFS= read -r l; do grep -qxF -- "$l" <<< "$(awk -F'\t' '$1 == "LABEL" { print $2 }' <<< "$got_sel")" || fail "evidence: t-ef9c: runner-text labels miss --list label $l"; done <<< "$want_labels"
