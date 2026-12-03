@@ -320,6 +320,9 @@ red "$(git rev-parse HEAD~1)" "echo fresh pre-gate.log exit=1" 1 old.log   # sta
 ce; assert_eq 1 "$code"; nocheck "a stale log whose cmd text looks fresh"; rm "$ev/old.log"
 red "$(git rev-parse HEAD)" "scripts/test.sh --only tests/a.sh" 1 test-sh-fast.log
 ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"test-sh-fast"'; assert_contains "$(rj)" '"reason":"check_red"'
+red "$(git rev-parse HEAD)" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
+ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"pre-gate"'   # two fresh red checks: the first in check order names it
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
 mv "$W/fast" "$ev/test-sh-fast.log"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --grep Foo --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec-card.log"
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  stale board-spec-card.log"   # a --grep run is fast evidence, never deferred
