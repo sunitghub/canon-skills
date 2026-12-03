@@ -53,14 +53,25 @@ const startingPage = `<!doctype html><meta charset="utf-8"><title>canon</title>
 <body style="font:15px -apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:90vh;color:#555">
 <p>Starting canon&hellip;</p></body>`
 
+// errorPage is the window's page when the Cockpit cannot be loaded: canon could not start, or (t-84b7) the board on the port
+// is older, newer or not confirmed as this user's canon. It carries no link: the window opens nothing from it.
 func errorPage(e *corelink.StartError) string {
-	return fmt.Sprintf(`<!doctype html><meta charset="utf-8"><title>canon could not start</title>
+	title := e.Title
+	if title == "" {
+		title = "canon could not start"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, `<!doctype html><meta charset="utf-8"><title>%[1]s</title>
 <body style="font:15px -apple-system,Segoe UI,sans-serif;margin:2em;color:#222">
-<h2>canon could not start</h2><p>%s</p>
-<p>Command: <code>%s</code></p>
-<p>Last output:</p><pre style="background:#f4f4f4;padding:1em;white-space:pre-wrap">%s</pre>
-<p>Fix the problem, then choose <b>Open canon</b> from the menu-bar or tray icon to try again.</p></body>`,
-		html.EscapeString(e.Reason), html.EscapeString(e.Command), html.EscapeString(e.Tail))
+<h2>%[1]s</h2><p>%[2]s</p>`, html.EscapeString(title), html.EscapeString(e.Reason))
+	if e.Command != "" {
+		fmt.Fprintf(&b, "\n<p>Command: <code>%s</code></p>", html.EscapeString(e.Command))
+	}
+	if e.Tail != "" {
+		fmt.Fprintf(&b, "\n<p>Last output:</p><pre style=\"background:#f4f4f4;padding:1em;white-space:pre-wrap\">%s</pre>", html.EscapeString(e.Tail))
+	}
+	b.WriteString("\n<p>Fix the problem, then choose <b>Open canon</b> from the menu-bar or tray icon to try again.</p></body>")
+	return b.String()
 }
 
 // status is the app's own page (starting, or the error), served from the Wails asset origin. The window
@@ -99,6 +110,30 @@ func (s *status) show(page string) string {
 	return fmt.Sprintf("/?n=%d", s.gen)
 }
 
+// result records a finished load and returns where the window goes: the Cockpit URL, or the page for err. Any error,
+// a refused check included (t-84b7), marks the load failed, so the next Open canon tries again.
+func (s *status) result(url string, err error, launcher string) string {
+	s.mu.Lock()
+	s.loading, s.failed = false, err != nil
+	s.mu.Unlock()
+	var se *corelink.StartError
+	switch {
+	case err == nil:
+		return url
+	case errors.As(err, &se):
+		return s.show(errorPage(se))
+	default:
+		return s.show(errorPage(&corelink.StartError{Command: launcher, Reason: err.Error()}))
+	}
+}
+
+// wantsRetry says whether Open canon should run the start and check again: the last load failed and none is running.
+func (s *status) wantsRetry() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.failed && !s.loading
+}
+
 // confirmStop asks before running `canon stop`, which ends every agent session, then quits the app. Cancel is the
 // default. A failure keeps the app running and shows the command's output. t-1cb0 will name the running sessions.
 func confirmStop(app *application.App, cfg corelink.Config) {
@@ -135,12 +170,13 @@ func logPath() string {
 func main() {
 	home, _ := os.UserHomeDir()
 	cfg := corelink.Config{
-		Port:     corelink.Port(os.Getenv),
-		Launcher: corelink.Launcher,
-		Env:      corelink.LoginEnv(),
-		Dir:      home, // a Finder launch runs in /, which canon refuses
-		LogPath:  logPath(),
-		Wait:     corelink.DefaultWait,
+		Port:       corelink.Port(os.Getenv),
+		Launcher:   corelink.Launcher,
+		Env:        corelink.LoginEnv(),
+		Dir:        home, // a Finder launch runs in /, which canon refuses
+		LogPath:    logPath(),
+		Wait:       corelink.DefaultWait,
+		AppVersion: version,
 	}
 
 	st := &status{page: startingPage}
@@ -184,28 +220,14 @@ func main() {
 		st.loading = true
 		st.mu.Unlock()
 		url, _, err := corelink.Ensure(context.Background(), cfg)
-		st.mu.Lock()
-		st.loading, st.failed = false, err != nil
-		st.mu.Unlock()
-		var se *corelink.StartError
-		switch {
-		case err == nil:
-			win.SetURL(url)
-		case errors.As(err, &se):
-			win.SetURL(st.show(errorPage(se)))
-		default:
-			win.SetURL(st.show(errorPage(&corelink.StartError{Command: cfg.Launcher, Reason: err.Error()})))
-		}
+		win.SetURL(st.result(url, err, cfg.Launcher))
 	}
 	open = func() {
 		go func() {
 			showInDock()
 			win.Show()
 			win.Focus()
-			st.mu.Lock()
-			retry := st.failed && !st.loading
-			st.mu.Unlock()
-			if retry {
+			if st.wantsRetry() {
 				win.SetURL(st.show(startingPage))
 				load()
 			}

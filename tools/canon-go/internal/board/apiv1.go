@@ -64,6 +64,7 @@ var v1Responses = map[string][]string{
 	"/api/v1/sprint/{ticket}":     {"schema", "ticket", "events"},
 	"/api/v1/events":              {"schema", "events", "cursor"},
 	"/api/v1/pipeline":            {"schema", "nodes"},
+	"/api/v1/hello":               {"schema", "version", "commit", "protocol", "daemon_key", "pid", "port", "proof"}, // t-84b7
 }
 
 // v1DaemonHeader says whether the daemon answered: a down daemon gives an empty list, which is not "no sessions".
@@ -189,6 +190,8 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		v1Send(w, map[string]any{"nodes": v1PipelineOf(nodes)})
+	case len(seg) == 1 && seg[0] == "hello": // t-84b7
+		v1Hello(w, r)
 	default:
 		v1Error(w, http.StatusNotFound, "no such route")
 	}

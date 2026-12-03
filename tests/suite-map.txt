@@ -1,8 +1,10 @@
 # t-2912: which suites the pre-commit hook runs for a staged path (read by tools/covering-suites.sh; its header has the rules).
-# A staged path with no row runs the full suite, so a hub (tools/sprint, tools/tkt, tools/platform-lib.sh, tools/skills.sh,
-# tests/helpers.sh, scripts/test.sh, this file) never gets one: nearly every suite runs them. Every scoped run adds
-# tests/pre-gate-suites.txt (caps, the release zip, doc parity). The close's full-suite stamp stays the gate.
-# `@named`: the suites whose source names the path. Every row is checked on every commit: its labels must be --list labels.
+# A staged path with no row runs the full suite: tests/helpers.sh, scripts/test.sh, tools/platform-lib.sh (tests/helpers.sh sources it) and
+# this file never get one (nearly every suite runs them). Every scoped run adds tests/pre-gate-suites.txt (caps, the release zip, doc parity). The close's full-suite stamp stays the gate.
+# `@named`: the suites whose source names the path; `@named:<text>`: the suites whose source contains <text> (a helper variable).
+# `HUB` (t-1941): a tool nearly every suite calls (tools/sprint, tools/tkt, tools/skills.sh). Only the pre-commit
+# hook (covering-suites.sh --precommit) runs the row's other tokens for it; every other reader, the close's included, runs the full suite.
+# Every row is checked on every commit: its labels must be --list or --list-optional labels.
 
 skills/*/SKILL.md                         ALL                            # frontmatter: skills.sh list/add/refresh parse every one
 skills/*.md                               @named                         # skill references and checklists
@@ -34,3 +36,7 @@ tools/canon-go/cmd/*_test.go              tools/canon-go/internal/board
 tools/canon-go/internal/door/*            tools/canon-go/internal/board tests/sprint-door.sh   # t-7932: the door classifier; go_board runs its package
 tools/canon-go/internal/artifact/*        tools/canon-go/internal/board tests/sprint-validate.sh   # t-c2de: the schema; go_board runs its package
 tools/canon-go/internal/walk/*            tools/canon-go/internal/board tests/sprint-next.sh tests/sprint-approve.sh   # t-2bfe: the walker; go_board runs its package
+tools/sprint                              HUB @named:$SPRINT @named:${SPRINT} @named:tools/sprint" @named:tools/sprint'   # t-1941: its callers at pre-commit (exact: @named also matches tools/sprint-check*); the close stamps the full suite
+tools/tkt                                 HUB @named:$TKT @named:${TKT} @named:tools/tkt" @named:tools/tkt'
+tools/skills.sh                           HUB @named @named:$SKILLS @named:${SKILLS}   # tests/helpers.sh sets $SKILLS
+bench/vs-plain/*                          tests/bench-vs-plain.sh        # t-1941: an OPTIONAL suite, never in a full run

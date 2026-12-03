@@ -277,6 +277,18 @@ done
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tests/a.sh --only tests/nope.sh 2>&1)"; rc=$?; set -e
 assert_eq 2 "$rc"; assert_contains "$out" "--only tests/nope.sh is not a suite label"; [[ "$out" != *a-ran* ]] || fail "test.sh ran suites before refusing an unknown label: $out"
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only 2>&1)"; rc=$?; set -e; assert_eq 2 "$rc"; assert_contains "$out" "--only needs a suite label"
+# t-1941: an OPTIONAL suite (canon's tests/bench-vs-plain.sh). Prod path: the full-suite stamp never starts it; --only (what the pre-commit
+# hook runs for the paths tests/suite-map.txt maps to it) does. The real list's entry is swapped for a fixture suite.
+grep -qxF '  "$ROOT/tests/bench-vs-plain.sh"' "$O/scripts/test.sh" || fail "t-1941: fixture: the runner's OPTIONAL list has no bench-vs-plain line"
+sed -i.bak 's#^  "\$ROOT/tests/bench-vs-plain\.sh"$#  "$ROOT/tests/opt.sh"#' "$O/scripts/test.sh" && rm -f "$O/scripts/test.sh.bak"
+printf 'echo opt-ran\n' > "$O/tests/opt.sh"; printf 'echo c-ran\n' > "$O/tests/c.sh"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list-optional)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_eq "tests/opt.sh" "$out"   # covering-suites.sh treats a failing --list-optional as a broken runner
+[[ "$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list)" != *opt.sh* ]] || fail "t-1941: --list printed an OPTIONAL suite"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --jobs 2 2>&1)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_contains "$out" "for 3 suite(s)"; [[ "$out" != *opt-ran* ]] || fail "t-1941: a full run started an OPTIONAL suite: $out"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tests/opt.sh --only tests/a.sh 2>&1)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_contains "$out" "opt-ran"; assert_contains "$out" "a-ran"; assert_contains "$out" "for 2 suite(s)"
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tools/canon-go/internal/board 2>&1)"; rc=$?; set -e
 assert_eq 2 "$rc"; assert_contains "$out" "FAIL: --only asked for 1 suite(s), 0 ran"; [[ "$out" != *"All tests passed."* ]] || fail "test.sh passed an --only run that ran nothing: $out"
 

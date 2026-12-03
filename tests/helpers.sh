@@ -60,6 +60,15 @@ link_real_bins() {
   return 0
 }
 
+# <output> <file> <evaluator|reviewer> — t-b2a9: every message about a missing or unverifiable gate report says a
+# fresh subagent writes it and the file is never hand-made (tests/sprint.sh, tests/sprint-stale-report.sh).
+assert_gate_notice() {
+  assert_contains "$1" "Never create or edit $2 yourself"
+  assert_contains "$1" "subagent_type \"canon-$3\""
+  # t-0231: the step number is part of the notice (3 = evaluator, 2 = reviewer), so a wrong pointer is a test failure
+  assert_contains "$1" "complete.md step $([[ "$3" == reviewer ]] && echo 2 || echo 3))"
+}
+
 # confirm_active: record the person's yes for the active sprint, if any (t-c9fb: sprint complete refuses without it); silent, never fails.
 # A suite calls it right before a `sprint complete` that tests something else; the guard's own cases call confirm-close directly.
 # confirm_active [<sprint binary>]: the same install's tkt names the active ticket.
