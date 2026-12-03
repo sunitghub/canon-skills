@@ -61,7 +61,7 @@ func checkError(r Result, cfg Config) *StartError {
 	switch r.Verdict {
 	case CoreOlder:
 		return &StartError{Title: "canon is older than this app", Command: "canon update",
-			Reason: fmt.Sprintf("The running canon (version %s) is older than this app (version %s). Run canon update, then choose Stop canon… from the menu-bar or tray icon and open canon again. Running sessions keep running until you stop canon.", core, cfg.AppVersion)}
+			Reason: fmt.Sprintf("The running canon (version %s) is too old for this app (version %s): it does not speak protocol %d, which the app needs to confirm it. Run canon update, then choose Stop canon… from the menu-bar or tray icon and open canon again. Running sessions keep running until you stop canon.", core, cfg.AppVersion, WantProtocol)}
 	case AppOlder:
 		return &StartError{Title: "This app is older than canon",
 			Reason: fmt.Sprintf("The running canon (version %s) is newer than this app (version %s). Update the app, then open it again.", core, cfg.AppVersion)}
