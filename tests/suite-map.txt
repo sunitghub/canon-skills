@@ -36,8 +36,8 @@ tools/canon-go/cmd/*_test.go              tools/canon-go/internal/board
 tools/canon-go/internal/door/*            tools/canon-go/internal/board tests/sprint-door.sh   # t-7932: the door classifier; go_board runs its package
 tools/canon-go/internal/artifact/*        tools/canon-go/internal/board tests/sprint-validate.sh   # t-c2de: the schema; go_board runs its package
 tools/canon-go/internal/walk/*            tools/canon-go/internal/board tests/sprint-next.sh tests/sprint-approve.sh   # t-2bfe: the walker; go_board runs its package
-tools/sprint                              HUB @named @named:$SPRINT      # t-1941: its callers at pre-commit; the close stamps the full suite
-tools/tkt                                 HUB @named @named:$TKT
+tools/sprint                              HUB @named:$SPRINT @named:${SPRINT} @named:tools/sprint" @named:tools/sprint'   # t-1941: its callers at pre-commit (exact: @named also matches tools/sprint-check*); the close stamps the full suite
+tools/tkt                                 HUB @named:$TKT @named:${TKT} @named:tools/tkt" @named:tools/tkt'
 tools/platform-lib.sh                     HUB @named
 tools/skills.sh                           HUB @named
 bench/vs-plain/*                          tests/bench-vs-plain.sh        # t-1941: an OPTIONAL suite, never in a full run

@@ -49,10 +49,11 @@ if [[ ! -f "$MAP" ]]; then printf 'ALL\tno tests/suite-map.txt\n'; exit 0; fi
 if [[ -n "${CANON_SUITE_RUNNER:-}" ]]; then
   LABELS="$(sed -nE -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
   [[ -n "$LABELS" ]] || { echo "covering-suites: $CANON_SUITE_RUNNER names no suite" >&2; exit 1; }
+  RUN_LABELS="$(sed -nE -e '/^OPTIONAL=\(/,/^\)/d' -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
 else
   LABELS="$(bash "$ROOT/scripts/test.sh" --list 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list failed" >&2; exit 1; }
   # t-1941: asked only of a runner that offers --list-optional: a project's own runner may treat an unknown flag as a full run
-  _opt=""
+  _opt=""; RUN_LABELS="$LABELS"   # @named searches only these: an OPTIONAL suite is selected by its own label alone
   if grep -qF -- '--list-optional' "$ROOT/scripts/test.sh" 2>/dev/null; then
     _opt="$(bash "$ROOT/scripts/test.sh" --list-optional 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list-optional failed" >&2; exit 1; }
   fi
@@ -84,7 +85,7 @@ named() { local p="$1"; named_text "$p" "$(basename "$(dirname "$p")")/$(basenam
 named_text() {
   local files="" l t pats=()
   for t in "$@"; do pats+=(-e "$t"); done
-  while IFS= read -r l; do if [[ -f "$ROOT/$l" ]]; then files+="$ROOT/$l$NL"; fi; done <<<"$LABELS"
+  while IFS= read -r l; do if [[ -f "$ROOT/$l" ]]; then files+="$ROOT/$l$NL"; fi; done <<<"$RUN_LABELS"
   [[ -n "$files" ]] || return 0
   printf '%s' "$files" | tr '\n' '\0' | xargs -0 grep -lF "${pats[@]}" 2>/dev/null | sed "s|^$ROOT/||" || true
 }
