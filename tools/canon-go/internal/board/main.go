@@ -184,7 +184,7 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 
 	// t-84b7: the handshake's port and per-user key, fixed before the first request. No key: proofs are "" and the app refuses.
 	listenPort = port
-	if k, err := loadBoardKey(cockpitStateDir()); err != nil {
+	if k, err := loadBoardKey(boardKeyDir()); err != nil {
 		fmt.Fprintf(os.Stderr, "canon: no board key, so the desktop app cannot confirm this board: %v\n", err)
 	} else {
 		boardKey = k

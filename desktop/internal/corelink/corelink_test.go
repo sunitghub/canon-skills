@@ -10,6 +10,7 @@ package corelink
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
@@ -32,7 +33,8 @@ func freePort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// serveVersion answers GET /api/version with 200 on port until the test ends.
+// serveVersion is a current canon board on port until the test ends: GET /api/version with 200, and GET /api/v1/hello
+// proven with testKey (which testConfig writes to the config's $CANON_HOME/cockpit).
 func serveVersion(t *testing.T, port int) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
@@ -42,6 +44,9 @@ func serveVersion(t *testing.T, port int) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/version", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) })
+	mux.HandleFunc("/api/v1/hello", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(helloBody(WantProtocol, "0.92.0", specProof(testKey, r.URL.Query().Get("challenge"), port))))
+	})
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
@@ -60,13 +65,21 @@ func fakeLauncher(t *testing.T, body string) string {
 func testConfig(t *testing.T, port int, bin string, wait time.Duration) Config {
 	t.Helper()
 	tmp := t.TempDir()
+	keyDir := filepath.Join(tmp, "canon-home", "cockpit")
+	if err := os.MkdirAll(keyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keyDir, "board-key"), []byte(hex.EncodeToString(testKey)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return Config{
-		Port:     port,
-		Launcher: "canon",
-		Env:      []string{"PATH=" + bin + ":/usr/bin:/bin", "CANON_HOME=" + filepath.Join(tmp, "canon-home"), "MARK=" + tmp},
-		Dir:      tmp,
-		LogPath:  filepath.Join(tmp, "launcher.log"),
-		Wait:     wait,
+		Port:       port,
+		Launcher:   "canon",
+		AppVersion: "0.92.0",
+		Env:        []string{"PATH=" + bin + ":/usr/bin:/bin", "CANON_HOME=" + filepath.Join(tmp, "canon-home"), "MARK=" + tmp},
+		Dir:        tmp,
+		LogPath:    filepath.Join(tmp, "launcher.log"),
+		Wait:       wait,
 	}
 }
 

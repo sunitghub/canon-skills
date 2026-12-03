@@ -1,6 +1,6 @@
 // hello.go — t-84b7: GET /api/v1/hello, the handshake a client (the desktop app first) runs before it trusts the board on a port.
 // It says who the board is (version, protocol, daemon key, pid, port) and proves it is this user's canon (t-913b): the client sends a
-// random challenge, the board answers HMAC(key, challenge+port) with a per-user key kept in the cockpit state folder (0700), and the
+// random challenge, the board answers HMAC(key, challenge+port) with a per-user key kept in $CANON_HOME/cockpit (0700), and the
 // client checks it with its own read of the same key. The key never leaves the file, so another local program cannot replay a reply.
 package board
 
@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"canon/internal/common"
+	"canon/internal/events"
 )
 
 // coreProtocol is the handshake's compatibility number, separate from VERSION and from apiV1Schema: a client blocks only when it
@@ -45,10 +46,22 @@ var (
 	boardKey   []byte // nil: no usable key, so every proof is ""
 )
 
+// boardKeyDir is where the key lives: $CANON_HOME/cockpit (default ~/.canon/cockpit). Under CANON_HOME, not the cockpit state
+// folder, so a test run that pins CANON_HOME (scripts/test.sh does) never writes a key into the user's own folder. "" with no home.
+func boardKeyDir() string {
+	if h := events.Home(); h != "" {
+		return filepath.Join(h, "cockpit")
+	}
+	return ""
+}
+
 // loadBoardKey returns the key in dir's board-key, creating it (32 random bytes as hex, 0600, never over an existing file) when it is
-// missing. dir must pass SecureStateDir. An existing file is used only when it is a regular file (not a link), 0600 on unix, at most
+// missing. dir must pass SecureStateDir (0700, not a link, this user's). An existing file is used only when it is a regular file (not a link), 0600 on unix, at most
 // boardKeyMax bytes and exactly 64 lowercase hex characters (one trailing newline allowed).
 func loadBoardKey(dir string) ([]byte, error) {
+	if dir == "" {
+		return nil, errors.New("no canon home folder")
+	}
 	if err := common.SecureStateDir(dir); err != nil {
 		return nil, err
 	}
@@ -57,7 +70,7 @@ func loadBoardKey(dir string) ([]byte, error) {
 	if _, err := rand.Read(raw); err != nil {
 		return nil, fmt.Errorf("board key: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- fixed name in the checked state folder
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- fixed name in the checked key folder
 	switch {
 	case err == nil:
 		_, werr := f.WriteString(hex.EncodeToString(raw) + "\n")

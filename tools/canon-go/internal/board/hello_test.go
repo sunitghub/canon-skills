@@ -201,7 +201,9 @@ func TestBoardKeyRefusals(t *testing.T) {
 			os.WriteFile(path, []byte(good), 0o644)
 			os.Chmod(path, 0o644)
 		},
-		"over cap":   func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(good+strings.Repeat("\n", boardKeyMax)), 0o600) },
+		"over cap": func(t *testing.T, dir, path string) {
+			os.WriteFile(path, []byte(good+strings.Repeat("\n", boardKeyMax)), 0o600)
+		},
 		"uppercase":  func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(strings.ToUpper(good)), 0o600) },
 		"short":      func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(good[:62]), 0o600) },
 		"two lines":  func(t *testing.T, dir, path string) { os.WriteFile(path, []byte(good+"\n\n"), 0o600) },
@@ -267,4 +269,16 @@ func FuzzHelloChallenge(f *testing.F) {
 			}
 		}
 	})
+}
+
+// The key lives under CANON_HOME (default ~/.canon), so a run that pins CANON_HOME never writes into the user's own folder.
+func TestBoardKeyDirIsUnderCanonHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	if got := boardKeyDir(); got != filepath.Join(home, "cockpit") {
+		t.Errorf("boardKeyDir %s", got)
+	}
+	if k, err := loadBoardKey(""); err == nil || k != nil {
+		t.Error("an empty key folder was accepted")
+	}
 }

@@ -30,3 +30,42 @@ func TestStatusRefusesWailsRuntime(t *testing.T) {
 		t.Fatalf("status page: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+// Protects the window's pages for a board the check refused (t-84b7): each shows its title as the heading, its facts and
+// command, carries no link (the window opens nothing from it), and leaves the load failed so Open canon checks again.
+func TestCheckPagesAndRetry(t *testing.T) {
+	pages := []struct {
+		err  corelink.StartError
+		want []string
+	}{
+		{corelink.StartError{Title: "canon is older than this app", Command: "canon update", Reason: "The running canon (version 0.91.15) is older than this app (version 0.92.0)."},
+			[]string{"<title>canon is older than this app</title>", "<h2>canon is older than this app</h2>", "0.91.15", "0.92.0", "<code>canon update</code>"}},
+		{corelink.StartError{Title: "This app is older than canon", Reason: "The running canon (version 0.99.0) is newer than this app (version 0.92.0). Update the app."},
+			[]string{"<h2>This app is older than canon</h2>", "0.99.0", "Update the app"}},
+		{corelink.StartError{Title: "canon could not be confirmed on port 8899", Reason: "wrong proof; key looked for in /s/canon-cockpit. Visit http://127.0.0.1:8899/cockpit"},
+			[]string{"<h2>canon could not be confirmed on port 8899</h2>", "/s/canon-cockpit", "wrong proof"}},
+	}
+	for _, p := range pages {
+		st := &status{loading: true}
+		target := st.result("http://127.0.0.1:8899/cockpit", &p.err, "canon")
+		if strings.Contains(target, "127.0.0.1") {
+			t.Errorf("%s: the window would load %s", p.err.Title, target)
+		}
+		page := st.page
+		for _, s := range p.want {
+			if !strings.Contains(page, s) {
+				t.Errorf("%s: page lacks %q", p.err.Title, s)
+			}
+		}
+		if strings.Contains(strings.ToLower(page), "href") || strings.Contains(page, "Last output") {
+			t.Errorf("%s: page has a link or an empty output block: %s", p.err.Title, page)
+		}
+		if !st.wantsRetry() {
+			t.Errorf("%s: Open canon would not check again", p.err.Title)
+		}
+	}
+	st := &status{loading: true}
+	if got := st.result("http://127.0.0.1:8899/cockpit", nil, "canon"); got != "http://127.0.0.1:8899/cockpit" || st.wantsRetry() {
+		t.Errorf("a passed check: %q retry %v", got, st.wantsRetry())
+	}
+}
