@@ -78,6 +78,7 @@ tests=(
   "$ROOT/tests/agent-template.sh"
   "$ROOT/tests/ticket-skeleton.sh"
   "$ROOT/tests/sprint.sh"
+  "$ROOT/tests/sprint-stale-report.sh"
   "$ROOT/tests/sprint-approve.sh"
   "$ROOT/tests/sprint-next.sh"
   "$ROOT/tests/sprint-second-eval.sh"
@@ -345,7 +346,7 @@ SERIAL=(   # --list labels that share state with another suite, each with its re
 # Suites started first (t-b792, t-045f): xargs starts the batch in file order, so a slow suite that sits late in list order starts late and sets the
 # wall time. The 20 suites with the highest median seconds over recent stamped runs, longest first; a stale entry costs speed only. Refresh:
 # take each suite's median seconds from the `== suite times` blocks of recent stamped full runs and keep the top 20. Printing, --list and the exit code stay in list order.
-LONGEST=(tests/sprint.sh tests/evidence.sh tests/canon-cli.sh tests/tkt-merge-pr.sh tests/canon-update.sh tests/skills-refresh.sh
+LONGEST=(tests/sprint.sh tests/sprint-stale-report.sh tests/evidence.sh tests/canon-cli.sh tests/tkt-merge-pr.sh tests/canon-update.sh tests/skills-refresh.sh
   tests/test-sh-runner.sh tests/canon-uninstall.sh tools/canon-go/internal/daemon tests/fetch-win-binaries.sh tests/secret-scan.sh
   tests/sprint-check-live-docs.sh tests/sprint-pipeline.sh tests/tkt-finish-record.sh tests/skills-add-sprint.sh
   tests/canon-packages.sh tests/cloud-round-trip.sh tests/mutant-sweep.sh tools/canon-go/internal/board
