@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-02-2026 17:52
+learnings-sweep last run: 12-02-2026 20:32
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-03 | [t-0517](.tickets/t-0517/learnings.md) | A "the gate already refuses" premise was false: t-749b's heavy-log defer never read the exit code, so a fresh red full suite let the evaluator run; check every input of a deferral rule before narrowing scope on it. | UNPROMOTED |
 | 2026-12-02 | [t-dd77](.tickets/t-dd77/learnings.md) | A read-modify-write that prints success must read its own write back: parallel `wrapup-row` calls each reported success while 7 of 8 rows were lost; the lock fixes the race, the read-back makes any future miss loud. | UNPROMOTED |
 | 2026-12-02 | [t-fe6e](.tickets/t-fe6e/learnings.md) | A new id-less mode in a shared script must join every id-less exemption list: `evidence.sh emit-run` missed the ticket-folder check and died in a project with no `.tickets/`; only a test run outside canon's own tree (no `.tickets/`, no `VERSION`) caught it and a second stderr leak. | UNPROMOTED |
 | 2026-12-02 | [t-e9df](.tickets/t-e9df/learnings.md) | A "within noise" claim needs the gap checked against the spread per step, not by eye: the verdict called every canon-arm gap noise while step 3's Lean close + light row was outside t-e85f's spread (reviewer caught it); and a test file never registered in `scripts/test.sh` (bench-vs-plain since t-e85f) is never in the full-suite evidence. | UNPROMOTED |
@@ -80,7 +81,4 @@ learnings-sweep last run: 12-02-2026 17:52
 | 2026-11-22 | [t-63c6](.tickets/t-63c6/learnings.md) | A protocol input the session must copy into a prompt by hand gets dropped (3 of 4 Copilot gate dispatches lost a heading, a verdict format or the Model line): have the tool print the whole prompt and the docs say pass it verbatim | `promoted → standards/skill-setup-std.md` |
 | 2026-11-22 | [t-4fc7](.tickets/t-4fc7/learnings.md) | A revert proof must undo every filter on the path: a byte prefilter ahead of the type check made a model.* mutant survive, so the test looked vacuous until both were widened | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-22 | [t-2986](.tickets/t-2986/learnings.md) | A Copilot reader matched paths in prompt text by literal "/": Windows writes `\`, so normalise separators through the one path rule (SlashSeparators) and make a refusal name the failed check, or a matcher miss reads as "dispatch again" | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-22 | [t-0829](.tickets/t-0829/learnings.md) | A new Go package must be added to scripts/test.sh go_board and to the release suites' fixture repos as well as tools/src-key.sh, or its tests never run and src-key fails in the fixtures | `promoted → standards/efficiency-notes.md` |
-| 2026-11-21 | [t-4084](.tickets/t-4084/learnings.md) | A fallback that can write is no fallback for a read-only gate: accepting general-purpose let the session author its own report; and run a harness integration live before the design settles | `dismissed (covered: skills/sprint/reference/shared-gate-protocol.md)` |
-| 2026-11-21 | [t-e85f](.tickets/t-e85f/learnings.md) | Price a sprint by cache reads too: canon re-read 42x plain's cached tokens (turns x context growth, ~45% of cost); fresh-token shares alone pointed at the wrong lever | `promoted → critique/canon-learnings.md` |
 <!-- canon:learnings:END -->
