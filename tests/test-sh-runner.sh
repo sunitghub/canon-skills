@@ -37,8 +37,39 @@ while IFS= read -r l; do grep -qxF "$l" <<< "$LIST" || fail "test.sh: LONGEST na
 
 # --- copies of the real runner with fake suites; go and node kept off PATH -----------------------------------------------------------
 mkdir -p "$WORK/bin"
-for b in bash sh python3 git sort head tail mktemp grep sed awk cat rm sleep dirname cut wc tr comm ps pgrep uniq basename env ls xargs date mv mkdir touch nproc sysctl pkill kill; do
-  p="$(type -P "$b" 2>/dev/null)" && ln -sf "$p" "$WORK/bin/$b"   # type -P: helpers.sh's mktemp is a function (t-fff4)
+link_real_bins "$WORK/bin" bash sh python3 git sort head tail mktemp grep sed awk cat rm sleep dirname cut wc tr comm ps pgrep uniq basename env ls \
+  xargs date mv mkdir touch nproc sysctl pkill kill
+
+# --- t-a1e2: link_real_bins skips a '#!' wrapper (Claude Code's rm-guard in a cloud session runs the next rm on PATH by name) ----------
+FIX="$WORK/fix"; CUT="$WORK/cut"; mkdir -p "$FIX" "$CUT"
+# like the rm-guard: run the next rm on PATH after this one's own dir, builtins only (the cut PATH holds nothing else)
+cat > "$FIX/rm" <<'EOF'
+#!/bin/sh
+own="${0%/*}"; rest="$PATH:"
+while [ -n "$rest" ]; do d="${rest%%:*}"; rest="${rest#*:}"; [ "$d" = "$own" ] || { [ -x "$d/rm" ] && exec "$d/rm" "$@"; }; done
+echo "rm: command not found" >&2; exit 127
+EOF
+chmod +x "$FIX/rm"
+(PATH="$FIX:$PATH"; rm -f "$WORK/none"; link_real_bins "$CUT" rm)   # rm run first: hashed, as in a suite that already used it
+: > "$WORK/victim"
+set +e; env PATH="$CUT" rm "$WORK/victim"; rc=$?; set -e
+assert_eq 0 "$rc"; [[ ! -e "$WORK/victim" ]] || fail "link_real_bins: rm under the cut PATH removed nothing"
+IFS= read -r -n2 hdr < "$CUT/rm" || true
+[[ "$hdr" != "#!" ]] || fail "link_real_bins linked the #! wrapper for rm: $(readlink "$CUT/rm")"
+# every match a script: the first is linked and named on stderr; no match: nothing linked, exit 0 under set -e (a top-level call)
+printf '#!/bin/sh\ntrue\n' > "$FIX/a1e2-only-script"; chmod +x "$FIX/a1e2-only-script"
+err="$( (PATH="$FIX:$PATH"; link_real_bins "$CUT" a1e2-only-script) 2>&1 >/dev/null)"
+assert_eq "$FIX/a1e2-only-script" "$(readlink "$CUT/a1e2-only-script")"
+assert_eq "link_real_bins: a1e2-only-script is a wrapper script (no binary on PATH)" "$err"
+link_real_bins "$CUT" a1e2-no-such-tool
+[[ ! -e "$CUT/a1e2-no-such-tool" && ! -L "$CUT/a1e2-no-such-tool" ]] || fail "link_real_bins linked a tool with no match"
+# both cut-down-PATH suites call the helper and keep no type -P link loop of their own
+for f in tests/test-sh-runner.sh tests/pre-gate-check.sh; do
+  if grep -nE 'type -P "\$[a-z]+"' "$ROOT/$f"; then fail "$f: a type -P link loop is back; call link_real_bins (t-a1e2)"; fi
+  grep -qE '^link_real_bins "\$[A-Za-z_{}]+' "$ROOT/$f" || fail "$f: no link_real_bins call (t-a1e2)"
+  # the call keeps stderr: a 2> would hide the wrapper warning (the call may continue on a following line)
+  calls="$(awk '/^link_real_bins /{c=1} c{print; c=/\\$/}' "$ROOT/$f")"
+  [[ "$calls" != *"2>"* ]] || fail "$f: link_real_bins call redirects stderr (t-a1e2)"
 done
 runner_copy() {   # runner_copy <dir> <suite...>: the real test.sh with its tests=( list replaced by the given suites
   local d="$1"; shift
@@ -246,6 +277,18 @@ done
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tests/a.sh --only tests/nope.sh 2>&1)"; rc=$?; set -e
 assert_eq 2 "$rc"; assert_contains "$out" "--only tests/nope.sh is not a suite label"; [[ "$out" != *a-ran* ]] || fail "test.sh ran suites before refusing an unknown label: $out"
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only 2>&1)"; rc=$?; set -e; assert_eq 2 "$rc"; assert_contains "$out" "--only needs a suite label"
+# t-1941: an OPTIONAL suite (canon's tests/bench-vs-plain.sh). Prod path: the full-suite stamp never starts it; --only (what the pre-commit
+# hook runs for the paths tests/suite-map.txt maps to it) does. The real list's entry is swapped for a fixture suite.
+grep -qxF '  "$ROOT/tests/bench-vs-plain.sh"' "$O/scripts/test.sh" || fail "t-1941: fixture: the runner's OPTIONAL list has no bench-vs-plain line"
+sed -i.bak 's#^  "\$ROOT/tests/bench-vs-plain\.sh"$#  "$ROOT/tests/opt.sh"#' "$O/scripts/test.sh" && rm -f "$O/scripts/test.sh.bak"
+printf 'echo opt-ran\n' > "$O/tests/opt.sh"; printf 'echo c-ran\n' > "$O/tests/c.sh"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list-optional)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_eq "tests/opt.sh" "$out"   # covering-suites.sh treats a failing --list-optional as a broken runner
+[[ "$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list)" != *opt.sh* ]] || fail "t-1941: --list printed an OPTIONAL suite"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --jobs 2 2>&1)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_contains "$out" "for 3 suite(s)"; [[ "$out" != *opt-ran* ]] || fail "t-1941: a full run started an OPTIONAL suite: $out"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tests/opt.sh --only tests/a.sh 2>&1)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_contains "$out" "opt-ran"; assert_contains "$out" "a-ran"; assert_contains "$out" "for 2 suite(s)"
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only tools/canon-go/internal/board 2>&1)"; rc=$?; set -e
 assert_eq 2 "$rc"; assert_contains "$out" "FAIL: --only asked for 1 suite(s), 0 ran"; [[ "$out" != *"All tests passed."* ]] || fail "test.sh passed an --only run that ran nothing: $out"
 

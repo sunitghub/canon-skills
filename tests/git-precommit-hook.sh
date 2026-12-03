@@ -314,6 +314,43 @@ git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m 
 cov_commit "unnamed doc" docs/guide.md docs/other.md
 assert_eq 0 "$cov_rc"; assert_eq "args:[]" "$cov_runs"
 assert_contains "$cov_out" "docs/other.md: its tests/suite-map.txt rows select no suite"
+# (g) t-1941: a HUB row (canon's tools/sprint, tools/tkt, ...). Prod path: a commit to a hub runs the row's other tokens at pre-commit,
+# never the full suite; every other reader of the map (the close's evidence check, fast-evidence) gets ALL. @named:<text> picks the suite
+# whose source holds only the text (b.sh); a.sh names docs/, not src/app.sh, and stays out.
+printf '%s\n' '"$HUBVAR" run' > "$cov_project/tests/b.sh"
+printf 'docs/*.md @named\nsrc/*.sh HUB @named:$HUBVAR\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add tests/suite-map.txt tests/b.sh
+git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "hub row"
+cov_commit "hub only" src/app.sh
+assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/b.sh]" "$cov_runs"
+assert_contains "$cov_out" "[pre-commit] Covering suites (tests/suite-map.txt): 1 of 3"; assert_contains "$cov_out" "tests/b.sh  <- src/app.sh"
+assert_eq "ALL	src/app.sh: tests/suite-map.txt row 'src/*.sh' is a hub" "$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" src/app.sh)"
+# the runner, the test hub and the map have no row in canon's map: ALL under --precommit too (a commit to them runs everything)
+for p in scripts/test.sh tests/helpers.sh tests/suite-map.txt tools/platform-lib.sh; do   # platform-lib: tests/helpers.sh sources it
+  grep -q "^ALL	$p: no row in tests/suite-map.txt$" <<<"$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit "$p")" || fail "t-1941: $p is not ALL under --precommit"
+done
+# canon's own tools/sprint row: its callers, exactly. Not the OPTIONAL bench suite (which names tools/sprint: @named never searches an
+# OPTIONAL suite) and not a board suite that only names tools/sprint-check-app (an exact match, not a prefix).
+hub_sel="$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit tools/sprint | cut -f2)"
+grep -qxF tests/sprint.sh <<<"$hub_sel" || fail "t-1941: tools/sprint does not select tests/sprint.sh: $hub_sel"
+grep -qF 'tools/sprint' "$ROOT/tests/bench-vs-plain.sh" || fail "t-1941: fixture: tests/bench-vs-plain.sh no longer names tools/sprint"
+! grep -qxF tests/bench-vs-plain.sh <<<"$hub_sel" || fail "t-1941: @named searched the OPTIONAL suite tests/bench-vs-plain.sh"
+! grep -qxF tests/sprint-check-editor.js <<<"$hub_sel" || fail "t-1941: tools/sprint selects a tools/sprint-check-app suite by prefix"
+grep -qxF tests/skills-sprint-deps.sh <<<"$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit tools/skills.sh | cut -f2)" || fail "t-1941: tools/skills.sh misses a suite that calls it as \$SKILLS"
+printf 'src/*.sh HUB @named:\n' > "$cov_project/tests/suite-map.txt"
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh 2>&1)"; hub_rc=$?; set -e
+assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "'@named:' needs the text to look for"
+# a HUB row with nothing else selects no suite even under --precommit: the full suite, never a silent skip
+printf 'src/*.sh HUB\n' > "$cov_project/tests/suite-map.txt"
+assert_eq "ALL	src/app.sh: its tests/suite-map.txt rows select no suite (no suite names it)" "$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh)"
+# --precommit and no path: usage, exit 2
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit 2>&1)"; hub_rc=$?; set -e
+assert_eq 2 "$hub_rc"; assert_contains "$hub_bad" "usage: covering-suites.sh"
+# a runner that offers --list-optional and fails it blocks the selection (exit 1, named), never a selection without its OPTIONAL labels
+git -C "$cov_project" checkout -q -- tests/suite-map.txt
+printf '#!/usr/bin/env bash\nif [[ "${1:-}" == "--list" ]]; then printf "%%s\\n" tests/a.sh tests/b.sh tests/c.sh; exit 0; fi\nif [[ "${1:-}" == "--list-optional" ]]; then exit 3; fi\n' > "$cov_project/scripts/test.sh"
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit docs/guide.md 2>&1)"; hub_rc=$?; set -e
+assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "covering-suites: scripts/test.sh --list-optional failed"
+git -C "$cov_project" checkout -q -- tests/suite-map.txt scripts/test.sh
 # (c) a stale label in any row, even one this commit does not match: blocked, the row named, no suite run.
 printf 'docs/*.md @named\nsrc/*.sh tests/gone.sh\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add tests/suite-map.txt
 git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "stale row"

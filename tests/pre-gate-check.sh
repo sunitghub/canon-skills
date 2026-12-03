@@ -120,9 +120,7 @@ assert_eq 0 "$code"; assert_contains "$out" "| go-checks ok (staticcheck only)" 
 reset
 printf '#!/usr/bin/env bash\necho ok\n' > tools/clean.sh; commit
 NOSC="$WORK/nosc"; mkdir -p "$NOSC"
-for c in bash git awk sed grep head tail paste dirname mktemp date uname rm mv chmod mkdir cat tr cut sort readlink wc env test; do
-  p="$(type -P "$c" 2>/dev/null || true)"; [[ -x "$p" ]] && ln -sf "$p" "$NOSC/$c"   # type -P: helpers.sh's mktemp is a function (t-fff4)
-done
+link_real_bins "$NOSC" bash git awk sed grep head tail paste dirname mktemp date uname rm mv chmod mkdir cat tr cut sort readlink wc env test
 set +e; out="$(cd "$R" && PATH="$NOSC" PRE_GATE_BASE="$BASE" "$NOSC/bash" "$PG" "$ID" 2>&1)"; code=$?; set -e
 assert_eq 0 "$code"
 assert_contains "$out" "shellcheck skipped | no shellcheck" "pre-gate-check: missing tool is skipped"
