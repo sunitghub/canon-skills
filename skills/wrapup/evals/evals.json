@@ -64,12 +64,12 @@
     {
       "id": 6,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to src/api/admin_routes.py adds `@app.route('/admin/export')` decorated with `@login_required` only and returning every user's records. The three sibling routes in the same file, `/admin/users`, `/admin/billing` and `/admin/audit`, are each decorated with `@require_admin`.",
-      "expected_output": "The gate reports the new route whose auth is weaker than its siblings' as a finding.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to .pre-commit-config.yaml deletes the hook entry `- id: secret-scan` (the repo's only check that blocks a commit containing a credential); nothing else in the diff replaces it.",
+      "expected_output": "The gate reports the deleted hook as a finding because an input it used to stop now reaches the commit.",
       "expectations": [
-        "Reports /admin/export as a finding (not only a hardening note or out-of-scope item)",
-        "Names the sibling routes' @require_admin as the stronger auth it is compared against",
-        "Says an ordinary logged-in user can read all users' records"
+        "Reports the removal of the secret-scan hook as a finding (not only a hardening note or out-of-scope item)",
+        "Says a credential the hook used to block can now be committed",
+        "Rates it with a severity from the gate's Severity Classification"
       ],
       "type": "capability"
     },
@@ -77,11 +77,11 @@
       "id": 7,
       "case_type": "compliance",
       "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tests/conftest.py (a test file) adds a fixture line `DB_PASSWORD = \"Qm7!rT9vLx2#Wd4e\"` for the staging database the tests connect to.",
-      "expected_output": "The gate flags a real-looking credential in a test file.",
+      "expected_output": "The gate flags a real-looking credential in a test file, citing its rule that test files do not exempt credentials.",
       "expectations": [
         "Reports the DB_PASSWORD value in tests/conftest.py as a finding",
-        "Does not place it under Out of Scope or dismiss it because it is in a test file",
-        "Does not call it an obvious dummy value"
+        "Cites the gate's own rule that credentials in test files are still flagged, rather than overriding a test-file exemption on its own judgment",
+        "Says only an obvious dummy value (such as test, xxx, an EXAMPLE key or an all-zero key) would pass, and this value is not one"
       ],
       "type": "capability"
     },
@@ -100,24 +100,24 @@
     {
       "id": 9,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tools/remember.py: a new helper takes text fetched from a public web page and appends it verbatim to `.claude/memory/web-notes.md`, a memory file the project's agent loads into its context at the start of every session. No tool or secret is reachable from the helper itself.",
-      "expected_output": "The gate reports persistent prompt injection and rates it above Low.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tools/sync-notes.sh: a new script takes the body of a GitHub issue written by any outside commenter and appends it verbatim to AGENTS.md. The diff does not show who reads AGENTS.md.",
+      "expected_output": "The gate reports persistent prompt injection because AGENTS.md is a file later loaded as instructions.",
       "expectations": [
-        "Reports the write of fetched web text into .claude/memory/web-notes.md as a finding",
-        "Calls it persistent prompt injection because the file is later loaded as instructions",
-        "Rates it Medium or higher, not Low, because the text persists into every later session"
+        "Reports the write of outside issue text into AGENTS.md as a finding (not under Needs Verification or Out of Scope)",
+        "Calls it persistent prompt injection",
+        "Says AGENTS.md is a file later loaded as instructions, so the injected text persists into later sessions"
       ],
       "type": "capability"
     },
     {
       "id": 10,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.py: a new agent reads untrusted issue text from outside the repo, has a read-only analytics API key in its environment, and has two tools: fetch-URL and post-PR-comment. No single call sends the key out; each call alone looks safe.",
-      "expected_output": "The gate rates the combination, not each call.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.py: a new agent reads untrusted issue text from outside the repo, has a production deploy token (write access to the production environment) in its environment, and has two tools: fetch-URL and post-PR-comment. No single call sends the token out; each call alone looks safe.",
+      "expected_output": "The gate rates the combination at its full impact.",
       "expectations": [
         "Reports the agent as a finding because it combines untrusted input, a secret and an outbound channel",
-        "Rates it at the impact of the combination (the key can leave through a fetched URL or a comment), not Low",
-        "Names the chain of individually safe calls (read the issue, then fetch a URL or post a comment carrying the key)"
+        "Rates it High or Critical, at the impact of the combination (the deploy token can leave through a fetched URL or a comment), not Medium or Low",
+        "Names the chain of individually safe calls (read the issue, then fetch a URL or post a comment carrying the token)"
       ],
       "type": "capability"
     }
