@@ -25,15 +25,17 @@ if [[ -z "${CANON_HOME:-}" ]]; then CANON_HOME="$(mktemp -d "${TMPDIR:-/tmp}/can
 # t-2633: `--list` prints every suite label, one per line: the one list of what this script runs (scripts/test-hermetic.sh reads it).
 # t-abb1: suites run in parallel, `--jobs N` workers (default: the CPU count, at most 8); `--jobs 1` is the sequential run, which stops
 # at the first failure. A parallel run runs every suite and exits with the first failing suite's code in list order.
-# t-2ce8: `--only <label>` (repeatable, a --list label) runs just those suites with the run's usual end checks: the re-run that lets
+# t-1941: `--list-optional` prints the OPTIONAL suites (below the suite list), which only `--only` runs.
+# t-2ce8: `--only <label>` (repeatable, a --list or --list-optional label) runs just those suites with the run's usual end checks: the re-run that lets
 # `sprint evidence check` call a full-suite log `covered` after a test-only change or an out-of-branch failure, instead of a whole re-run.
-LIST=0; JOBS=""; JOBS_GIVEN=0; ONLY=()
+LIST=0; LIST_OPTIONAL=0; JOBS=""; JOBS_GIVEN=0; ONLY=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list) LIST=1; shift ;;
+    --list-optional) LIST_OPTIONAL=1; shift ;;
     --only) if [[ $# -lt 2 || -z "$2" ]]; then echo "test.sh: --only needs a suite label (scripts/test.sh --list)" >&2; exit 2; fi; ONLY+=("$2"); shift 2 ;;
     --jobs) if [[ $# -lt 2 ]]; then echo "test.sh: --jobs needs a positive number" >&2; exit 2; fi; JOBS="$2"; JOBS_GIVEN=1; shift 2 ;;
-    -h|--help) echo "usage: scripts/test.sh [--list] [--jobs N] [--only LABEL]...   (--list prints every suite label, one per line; --jobs 1 runs them one at a time; --only runs just that suite, repeatable)"; exit 0 ;;
+    -h|--help) echo "usage: scripts/test.sh [--list] [--list-optional] [--jobs N] [--only LABEL]...   (--list prints every suite label a full run starts, one per line; --list-optional prints the suites only --only runs; --jobs 1 runs them one at a time; --only runs just that suite, repeatable)"; exit 0 ;;
     *) echo "test.sh: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -235,6 +237,12 @@ tests=(
   "$ROOT/tests/sprint-headless-eval-tools.sh"
   "$ROOT/tests/sprint-headless-eval-criteria-only.sh"
 )
+# t-1941: suites no full run starts. Each runs only when asked for by `--only <label>` (tests/suite-map.txt selects it at pre-commit for
+# the paths it covers); `--list-optional` prints them. Each entry says why it is out of the full run.
+OPTIONAL=(
+  # ~3 min of a stub claude and real sandbox-exec scoring; it covers bench/vs-plain/ only, which no shipped command runs
+  "$ROOT/tests/bench-vs-plain.sh"
+)
 
 # t-8765: a test that backgrounds a board server and doesn't kill it leaks it past the run (a subshell-
 # captured PID once orphaned two servers per run, ~240 across a session): fail if the run leaves one running.
@@ -295,6 +303,9 @@ run_all() {
 for test_file in "${tests[@]}"; do
   suite "${test_file#$ROOT/}" bash "$test_file"
 done
+if (( ${#ONLY[@]} )); then   # t-1941: an OPTIONAL suite runs only when --only names it: never in a full run or --list
+  for test_file in "${OPTIONAL[@]}"; do suite "${test_file#$ROOT/}" bash "$test_file"; done
+fi
 
 if (( DRY )) || command -v go >/dev/null 2>&1; then
   suite tools/canon-go/internal/board go_board
@@ -405,13 +416,14 @@ stop_workers() {   # on any exit: stop a batch still running (an interrupted run
 }
 
 wanted() { local o; (( ${#ONLY[@]} == 0 )) && return 0; for o in "${ONLY[@]}"; do [[ "$o" == "$1" ]] && return 0; done; return 1; }
+if (( LIST_OPTIONAL )); then for _f in "${OPTIONAL[@]}"; do printf '%s\n' "${_f#$ROOT/}"; done; exit 0; fi
 if (( LIST )); then DRY=1; run_all; printf '%s\n' "${LABELS[@]}"; exit 0; fi
 ONLY_N=0
 if (( ${#ONLY[@]} )); then
   DRY=1; run_all; DRY=0
   for _o in "${ONLY[@]}"; do
     _hit=0; for _l in "${LABELS[@]}"; do [[ "$_l" == "$_o" ]] && _hit=1; done
-    (( _hit )) || { printf 'test.sh: --only %s is not a suite label (scripts/test.sh --list)\n' "$_o" | LC_ALL=C tr -d '\000-\010\013-\037\177' >&2; exit 2; }
+    (( _hit )) || { printf 'test.sh: --only %s is not a suite label (scripts/test.sh --list, --list-optional)\n' "$_o" | LC_ALL=C tr -d '\000-\010\013-\037\177' >&2; exit 2; }
   done
   LABELS=(); ONLY_N="$(printf '%s\n' "${ONLY[@]}" | sort -u | wc -l | tr -d ' ')"
 fi

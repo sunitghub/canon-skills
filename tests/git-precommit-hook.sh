@@ -314,6 +314,24 @@ git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m 
 cov_commit "unnamed doc" docs/guide.md docs/other.md
 assert_eq 0 "$cov_rc"; assert_eq "args:[]" "$cov_runs"
 assert_contains "$cov_out" "docs/other.md: its tests/suite-map.txt rows select no suite"
+# (g) t-1941: a HUB row (canon's tools/sprint, tools/tkt, ...). Prod path: a commit to a hub runs the row's other tokens at pre-commit,
+# never the full suite; every other reader of the map (the close's evidence check, fast-evidence) gets ALL. @named:<text> picks the suite
+# whose source holds only the text (b.sh); a.sh names docs/, not src/app.sh, and stays out.
+printf '%s\n' '"$HUBVAR" run' > "$cov_project/tests/b.sh"
+printf 'docs/*.md @named\nsrc/*.sh HUB @named:$HUBVAR\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add tests/suite-map.txt tests/b.sh
+git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "hub row"
+cov_commit "hub only" src/app.sh
+assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/b.sh]" "$cov_runs"
+assert_contains "$cov_out" "[pre-commit] Covering suites (tests/suite-map.txt): 1 of 3"; assert_contains "$cov_out" "tests/b.sh  <- src/app.sh"
+assert_eq "ALL	src/app.sh: tests/suite-map.txt row 'src/*.sh' is a hub" "$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" src/app.sh)"
+# the runner, the test hub and the map have no row in canon's map: ALL under --precommit too (a commit to them runs everything)
+for p in scripts/test.sh tests/helpers.sh tests/suite-map.txt; do
+  grep -q "^ALL	$p: no row in tests/suite-map.txt$" <<<"$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit "$p")" || fail "t-1941: $p is not ALL under --precommit"
+done
+printf 'src/*.sh HUB @named:\n' > "$cov_project/tests/suite-map.txt"
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh 2>&1)"; hub_rc=$?; set -e
+assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "'@named:' needs the text to look for"
+git -C "$cov_project" checkout -q -- tests/suite-map.txt
 # (c) a stale label in any row, even one this commit does not match: blocked, the row named, no suite run.
 printf 'docs/*.md @named\nsrc/*.sh tests/gone.sh\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add tests/suite-map.txt
 git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "stale row"

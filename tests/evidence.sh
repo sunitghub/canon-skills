@@ -896,9 +896,9 @@ tests=(
 if [[ "${1-}" == --list ]]; then touch "$(dirname "$0")/../LIST-RAN"; printf '%s\n' tests/a.sh tests/b.sh tests/c.sh tests/d.sh; exit 0; fi
 RUNNER
 for t in a b c d; do echo "echo $t" > "tests/$t.sh"; done
-printf 'src/p.txt tests/a.sh\nsrc/q.txt tests/b.sh tests/c.sh\nsrc/all.txt ALL\n# rows for the self-edit cases: without the guard these paths would map to a suite\ntests/suite-map.txt tests/c.sh\ntools/covering-suites.sh tests/c.sh\ntests/pre-gate-suites.txt tests/c.sh\n' > tests/suite-map.txt
+printf 'src/p.txt tests/a.sh\nsrc/q.txt tests/b.sh tests/c.sh\nsrc/all.txt ALL\nsrc/hub.txt HUB tests/a.sh\n# rows for the self-edit cases: without the guard these paths would map to a suite\ntests/suite-map.txt tests/c.sh\ntools/covering-suites.sh tests/c.sh\ntests/pre-gate-suites.txt tests/c.sh\n' > tests/suite-map.txt
 echo 'tests/d.sh' > tests/pre-gate-suites.txt
-for f in p q all; do echo 1 > "src/$f.txt"; done; echo x > tools/covering-suites.sh; echo '# t' > ".tickets/$ID/ticket.md"
+for f in p q all hub; do echo 1 > "src/$f.txt"; done; echo x > tools/covering-suites.sh; echo '# t' > ".tickets/$ID/ticket.md"
 git add scripts tests src tools && git commit -qm base; M0="$(git rev-parse HEAD)"
 MED="$MR/.tickets/$ID/evidence"
 mev() { set +e; out="$(cd "$MR" && bash "$EV" check "$ID" "$@" 2>&1)"; code=$?; set -e; }
@@ -924,6 +924,9 @@ MSG="a re-run missing tests/c.sh"; late src/q.txt; only " --only tests/b.sh --on
 MSG="a re-run missing the pin"; late src/q.txt; only " --only tests/b.sh --only tests/c.sh"; mstale
 MSG="an ALL path"; late src/all.txt tests/a.sh;   # with a suite file, so only the ALL guard keeps it stale
  only " --only tests/a.sh --only tests/b.sh --only tests/c.sh --only tests/d.sh"; mstale; [[ "$out" != *"hint:"* ]] || fail "evidence: t-ef9c: an ALL path got a hint: $out"
+# t-1941: a HUB path (canon's tools/sprint, tools/tkt, ...) is narrowed at pre-commit only: the close's check still needs the full stamp.
+# Prod path: sprint complete's evidence check after a late hub fix. Its row's own suite and the pin are re-run, and it stays stale, no hint.
+MSG="a HUB path"; late src/hub.txt; only " --only tests/a.sh --only tests/d.sh"; mstale; [[ "$out" != *"hint:"* ]] || fail "evidence: t-1941: a HUB path got a hint: $out"
 MSG="an unmapped path"; late scripts/test.sh; only " --only tests/a.sh --only tests/b.sh --only tests/c.sh --only tests/d.sh"; mstale
 for f in tests/suite-map.txt tools/covering-suites.sh tests/pre-gate-suites.txt; do
   MSG="a late edit to $f"; late "$f" src/p.txt; only " --only tests/a.sh --only tests/b.sh --only tests/c.sh --only tests/d.sh"; mstale
@@ -952,9 +955,10 @@ cd "$REPO"
 want_labels="$(bash "$ROOT/scripts/test.sh" --list)"; nl="$(grep -c . <<< "$want_labels")"
 (( nl > 50 )) || fail "evidence: t-ef9c: scripts/test.sh --list printed $nl labels"
 # shellcheck disable=SC2086
-got_sel="$(cd "$ROOT" && CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" bash tools/covering-suites.sh "$ROOT" $want_labels 2>&1)" || fail "evidence: t-ef9c: covering-suites.sh failed on the runner-text labels: $got_sel"
+got_sel="$(cd "$ROOT" && CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" bash tools/covering-suites.sh "$ROOT" $want_labels $(bash "$ROOT/scripts/test.sh" --list-optional) 2>&1)" || fail "evidence: t-ef9c: covering-suites.sh failed on the runner-text labels: $got_sel"
 [[ "$(grep -c $'^ALL\t' <<< "$got_sel" || true)" -eq 0 ]] || fail "evidence: t-ef9c: a --list label fell to ALL under the runner-text labels: $(grep $'^ALL\t' <<< "$got_sel")"
 while IFS= read -r l; do grep -qxF -- "$l" <<< "$(awk -F'\t' '$1 == "LABEL" { print $2 }' <<< "$got_sel")" || fail "evidence: t-ef9c: runner-text labels miss --list label $l"; done <<< "$want_labels"
+grep -qx $'LABEL\ttests/bench-vs-plain.sh\ttests/bench-vs-plain.sh' <<< "$got_sel" || fail "evidence: t-1941: the runner-text labels miss the OPTIONAL suite tests/bench-vs-plain.sh: $(grep bench <<< "$got_sel")"
 echo "evidence: a late fix's full-suite log is covered by re-runs of exactly the suites tests/suite-map.txt selects (t-ef9c)"
 
 # --- t-b5a6: a full suite is stamped as test-sh, the one name the close's test-stamp reads ------------------------------------------

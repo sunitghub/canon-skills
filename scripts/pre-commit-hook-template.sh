@@ -126,7 +126,8 @@ elif [[ -x "$TEST_RUNNER" ]]; then
   ONLY_ARGS=()
   if [ -f "$GIT_ROOT/tests/suite-map.txt" ]; then
     COVER="$CANON_ROOT/tools/covering-suites.sh"
-    _cov_rc=0; cover_out="$(bash "$COVER" "$GIT_ROOT" --staged 2>&1)" || _cov_rc=$?
+    # t-1941: --precommit, so a hub's map row (HUB: tools/sprint, tools/tkt, ...) runs its callers here; the close still stamps the full suite
+    _cov_rc=0; cover_out="$(bash "$COVER" "$GIT_ROOT" --precommit --staged 2>&1)" || _cov_rc=$?
     if [ "$_cov_rc" -ne 0 ]; then
       echo ""
       echo "[pre-commit] BLOCKED — tests/suite-map.txt could not pick the suites (exit $_cov_rc):"
