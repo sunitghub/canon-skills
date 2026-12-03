@@ -37,8 +37,36 @@ while IFS= read -r l; do grep -qxF "$l" <<< "$LIST" || fail "test.sh: LONGEST na
 
 # --- copies of the real runner with fake suites; go and node kept off PATH -----------------------------------------------------------
 mkdir -p "$WORK/bin"
-for b in bash sh python3 git sort head tail mktemp grep sed awk cat rm sleep dirname cut wc tr comm ps pgrep uniq basename env ls xargs date mv mkdir touch nproc sysctl pkill kill; do
-  p="$(type -P "$b" 2>/dev/null)" && ln -sf "$p" "$WORK/bin/$b"   # type -P: helpers.sh's mktemp is a function (t-fff4)
+link_real_bins "$WORK/bin" bash sh python3 git sort head tail mktemp grep sed awk cat rm sleep dirname cut wc tr comm ps pgrep uniq basename env ls \
+  xargs date mv mkdir touch nproc sysctl pkill kill
+
+# --- t-a1e2: link_real_bins skips a '#!' wrapper (Claude Code's rm-guard in a cloud session runs the next rm on PATH by name) ----------
+FIX="$WORK/fix"; CUT="$WORK/cut"; mkdir -p "$FIX" "$CUT"
+# like the rm-guard: run the next rm on PATH after this one's own dir, builtins only (the cut PATH holds nothing else)
+cat > "$FIX/rm" <<'EOF'
+#!/bin/sh
+own="${0%/*}"; rest="$PATH:"
+while [ -n "$rest" ]; do d="${rest%%:*}"; rest="${rest#*:}"; [ "$d" = "$own" ] || { [ -x "$d/rm" ] && exec "$d/rm" "$@"; }; done
+echo "rm: command not found" >&2; exit 127
+EOF
+chmod +x "$FIX/rm"
+(PATH="$FIX:$PATH"; rm -f "$WORK/none"; link_real_bins "$CUT" rm)   # rm run first: hashed, as in a suite that already used it
+: > "$WORK/victim"
+set +e; env PATH="$CUT" rm "$WORK/victim"; rc=$?; set -e
+assert_eq 0 "$rc"; [[ ! -e "$WORK/victim" ]] || fail "link_real_bins: rm under the cut PATH removed nothing"
+IFS= read -r -n2 hdr < "$CUT/rm" || true
+[[ "$hdr" != "#!" ]] || fail "link_real_bins linked the #! wrapper for rm: $(readlink "$CUT/rm")"
+# every match a script: the first is linked and named on stderr; no match: nothing linked, exit 0 under set -e (a top-level call)
+printf '#!/bin/sh\ntrue\n' > "$FIX/a1e2-only-script"; chmod +x "$FIX/a1e2-only-script"
+err="$( (PATH="$FIX:$PATH"; link_real_bins "$CUT" a1e2-only-script) 2>&1 >/dev/null)"
+assert_eq "$FIX/a1e2-only-script" "$(readlink "$CUT/a1e2-only-script")"
+assert_eq "link_real_bins: a1e2-only-script is a wrapper script (no binary on PATH)" "$err"
+link_real_bins "$CUT" a1e2-no-such-tool
+[[ ! -e "$CUT/a1e2-no-such-tool" && ! -L "$CUT/a1e2-no-such-tool" ]] || fail "link_real_bins linked a tool with no match"
+# both cut-down-PATH suites call the helper and keep no type -P link loop of their own
+for f in tests/test-sh-runner.sh tests/pre-gate-check.sh; do
+  if grep -nE 'type -P "\$[a-z]+"' "$ROOT/$f"; then fail "$f: a type -P link loop is back; call link_real_bins (t-a1e2)"; fi
+  grep -qE '^link_real_bins "\$[A-Za-z_{}]+' "$ROOT/$f" || fail "$f: no link_real_bins call (t-a1e2)"
 done
 runner_copy() {   # runner_copy <dir> <suite...>: the real test.sh with its tests=( list replaced by the given suites
   local d="$1"; shift

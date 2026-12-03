@@ -39,6 +39,27 @@ TOOLS_DIR="$ROOT/tools"
   CANON_DEV="$ROOT/tools/canon-dev.sh"
 }
 
+# link_real_bins <dir> <tool>...: symlink each tool into <dir>, for a suite that runs with PATH=<dir> only (t-a1e2). It links the first
+# `type -aP` match that is not a `#!` script: a Claude cloud session puts Claude Code's rm-guard (`#!/bin/sh`) first on PATH, and it runs the
+# next rm on PATH by name, which <dir> alone lacks (exit 127). When every match is a script it links the first and says so on stderr; a
+# tool with no match is skipped. Always returns 0. type -aP, not type -a: this file's mktemp is a function (t-fff4); hash -r first, since
+# for a command already run (hashed) bash's type -aP prints only the hashed path.
+link_real_bins() {
+  local dir="$1" tool p first hdr; shift
+  for tool in "$@"; do
+    first=""
+    while IFS= read -r p; do
+      [[ -n "$first" ]] || first="$p"
+      hdr=""; IFS= read -r -n2 hdr < "$p" 2>/dev/null || true
+      if [[ "$hdr" != "#!" ]]; then ln -sf "$p" "$dir/$tool"; continue 2; fi
+    done < <(hash -r; type -aP "$tool" 2>/dev/null || true)
+    if [[ -n "$first" ]]; then
+      ln -sf "$first" "$dir/$tool"; echo "link_real_bins: $tool is a wrapper script (no binary on PATH)" >&2
+    fi
+  done
+  return 0
+}
+
 # confirm_active: record the person's yes for the active sprint, if any (t-c9fb: sprint complete refuses without it); silent, never fails.
 # A suite calls it right before a `sprint complete` that tests something else; the guard's own cases call confirm-close directly.
 # confirm_active [<sprint binary>]: the same install's tkt names the active ticket.
