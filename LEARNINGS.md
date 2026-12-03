@@ -1,10 +1,12 @@
 # Learnings
 
-learnings-sweep last run: 12-03-2026 12:35
+learnings-sweep last run: 12-03-2026 13:11
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-03 | [t-6d32](.tickets/t-6d32/learnings.md) | A JSON rewrite by a tool re-encoded untouched rows' em dashes to `\u2014` escapes (diff noise in unrelated eval cases), and the plan's named changelog fragment was never created: check a generated file's diff against the base, and the plan's Files list against `git diff --name-only` | UNPROMOTED |
+| 2026-12-03 | [t-1816](.tickets/t-1816/learnings.md) | A test runner's failure-line regex must cover each runner's own word: pytest prints `FAILED <path>::<name>`, which `FAIL\b` misses, so a real kill read as a crash; anchor with `\b` so `FAILEDX` stays out | UNPROMOTED |
 | 2026-12-03 | [t-a1e2](.tickets/t-a1e2/learnings.md) | bash's `type -aP` lists only the hashed path for a command the shell already ran, so a "skip the wrapper" lookup needs `hash -r` first; and a `#!`-skip also passes over a legitimate first-on-PATH shim (pyenv `python3`) | UNPROMOTED |
 | 2026-12-03 | [t-1941](.tickets/t-1941/learnings.md) | A text-match test selector must match how suites reach a tool, not its path: `@named` missed every `"$SKILLS"` caller and a prefix match pulled in tools/sprint-check* (87 suites, slower than the full run); a library sourced by tests/helpers.sh can never be narrowed | UNPROMOTED |
 | 2026-12-03 | [t-0517](.tickets/t-0517/learnings.md) | A "the gate already refuses" premise was false: t-749b's heavy-log defer never read the exit code, so a fresh red full suite let the evaluator run; check every input of a deferral rule before narrowing scope on it. | UNPROMOTED |
@@ -81,6 +83,4 @@ learnings-sweep last run: 12-03-2026 12:35
 | 2026-11-22 | [t-2a21](.tickets/t-2a21/learnings.md) | Mutants and destructive cleanup run only from a script that cds into a scratch clone and refuses any other directory: a bash one-liner run under zsh broke its chain before the cd and its `git checkout .` reverted the real tree | `promoted → standards/efficiency-notes.md` |
 | 2026-11-22 | [t-d826](.tickets/t-d826/learnings.md) | An advisory step a session can read past needs a mechanical reminder at the next checkpoint (approve names a skipped spec check) and its own numbered checklist step, not a clause inside another step | `promoted → standards/skill-setup-std.md` |
 | 2026-11-22 | [t-63c6](.tickets/t-63c6/learnings.md) | A protocol input the session must copy into a prompt by hand gets dropped (3 of 4 Copilot gate dispatches lost a heading, a verdict format or the Model line): have the tool print the whole prompt and the docs say pass it verbatim | `promoted → standards/skill-setup-std.md` |
-| 2026-11-22 | [t-4fc7](.tickets/t-4fc7/learnings.md) | A revert proof must undo every filter on the path: a byte prefilter ahead of the type check made a model.* mutant survive, so the test looked vacuous until both were widened | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-22 | [t-2986](.tickets/t-2986/learnings.md) | A Copilot reader matched paths in prompt text by literal "/": Windows writes `\`, so normalise separators through the one path rule (SlashSeparators) and make a refusal name the failed check, or a matcher miss reads as "dispatch again" | `dismissed (covered: standards/efficiency-notes.md)` |
 <!-- canon:learnings:END -->
