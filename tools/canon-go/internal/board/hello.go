@@ -56,8 +56,9 @@ func boardKeyDir() string {
 }
 
 // loadBoardKey returns the key in dir's board-key, creating it (32 random bytes as hex, 0600, never over an existing file) when it is
-// missing. dir must pass SecureStateDir (0700, not a link, this user's). An existing file is used only when it is a regular file (not a link), 0600 on unix, at most
-// boardKeyMax bytes and exactly 64 lowercase hex characters (one trailing newline allowed).
+// missing. dir must pass SecureStateDir (0700, not a link, this user's). An existing file is used only when it is a regular
+// file (not a link), 0600 on unix, at most boardKeyMax bytes and exactly 64 lowercase hex characters (one trailing newline
+// allowed).
 func loadBoardKey(dir string) ([]byte, error) {
 	if dir == "" {
 		return nil, errors.New("no canon home folder")
