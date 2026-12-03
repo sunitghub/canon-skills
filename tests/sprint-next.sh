@@ -69,7 +69,7 @@ _evidence_ok "fresh test-sh.log exit=0 (HEAD abc1234 = graded)" || fail "a fresh
 _evidence_ok "covered test-sh.log exit=1 (HEAD abc1234)" || fail "a covered log is not ok"
 ! _evidence_ok "fresh test-sh.log exit=1 (HEAD abc1234)" || fail "a failing fresh log is ok"
 ! _evidence_ok "stale test-sh.log exit=0 (HEAD abc1234)" || fail "a stale log is ok"
-[[ "$(grep -c '_evidence_ok "\$line"' "$SPRINT")" == 2 ]] || fail "check-evidence and the walk must share _evidence_ok"
+[[ "$(grep -c '_evidence_ok "\$line"' "$SPRINT")" == 4 ]] || fail "check-evidence, the walk and the reviewer's check rule (t-0517, 2 uses) must share _evidence_ok"
 
 # 4c. t-f8e9: a land worktree (no .tickets/ of its own, the main checkout holds the ticket): a test-sh stamped at its HEAD, which
 # main does not contain, is fresh there, so the walk reads it from the caller's checkout, not the main one

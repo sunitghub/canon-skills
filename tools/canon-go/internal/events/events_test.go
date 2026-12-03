@@ -223,7 +223,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools"}, // t-0abe
 		"step.cost": {"ticket", "step", "calls", "input", "cache_read", "cache_write", "output", "peak", "floor", "growth", "tool_calls", "tools", // t-0abe
 			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools"},
-		"gate.rejected":     {"ticket", "role", "reason"},
+		"gate.rejected":     {"ticket", "role", "reason", "check"},
 		"budget.warned":     {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990
 		"budget.exceeded":   {"ticket", "cap", "used", "limit", "unit", "stage"},
 		"session.needs_you": {"session", "ticket", "agent"},

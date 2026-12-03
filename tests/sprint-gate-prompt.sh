@@ -64,6 +64,8 @@ absent "$out" "Under Copilot CLI"
   assert_eq "HEAD $(git rev-parse HEAD)" "$(sed -n 1p "$project/$t/evidence/test-sh-fast.log" | cut -d' ' -f1-2)"
   assert_eq '$ scripts/test.sh --only tests/a.sh --only tests/b.sh' "$(sed -n 2p "$project/$t/evidence/test-sh-fast.log")"
   rm "$project/$t/evidence/test-sh-fast.log"
+  gp reviewer; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  stale pre-gate.log"   # t-0517: the worktree's commit staled it
+  "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1 || fail "t-0517: the pre-gate stamp in the worktree failed"
   gp reviewer
   assert_eq 0 "$code"
   assert_contains "$out" "Repo: $W/wt, branch land/x."
@@ -74,6 +76,7 @@ absent "$out" "Under Copilot CLI"
   assert_contains "$out" "Repo: $W/wt, branch land/x."
 )
 "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1 || fail "the test-sh re-stamp in the main checkout failed"
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1 || fail "the pre-gate re-stamp in the main checkout failed"
 
 # 2. Admin's pick is the Model line and the model to pass; under Copilot: .agents/skills, the whole-report rule, the relay and `name`
 reg '{"defaults":{"reviewer":{"claude":"claude-opus-5-5","copilot":"claude-sonnet-5.5"},"evaluator":{"claude":"claude-sonnet-5-5","copilot":"claude-sonnet-5.5"},"speccheck":{"claude":"claude-sonnet-5-5","copilot":"claude-haiku-5.5"},"evaluator2":{"claude":"claude-opus-5-5","copilot":"gpt-6-luna"}},'"$MODELS"'}'
@@ -271,7 +274,7 @@ gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence
 mv "$W/ts" "$t/evidence/test-sh.log"
 echo later > later.txt; git add later.txt; git commit -q -m later   # a tracked change after the stamp: stale (evidence.sh decides)
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence"
-"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
+"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1; "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1   # t-0517: the commit staled pre-gate too
 gp evaluator; assert_eq 0 "$code"
 mkdir -p "$W/oldgo"; printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo "  walk <ticket dir> [--at <node>]   (t-2bfe)"; exit 0; }\nexit 9\n' > "$W/oldgo/canon-go"; chmod +x "$W/oldgo/canon-go"
 set +e; out="$(SPRINT_CHECK_BIN="$W/oldgo/canon-go" "$SPRINT" gate-prompt "$id" evaluator 2>&1)"; code=$?; set -e
@@ -279,24 +282,32 @@ assert_eq 1 "$code"; assert_contains "$out" "has no walk (run canon update)"
 gp speccheck; assert_eq 0 "$code"   # the first gate walks nothing
 
 # 10b. t-749b: the evaluator runs on the fast evidence (sprint fast-evidence: the suites the map selects for the ticket's change); a heavy
-# log (the full suite, a full board spec) that is stale or red is deferred to after it; any other log that is not ok still refuses.
+# log (the full suite, a full board spec) that is stale is deferred to after it (t-0517: a fresh red one refuses); any other log that is not ok still refuses.
 # Protects `sprint fast-evidence` and `sprint gate-prompt evaluator`.
 rm "$t/evidence/test-sh.log"
-echo x > src/x.txt; git add src; git commit -q -m fix
+echo x > src/x.txt; git add src; git commit -q -m fix; "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1   # t-0517: a fix commit stales pre-gate.log too
 set +e; fo="$("$SPRINT" fast-evidence "$id" 2>&1)"; fc=$?; set -e
 assert_eq 0 "$fc"; assert_eq '$ scripts/test.sh --only tests/a.sh --only tests/b.sh' "$(sed -n 2p "$t/evidence/test-sh-fast.log")"
 gp evaluator; assert_eq 0 "$code"; assert_contains "$out" "ok      fresh test-sh-fast.log exit=0"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ npm test\nexit 1\n' "$(git rev-parse HEAD)" > "$t/evidence/test-sh.log"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec.log"
+gp evaluator; assert_eq 1 "$code"   # t-0517: a fresh red heavy log is refused (the evaluator would grade a red tree), never deferred
+assert_contains "$err" "REFUSE  fresh test-sh.log exit=1"; assert_contains "$err" "defer   stale board-spec.log exit=0"
+assert_contains "$(event_line gate.rejected "$id")" '"reason":"check_red"'; assert_contains "$(event_line gate.rejected "$id")" '"check":"test-sh"'
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ npm test\nexit 1\n' "$(git rev-parse HEAD~1)" > "$t/evidence/test-sh.log"
 gp evaluator; assert_eq 0 "$code"
-assert_contains "$out" "defer   fresh test-sh.log exit=1"; assert_contains "$out" "defer   stale board-spec.log exit=0"
+assert_contains "$out" "defer   stale test-sh.log exit=1"; assert_contains "$out" "defer   stale board-spec.log exit=0"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 1\n' "$(git rev-parse HEAD)" > "$t/evidence/board-spec.log"
+gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  fresh board-spec.log exit=1"   # t-0517: a full board spec too
+assert_contains "$(event_line gate.rejected "$id")" '"check":"board-spec"'; assert_contains "$(event_line gate.rejected "$id")" '"reason":"check_red"'
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec.log"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --grep Foo --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec-card.log"
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  stale board-spec-card.log"   # a --grep run is fast evidence, never deferred
 rm "$t/evidence/board-spec-card.log"
 echo y >> src/x.txt; git commit -q -am fix2
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "missed: fast-evidence"   # a stale fast log is no fast evidence
 rm "$t/evidence/test-sh-fast.log" "$t/evidence/board-spec.log"
-"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
+"$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1; "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
 gp evaluator; assert_eq 0 "$code"   # a full suite serves as the fast evidence too
 echo c > other.cfg; git add other.cfg; git commit -q -m unmapped   # a path the map does not know: only the full suite will do
 rm "$t/evidence/test-sh.log"
@@ -308,6 +319,68 @@ set +e; fo="$("$SPRINT" fast-evidence "$id" 2>&1)"; fc=$?; set -e
 assert_eq 1 "$fc"; assert_contains "$fo" "stamp it with this project's test command: sprint evidence stamp $id test-sh --clean-copy -- <project test command>"
 git mv scripts/run.sh scripts/test.sh; git commit -q -m "runner back"
 "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1
+
+# 10c. t-0517: no reviewer while a deterministic check is red: pre-gate.log missing, not fresh or red, or a test-sh*.log red (fresh or
+# stale) refuses it with one gate.rejected (reason check_red, check = the log); a suite log that passed, stale or absent, never does
+# (t-c923). Protects `sprint gate-prompt <id> reviewer` and `gate-snapshot pre --role reviewer` (section 11), the reviewer close gate.
+ev="$t/evidence"; head="$(git rev-parse HEAD)"; old="$(git rev-parse HEAD~1)"
+log() { printf 'HEAD %s 2026-11-22T00:00:00Z\n$ %s\nexit %s\n' "$1" "$2" "$3" > "$ev/$4"; }
+rj() { event_line gate.rejected "$id"; }
+refused() {   # <the REFUSE text> <check>: exit 1, no prompt, the way out named, the event's three fields
+  assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "REFUSE  $1"
+  assert_contains "$err" "gate-prompt: the advisory reviewer must not run while a deterministic check is red or stale"
+  assert_contains "$err" "run sprint pre-gate-check $id at HEAD"; assert_contains "$err" "then sprint fast-evidence $id"
+  assert_contains "$(rj)" '"reason":"check_red"'; assert_contains "$(rj)" '"role":"reviewer"'; assert_contains "$(rj)" "\"check\":\"$2\""
+}
+rm -f "$ev/pre-gate.log"
+gp reviewer; refused "pre-gate.log missing" pre-gate
+log "$old" "bash tools/pre-gate-check.sh --run" 0 pre-gate.log
+gp reviewer; refused "stale pre-gate.log exit=0" pre-gate
+printf 'not a stamped log\n' > "$ev/pre-gate.log"
+gp reviewer; refused "unstamped pre-gate.log" pre-gate
+log "$head" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
+gp reviewer; refused "fresh pre-gate.log exit=1" pre-gate
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
+gp reviewer; assert_eq 0 "$code"; assert_contains "$out" "You are canon's advisory reviewer"
+log "$head" "scripts/test.sh --only tests/a.sh" 1 test-sh-fast.log
+gp reviewer; refused "fresh test-sh-fast.log exit=1" test-sh-fast
+log "$old" "scripts/test.sh --only tests/a.sh" 2 test-sh-fast.log
+gp reviewer; refused "stale test-sh-fast.log exit=2" test-sh-fast
+log "$old" "scripts/test.sh" 1 test-sh.log; log "$head" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
+gp reviewer; refused "fresh pre-gate.log exit=1" pre-gate   # several refused: the first in evidence.sh check order names the check
+assert_contains "$err" "REFUSE  stale test-sh.log exit=1"; assert_contains "$err" "REFUSE  stale test-sh-fast.log exit=2"
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
+log "$old" "scripts/test.sh --only tests/a.sh" 0 test-sh-fast.log; log "$old" "scripts/test.sh" 0 test-sh.log
+n0="$(cat "$CANON_HOME"/events/*.jsonl | grep -c '"reason":"check_red"')"
+gp reviewer; assert_eq 0 "$code"   # stale suite logs that passed: the suite stamps come after the reviewer
+printf 'not a stamped log\n' > "$ev/test-sh-fast.log"
+gp reviewer; assert_eq 0 "$code"   # an unstamped suite log (exit=?) is no red fact
+rm "$ev/test-sh-fast.log" "$ev/test-sh.log"
+gp reviewer; assert_eq 0 "$code"   # no suite log at all
+assert_eq "$n0" "$(cat "$CANON_HOME"/events/*.jsonl | grep -c '"reason":"check_red"')"   # an allowed reviewer logs no check_red
+log "$head" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
+gp speccheck; assert_eq 0 "$code"   # the spec check grades the plan: a red check never stops it
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true; rm -f "$t/gate-snapshot.txt"*
+# the rule's own input forms through _evidence_ok (the one ok predicate): a covered red suite log is ok; evidence.sh is stubbed for it
+(
+  set +x   # the stub's own trace would land in the stderr it reads under bash -x
+  eval "$(sed -n '/^_evidence_ok()/,/^}/p; /^_gate_checks_red()/,/^}/p' "$SPRINT")"
+  _gate_reject() { echo "reject $*" >&2; }
+  SCRIPT_DIR="$W/stub"; mkdir -p "$SCRIPT_DIR"
+  printf '#!/usr/bin/env bash\necho "fresh pre-gate.log exit=0 (HEAD abc)"\necho "covered test-sh.log exit=1 (HEAD abc)"\n' > "$SCRIPT_DIR/evidence.sh"; chmod +x "$SCRIPT_DIR/evidence.sh"
+  _gate_checks_red "$id" "$PWD/$t" 2>"$W/cr" || fail "t-0517: a covered red suite log refused the reviewer: $(cat "$W/cr")"
+  printf '#!/usr/bin/env bash\necho "fresh pre-gate.log exit=0 (HEAD abc)"\necho "fresh test-shx.log exit=3 (HEAD abc)"\necho "fresh board-spec.log exit=1 (HEAD abc)"\n' > "$SCRIPT_DIR/evidence.sh"
+  ! _gate_checks_red "$id" "$PWD/$t" 2>"$W/cr" || fail "t-0517: a red test-sh* log let the reviewer run"
+  assert_contains "$(cat "$W/cr")" "reject $id $PWD/$t reviewer check_red test-shx"; [[ "$(cat "$W/cr")" != *board-spec* ]] || fail "t-0517: a board spec is no suite log: $(cat "$W/cr")"
+  printf '#!/usr/bin/env bash\necho boom; exit 2\n' > "$SCRIPT_DIR/evidence.sh"
+  ! _gate_checks_red "$id" "$PWD/$t" 2>"$W/cr" || fail "t-0517: an unreadable evidence check let the reviewer run"
+  assert_contains "$(cat "$W/cr")" "evidence.sh check could not read the evidence: boom"
+  mkdir -p "$W/nogit"; cd "$W/nogit"   # a folder without git (complete.md step 1): nothing can be stamped, so no refusal, one note
+  GIT_CEILING_DIRECTORIES="$W" _gate_checks_red "$id" "$project/$t" 2>"$W/cr" || fail "t-0517: a folder without git refused the reviewer: $(cat "$W/cr")"
+  assert_contains "$(cat "$W/cr")" "no commit here, so no check can be stamped"
+  git init -q; GIT_CEILING_DIRECTORIES="$W" _gate_checks_red "$id" "$project/$t" 2>"$W/cr" || fail "t-0517: a repository with no commit refused the reviewer"
+)
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1; "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1   # section 11 starts ready
 
 # 11. t-40a9: gate-snapshot pre asks the same rule (gate-prompt --check) before it writes anything: a refused gate never reads as started
 # on the rail card (Windows VM t-sho6: Evaluator current while gate-prompt refused it). Protects sprint complete's gate dispatch.
@@ -337,6 +410,10 @@ done
 drop doc-audit; n0="$(starts)"; pre reviewer
 assert_eq 1 "$code"; assert_contains "$out" "missed: doc-audit"; assert_eq "$n0" "$(starts)"; nothing_written reviewer
 cp "$W/acc.saved" "$acc"
+mv "$t/evidence/pre-gate.log" "$W/pg"; n0="$(starts)"; pre reviewer   # t-0517: the red-check rule refuses through the same --check
+assert_eq 1 "$code"; assert_contains "$out" "REFUSE  pre-gate.log missing"; assert_contains "$out" "gate-snapshot: pre refused"
+assert_eq "$n0" "$(starts)"; nothing_written "reviewer, red check"
+mv "$W/pg" "$t/evidence/pre-gate.log"
 printf 'not a stamped log\n' > "$t/evidence/x.log"   # the walk passes; check-evidence refuses
 n0="$(starts)"; pre evaluator
 assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"; assert_eq "$n0" "$(starts)"; nothing_written "evaluator, check-evidence"

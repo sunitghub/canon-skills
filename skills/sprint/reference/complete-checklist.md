@@ -17,7 +17,7 @@ A broad "continue"/"finish" is not approval.
 `sprint next <id>` names the next step.
 
 1. **Wrapup** (`skills/wrapup/SKILL.md`): code-simplifier (`skills/wrapup/gates/simplifier.md`), code-reviewer (`skills/wrapup/gates/reviewer.md`, inline), doc-audit (`skills/doc-audit/SKILL.md`, `tools/doc-check` first), docs.
-   - **Pre-gate:** `sprint pre-gate-check <id>` first; non-zero: stop. A `switches to the Close model` line: end the turn. A `Session context:` line: write any unrecorded deviation into
+   - **Pre-gate:** `sprint pre-gate-check <id>` first, again after fixes (reviewer refuses stale/red: `check_red`); non-zero: stop. A `switches to the Close model` line: end the turn. A `Session context:` line: write any unrecorded deviation into
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
@@ -28,7 +28,7 @@ A broad "continue"/"finish" is not approval.
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit): `sprint gate-snapshot post …` (differs: stop,
    show PRE hash), `sprint subagent-log --agent-id reviewer-<id> --agent-type reviewer` + cost flags, `--model`,
    `sprint check-review-notes <id>` (`shape refused`: re-dispatch). Row: `verdict: YES|NO — …
-   (model: <m> — <source>)`. A NO is surfaced, not blocking.
+   (model: <m> — <source>)`. NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
@@ -60,7 +60,7 @@ A broad "continue"/"finish" is not approval.
 
 - **Prompt and model:** `sprint gate-prompt <id> <reviewer|evaluator|evaluator2>` prints the whole prompt, or refuses
   (`missed:` lines) until the earlier steps are done; stderr names the `model` to pass
-  (none: omit it). Pass the prompt verbatim; add no report shape, verdict line, run-id or changed-files list of your own.
+  (none: omit it). Pass the prompt verbatim; add no report shape, verdict line, run-id or changed-files list.
 - `Plan` fallback, Copilot gates: `sprint relay-report <id> [reviewer]` writes the report (it takes no input);
   session never types one. Copilot's `task` call needs `name`.
 

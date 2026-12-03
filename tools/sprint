@@ -1274,9 +1274,10 @@ _gate_eval_report_fresh() {
   return 1
 }
 
-# _gate_reject <id> <ticket dir> <role> <reason> — a gate.rejected event (t-8854) for a refusal just printed. Observer-only.
+# _gate_reject <id> <ticket dir> <role> <reason> [<check>] — a gate.rejected event (t-8854) for a refusal just printed; t-0517: check
+# names the red or stale log (no .log) behind a check_red. Observer-only.
 _gate_reject() {
-  canon_event gate.rejected sprint "$(dirname "$(dirname "$2")")" "ticket=$1" "role=$3" "reason=$4"
+  canon_event gate.rejected sprint "$(dirname "$(dirname "$2")")" "ticket=$1" "role=$3" "reason=$4" ${5:+"check=$5"}
 }
 
 # _gate_integrity <id> <ticket dir> — t-2af0: refuse the close when this install came from a release and a gate file or gate prompt
@@ -2116,10 +2117,10 @@ _is_heavy_log() {
 # (the one owner of what fresh/covered mean) at HEAD and refuses unless every top-level evidence log is `fresh` with exit 0 or
 # `covered`; logs kept for history or produced off-tree belong in a subfolder of evidence/, which check never scans. Read-only.
 # Exit 0 ok, 1 refused (each log named with how to fix it), 2 usage or a failed check. t-749b: before the evaluator a heavy log
-# (_is_heavy_log) that is not ok is deferred, not refused: it is re-stamped once after the evaluator's pass. --close (sprint complete)
-# refuses it like any other log.
+# (_is_heavy_log) that is not ok is deferred, not refused: it is re-stamped once after the evaluator's pass; t-0517: unless it is fresh
+# and red (the evaluator would grade a red tree), which refuses with reason check_red. --close (sprint complete) refuses it like any other log.
 cmd_check_evidence() {
-  local id="${1:-}" out line bad=0 n=0 edir f name close=0 role=evaluator
+  local id="${1:-}" out line bad=0 n=0 edir f name close=0 role=evaluator red=""
   [[ "$id" =~ ^t-[a-z0-9]{4}$ && ( $# -eq 1 || ( $# -eq 2 && "$2" == --close ) ) ]] || { echo "usage: sprint check-evidence <ticket-id> [--close]" >&2; exit 2; }
   [[ "${2:-}" != --close ]] || { close=1; role=test-stamp; }
   _gate_ctrl_chars "$id" "$(ticket_dir_for "$id")" "check-evidence" || exit 1   # t-7d5a: before reading any log
@@ -2178,10 +2179,18 @@ cmd_check_evidence() {
     if _evidence_ok "$line"; then echo "  ok      $line"
     elif [[ "$line" =~ ^stale\ ([a-z0-9][a-z0-9._-]*\.log)\ exit=0\ \( ]] && _is_sweep_log "$edir/${BASH_REMATCH[1]}"; then
       echo "  note    $line (non-binding sweep from an older commit: not re-stamped, not reused)"   # t-2ce8
-    elif (( ! close )) && [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*\.log)\  ]] && _is_heavy_log "$edir/${BASH_REMATCH[1]}"; then
+    elif (( ! close )) && [[ ! "$line" =~ ^fresh\ [^\ ]+\ exit=[1-9] ]] && [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*\.log)\  ]] \
+      && _is_heavy_log "$edir/${BASH_REMATCH[1]}"; then   # t-0517: a fresh red heavy log is refused, never deferred
       echo "  defer   $line (deferred: re-stamp after the evaluator; sprint complete refuses it until then)"   # t-749b
     elif (( manual_on )); then echo "  note    $line (not required: a Manual ticket closes on the user's testing)"
-    else bad=$((bad + 1)); echo "  REFUSE  $line"; fi
+    else
+      bad=$((bad + 1)); echo "  REFUSE  $line"
+      # t-0517: a fresh red check (pre-gate, a suite log, a heavy log) names the event's check
+      if (( ! close )) && [[ -z "$red" && "$line" =~ ^fresh\ ([a-z0-9][a-z0-9._-]*)\.log\ exit=[1-9] ]]; then
+        name="${BASH_REMATCH[1]}"
+        if [[ "$name" == pre-gate || "$name" == test-sh* ]] || _is_heavy_log "$edir/$name.log"; then red="$name"; fi
+      fi
+    fi
   done <<< "$out"
   fi
   if (( bad )); then
@@ -2195,7 +2204,8 @@ cmd_check_evidence() {
       echo "  manual-qa  ask the person what they tested by hand and what they saw, then record it: $(_mqa_record_cmds "$id")"
       echo "             (stale: the code changed after they tested: ask them to re-test; failing: fix the work, or record the corrected result)"
     fi
-    _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"
+    if [[ -n "$red" ]]; then _gate_reject "$id" "$(dirname "$edir")" "$role" check_red "$red"
+    else _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"; fi
     exit 1
   fi
   echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && echo ", plus the user's manual QA" ))"
@@ -2518,7 +2528,8 @@ _gate_prompt_model() {
 # _gate_ready <id> <role> <ticket dir> <root> <label> — t-40a9: the one rule for "this gate may run now", asked by gate-prompt and, through
 # `gate-prompt --check`, by gate-snapshot pre before it writes gate.started (a refused gate must never read as started). A gate waits for
 # the steps before it (t-a4e8: the reviewer for the wrapup rows, not the nodes dispatched with it; the evaluator for every earlier ON step,
-# the full-suite stamp included) and an evaluator for check-evidence. Refusal: the reason on stderr, exit 1. Ready: check-evidence's
+# the full-suite stamp included), a reviewer for the red-check rule (t-0517, _gate_checks_red) and an evaluator for check-evidence.
+# Refusal: the reason on stderr, exit 1. Ready: check-evidence's
 # output (evaluators) on stdout, for the prompt.
 _gate_ready() {
   local id="$1" role="$2" tdir="$3" root="$4" label="$5" at=eval wout wrc=0 ev rc=0
@@ -2531,6 +2542,7 @@ _gate_ready() {
   elif (( wrc != 0 )); then
     echo "gate-prompt: the $label must not run: the pipeline walk could not check the steps before it: $wout" >&2; return 1
   fi
+  if [[ "$role" == reviewer ]]; then _gate_checks_red "$id" "$tdir"; return; fi
   [[ "$role" == evaluator || "$role" == evaluator2 ]] || return 0
   ev="$(cmd_check_evidence "$id" 2>&1)" || rc=$?
   if (( rc != 0 )); then
@@ -2539,6 +2551,40 @@ _gate_ready() {
     return 1
   fi
   printf '%s\n' "$ev"
+}
+
+# _gate_checks_red <id> <ticket dir> — t-0517: no reviewer while a deterministic check is red. evidence.sh check (the freshness owner) is
+# read, never the events (canon_event fails open). Refused: pre-gate.log missing or not ok (stale, unstamped or red; re-running it takes
+# seconds), or a test-sh*.log with a non-zero exit that _evidence_ok does not accept, fresh or stale. A suite log that passed, stale or
+# absent, never blocks: suite stamps come after the reviewer (t-c923). A folder without git or a commit has no stamp to read: a note, no
+# refusal. Refusal: the logs and the way out on stderr, one gate.rejected.
+_gate_checks_red() {
+  local id="$1" tdir="$2" out line name code bad="" first="" seen=0
+  if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then   # a folder without git or a commit (complete.md step 1): nothing can be stamped
+    echo "gate-prompt: no commit here, so no check can be stamped: the reviewer goes out without the red-check rule" >&2; return 0
+  fi
+  out="$(CANON_TICKETS_DIR="$(dirname "$tdir")" "$SCRIPT_DIR/evidence.sh" check "$id" 2>&1)" \
+    || { echo "gate-prompt: the advisory reviewer must not run: evidence.sh check could not read the evidence: ${out##*$'\n'}" >&2; return 1; }
+  while IFS= read -r line; do
+    [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*)\.log\ exit=([^\ ]+) ]] || continue
+    name="${BASH_REMATCH[1]}"; code="${BASH_REMATCH[2]}"
+    case "$name" in
+      pre-gate) seen=1; ! _evidence_ok "$line" || continue ;;
+      test-sh*) ! _evidence_ok "$line" && [[ "$code" =~ ^[0-9]+$ && "$code" != 0 ]] || continue ;;
+      *) continue ;;
+    esac
+    bad+="  REFUSE  $line"$'\n'; first="${first:-$name}"
+  done <<< "$out"
+  (( seen )) || { bad="  REFUSE  pre-gate.log missing"$'\n'"$bad"; first=pre-gate; }
+  [[ -n "$bad" ]] || return 0
+  {
+    echo "gate-prompt: the advisory reviewer must not run while a deterministic check is red or stale; fix it, then run gate-prompt again:"
+    printf '%s' "$bad"
+    echo "  pre-gate.log  run sprint pre-gate-check $id at HEAD (fix what it names first)"
+    echo "  test-sh*.log  fix the failure, then sprint fast-evidence $id; or move a log you keep for history into a subfolder of evidence/"
+  } >&2
+  _gate_reject "$id" "$tdir" reviewer check_red "$first"
+  return 1
 }
 
 # sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> — t-63c6: the gate's whole dispatch prompt, printed by canon so the

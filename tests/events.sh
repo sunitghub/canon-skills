@@ -303,6 +303,14 @@ assert_contains "$(event_line gate.rejected "$gid")" '"reason":"review_shape","r
 mkdir -p "$gt/evidence"; printf 'not a stamped log\n' > "$gt/evidence/x.log"
 (cd "$G" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
 assert_contains "$(event_line gate.rejected "$gid")" '"reason":"stale_evidence","role":"evaluator"'
+[[ "$(event_line gate.rejected "$gid")" != *'"check"'* ]] || fail "t-0517: a stale_evidence rejection named a check"
+# t-0517: a fresh red pre-gate or suite log among the refused ones makes the one event check_red, naming that log (the first such);
+# protects the activity log's readers (gate-insights, close-hint) and the schema the board serves (canon-go api schema)
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ scripts/test.sh\nexit 1\n' "$(git -C "$G" rev-parse HEAD)" > "$gt/evidence/test-sh.log"
+(cd "$G" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
+assert_contains "$(event_line gate.rejected "$gid")" '"check":"test-sh","reason":"check_red","role":"evaluator"'
+rm "$gt/evidence/test-sh.log"
+[[ "$("$SPRINT_CHECK_BIN" api schema | sed -n '/"gate.rejected"/,/]/p')" == *'"name": "check"'* ]] || fail "t-0517: api schema lists no check field on gate.rejected"
 # run from a subfolder, each gate tool still names the project root; a snapshot outside any ticket emits nothing; a verdict
 # that is not one of the known words reads unknown; a non-numeric eval_fail_count counts as 0
 mkdir -p "$G/src/deep"
