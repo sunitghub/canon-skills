@@ -323,6 +323,10 @@ assert_contains "$(event_line gate.finished "$gid")" '"verdict":"unknown"'; asse
 assert_contains "$(event_line gate.rejected "$gid")" "\"project\":\"$G\""
 (cd "$G/src/deep" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
 assert_contains "$(event_line gate.rejected "$gid")" '"reason":"stale_evidence"'; assert_contains "$(event_line gate.rejected "$gid")" "\"project\":\"$G\""
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ scripts/test.sh\nexit 1\n' "$(git -C "$G" rev-parse HEAD)" > "$gt/evidence/test-sh.log"   # t-0517: check_red too
+(cd "$G/src/deep" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
+assert_contains "$(event_line gate.rejected "$gid")" '"reason":"check_red"'; assert_contains "$(event_line gate.rejected "$gid")" "\"project\":\"$G\""
+rm "$gt/evidence/test-sh.log"
 n0="$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"
 (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre "$W/loose-snapshot.txt" --role reviewer >/dev/null)
 assert_eq "$n0" "$(cat "$EV"/*.jsonl | grep -c '"kind":"gate.started"')"

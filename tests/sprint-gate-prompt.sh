@@ -294,13 +294,33 @@ printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\
 gp evaluator; assert_eq 1 "$code"   # t-0517: a fresh red heavy log is refused (the evaluator would grade a red tree), never deferred
 assert_contains "$err" "REFUSE  fresh test-sh.log exit=1"; assert_contains "$err" "defer   stale board-spec.log exit=0"
 assert_contains "$(event_line gate.rejected "$id")" '"reason":"check_red"'; assert_contains "$(event_line gate.rejected "$id")" '"check":"test-sh"'
-printf 'HEAD %s 2026-11-22T00:00:00Z\n$ npm test\nexit 1\n' "$(git rev-parse HEAD~1)" > "$t/evidence/test-sh.log"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ echo fresh x exit=1\nexit 1\n' "$(git rev-parse HEAD~1)" > "$t/evidence/test-sh.log"   # its cmd text looks fresh and red
 gp evaluator; assert_eq 0 "$code"
 assert_contains "$out" "defer   stale test-sh.log exit=1"; assert_contains "$out" "defer   stale board-spec.log exit=0"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 1\n' "$(git rev-parse HEAD)" > "$t/evidence/board-spec.log"
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  fresh board-spec.log exit=1"   # t-0517: a full board spec too
 assert_contains "$(event_line gate.rejected "$id")" '"check":"board-spec"'; assert_contains "$(event_line gate.rejected "$id")" '"reason":"check_red"'
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec.log"
+# t-0517: which refused log names the evaluator's check (check-evidence, before the evaluator): a fresh red pre-gate or test-sh* log, or a
+# heavy one; any other refused log keeps stale_evidence with no check; --close (role test-stamp) never names one
+ev="$t/evidence"; red() { printf 'HEAD %s 2026-11-22T00:00:00Z\n$ %s\nexit %s\n' "$1" "$2" "$3" > "$ev/$4"; }
+ce() { set +e; out="$("$SPRINT" check-evidence "$id" "$@" 2>&1)"; code=$?; set -e; }
+rj() { event_line gate.rejected "$id"; }
+nocheck() { assert_contains "$(rj)" '"reason":"stale_evidence"'; [[ "$(rj)" != *'"check"'* ]] || fail "t-0517: $1 named a check: $(rj)"; }
+cp "$ev/test-sh-fast.log" "$W/fast"; "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
+red "$(git rev-parse HEAD)" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
+ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"pre-gate"'; assert_contains "$(rj)" '"reason":"check_red"'
+ce --close; assert_eq 1 "$code"; assert_contains "$(rj)" '"role":"test-stamp"'; nocheck "check-evidence --close"
+"$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
+red "$(git rev-parse HEAD)" "true" 1 pre-x.log
+ce; assert_eq 1 "$code"; nocheck "a fresh red log named like pre-gate"; rm "$ev/pre-x.log"
+red "$(git rev-parse HEAD)" "true" 1 other.log
+ce; assert_eq 1 "$code"; nocheck "a fresh red log that is no check"; rm "$ev/other.log"
+red "$(git rev-parse HEAD~1)" "echo fresh pre-gate.log exit=1" 1 old.log   # stale; its cmd text looks like a fresh red pre-gate line
+ce; assert_eq 1 "$code"; nocheck "a stale log whose cmd text looks fresh"; rm "$ev/old.log"
+red "$(git rev-parse HEAD)" "scripts/test.sh --only tests/a.sh" 1 test-sh-fast.log
+ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"test-sh-fast"'; assert_contains "$(rj)" '"reason":"check_red"'
+mv "$W/fast" "$ev/test-sh-fast.log"
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --grep Foo --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec-card.log"
 gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  stale board-spec-card.log"   # a --grep run is fast evidence, never deferred
 rm "$t/evidence/board-spec-card.log"
@@ -349,6 +369,9 @@ gp reviewer; refused "stale test-sh-fast.log exit=2" test-sh-fast
 log "$old" "scripts/test.sh" 1 test-sh.log; log "$head" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
 gp reviewer; refused "fresh pre-gate.log exit=1" pre-gate   # several refused: the first in evidence.sh check order names the check
 assert_contains "$err" "REFUSE  stale test-sh.log exit=1"; assert_contains "$err" "REFUSE  stale test-sh-fast.log exit=2"
+assert_eq 3 "$(grep -c '^  REFUSE  ' <<<"$err")"   # one line each
+rm "$ev/pre-gate.log"
+gp reviewer; refused "pre-gate.log missing" pre-gate; assert_eq 3 "$(grep -c '^  REFUSE  ' <<<"$err")"
 "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
 log "$old" "scripts/test.sh --only tests/a.sh" 0 test-sh-fast.log; log "$old" "scripts/test.sh" 0 test-sh.log
 n0="$(cat "$CANON_HOME"/events/*.jsonl | grep -c '"reason":"check_red"')"
