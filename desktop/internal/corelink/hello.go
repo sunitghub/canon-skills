@@ -71,7 +71,9 @@ type Result struct {
 	Reason      string
 }
 
-var helloClient = &http.Client{Timeout: 2 * time.Second}
+// helloClient never follows a redirect: a program on the port must not send the app's requests elsewhere.
+var helloClient = &http.Client{Timeout: 2 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // Check asks the board on port who it is and decides. env is the launcher environment: the board started from it, so the
 // key folder is found from it, never from this process's own environment.
@@ -187,8 +189,12 @@ func proof(key []byte, challenge string, port int) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// readKey reads dir's board-key: a regular file (not a link), at most boardKeyMax bytes, 64 lowercase hex characters.
+// readKey reads dir's board-key: a regular file (not a link), at most boardKeyMax bytes, 64 lowercase hex characters. dir must
+// be absolute: "" (no home) or a relative CANON_HOME would read from the app's own working folder.
 func readKey(dir string) ([]byte, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("no absolute canon home in the launcher environment (key folder %q)", dir)
+	}
 	path := filepath.Join(dir, boardKeyName)
 	fi, err := os.Lstat(path)
 	if err != nil {

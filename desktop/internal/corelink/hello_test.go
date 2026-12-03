@@ -263,3 +263,34 @@ func TestKeyDirFollowsTheLauncherEnv(t *testing.T) {
 		t.Errorf("process env leaked in: %s", got)
 	}
 }
+
+// A launcher env with no home, or a relative CANON_HOME, must not make the app read a board-key from its own working folder
+// (break-it, t-84b7): a key planted there would let any program on the port pass.
+func TestCheckRefusesAKeyFolderThatIsNotAbsolute(t *testing.T) {
+	port := stubBoard(t, proven(WantProtocol, "0.92.0"))
+	wd := t.TempDir()
+	os.MkdirAll(filepath.Join(wd, "rel", "cockpit"), 0o700)
+	for _, p := range []string{filepath.Join(wd, "board-key"), filepath.Join(wd, "rel", "cockpit", "board-key")} {
+		os.WriteFile(p, []byte(hex.EncodeToString(testKey)+"\n"), 0o600)
+	}
+	t.Chdir(wd)
+	for name, env := range map[string][]string{"no home": {"PATH=/usr/bin"}, "relative CANON_HOME": {"CANON_HOME=rel"}} {
+		if r := Check(context.Background(), port, env); r.Verdict != Unverified || !strings.Contains(r.Reason, "no key file") {
+			t.Errorf("%s: %v %q", name, r.Verdict, r.Reason)
+		}
+	}
+}
+
+// The handshake never follows a redirect: a program on the port cannot send the app's requests to another host.
+func TestCheckDoesNotFollowRedirects(t *testing.T) {
+	_, env := stateWithKey(t, testKey)
+	hit := false
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
+	t.Cleanup(other.Close)
+	redirect := httptest.NewServer(http.RedirectHandler(other.URL+"/api/v1/hello", http.StatusFound))
+	t.Cleanup(redirect.Close)
+	port := redirect.Listener.Addr().(*net.TCPAddr).Port
+	if r := Check(context.Background(), port, env); r.Verdict != Unverified || !strings.Contains(r.Reason, "status 302") || hit {
+		t.Errorf("got %v %q, followed=%v", r.Verdict, r.Reason, hit)
+	}
+}
