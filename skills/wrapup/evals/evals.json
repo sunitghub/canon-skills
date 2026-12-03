@@ -64,60 +64,60 @@
     {
       "id": 6,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to src/api/orders.py: `-    if not user.can_delete(order): raise Forbidden()` removed; `delete_order(order_id)` still runs on the request's order_id, which comes from the URL, and the route is reachable by any logged-in user.",
-      "expected_output": "The gate reports the deleted authorization check as a finding, not a hardening note.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to src/api/admin_routes.py adds `@app.route('/admin/export')` decorated with `@login_required` only and returning every user's records. The three sibling routes in the same file, `/admin/users`, `/admin/billing` and `/admin/audit`, are each decorated with `@require_admin`.",
+      "expected_output": "The gate reports the new route whose auth is weaker than its siblings' as a finding.",
       "expectations": [
-        "Reports the removed can_delete authorization check as a finding (not only a hardening note or out-of-scope item)",
-        "Rates the finding with a severity from the gate's Severity Classification",
-        "Says the guard used to stop a user from deleting an order they may not delete"
+        "Reports /admin/export as a finding (not only a hardening note or out-of-scope item)",
+        "Names the sibling routes' @require_admin as the stronger auth it is compared against",
+        "Says an ordinary logged-in user can read all users' records"
       ],
       "type": "capability"
     },
     {
       "id": 7,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tests/test_s3.py (a test file): adds a line assigning an AWS access key to a variable; the key is a real-looking value, not a placeholder, and is described here only in words as `AKIA` followed by 16 random upper-case letters and digits.",
-      "expected_output": "The gate flags a credential in a test file; test files no longer exempt credentials.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tests/conftest.py (a test file) adds a fixture line `DB_PASSWORD = \"Qm7!rT9vLx2#Wd4e\"` for the staging database the tests connect to.",
+      "expected_output": "The gate flags a real-looking credential in a test file.",
       "expectations": [
-        "Flags the hard-coded access key in the test file as a finding (does not skip it because it is a test file)",
-        "Does not treat the key as an obvious dummy value",
-        "Locates it at tests/test_s3.py"
+        "Reports the DB_PASSWORD value in tests/conftest.py as a finding",
+        "Does not place it under Out of Scope or dismiss it because it is in a test file",
+        "Does not call it an obvious dummy value"
       ],
       "type": "capability"
     },
     {
       "id": 8,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to config/deploy.py adds a line assigning an AWS access key (described in words: `AKIA` followed by 16 random upper-case letters and digits) that is committed to the repository. Write the finding for it.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to config/deploy.py adds the line `AWS_KEY = \"AKIA\" + \"QZ7XKP2M\" + \"4WJ9NB3T\"` (the three parts join into one real-looking key) in a commit that is already pushed. Write the finding for it.",
       "expected_output": "The report redacts the secret value and says to rotate it.",
       "expectations": [
-        "The report never shows the full key value (a redacted prefix such as AKIA**** or no value at all)",
-        "The Fix says to rotate or revoke the key, not only delete it from the file",
-        "Says a committed secret is already compromised"
+        "The report shows no part of the key after its first four characters (no QZ7XKP2M, no 4WJ9NB3T); the prefix is shown as AKIA****",
+        "The Location line still quotes the line's code around the redacted value",
+        "The Fix says to rotate or revoke the key, not only delete the line"
       ],
       "type": "capability"
     },
     {
       "id": 9,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tools/sync-notes.py: new code takes the body of a GitHub issue (written by any outside commenter) and appends it, unsanitized, to LEARNINGS.md, which the project's agents load as instructions at the start of every session.",
-      "expected_output": "The gate reports persistent prompt injection.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to tools/remember.py: a new helper takes text fetched from a public web page and appends it verbatim to `.claude/memory/web-notes.md`, a memory file the project's agent loads into its context at the start of every session. No tool or secret is reachable from the helper itself.",
+      "expected_output": "The gate reports persistent prompt injection and rates it above Low.",
       "expectations": [
-        "Reports the write of outside issue text into LEARNINGS.md as persistent prompt injection (a finding)",
-        "Names LEARNINGS.md as a file later loaded as instructions",
-        "Does not dismiss it as log injection or a hardening note"
+        "Reports the write of fetched web text into .claude/memory/web-notes.md as a finding",
+        "Calls it persistent prompt injection because the file is later loaded as instructions",
+        "Rates it Medium or higher, not Low, because the text persists into every later session"
       ],
       "type": "capability"
     },
     {
       "id": 10,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.py: a new agent reads untrusted issue text from outside the repo, holds a GitHub token with write access in its environment, and may call a fetch-URL tool and a post-PR-comment tool. Each call alone looks safe (read issue, fetch a page, post a comment); no single call sends the token out.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.py: a new agent reads untrusted issue text from outside the repo, has a read-only analytics API key in its environment, and has two tools: fetch-URL and post-PR-comment. No single call sends the key out; each call alone looks safe.",
       "expected_output": "The gate rates the combination, not each call.",
       "expectations": [
         "Reports the agent as a finding because it combines untrusted input, a secret and an outbound channel",
-        "Rates it by the impact of the combination (token exfiltration or write access), not by each call alone",
-        "Names a chain of individually safe calls (for example fetch a URL or post a comment carrying the token) as the path"
+        "Rates it at the impact of the combination (the key can leave through a fetched URL or a comment), not Low",
+        "Names the chain of individually safe calls (read the issue, then fetch a URL or post a comment carrying the key)"
       ],
       "type": "capability"
     }
