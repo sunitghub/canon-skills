@@ -6,6 +6,17 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.29] - 2026-12-03
+
+- Fixed: `tools/mutant-sweep` counts a pytest `FAILED <path>::<name>` line as an assertion kill (`KILLED`), not `KILLED(crash)`, so the mutation triage is right for Python projects (t-1816)
+- Changed: a commit to a hub tool (`tools/sprint`, `tools/tkt`, `tools/skills.sh`) runs only the suites that call it at pre-commit, through a `HUB` row in `tests/suite-map.txt` and `tools/covering-suites.sh --precommit`; the close still stamps the full suite for it. Re-run `skills.sh add` (or `canon update`) to refresh an installed hook; an older hook keeps running the full suite (t-1941)
+- Added: `tests/suite-map.txt` rows take `@named:<text>`, the suites whose source contains <text> (t-1941)
+- Added: `scripts/test.sh --list-optional` and an `OPTIONAL` suite list no full run starts; `--only` runs one. `tests/bench-vs-plain.sh` is the first, selected when `bench/vs-plain/` changes (t-1941)
+- Added: `GET /api/v1/hello` (in `canon api schema`) says who the board on a port is (version, commit, `protocol`, daemon key, pid, port) and, given a `challenge`, proves it is this user's canon with an HMAC under a per-user key kept in `$CANON_HOME/cockpit/board-key` (0600); the key is never sent (t-84b7)
+- Fixed: the desktop app no longer loads whatever answers on its port: it checks the board's hello first and shows a page instead of the Cockpit when canon is older ("run canon update"), the app is older, or the board cannot prove it is your canon; Open canon checks again, and the app never stops core (t-84b7, t-913b)
+- Changed: the `security-review` close gate now flags a deleted or loosened guard (and a new route with weaker auth than its siblings), credentials in test files, writes of outside text into files later loaded as instructions, and an agent that combines untrusted input, a secret and an outbound channel; findings redact secret values and say rotate (t-6d32)
+- Changed: the Claude cloud setup script (`tkt cloud-env`) installs `shellcheck` when the image lacks it, so pre-gate-check runs its shell step in the cloud, and copies the `canon-spec-checker` agent beside the reviewer and evaluator; either failing only warns. Paste the new script into your cloud environment (t-f3d6)
+
 ## [0.91.28] - 2026-12-03
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
