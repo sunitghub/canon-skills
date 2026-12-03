@@ -68,7 +68,8 @@ for f in tests/test-sh-runner.sh tests/pre-gate-check.sh; do
   if grep -nE 'type -P "\$[a-z]+"' "$ROOT/$f"; then fail "$f: a type -P link loop is back; call link_real_bins (t-a1e2)"; fi
   grep -qE '^link_real_bins "\$[A-Za-z_{}]+' "$ROOT/$f" || fail "$f: no link_real_bins call (t-a1e2)"
   # the call keeps stderr: a 2> would hide the wrapper warning (the call may continue on a following line)
-  if awk '/^link_real_bins /{c=1} c{print; c=/\\$/}' "$ROOT/$f" | grep -q '2>'; then fail "$f: link_real_bins call redirects stderr (t-a1e2)"; fi
+  calls="$(awk '/^link_real_bins /{c=1} c{print; c=/\\$/}' "$ROOT/$f")"
+  [[ "$calls" != *"2>"* ]] || fail "$f: link_real_bins call redirects stderr (t-a1e2)"
 done
 runner_copy() {   # runner_copy <dir> <suite...>: the real test.sh with its tests=( list replaced by the given suites
   local d="$1"; shift
