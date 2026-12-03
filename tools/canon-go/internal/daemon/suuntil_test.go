@@ -36,7 +36,7 @@ func TestSessionsSuUntil(t *testing.T) {
 	emit("terminal.su_granted", "again", "10", now.Add(-9*time.Minute))    // expired, then granted again
 	emit("terminal.su_expired", "again", "", now.Add(-8*time.Minute))
 	emit("terminal.su_granted", "again", "10", now.Add(-1*time.Minute))
-	emit("terminal.su_granted", "future", "10", now.Add(48*time.Hour))  // a forged line stamped far ahead
+	emit("terminal.su_granted", "future", "10", now.Add(5*time.Minute)) // a forged line stamped ahead (past suUntil's 1-minute grace); never 48 h: that writes a third day file, and after UTC midnight suUntil's two newest days then miss the grants stamped before it
 	emit("terminal.su_granted", "agent", "10", now.Add(-1*time.Minute)) // a granted line for a session that is not a Terminal
 	root := t.TempDir()
 	s := newServer(config{token: bootTok, projectRoot: root, stateDir: t.TempDir()})
