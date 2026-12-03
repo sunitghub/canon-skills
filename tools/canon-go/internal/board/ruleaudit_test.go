@@ -68,7 +68,7 @@ func (f *tsFix) deviations() []map[string]string {
 
 // The fixture sprint t-aaaa, 10:00 to 11:00: four deviations (a.go 400 lines, f.go exactly 300, j.go edited only before its read, the
 // sonnet subagent's h.go), and none
-// for b.go (299 lines), c.go (offset), d.go (edited later in main), e.go (a subagent edits it later), g.go (before the sprint), i.go
+// for b.go (299 lines), c.go (offset), n.go (limit), o.go and q.ipynb (a later MultiEdit, NotebookEdit), d.go (edited later in main), e.go (a subagent edits it later), g.go (before the sprint), i.go
 // and l.go (haiku runs, by alias or full id: bulk-read's own dispatch); the spill file (Claude Code's saved tool output, 400 lines) is counted apart.
 func raFixture(t *testing.T) (*tsFix, string) {
 	f := newTSFix(t)
@@ -86,6 +86,11 @@ func raFixture(t *testing.T) (*tsFix, string) {
 	m = append(m, raReadPair("10:06:45", "toolu_k", filepath.Join(claudeDir(f.root, f.cfg), "s1", "tool-results", "b1.txt"), 400, "")...)
 	m = append(m, raReadPair("10:06:30", "toolu_j", "/p/j.go", 300, "")...)
 	m = append(m, raUse("10:07:00", "toolu_de", "Edit", `{"file_path":"/p/d.go","old_string":"x","new_string":"y"}`))
+	m = append(m, raReadPair("10:06:40", "toolu_n", "/p/n.go", 400, `,"limit":50`)...)
+	m = append(m, raReadPair("10:06:50", "toolu_o", "/p/o.go", 300, "")...)
+	m = append(m, raReadPair("10:06:55", "toolu_q", "/p/q.ipynb", 300, "")...)
+	m = append(m, raUse("10:07:10", "toolu_oe", "MultiEdit", `{"file_path":"/p/o.go","edits":[]}`))
+	m = append(m, raUse("10:07:20", "toolu_qe", "NotebookEdit", `{"notebook_path":"/p/q.ipynb","new_source":"y"}`))
 	m = append(m, raReadPair("11:10:00", "toolu_m", "/p/m.go", 400, "")...) // after the sprint's end, in no window
 	m = append(m, raUse("11:40:00", "toolu_ae", "Edit", `{"file_path":"/p/a.go","old_string":"x","new_string":"y"}`))
 	f.main("s1", m...)
@@ -133,9 +138,9 @@ func TestRuleAuditRecordsDeviations(t *testing.T) {
 func TestRuleAuditTableAndLast(t *testing.T) {
 	f, skill := raFixture(t)
 	out, _, rc := f.audit("--ticket", "t-aaaa", "--skill", skill)
-	// reads in the window: a..f, j, k, h, i, l = 11; at or over 300 lines: a c d e f j k h i l = 10; whole: a d e f j k h i l = 9,
-	// 200*2+150*7 = 1450 tokens; spill: k, 200
-	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %10d %9s", "t-aaaa", 11, 10, 9, tsH(1450), 1, "200", 4, "650")
+	// reads in the window: a..f, j, k, n, o, q, h, i, l = 14; at or over 300 lines: all but b = 13; whole: a d e f j k o q h i l = 11,
+	// 200*2+150*9 = 1750 tokens; spill: k, 200
+	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %10d %9s", "t-aaaa", 14, 13, 11, tsH(1750), 1, "200", 4, "650")
 	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-aaaa  /p/a.go  400 lines  ~200 tokens") {
 		t.Fatalf("table:\n%s\nwant row %q", out, row)
 	}
