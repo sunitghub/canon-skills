@@ -231,6 +231,27 @@ func copilotHome() string {
 
 func isFile(p string) bool { st, err := os.Stat(p); return err == nil && st.Mode().IsRegular() }
 
+// tsTranscripts lists Claude Code's transcripts for the checkout and its worktrees under config dir cfg: the main sessions and the
+// subagent runs (token-spend and rule-audit read the same files).
+func tsTranscripts(cfg string, paths []string) (mains, subs []string) {
+	for _, p := range paths {
+		enc := filepath.Join(cfg, "projects", tsEncode(p))
+		g, _ := filepath.Glob(filepath.Join(enc, "*", "subagents", "agent-*.jsonl"))
+		for _, f := range g {
+			if isFile(f) {
+				subs = append(subs, f)
+			}
+		}
+		g, _ = filepath.Glob(filepath.Join(enc, "*.jsonl"))
+		for _, f := range g {
+			if isFile(f) {
+				mains = append(mains, f)
+			}
+		}
+	}
+	return mains, subs
+}
+
 // rawField is the first "name":"value" in a line of text, value up to the next quote; "" when absent. Events are matched as text, not
 // decoded: a hostile line (a control byte in a project) is still read, as the awk did.
 func rawField(s, name string) string {
@@ -345,23 +366,8 @@ func tokenSpend(o tsOpts, out io.Writer) {
 			ok[common.PathKey(p)] = true
 		}
 	}
-	// Claude Code's transcripts for the checkout and its worktrees; subagents first, so a message id seen in both is claimed by its subagent.
-	var mains, subs []string
-	for _, p := range o.paths {
-		enc := filepath.Join(cfg, "projects", tsEncode(p))
-		g, _ := filepath.Glob(filepath.Join(enc, "*", "subagents", "agent-*.jsonl"))
-		for _, f := range g {
-			if isFile(f) {
-				subs = append(subs, f)
-			}
-		}
-		g, _ = filepath.Glob(filepath.Join(enc, "*.jsonl"))
-		for _, f := range g {
-			if isFile(f) {
-				mains = append(mains, f)
-			}
-		}
-	}
+	// Subagents first, so a message id seen in both is claimed by its subagent.
+	mains, subs := tsTranscripts(cfg, o.paths)
 	notr := ""
 	if len(mains) == 0 && len(subs) == 0 {
 		notr = "No Claude Code transcripts for " + o.root + " under " + filepath.Join(cfg, "projects") + ": token-spend reads only Claude Code's (other harnesses keep none it can read)."
