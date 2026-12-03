@@ -6,6 +6,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+CANON_HOME="$(mktemp -d)"; export CANON_HOME   # t-280d: it counts close.confirmed events; scripts/test.sh shares one log across parallel suites (t-1941: the split raced here)
 use_fresh_board "$(mktemp -d)"   # t-f182: sprint complete's event goes through the board binary
 
 # t-1b74: a stale evaluator report. The report records the commit it graded (graded-head:), and `sprint complete` refuses when a

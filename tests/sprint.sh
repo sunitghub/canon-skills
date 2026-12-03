@@ -3,6 +3,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+CANON_HOME="$(mktemp -d)"; export CANON_HOME   # t-280d: it counts close.confirmed events; scripts/test.sh shares one log across parallel suites (t-1941: the split raced here)
 use_fresh_board "$(mktemp -d)"   # t-f182: sprint complete's event goes through the board binary
 last_rejected() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"gate.rejected"' | tail -1 || true; }   # t-8854
 
