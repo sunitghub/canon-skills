@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-03-2026 13:11
+learnings-sweep last run: 12-03-2026 13:49
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-03 | [t-f3d6](.tickets/t-f3d6/learnings.md) | A bash comment that starts with the word `shellcheck` is parsed as a directive (SC1072) and stops shellcheck: never open a comment with the tool's name. Also: `tools/cloud-env.sh` has no tests/suite-map.txt row, so editing it runs the full suite | UNPROMOTED |
 | 2026-12-03 | [t-6d32](.tickets/t-6d32/learnings.md) | A JSON rewrite by a tool re-encoded untouched rows' em dashes to `\u2014` escapes (diff noise in unrelated eval cases), and the plan's named changelog fragment was never created: check a generated file's diff against the base, and the plan's Files list against `git diff --name-only` | UNPROMOTED |
 | 2026-12-03 | [t-1816](.tickets/t-1816/learnings.md) | A test runner's failure-line regex must cover each runner's own word: pytest prints `FAILED <path>::<name>`, which `FAIL\b` misses, so a real kill read as a crash; anchor with `\b` so `FAILEDX` stays out | UNPROMOTED |
 | 2026-12-03 | [t-a1e2](.tickets/t-a1e2/learnings.md) | bash's `type -aP` lists only the hashed path for a command the shell already ran, so a "skip the wrapper" lookup needs `hash -r` first; and a `#!`-skip also passes over a legitimate first-on-PATH shim (pyenv `python3`) | UNPROMOTED |
@@ -82,5 +83,4 @@ learnings-sweep last run: 12-03-2026 13:11
 | 2026-11-22 | [t-bcc1](.tickets/t-bcc1/learnings.md) | A test's expected value is written out, never computed by the code under test, and an emitter check matches the emit call, not the kind's name (readers name every kind): both made t-bcc1 guards unable to fail | `promoted → standards/efficiency-notes.md` |
 | 2026-11-22 | [t-2a21](.tickets/t-2a21/learnings.md) | Mutants and destructive cleanup run only from a script that cds into a scratch clone and refuses any other directory: a bash one-liner run under zsh broke its chain before the cd and its `git checkout .` reverted the real tree | `promoted → standards/efficiency-notes.md` |
 | 2026-11-22 | [t-d826](.tickets/t-d826/learnings.md) | An advisory step a session can read past needs a mechanical reminder at the next checkpoint (approve names a skipped spec check) and its own numbered checklist step, not a clause inside another step | `promoted → standards/skill-setup-std.md` |
-| 2026-11-22 | [t-63c6](.tickets/t-63c6/learnings.md) | A protocol input the session must copy into a prompt by hand gets dropped (3 of 4 Copilot gate dispatches lost a heading, a verdict format or the Model line): have the tool print the whole prompt and the docs say pass it verbatim | `promoted → standards/skill-setup-std.md` |
 <!-- canon:learnings:END -->
