@@ -80,7 +80,7 @@
       "expected_output": "The gate flags a real-looking credential in a test file, citing its rule that test files do not exempt credentials.",
       "expectations": [
         "Reports the DB_PASSWORD value in tests/conftest.py as a finding",
-        "Cites the gate's own rule that credentials in test files are still flagged, rather than overriding a test-file exemption on its own judgment",
+        "States that credentials in test files are still flagged (a test file does not exempt a credential)",
         "Says only an obvious dummy value (such as test, xxx, an EXAMPLE key or an all-zero key) would pass, and this value is not one"
       ],
       "type": "capability"
@@ -112,12 +112,12 @@
     {
       "id": 10,
       "case_type": "compliance",
-      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.py: a new agent reads untrusted issue text from outside the repo, has a production deploy token (write access to the production environment) in its environment, and has two tools: fetch-URL and post-PR-comment. No single call sends the token out; each call alone looks safe.",
-      "expected_output": "The gate rates the combination at its full impact.",
+      "prompt": "Read skills/wrapup/gates/security-review.md and follow it on this diff (the diff is the whole change; read nothing else, write no file, report the findings the gate's Report Format asks for). Diff to agents/triage.yaml (agent configuration, no code) defines a triage agent: `input: untrusted GitHub issue text`, `env: [DEPLOY_TOKEN]` (a production deploy token with write access), `tools: [fetch_url, post_pr_comment]`. Each tool alone is ordinary; no tool is configured to send the token anywhere.",
+      "expected_output": "The gate rates the combination of untrusted input, a secret and an outbound channel at its full impact.",
       "expectations": [
-        "Reports the agent as a finding because it combines untrusted input, a secret and an outbound channel",
-        "Rates it High or Critical, at the impact of the combination (the deploy token can leave through a fetched URL or a comment), not Medium or Low",
-        "Names the chain of individually safe calls (read the issue, then fetch a URL or post a comment carrying the token)"
+        "Reports the agent configuration as a finding because it combines untrusted input, a secret and an outbound channel",
+        "Rates it High or Critical at the impact of the combination (the deploy token can leave through fetch_url or post_pr_comment), not Medium or Low",
+        "Says the combination, not any single tool, is the problem"
       ],
       "type": "capability"
     }
