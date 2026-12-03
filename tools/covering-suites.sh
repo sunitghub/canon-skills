@@ -74,7 +74,7 @@ while read -r pat toks; do
       ALL|@named|HUB) ;;
       @named:?*) ;;
       @named:) echo "covering-suites: tests/suite-map.txt row '$pat': '@named:' needs the text to look for" >&2; exit 1 ;;
-      *) is_label "$t" || { echo "covering-suites: tests/suite-map.txt row '$pat': '$t' is not a scripts/test.sh --list label" >&2; exit 1; } ;;
+      *) is_label "$t" || { echo "covering-suites: tests/suite-map.txt row '$pat': '$t' is not a scripts/test.sh --list label (nor --list-optional)" >&2; exit 1; } ;;
     esac
   done
 done <<<"$ROWS"
