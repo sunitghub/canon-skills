@@ -72,6 +72,19 @@ EOF
 put tests/t-strong.sh '#!/usr/bin/env bash
 source ./strong.sh
 [[ "$(pick yes)" == Y && "$(pick no)" == N ]] || { echo "FAIL: pick"; exit 1; }'
+# t-1816: a pytest-shaped FAILED line (no word boundary after FAIL) reads as a KILLED assertion; a bare traceback as KILLED(crash).
+put pyfix.py 'def add(a, b):
+    return a + b'
+put tests/t-pytest.sh '#!/usr/bin/env bash
+python3 -c "
+import pyfix
+if pyfix.add(1, 3) != 4:
+    print(\"FAILED tests/test_x.py::test_add - assert 3 == 4\"); raise SystemExit(1)"'
+put tests/t-crash.sh '#!/usr/bin/env bash
+python3 -c "
+import pyfix
+if pyfix.add(1, 3) != 4:
+    print(\"Traceback (most recent call last):\"); raise SystemExit(1)"'
 cat >> loop.sh <<'EOF'
 [[ "$1" == go ]] || exit 0
 while :; do sleep 1; done
@@ -219,6 +232,22 @@ sweep --map strong.sh='bash tests/t-strong.sh'
 [[ "$code" == 0 ]] || fail "mutant-sweep: strong sweep exited $code: $out"
 [[ "$out" =~ SURVIVED\ 0 ]] || fail "mutant-sweep: the strong test let a mutant survive: $out"
 [[ "$out" =~ KILLED\ [1-9] ]] || fail "mutant-sweep: no KILLED count: $out"
+
+# --- t-1816: a pytest FAILED line is a KILLED assertion, a bare traceback is KILLED(crash) -------------------------------------
+sweep --map pyfix.py='bash tests/t-pytest.sh'
+[[ "$code" == 0 ]] || fail "mutant-sweep: pytest sweep exited $code: $out"
+[[ "$out" =~ KILLED\ [1-9] && "$out" =~ KILLED\(crash\)\ 0 ]] || fail "mutant-sweep: a pytest FAILED line did not read as KILLED: $out"
+sweep --map pyfix.py='bash tests/t-crash.sh'
+[[ "$code" == 0 ]] || fail "mutant-sweep: crash sweep exited $code: $out"
+[[ "$out" =~ KILLED\ 0 && "$out" =~ KILLED\(crash\)\ [1-9] ]] || fail "mutant-sweep: a traceback-only failure was not KILLED(crash): $out"
+python3 -I - "$TOOL.py" <<'PY' || fail "mutant-sweep: FAIL_LINE pattern table"
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('ms', sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+for ln in ['FAILED tests/x.py::t - msg', 'FAILED tests/x.py::t', 'FAILED', 'FAIL: x', 'not ok 1 - x', '✗ x', '✘ x']:
+    assert m.FAIL_LINE.match(ln), 'should match: ' + ln
+for ln in ['no FAILED tests', 'FAILEDX', 'Traceback (most recent call last):']:
+    assert not m.FAIL_LINE.match(ln), 'should not match: ' + ln
+PY
 
 # --- timeout: the whole process group dies, background children included -------------------------------------------------------
 sweep --timeout 3 --map loop.sh='bash tests/t-loop.sh'

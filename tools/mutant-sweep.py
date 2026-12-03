@@ -53,7 +53,7 @@ OPS = [
 SYM = set('=!<>&|')
 WORD = re.compile(r'\w')
 BLOCK = {'{', '}', 'fi', 'done', 'esac', 'then', 'else', 'do', ';;', '};', '});', ')', '])', '];'}
-FAIL_LINE = re.compile(r'^\s*(FAIL\b|not ok\b|✗|✘)')
+FAIL_LINE = re.compile(r'^\s*(FAILED\b|FAIL\b|not ok\b|✗|✘)')   # FAILED: pytest's summary line (t-1816)
 
 
 def lang_of(path, text):
