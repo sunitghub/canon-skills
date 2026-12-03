@@ -3085,7 +3085,9 @@ _rule_audit_line() {
   local out
   out="$(cmd_rule_audit --ticket "$1" --record 2>/dev/null </dev/null)" || return 0
   [[ "$out" =~ ^rule-audit:\ ([1-9][0-9]*)\ ([0-9]+)$ ]] || return 0
-  echo "[sprint] Rule audit: ${BASH_REMATCH[1]} bulk-read deviation(s) (~$(( (BASH_REMATCH[2] + 500) / 1000 ))k tokens): sprint rule-audit --ticket $1"
+  local n="${BASH_REMATCH[1]}" tk="${BASH_REMATCH[2]}"
+  (( tk < 1000 )) || tk="$(( (tk + 500) / 1000 ))k"
+  echo "[sprint] Rule audit: $n bulk-read deviation(s) (~$tk tokens): sprint rule-audit --ticket $1"
 }
 
 # cmd_rule_audit [--last N | --ticket <id>] [--record] — t-8bf0: bulk-read misses per closed sprint (internal/board/ruleaudit.go), given

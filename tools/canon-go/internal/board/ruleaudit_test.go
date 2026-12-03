@@ -12,7 +12,7 @@ import (
 
 // t-8bf0: `canon-go rule-audit`. Prod paths: `sprint complete`'s `rule-audit --ticket <id> --record` (the rule.deviation events and the
 // `rule-audit: <N> <tokens>` line the close's advice line reads) and `canon-go rule-audit` (the table). The close's shell side is
-// tests/sprint-token-spend.sh.
+// tests/sprint-door.sh.
 
 const raSkill300 = "2. **Under 300 lines (default threshold, adjustable):** just `Read` it directly.\n"
 
@@ -73,6 +73,7 @@ func (f *tsFix) deviations() []map[string]string {
 func raFixture(t *testing.T) (*tsFix, string) {
 	f := newTSFix(t)
 	f.events("t-aaaa", "10:00:00", "", "11:00:00")
+	f.events("t-zzzz", "11:30:00", "", "11:45:00") // a later sprint: its Edit of a.go does not excuse t-aaaa's read
 	var m []string
 	m = append(m, raReadPair("09:00:00", "toolu_g", "/p/g.go", 400, "")...)
 	m = append(m, raUse("10:00:30", "toolu_je", "Edit", `{"file_path":"/p/j.go","old_string":"x","new_string":"y"}`))
@@ -85,7 +86,10 @@ func raFixture(t *testing.T) (*tsFix, string) {
 	m = append(m, raReadPair("10:06:45", "toolu_k", filepath.Join(claudeDir(f.root, f.cfg), "s1", "tool-results", "b1.txt"), 400, "")...)
 	m = append(m, raReadPair("10:06:30", "toolu_j", "/p/j.go", 300, "")...)
 	m = append(m, raUse("10:07:00", "toolu_de", "Edit", `{"file_path":"/p/d.go","old_string":"x","new_string":"y"}`))
+	m = append(m, raReadPair("11:10:00", "toolu_m", "/p/m.go", 400, "")...) // after the sprint's end, in no window
+	m = append(m, raUse("11:40:00", "toolu_ae", "Edit", `{"file_path":"/p/a.go","old_string":"x","new_string":"y"}`))
 	f.main("s1", m...)
+	f.main("s2", raReadPair("10:01:00", "toolu_a", "/p/a.go", 400, "")...) // a resumed session's copy of the same call: counted once
 	sub := append(raReadPair("10:08:00", "toolu_h", "/p/h.go", 300, ""),
 		raUse("10:09:00", "toolu_ee", "Write", `{"file_path":"/p/e.go","content":"y"}`))
 	f.sub("a1", "general-purpose", "explore", sub...)
@@ -140,8 +144,8 @@ func TestRuleAuditTableAndLast(t *testing.T) {
 	if strings.Contains(out, "t-aaaa") || !strings.Contains(out, "t-bbbb     no transcript") {
 		t.Errorf("--last 1:\n%s", out)
 	}
-	if out, _, _ = f.audit("--last", "2", "--skill", skill); !strings.Contains(out, row) || !strings.Contains(out, "t-bbbb") {
-		t.Errorf("--last 2:\n%s", out)
+	if out, _, _ = f.audit("--last", "3", "--skill", skill); !strings.Contains(out, row) || !strings.Contains(out, "t-bbbb") {
+		t.Errorf("--last 3:\n%s", out)
 	}
 }
 

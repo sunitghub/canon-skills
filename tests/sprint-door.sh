@@ -143,6 +143,8 @@ export SPRINT_CHECK_BIN="$work/ra"
 RA_OUT="rule-audit: 2 9000" close_case src/app.js 'console.log(4)'
 assert_contains "$out" "[sprint] Rule audit: 2 bulk-read deviation(s) (~9k tokens): sprint rule-audit --ticket $ID"
 assert_contains "$(tail -1 "$work/ra.calls")" "--skill $ROOT/tools/../skills/bulk-read/SKILL.md --ticket $ID --record"
+RA_OUT="rule-audit: 1 300" close_case src/app.js 'console.log(5)'
+assert_contains "$out" "[sprint] Rule audit: 1 bulk-read deviation(s) (~300 tokens): sprint rule-audit --ticket $ID"
 for ra in "RA_OUT=rule-audit: 0 0" "RA_RC=1" "RA_OLD=1"; do
   rm -f "$work/ra.calls"
   export "${ra?}"; close_case src/app.js "console.log('$ra')"; unset RA_OUT RA_RC RA_OLD
