@@ -6,7 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.30] - 2026-12-03
+
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
+- Added: `sprint rule-audit [--last N | --ticket <id>]` reads Claude Code's own transcripts and reports whether the bulk-read rule was kept: per closed sprint, the Read calls, reads of files at or over the threshold (from `skills/bulk-read/SKILL.md`), whole reads and their estimated tokens, whole reads of Claude Code's saved oversized tool outputs, and deviations (a whole read of a big file never edited in the sprint; a Haiku subagent, bulk-read's own path, is excused). `sprint complete` records each deviation as a `rule.deviation` event and prints one advice line when there are any; it never changes the close (t-8bf0)
 
 ## [0.91.29] - 2026-12-03
 
