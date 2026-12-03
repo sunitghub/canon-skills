@@ -339,7 +339,18 @@ grep -qxF tests/skills-sprint-deps.sh <<<"$(bash "$ROOT/tools/covering-suites.sh
 printf 'src/*.sh HUB @named:\n' > "$cov_project/tests/suite-map.txt"
 set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh 2>&1)"; hub_rc=$?; set -e
 assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "'@named:' needs the text to look for"
+# a HUB row with nothing else selects no suite even under --precommit: the full suite, never a silent skip
+printf 'src/*.sh HUB\n' > "$cov_project/tests/suite-map.txt"
+assert_eq "ALL	src/app.sh: its tests/suite-map.txt rows select no suite (no suite names it)" "$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit src/app.sh)"
+# --precommit and no path: usage, exit 2
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit 2>&1)"; hub_rc=$?; set -e
+assert_eq 2 "$hub_rc"; assert_contains "$hub_bad" "usage: covering-suites.sh"
+# a runner that offers --list-optional and fails it blocks the selection (exit 1, named), never a selection without its OPTIONAL labels
 git -C "$cov_project" checkout -q -- tests/suite-map.txt
+printf '#!/usr/bin/env bash\nif [[ "${1:-}" == "--list" ]]; then printf "%%s\\n" tests/a.sh tests/b.sh tests/c.sh; exit 0; fi\nif [[ "${1:-}" == "--list-optional" ]]; then exit 3; fi\n' > "$cov_project/scripts/test.sh"
+set +e; hub_bad="$(bash "$ROOT/tools/covering-suites.sh" "$cov_project" --precommit docs/guide.md 2>&1)"; hub_rc=$?; set -e
+assert_eq 1 "$hub_rc"; assert_contains "$hub_bad" "covering-suites: scripts/test.sh --list-optional failed"
+git -C "$cov_project" checkout -q -- tests/suite-map.txt scripts/test.sh
 # (c) a stale label in any row, even one this commit does not match: blocked, the row named, no suite run.
 printf 'docs/*.md @named\nsrc/*.sh tests/gone.sh\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add tests/suite-map.txt
 git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "stale row"

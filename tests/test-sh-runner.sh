@@ -251,7 +251,8 @@ set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --only 2>&1)"; rc=$?; 
 grep -qxF '  "$ROOT/tests/bench-vs-plain.sh"' "$O/scripts/test.sh" || fail "t-1941: fixture: the runner's OPTIONAL list has no bench-vs-plain line"
 sed -i.bak 's#^  "\$ROOT/tests/bench-vs-plain\.sh"$#  "$ROOT/tests/opt.sh"#' "$O/scripts/test.sh" && rm -f "$O/scripts/test.sh.bak"
 printf 'echo opt-ran\n' > "$O/tests/opt.sh"; printf 'echo c-ran\n' > "$O/tests/c.sh"
-assert_eq "tests/opt.sh" "$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list-optional)"
+set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list-optional)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_eq "tests/opt.sh" "$out"   # covering-suites.sh treats a failing --list-optional as a broken runner
 [[ "$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --list)" != *opt.sh* ]] || fail "t-1941: --list printed an OPTIONAL suite"
 set +e; out="$(PATH="$WORK/bin" bash "$O/scripts/test.sh" --jobs 2 2>&1)"; rc=$?; set -e
 assert_eq 0 "$rc"; assert_contains "$out" "for 3 suite(s)"; [[ "$out" != *opt-ran* ]] || fail "t-1941: a full run started an OPTIONAL suite: $out"
