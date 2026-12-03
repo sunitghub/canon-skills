@@ -45,12 +45,18 @@ SH
 script_tail() {
   cat <<'SH'
 
+# pre-gate-check runs shellcheck on changed .sh files; a failed install only warns (that step is then skipped).
+if ! command -v shellcheck >/dev/null 2>&1; then
+  { apt-get update -qq && apt-get install -y -qq shellcheck; } >/dev/null 2>&1 \
+    || echo "setup: shellcheck not installed (apt-get failed); pre-gate-check will skip its shellcheck step" >&2
+fi
+
 for t in canon sprint tkt sprint-check skills.sh evidence.sh gate-snapshot.sh subagent-log.sh mutant-sweep; do
   printf '#!/bin/bash\nexec "$HOME/.canon/tools/%s" "$@"\n' "$t" > "/usr/local/bin/$t"
   chmod +x "/usr/local/bin/$t"
 done
 mkdir -p "$HOME/.claude/agents"
-for a in canon-reviewer canon-evaluator; do
+for a in canon-reviewer canon-evaluator canon-spec-checker; do
   for d in "$HOME/.canon/current/agents" "$HOME/.canon/agents"; do
     if [ -f "$d/$a.md" ] && cp "$d/$a.md" "$HOME/.claude/agents/"; then continue 2; fi
   done

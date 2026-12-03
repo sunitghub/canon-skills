@@ -1,0 +1,1 @@
+- Changed: the Claude cloud setup script (`tkt cloud-env`) installs `shellcheck` when the image lacks it, so pre-gate-check runs its shell step in the cloud, and copies the `canon-spec-checker` agent beside the reviewer and evaluator; either failing only warns. Paste the new script into your cloud environment (t-f3d6)

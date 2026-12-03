@@ -139,12 +139,18 @@ script's Go block:
     echo "setup: could not install Go ${GOV:-?}; keeping the image's $(go version 2>/dev/null)" >&2
   fi
 
+  # pre-gate-check runs shellcheck on changed .sh files; a failed install only warns (that step is then skipped).
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    { apt-get update -qq && apt-get install -y -qq shellcheck; } >/dev/null 2>&1 \
+      || echo "setup: shellcheck not installed (apt-get failed); pre-gate-check will skip its shellcheck step" >&2
+  fi
+
   for t in canon sprint tkt sprint-check skills.sh evidence.sh gate-snapshot.sh subagent-log.sh mutant-sweep; do
     printf '#!/bin/bash\nexec "$HOME/.canon/tools/%s" "$@"\n' "$t" > "/usr/local/bin/$t"
     chmod +x "/usr/local/bin/$t"
   done
   mkdir -p "$HOME/.claude/agents"
-  for a in canon-reviewer canon-evaluator; do
+  for a in canon-reviewer canon-evaluator canon-spec-checker; do
     for d in "$HOME/.canon/current/agents" "$HOME/.canon/agents"; do
       if [ -f "$d/$a.md" ] && cp "$d/$a.md" "$HOME/.claude/agents/"; then continue 2; fi
     done
@@ -157,12 +163,14 @@ script's Go block:
   checklist calls `skills.sh`, `evidence.sh`, `gate-snapshot.sh`, `subagent-log.sh` and `mutant-sweep` by bare name,
   and a refusal can print a bare `skills.sh refresh`, so they get wrappers too. Wrappers work with
   every canon release; symlinks work too from 0.11.2, but before it `sprint` and `tkt` could not find their helpers
-  through a link. The agent loop gives the session canon's reviewer and evaluator agents, which `sprint complete`
-  runs at the close; a missing file is named on stderr and never stops the session (check with `ls $HOME/.claude/agents`;
+  through a link. The agent loop gives the session canon's reviewer, evaluator and spec-checker agents (`canon-spec-checker` runs
+  at `sprint start`, the other two at the close); a missing file is named on stderr and never stops the session (check with `ls $HOME/.claude/agents`;
   an environment created before this fix keeps its old setup script until it is recreated or its script is replaced). The session clones your repo itself: the script needs no `git` lines. The Go block installs the
   version canon pins, so a raised pin follows on the next release; if the download fails, the session starts anyway on the
   image's Go and the setup log says why. Check it in a session with `go version`. The two `git config` lines set an
-  identity only where the image has none.
+  identity only where the image has none. The `shellcheck` block installs it with `apt-get` when the image
+  lacks it, so `sprint pre-gate-check` can run its shell step; if the install fails, setup warns and goes on, and
+  pre-gate-check skips that step.
 - No secrets, no environment variables.
 
 After you change the setup script, start a new session: one that is already open keeps the old script.

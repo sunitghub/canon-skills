@@ -19,7 +19,25 @@ for s in "$base" "$go"; do
   assert_contains "$s" '"$HOME/.canon/current/agents" "$HOME/.canon/agents"'
   assert_contains "$s" 'the close will run on fallback agents'
   grep -q '|| true$' <<< "$(grep 'canon-reviewer' <<< "$s")" && fail "the agent copy still swallows failure with || true"
+  assert_contains "$s" 'if ! command -v shellcheck >/dev/null 2>&1; then'
+  assert_contains "$s" 'setup: shellcheck not installed (apt-get failed); pre-gate-check will skip its shellcheck step'
 done
+
+# t-f3d6: the shellcheck block under a stub PATH. apt-get fails and records its call: setup warns and goes on (exit 0 under
+# set -e); with shellcheck already on PATH, apt-get is never called.
+sc_run() { # $1 = stub dir (sets rc, err)
+  local b; b="$(sed -n '/^if ! command -v shellcheck/,/^fi$/p' <<< "$base")"
+  rc=0; err="$(PATH="$1" "$BASH" -c "set -e; $b" 2>&1 >/dev/null)" || rc=$?
+}
+stub="$(mktemp -d)"
+printf '#!/bin/sh\necho called >> "%s/apt.calls"\nexit 1\n' "$stub" > "$stub/apt-get"; chmod +x "$stub/apt-get"
+sc_run "$stub"; assert_eq 0 "$rc"
+assert_eq "setup: shellcheck not installed (apt-get failed); pre-gate-check will skip its shellcheck step" "$err"
+[[ -s "$stub/apt.calls" ]] || fail "shellcheck missing: apt-get was not called"
+rm -f "$stub/apt.calls"; printf '#!/bin/sh\nexit 0\n' > "$stub/shellcheck"; chmod +x "$stub/shellcheck"
+sc_run "$stub"; assert_eq 0 "$rc"; assert_eq "" "$err"
+[[ ! -e "$stub/apt.calls" ]] || fail "shellcheck present: apt-get was called"
+rm -rf "$stub"
 
 # The setup tail under a fake HOME (tail_run sets rc and err): current/ layout, flat layout, neither (loud on stderr, exit 0, nothing copied).
 tail_run() { # $1 = fake HOME
@@ -28,19 +46,26 @@ tail_run() { # $1 = fake HOME
 }
 fh="$(mktemp -d)"
 for lay in current/agents agents; do
-  rm -rf "$fh/.canon" "$fh/.claude"; mkdir -p "$fh/.canon/$lay"; touch "$fh/.canon/$lay/canon-reviewer.md" "$fh/.canon/$lay/canon-evaluator.md"
+  rm -rf "$fh/.canon" "$fh/.claude"; mkdir -p "$fh/.canon/$lay"; touch "$fh/.canon/$lay/canon-reviewer.md" "$fh/.canon/$lay/canon-evaluator.md" "$fh/.canon/$lay/canon-spec-checker.md"
   tail_run "$fh"; assert_eq 0 "$rc"; assert_eq "" "$err"
-  [[ -f "$fh/.claude/agents/canon-reviewer.md" && -f "$fh/.claude/agents/canon-evaluator.md" ]] || fail "$lay: agents not copied"
+  [[ -f "$fh/.claude/agents/canon-reviewer.md" && -f "$fh/.claude/agents/canon-evaluator.md" && -f "$fh/.claude/agents/canon-spec-checker.md" ]] \
+    || fail "$lay: agents not copied"
 done
+# t-f3d6: a release without the spec checker: named on stderr, the other two copied, exit 0
+rm -rf "$fh/.canon" "$fh/.claude"; mkdir -p "$fh/.canon/agents"; touch "$fh/.canon/agents/canon-reviewer.md" "$fh/.canon/agents/canon-evaluator.md"
+tail_run "$fh"; assert_eq 0 "$rc"
+assert_contains "$err" "canon-spec-checker.md not copied"
+[[ "$err" != *"canon-reviewer.md not copied"* && -f "$fh/.claude/agents/canon-evaluator.md" ]] || fail "no spec checker: the other agents were not copied"
 # found but the copy fails (the destination name is taken by a folder: fails as root too, as a cloud session runs): loud, exit 0
 rm -rf "$fh/.canon" "$fh/.claude"; mkdir -p "$fh/.canon/agents" "$fh/.claude/agents/canon-reviewer.md"
-touch "$fh/.canon/agents/canon-reviewer.md" "$fh/.canon/agents/canon-evaluator.md"
+touch "$fh/.canon/agents/canon-reviewer.md" "$fh/.canon/agents/canon-evaluator.md" "$fh/.canon/agents/canon-spec-checker.md"
 tail_run "$fh"; assert_eq 0 "$rc"
 assert_contains "$err" "canon-reviewer.md not copied"; assert_contains "$err" "fallback agents"
 [[ "$err" != *"canon-evaluator.md not copied"* && -f "$fh/.claude/agents/canon-evaluator.md" ]] || fail "copy failure: the other agent was not copied"
 rm -rf "$fh/.canon" "$fh/.claude"; mkdir -p "$fh/.canon"
 tail_run "$fh"; assert_eq 0 "$rc"
 assert_contains "$err" "canon-reviewer.md not copied"; assert_contains "$err" "canon-evaluator.md not copied"
+assert_contains "$err" "canon-spec-checker.md not copied"
 assert_contains "$err" '$HOME/.canon/current/agents and $HOME/.canon/agents'; assert_contains "$err" "fallback agents"
 [[ -z "$(ls "$fh/.claude/agents")" ]] || fail "neither: something was copied"
 rm -rf "$fh"
@@ -77,4 +102,8 @@ assert_eq "$go" "$blk"
 doms="$(awk '/^## /{on = ($0 == "## Claude cloud sessions")} on && /^- \*\*Network access:\*\*/{d=1} on && /^- \*\*Setup script\*\*/{d=0} d' "$doc" \
   | grep -oE '`[a-z0-9.-]+\.(dev|com|org)`' | tr -d '`' | paste -sd' ' -)"
 assert_eq "$(bash "$CE" domains --go | paste -sd' ' -)" "$doms"
+# t-f3d6: the section's prose (outside the script block) names the spec checker and says why shellcheck is installed.
+prose="$(awk '/^## /{on = ($0 == "## Claude cloud sessions")} on && /^  ```bash$/{b=1; next} b && /^  ```$/{b=0; next} on && !b' "$doc")"
+assert_contains "$prose" '`canon-spec-checker` runs'
+assert_contains "$prose" 'The `shellcheck` block installs it'
 echo "cloud-env: ok"
