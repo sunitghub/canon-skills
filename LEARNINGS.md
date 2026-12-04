@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-04-2026 09:01
+learnings-sweep last run: 12-04-2026 09:53
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-04 | [t-667d](.tickets/t-667d/learnings.md) | A skip that only the walker honours is not a skip: the spec check was skipped for Lite at sprint approve but gate-prompt still ran it, so a session following the checklist paid for it anyway; put the refusal in the command the checklist names, and test that the neighbouring gate (the evaluator) is not refused with it | UNPROMOTED |
 | 2026-12-04 | [t-4e09](.tickets/t-4e09/learnings.md) | A revert-proof done before a later change can go vacuous: the unapproved case stopped testing the $approved guard once the pin check rejected its no-plan fixture, and a same-second race hid the missing touch half the time; re-prove guards at the final commit, and pin time comparisons below one second | UNPROMOTED |
 | 2026-12-04 | [t-eb8d](.tickets/t-eb8d/learnings.md) | No findings that affect the verdict. Two low-severity advisory items already surfaced by the reviewer (`.tickets/t-eb8d/review-notes.md`) and spec-check, independently confirmed non-blocking: (1) acce | UNPROMOTED |
 | 2026-12-04 | [t-0391](.tickets/t-0391/learnings.md) | A cloud ticket with a criterion only the Mac can run fails its cloud evaluator by design (not-run), so plan the land when it is sent; and at the land, a final usage notice that arrived ~15 min after hand-back left the run-id 1392 s old, so gate-done refused it and the evaluator had to run again | UNPROMOTED |
