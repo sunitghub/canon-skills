@@ -57,12 +57,14 @@ pin="$(printf 'a%.0s' $(seq 64))"
 
 # 1. a full ticket: start prints each part exactly, and continue prints the same block
 id="$("$TKT" create "Context one" -t task -p 2)"; t=".tickets/$id"
-printf '# Context one\n\nThe body line.\n' > "$T_BODY"
+printf '\n# Context one\n\nThe body line.\n' > "$T_BODY"   # the leading blank line is dropped
 set_body "$t/ticket.md" "$T_BODY"
 printf '# Acceptance\n\n## Criteria\n<!-- c -->\n\n- [ ] When x, y happens.\n\n## Test Plan\n\n- [ ]\n' > "$t/acceptance.md"
 printf '# Plan\n\n## Sign-off\nTier: normal | Risk: low\n\n- [x] Plan approved\nApproved: sha256:%s 2026-12-04T00:00:00Z\n\n## Approach\nBuild it.\n' "$pin" > "$t/plan.md"
 printf 'one\ntwo\nthree\n' > "$t/research.md"
 run start "$id"; assert_eq 0 "$code" "start: $out"
+assert_contains "$out" "3. The plan in plan.md is already approved"
+assert_contains "$out" "1. Read the Start context at the end of this output"
 expected="Start context (read this instead of opening the files):
 ticket.md:
 # Context one
@@ -80,10 +82,11 @@ Shipping the start context.
 - t-bbbb: tests left"
 assert_eq "$expected" "$(block)" "start block"
 resume "$id"; assert_eq 0 "$code" "continue: $out"
+assert_contains "$out" "1. Read the Start context at the end of this output"
 assert_eq "$expected" "$(block)" "continue block"
 
 # 2. the other states: template acceptance and plan, written plan, no research.md, no AGENTS.md table, an empty In Progress
-printf '# Acceptance\n\n## Criteria\n\n- [ ]\n' > "$t/acceptance.md"
+printf '# Acceptance\n\n## Criteria\n\n- [ ]\n\n## QA\n\n- [ ] Tested locally\n' > "$t/acceptance.md"   # an item outside Criteria is not written
 printf '# Plan\n\n## Sign-off\n\n- [ ] Plan approved\n\n## Approach\n<!-- Describe -->\n\n## Files\nx\n' > "$t/plan.md"
 rm "$t/research.md"
 mv AGENTS.md AGENTS.keep; printf '# Agents\n' > AGENTS.md
@@ -97,6 +100,7 @@ for want in "acceptance.md: template" "plan.md: template" "research.md: none" "s
 done
 printf '# Plan\n\n## Sign-off\n\n## Approach\nDo it.\n' > "$t/plan.md"
 resume "$id"; assert_contains "$(block)" "plan.md: written"
+rm AGENTS.md; resume "$id"; assert_contains "$(block)" "skills: none"
 
 # 3. caps: a 70-line body prints 60 lines and the cut line; a long HANDOFF prints 25 lines and its cut line
 seq 1 70 | sed 's/^/body /' > "$T_BODY"; set_body "$t/ticket.md" "$T_BODY"
