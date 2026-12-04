@@ -252,6 +252,23 @@ func TestCopilotBackgroundTaskEndsAtItsSubagentEvent(t *testing.T) {
 			t.Fatalf("record=%v: a backgrounded gate that failed: found=%v why=%q", record, found, why)
 		}
 	}
+	// only the gate's own end counts: an end event from another agent on the same call id leaves the task ending at its move (10:02),
+	// outside this window
+	q.Record = true
+	foreign := end("subagent.completed")
+	foreign["agentId"] = "ag-other"
+	home := t.TempDir()
+	writeSession(t, home, "s1", cpStart("c1", "canon-evaluator", evalPrompt), cpSub("c1", "canon-evaluator"), moved, own, foreign)
+	if _, found, _, why := copilotFind(home, q); found || !strings.Contains(why, "finished at 2026-11-21T10:02:00Z, outside the window") {
+		t.Fatalf("another agent's end event ended the task: found=%v why=%q", found, why)
+	}
+	// usage (deviation from plan, reviewer Consider): a backgrounded gate's minutes run to its own end (10:00 -> 10:05), not to the move
+	q.Record, q.Usage = false, true
+	home = t.TempDir()
+	writeSession(t, home, "s1", cpStart("c1", "canon-evaluator", evalPrompt), cpSub("c1", "canon-evaluator"), moved, own, end("subagent.completed"))
+	if out, found, _, _ := copilotFind(home, q); !found || !strings.HasSuffix(out, "\t5\n") {
+		t.Fatalf("usage minutes of a backgrounded gate: found=%v %q", found, out)
+	}
 }
 
 // Criterion 3: an over-long line is skipped, never fatal; the lines after it still count.

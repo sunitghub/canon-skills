@@ -109,7 +109,8 @@ func copilotFind(home string, q copilotQuery) (out string, found, recognised boo
 		}
 		recognised = true
 		// The newest matching dispatch decides, whatever it returned: an older run's report never stands in for a newer run
-		// that failed or returned only a summary (it would overwrite a fresh report with a stale one).
+		// that failed or returned only a summary (it would overwrite a fresh report with a stale one). t-6d9f: in Record mode
+		// (the close check) a run that did not succeed returned no verdict, so it is skipped and the newest run that did decides.
 		r, at, cand, ok, m := copilotFindIn(p, q)
 		if cand && (!seen || at.After(best)) {
 			out, best, found, seen = r, at, ok, true
@@ -171,7 +172,8 @@ func (t *copilotTask) succeeded() bool {
 
 // copilotFindIn scans one session file. A task counts only when it was a `task` dispatch of the wanted canon agent, subagent.started
 // names that same agent, the prompt names the ticket and the protocol,
-// and the call succeeded inside the window: never the main session's own messages. The report is taken from the task's result,
+// and it ended inside the window (its own subagent.completed/failed when logged, else the task call's return; t-6d9f): never the main
+// session's own messages. Relay and usage need the newest such task to have succeeded; Record skips one that did not. The report is taken from the task's result,
 // else the gate's own newest message that holds it; the record is the gate's own commands and messages (never its tool outputs) plus
 // the result line.
 // miss is set when ok is false: the candidate's failure, else this file's closest miss.
