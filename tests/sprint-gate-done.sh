@@ -121,6 +121,40 @@ assert_eq "| skill-eval | skipped | no skill changed |" "$(row skill-eval)"
 set +e; out="$("$SPRINT" wrapup-row "$id" skill-eval ran "two words" extra 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "Usage: sprint wrapup-row"
 
+# 7b. (t-2756 mutation sweep) each wrapup-row refusal writes nothing; a written row emits its event
+before="$(cat "$t/acceptance.md")"
+set +e; out="$("$SPRINT" wrapup-row "$id" doc-audit ran "ok" Bad_Gate ran "x" 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "'Bad_Gate' is not a gate name"
+set +e; out="$("$SPRINT" wrapup-row "$id" doc-audit ran "ok" x-gate ran $'two\nlines' 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "the notes are one line"
+set +e; out="$("$SPRINT" wrapup-row t-none doc-audit ran "ok" 2>&1)"; code=$?; set -e
+assert_eq 1 "$code"; assert_contains "$out" "no acceptance.md for t-none"
+assert_eq "$before" "$(cat "$t/acceptance.md")"
+"$SPRINT" wrapup-row "$id" ev-gate ran "evented" >/dev/null
+evs="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"wrapup.gate_finished"' | grep -F "\"ticket\":\"$id\"" | grep -F '"gate":"ev-gate"' || true)"
+[[ "$evs" == *'"result":"ran"'* ]] || fail "wrapup-row wrote no wrapup.gate_finished event with ticket, gate and result"
+
+# 7c. (t-2756 mutation sweep) gate-done's own refusals, each before anything is logged
+r0="$(runs)"
+gd reviewer --tokens 12k --tool-uses 7 --minutes 3; assert_eq 1 "$code"; assert_contains "$err" "whole numbers"
+gd reviewer --tokens 1200 --tool-uses x --minutes 3; assert_eq 1 "$code"; assert_contains "$err" "whole numbers"
+gd reviewer --tokens 1200 --tool-uses 7 --minutes 3m; assert_eq 1 "$code"; assert_contains "$err" "whole numbers"
+gd reviewer --tokens 1200 --tool-uses 7 --minutes 3 --extra 1; assert_eq 1 "$code"; assert_contains "$err" "Usage: sprint gate-done"
+mv "$t/review-notes.md" "$W/rn.keep"
+gd reviewer "${TOK[@]}"; assert_eq 1 "$code"; assert_contains "$err" "gate-done: no review-notes.md for $id"
+mv "$W/rn.keep" "$t/review-notes.md"
+gp evaluator; printf 'graded-head: x\nModel: sonnet\n\n## Verdict\npass: x\n' > "$t/eval-report.md"
+gd evaluator "${TOK[@]}"; assert_eq 1 "$code"; assert_contains "$err" "eval-report.md line 1 has no evaluator-run-id"
+assert_eq "$r0" "$(runs)"
+
+# 7d. a NO review logs outcome fail and keeps the reason; a Model line with no (source) writes none; a verdict word on the reason line is dropped
+gp reviewer; review "x"
+awk '/^## Verdict/ { print; print "NO — the guard is untested"; exit } { print }' "$t/review-notes.md" > "$W/rn"; cat "$W/rn" > "$t/review-notes.md"
+sed -i.bak -e 's/^Model: .*/Model: opus/' -e 's/^Act On: none$/Act On: the guard is untested, plan.md:1/' "$t/review-notes.md"; rm -f "$t/review-notes.md.bak"
+gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "NO review: $err"
+assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" '"outcome":"fail"'
+assert_eq "| reviewer | ran | verdict: NO — the guard is untested (model: opus) |" "$(row reviewer)"
+
 # 8. the close checklist names the folded commands, so a session runs two calls a gate, not six (t-2756)
 cl="$ROOT/skills/sprint/reference/complete-checklist.md"
 assert_grep 'sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M' "$cl"
