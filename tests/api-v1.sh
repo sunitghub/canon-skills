@@ -104,7 +104,8 @@ check_keys /api/v1/pipeline "$B/pipeline"
 # t-84b7: the handshake. Its proof is the HMAC of the challenge and port under the key the board wrote to $CANON_HOME/cockpit (pinned).
 CH=00112233445566778899aabbccddeeff
 check_keys /api/v1/hello "$B/hello?challenge=$CH"
-[[ "$(stat -c %a "$T/home/cockpit/board-key" 2>/dev/null || stat -f %Lp "$T/home/cockpit/board-key")" == 600 ]]   # t-0391: GNU first: GNU stat -f prints a filesystem report to stdout before it fails || fail "api-v1: board-key is not 0600"
+# t-0391: GNU stat first: GNU's -f is filesystem mode, which prints a filesystem report to stdout before it fails
+[[ "$(stat -c %a "$T/home/cockpit/board-key" 2>/dev/null || stat -f %Lp "$T/home/cockpit/board-key")" == 600 ]] || fail "api-v1: board-key is not 0600"
 assert_eq "ok" "$(curl -s "$B/hello?challenge=$CH" | python3 -c '
 import hashlib,hmac,json,sys
 r=json.load(sys.stdin); key=bytes.fromhex(open(sys.argv[1]).read().strip())
