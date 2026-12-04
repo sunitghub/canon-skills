@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# canon-own-commit.sh — t-e07c: canon's own writes to a project are committed on their own, so the next close does not stop on a dirty tree.
+# Sourced (functions only, no side effects) by tools/skills/cmd-refresh.sh and tools/sprint. Never pushes; a failed commit warns and returns 0.
+#   refresh (`canon update`, `skills.sh refresh`): whole-tree rule. Commits only when the tree was clean before the refresh, on a branch,
+#     and every path the refresh changed is canon-managed (CANON_REFRESH_MANAGED_RE). Anything else commits nothing and prints why and the one command.
+#   compaction (`tkt compact` at close): path rule. Commits only the paths compaction changed that were clean before it; the close's own
+#     uncommitted files are left alone and not named. Untracked or ignored .tickets/ (canon's own repo) gives no commit and no line.
+
+# The one owner of the paths a refresh writes: AGENTS.md and CLAUDE.md (@-imports, blank-line collapse), the repo-root .gitignore/.gitattributes,
+# .tickets/.gitignore, and the linked skill folders. Anything else a refresh changes is not canon's to commit.
+CANON_REFRESH_MANAGED_RE='^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.gitattributes|\.tickets/\.gitignore|\.claude/skills/.+|\.agents/skills/.+)$'
+
+# canon_own_snapshot <root> — prints the paths with any change (tracked or untracked, staged or not), one per line.
+canon_own_snapshot() {
+  git -C "$1" -c core.quotepath=off status --porcelain --untracked-files=all 2>/dev/null | sed -n 's/^.. //p' || true
+}
+
+# canon_own_commit <root> <subject> <before-file> [managed-regex] — commits the paths this step changed (see the header for each mode).
+canon_own_commit() {
+  local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=() ver
+  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  after="$(canon_own_snapshot "$top")"
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    grep -Fxq -- "$p" "$before" 2>/dev/null && continue
+    mine+=("$p")
+  done <<<"$after"
+  (( ${#mine[@]} )) || return 0
+  if [[ -n "$managed" ]]; then
+    for p in "${mine[@]}"; do [[ "$p" =~ $managed ]] || outside+=("$p"); done
+    if (( ${#outside[@]} )); then
+      echo "canon: not committed: the refresh changed ${outside[*]}, which canon does not own; commit the refresh by hand after reviewing them."
+      return 0
+    fi
+    if [[ -s "$before" ]]; then
+      echo "canon: not committed: the tree had uncommitted changes before the refresh; commit the refresh by hand: git add -- ${mine[*]} && git commit -m '$subject'"
+      return 0
+    fi
+    if ! git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1; then
+      echo "canon: not committed: HEAD is detached; commit the refresh by hand: git add -- ${mine[*]} && git commit -m '$subject'"
+      return 0
+    fi
+  fi
+  for p in "${mine[@]}"; do git -C "$top" add -A -- "$p" 2>/dev/null || git -C "$top" rm -q --cached --ignore-unmatch -- "$p" 2>/dev/null || true; done   # a deleted path stages its removal
+  if git -C "$top" commit -q -m "$subject" -- "${mine[@]}" 2>/dev/null; then
+    echo "canon: committed ${#mine[@]} canon-owned path(s) as $(git -C "$top" rev-parse --short HEAD): $subject"
+  else
+    echo "canon: could not commit ${mine[*]} ($subject); they stay uncommitted. Commit them by hand."
+  fi
+  return 0
+}

@@ -12,6 +12,7 @@ while [ -L "$_SOURCE" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
+source "$SCRIPT_DIR/canon-own-commit.sh"   # t-e07c
 source "$SCRIPT_DIR/frontmatter-lib.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # canon_event (t-f182)
 source "$SCRIPT_DIR/gate-model.sh"     # signoff_model_resolve (t-3425: the Build model line)
@@ -1842,12 +1843,16 @@ cmd_complete() {
 
   # t-2fb6: shrink old closed tickets' evidence/ (never this one: it is younger than the cut-off). The close already
   # happened, so a compact failure only warns.
-  local compact_out compact_rc=0
+  # t-e07c: compaction's own deletions are committed on their own (canon_own_commit), so the next sprint starts on a clean tree.
+  local compact_out compact_rc=0 own_before
+  own_before="$(mktemp)"; canon_own_snapshot "$(worktree_root)" > "$own_before"
   compact_out="$("$TKT_BIN" compact 2>&1)" || compact_rc=$?
   printf '%s\n' "$compact_out" | grep -E '^compact: (total|WARNING|ERROR)' || true
   if (( compact_rc != 0 )); then
     echo "warning: tkt compact exited $compact_rc; the close stands. Run 'tkt compact --dry-run' to see why."
   fi
+  canon_own_commit "$(worktree_root)" "chore: tkt compact" "$own_before" || true
+  rm -f "$own_before"
   return 0
 }
 

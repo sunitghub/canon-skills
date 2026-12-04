@@ -21,6 +21,8 @@ source "$(dirname "$SCRIPT")/skills/prompts.sh"
 source "$(dirname "$SCRIPT")/skills/cmd-add.sh"
 # shellcheck source=tools/skills/cmd-status.sh
 source "$(dirname "$SCRIPT")/skills/cmd-status.sh"
+# shellcheck source=tools/canon-own-commit.sh
+source "$(dirname "$SCRIPT")/canon-own-commit.sh"
 # shellcheck source=tools/skills/cmd-refresh.sh
 source "$(dirname "$SCRIPT")/skills/cmd-refresh.sh"
 # shellcheck source=tools/skills/cmd-remove.sh

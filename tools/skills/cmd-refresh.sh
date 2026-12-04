@@ -80,6 +80,10 @@ cmd_refresh() {
     exit 1
   fi
 
+  # t-e07c: what this refresh changes is committed on its own (canon_own_commit, the end of this function); snapshot first.
+  local own_before; own_before="$(mktemp)"
+  canon_own_snapshot "$project_dir" > "$own_before"
+
   _retarget_imports "$project_dir"
   _retarget_worktree_links "$project_dir"
   retarget_install_paths
@@ -250,4 +254,7 @@ cmd_refresh() {
   if $_refresh_has_sprint; then
     offer_tkt_path
   fi
+
+  canon_own_commit "$project_dir" "chore: canon $(tr -d '[:space:]' < "$(dirname "$SCRIPT")/../VERSION" 2>/dev/null || echo unknown) install update" "$own_before" "$CANON_REFRESH_MANAGED_RE"
+  rm -f "$own_before"
 }

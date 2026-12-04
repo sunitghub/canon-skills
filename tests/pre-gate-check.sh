@@ -322,6 +322,13 @@ reset
 for i in 1 2 3 4 5 6 7 8 9 10; do printf '#!/usr/bin/env bash\ntrue\n' > "tools/u$i.sh"; done; mkdir -p tests; printf '#!/usr/bin/env bash\ntrue\n' > tests/t.sh; commit
 printf '# Plan\n\n## Files\ntests/t.sh\n' > ".tickets/$ID/plan.md"
 run "$ID"; assert_contains "$out" "+2 more" "pre-gate-check: unplanned beyond 8 is counted"
+# t-e07c: canon's own install-update and compaction commits are not unplanned; the ticket's own commit touching the same file still is
+reset
+printf 'v2\n' > AGENTS.md; git add -A && git commit -qm "chore: canon 9.9.9 install update"
+printf '# Plan\n\n## Files\ntests/t.sh\n' > ".tickets/$ID/plan.md"
+run "$ID"; [[ "$out" != *"unplanned: AGENTS.md"* ]] || fail "pre-gate-check: a canon install-update commit must not be unplanned: $out"
+printf 'v3\n' > AGENTS.md; commit
+run "$ID"; assert_contains "$out" "unplanned: AGENTS.md" "pre-gate-check: the ticket's own commit touching a canon-owned file is still unplanned"
 set +e; out="$(cd "$R" && PRE_GATE_BASE="$BASE" PRE_GATE_ID="$ID" bash "$S/pre-gate-check.sh" --run 2>&1)"; set -e
 assert_contains "$out" "size: skipped | no limits in size-caps.tsv" "pre-gate-check: a missing limits table is skipped"
 # clean diff with every exclusion at once: a modified (not new) source file, a binary (numstat `-`), a .tickets file, the plan naming files

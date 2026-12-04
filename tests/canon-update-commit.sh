@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# canon-update-commit (t-e07c) — tools/canon-own-commit.sh in a scratch git repo.
+# Refresh (`canon update`, `skills.sh refresh`; tools/skills/cmd-refresh.sh): commits only on a clean tree, on a branch, and only canon-managed
+# paths; a pre-staged unrelated file, an unmanaged change and a no-change refresh each commit nothing.
+# Compaction (`sprint complete`, tools/sprint): commits only the paths compaction changed that were clean before it; the close's own dirty
+# files are left alone, and an ignored or untracked .tickets/ gives no commit and no line.
+# Hermetic: a scratch repo, pinned TMPDIR and HOME, and a canary proving nothing leaks into the caller's home.
+
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+OWN="$ROOT/tools/canon-own-commit.sh"
+
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$WORK/xdg" LC_ALL=C
+mkdir -p "$WORK/tmp" "$WORK/home"; : > "$WORK/home/canary"
+export TMPDIR="$WORK/tmp" HOME="$WORK/home"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+
+# shellcheck source=../tools/canon-own-commit.sh
+source "$OWN"
+
+# Fresh scratch repo with a committed baseline: AGENTS.md (managed), src.txt (not managed), notes.txt, evid.log, and .tickets/ tracked.
+newrepo() {
+  R="$WORK/$1"; mkdir -p "$R"; git -C "$R" init -q
+  printf 'agents v1\n' > "$R/AGENTS.md"; printf 'src\n' > "$R/src.txt"; printf 'mine\n' > "$R/notes.txt" ; printf 'handoff\n' > "$R/HANDOFF.md"
+  mkdir -p "$R/.tickets/old"; printf 'a\n' > "$R/.tickets/old/evid.log"
+  git -C "$R" add -A; git -C "$R" commit -qm init
+}
+last_subject() { git -C "$R" log -1 --format=%s; }
+head_count() { git -C "$R" rev-list --count HEAD; }
+in_last_commit() { git -C "$R" show --name-only --format= HEAD > "$WORK/last-files"; grep -qx -- "$1" "$WORK/last-files"; }   # a file, not a pipe: grep -q would SIGPIPE git under pipefail
+refresh() {   # refresh <before-file> <subject>: the same call cmd-refresh.sh makes, with its managed-path regex
+  canon_own_commit "$R" "chore: canon 9.9.9 install update" "$1" "$CANON_REFRESH_MANAGED_RE"
+}
+
+# --- fix 1: refresh ---
+newrepo r1
+before="$WORK/b-r1"; canon_own_snapshot "$R" > "$before"
+printf 'agents v2\n' > "$R/AGENTS.md"
+out="$(refresh "$before")"
+[[ "$(last_subject)" == "chore: canon 9.9.9 install update" ]] || fail "refresh: no install-update commit on a clean tree: $out"
+in_last_commit AGENTS.md || fail "refresh: AGENTS.md not in the commit"
+[[ "$(git -C "$R" status --porcelain)" == "" ]] || fail "refresh: tree not clean after the commit"
+
+newrepo r2
+printf 'staged\n' > "$R/notes.txt"; git -C "$R" add notes.txt
+before="$WORK/b-r2"; canon_own_snapshot "$R" > "$before"
+printf 'agents v2\n' > "$R/AGENTS.md"
+n="$(head_count)"; out="$(refresh "$before")"
+[[ "$(head_count)" == "$n" ]] || fail "refresh: committed on a tree with a pre-staged file: $out"
+[[ "$out" == *"not committed"*"uncommitted changes before the refresh"*"git add -- AGENTS.md"* ]] || fail "refresh: no named command for the pre-staged case: $out"
+[[ "$(git -C "$R" diff --cached --name-only)" == notes.txt ]] || fail "refresh: the user's staged file was touched"
+
+newrepo r3
+before="$WORK/b-r3"; canon_own_snapshot "$R" > "$before"
+printf 'agents v2\n' > "$R/AGENTS.md"; printf 'src v2\n' > "$R/src.txt"
+n="$(head_count)"; out="$(refresh "$before")"
+[[ "$(head_count)" == "$n" ]] || fail "refresh: committed a path canon does not own: $out"
+[[ "$out" == *"src.txt, which canon does not own"* ]] || fail "refresh: the unmanaged path is not named: $out"
+
+newrepo r4
+before="$WORK/b-r4"; canon_own_snapshot "$R" > "$before"
+n="$(head_count)"; out="$(refresh "$before")"
+[[ "$(head_count)" == "$n" && -z "$out" ]] || fail "refresh: a no-change refresh made a commit or printed: [$out]"
+
+newrepo r5
+before="$WORK/b-r5"; canon_own_snapshot "$R" > "$before"
+printf '@/x\n' > "$R/CLAUDE.md"
+refresh "$before" >/dev/null
+in_last_commit CLAUDE.md || fail "refresh: CLAUDE.md (canon-managed @-imports) was not committed"
+
+# --- fix 2: compaction (no managed regex: path rule) ---
+newrepo c1
+printf 'mine2\n' > "$R/HANDOFF.md"; printf 'mine2\n' > "$R/notes.txt"    # close's own dirty files, before compaction
+before="$WORK/b-c1"; canon_own_snapshot "$R" > "$before"
+git -C "$R" rm -q .tickets/old/evid.log
+out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
+[[ "$(last_subject)" == "chore: tkt compact" ]] || fail "compact: no commit: $out"
+in_last_commit .tickets/old/evid.log || fail "compact: the deletion is not in the commit"
+in_last_commit HANDOFF.md && fail "compact: a close file dirty before was committed"
+in_last_commit notes.txt && fail "compact: an unrelated dirty file was committed"
+[[ "$out" != *HANDOFF.md* ]] || fail "compact: the close's own dirty file is named in the output: $out"
+[[ "$(git -C "$R" status --porcelain -- HANDOFF.md notes.txt | sort)" == $' M HANDOFF.md\n M notes.txt' ]] || fail "compact: close files not left dirty"
+
+newrepo c2
+printf '.tickets/\n' > "$R/.gitignore"; git -C "$R" add .gitignore; git -C "$R" commit -qm ignore; git -C "$R" rm -rq --cached .tickets
+before="$WORK/b-c2"; canon_own_snapshot "$R" > "$before"
+n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
+[[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: an ignored or untracked .tickets gave a commit or a line: [$out]"
+
+# --- canary: nothing wrote into the pinned home ---
+[[ -f "$WORK/home/canary" && "$(ls -A "$WORK/home" | wc -l | tr -d ' ')" == 1 ]] || fail "canary: the test wrote into HOME"
+
+echo "canon-update-commit: ok"
