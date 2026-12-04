@@ -146,6 +146,14 @@ assert_grep "^Approved: sha256:$pin_laptop " "$e/plan.md"
 # Prod path: tkt send-issue's # Spec check part, tkt import-issue, sprint import-issue.
 assert_eq "$(sed -n '/^## Verdict/,$p' "$A/$d/spec-review.md")" "$(sed -n '/^## Verdict/,$p' "$e/spec-review.md")"
 assert_contains "$(cat "$W/import.out")" "the spec check came with the issue (spec-review.md); it is not run again"
+# the date is set after the sprint's start, not left at the import's write (evaluator: a same-second import and start hid a missing touch in
+# about half the runs); compared in milliseconds, so the result does not depend on where a second boundary falls
+python3 -I - "$e/spec-review.md" "$(event_line sprint.started "$id")" <<'PYEOF' || fail "t-4e09: spec-review.md is dated before the cloud sprint's start (no touch after cmd_start)"
+import datetime, json, os, sys
+ts = json.loads(sys.argv[2])["ts"].replace("Z", "+00:00")
+start = datetime.datetime.fromisoformat(ts).timestamp()
+sys.exit(0 if os.stat(sys.argv[1]).st_mtime >= start else 1)
+PYEOF
 rc=0; out="$(cd "$B" && "$SPRINT" gate-prompt "$id" speccheck 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "the spec check already ran for this sprint"
 # t-4e09 (reviewer): a verdict already on disk that this import did not write graded some other plan: never re-dated, never announced
