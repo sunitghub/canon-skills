@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.38] - 2026-12-04
+
+- Changed: a Lite ticket's evaluator runs on Admin's Light work pick (Haiku 5.5 on Copilot, was 4.5), else Haiku (t-11b2)
+
 ## [0.91.37] - 2026-12-04
 
 - Added: `sprint start` and `sprint continue` end with a "Start context" block (the ticket body, the acceptance/plan/research states, the active skills, HANDOFF's Current Focus and In Progress, capped), and start-checklist steps 1, 2 and 4 read it instead of opening those files: 7 fewer tool calls before research on a resumed ticket (t-209e)
