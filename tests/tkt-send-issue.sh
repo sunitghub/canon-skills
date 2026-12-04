@@ -279,6 +279,13 @@ printf '# Spec check: %s\n\n## Verdict\nREADY — stale\n' "$id3" > ".tickets/$i
 "$TKT" send-issue "$id3" --dry-run > "$stub/bare-spec" 2>/dev/null
 ! grep -q '^# Spec check$' "$stub/bare-spec" || fail "t-4e09: an unapproved plan's spec check was sent: $(cat "$stub/bare-spec")"
 rm -f ".tickets/$id3/spec-review.md"
+# t-4e09 (evaluator): a written Approach with no pin and no "Plan approved" box is not approved: even a dry run (which treats "no pin yet"
+# as "the send would pin it") sends no spec check for it
+id6="$("$TKT" create "Unapproved with plan" -t task -p 3)"
+printf '# Plan\n\n## Sign-off\nTier: normal\n\n## Approach\nProfile, then fix.\n' > ".tickets/$id6/plan.md"
+spec_verdict ".tickets/$id6"
+"$TKT" send-issue "$id6" --dry-run > "$stub/s6" 2>/dev/null
+! grep -q '^# Spec check$' "$stub/s6" || fail "t-4e09: an unapproved plan with an Approach sent its spec check"
 # t-4e09: approved, but the report has no verdict yet: no part; approved with a verdict, then the Approach edited: no part, and it says so
 id5="$("$TKT" create "Spec carry" -t task -p 3)"
 printf '# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n\n## Approach\nProfile, then fix.\n' > ".tickets/$id5/plan.md"; pin_plan ".tickets/$id5/plan.md"
