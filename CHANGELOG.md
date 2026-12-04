@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.31] - 2026-12-04
+
+- Fixed: a gate case whose `needs:` names a file the install does not ship is skipped with its reason instead of failing `sprint pre-gate-check`: `needs:` takes several words, a word with a `/` being a file under the install (`tests/board-spec-guard.js`, absent from the zip), so a cloud close of canon on a zip install no longer stops at pre-gate (t-199c)
+
 ## [0.91.30] - 2026-12-03
 
 The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**).
