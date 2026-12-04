@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.32] - 2026-12-04
+
+- Changed: a close gate takes two commands instead of six or seven: `sprint gate-prompt` now records every gate's snapshot, and the new `sprint gate-done <id> <speccheck|reviewer|evaluator> --tokens N --tool-uses K --minutes M` runs everything after a gate returns (snapshot post, the evaluator's run-id check before logging, subagent-log, the report check, the Wrapup Gates row). `sprint wrapup-row` takes several rows in one call, and the spec check runs once a sprint (`--again` for a plan that changed shape). `skills.sh add sprint` offers the `Bash(sprint gate-done:*)` permission rule beside subagent-log's (t-2756)
+
 ## [0.91.31] - 2026-12-04
 
 - Fixed: a gate case whose `needs:` names a file the install does not ship is skipped with its reason instead of failing `sprint pre-gate-check`: `needs:` takes several words, a word with a `/` being a file under the install (`tests/board-spec-guard.js`, absent from the zip), so a cloud close of canon on a zip install no longer stops at pre-gate (t-199c)
