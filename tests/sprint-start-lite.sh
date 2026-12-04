@@ -38,6 +38,8 @@ for a in "" --check; do
   assert_eq 1 "$code"; assert_contains "$out" "gate-prompt: $id is Lite: the spec check is skipped; go on to the brief"
 done
 [[ ! -e "$t/gate-snapshot.txt" ]] || fail "gate-prompt speccheck recorded a snapshot for a Lite ticket"
+# only the spec check: a Lite close still dispatches the binding evaluator (and nothing is refused as Lite for it)
+run gate-prompt "$id" evaluator --check; [[ "$out" != *"is Lite"* ]] || fail "gate-prompt refused the evaluator on a Lite ticket: $out"
 "$TKT" close "$id" --no-sprint >/dev/null 2>&1 || fail "could not close $id"
 
 # 3. an existing ticket id, and no --lite: unchanged
