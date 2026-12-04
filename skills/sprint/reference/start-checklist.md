@@ -12,15 +12,15 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 
 ## Steps
 
-1. **Start:** `sprint start <ticket-id>` with the real id (a title only when no ticket exists). Then read the
-   ticket's `ticket.md`, `acceptance.md`, `plan.md` and `research.md`. A template-only description is not
-   "unspecified" when acceptance.md or plan.md hold the contract. If the start is refused, write no planning file for that ticket and stop. Resuming an in_progress ticket:
-   `sprint continue <id>`, then carry on from the first unchecked item.
-2. **Skill check:** `tools/skills.sh list`; use a skill that covers the work.
+1. **Start:** `sprint start <ticket-id>` with the real id (a title only when no ticket exists); in_progress:
+   `sprint continue <id>` and resume at the first unchecked item. Read its Start context; open a file only when
+   its line says `cut` or `(unavailable)`, or to edit it. A template-only description is not "unspecified" when acceptance.md
+   or plan.md hold the contract. A refused start: stop, write no planning file.
+2. **Skill check:** Start context `skills:`; use a skill that covers the work.
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
    those are close-time downgrades.
 4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
-   skipping `superseded-by:` fragments; `HANDOFF.md`; `LEARNINGS.md` (when `sprint start` says 5 or more rows are UNPROMOTED, tell the user and offer `/promote-learnings`); closed tickets that touched the files you will
+   skipping `superseded-by:` fragments; Start context HANDOFF; when `sprint start` says 5 or more rows are UNPROMOTED, offer the user `/promote-learnings`; closed tickets that touched the files you will
    change.
 5. **Research:** inspect the files and callers; confirm the ticket's premise in the code (the bug reproduces, the thing is missing); note bullets in `research.md`.
 6. **acceptance.md:**
