@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-04-2026 02:16
+learnings-sweep last run: 12-04-2026 02:31
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-04 | [t-0391](.tickets/t-0391/learnings.md) | A cloud ticket with a criterion only the Mac can run fails its cloud evaluator by design (not-run), so plan the land when it is sent; and at the land, a final usage notice that arrived ~15 min after hand-back left the run-id 1392 s old, so gate-done refused it and the evaluator had to run again | UNPROMOTED |
 | 2026-12-04 | [t-2756](.tickets/t-2756/learnings.md) | Folding a gate's steps into one command left the old instructions beside it (complete.md still asked for a hand-run pre; start.md still said to delete spec-review.md, which bypasses the new once-a-sprint refusal): a fold has to sweep every doc that names the replaced steps, not only the checklist | UNPROMOTED |
 | 2026-12-03 | [t-199c](.tickets/t-199c/learnings.md) | A gate case that runs a repo-only file from CANON_ROOT fails on every zip install; and a blocked commit leaves its files staged, so the next `git commit` sweeps them in: check `git diff --cached` before committing after a hook refusal. | UNPROMOTED |
 | 2026-12-03 | [t-8bf0](.tickets/t-8bf0/learnings.md) | In-session rule compliance must be measured from the harness's own transcript, not a model-written log; the first measurement showed bulk-read kept on project files (0/10 misses) while ~64k tokens went to whole reads of oversized Bash-output spill files, and most file reading goes through Bash, which a Read-only audit cannot see. | UNPROMOTED |
