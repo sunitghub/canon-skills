@@ -266,7 +266,7 @@ Start checklist — rules that need no reference read (each owned by the step na
 
 10. **Sprint brief.** First the **spec check** (t-9b13): once `acceptance.md` and `plan.md` are written, dispatch the
    spec checker (`sprint approve` refuses until its verdict is written, t-2bfe), unless `tools/pipeline.sh resolve --full --project <root>` says `spec-check` is off or one of the ticket's options is in
-   its `skip_on` column (today `lite`: a `demo: true` ticket). Delete an old `.tickets/<id>/spec-review.md` first (a failed re-run must not leave the last verdict), then
+   its `skip_on` column (today `lite`: a `demo: true` ticket). A verdict from this sprint makes it refuse a second run; a deliberate re-run (a plan that changed shape) deletes the old `spec-review.md` and passes `--again`, so a failed re-run leaves no stale verdict. Then
    `sprint gate-prompt <id> speccheck` (it records the pre itself when none is open, t-bb74: the card shows the spec check running;
    it runs once a sprint, t-2756: GAPS are folded into the brief, never re-run for, and `--again` is only for a plan that changed shape); the `Agent` tool with
    `subagent_type: "canon-spec-checker"` (fallback `general-purpose`), given `sprint gate-prompt <id> speccheck`'s output verbatim
