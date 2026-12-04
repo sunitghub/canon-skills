@@ -63,6 +63,9 @@ check_zip() {
   # 1. what is left out
   [[ ! -e "$top/tests" ]] || echo "tests/ is in the zip"
   [[ ! -e "$top/bench" ]] || echo "bench/ is in the zip"   # t-e85f: canon's own benchmarks, run from a clone
+  # t-11b2: canon's own skill-eval records never ship; the eval cases (evals.json) do
+  for p in "$top"/skills/*/evals/history.jsonl "$top"/skills/*/skill-eval-result.md; do [[ ! -e "$p" ]] || echo "a skill-eval record is in the zip: ${p#"$top"/}"; done
+  [[ -f "$top/skills/sprint/evals/evals.json" ]] || echo "skills/sprint/evals/evals.json is missing from the zip"
   [[ ! -e "$top/tools/canon-go/cmd" && ! -e "$top/tools/canon-go/internal" ]] || echo "the Go source is in the zip"
   [[ ! -e "$top/tools/vendored.tsv" && ! -e "$top/tools/sprint-check-app/CLAUDE.md" && ! -e "$top/docs/research-path-and-rule-standards.md" && ! -e "$top/scripts/changelog-release.sh" && ! -e "$top/changelog.d" && ! -e "$top/tools/canon-go/.gosec-excludes" ]] || echo "a developer-only file is in the zip"   # t-7299; t-9915's research report (about 40 KB no tool reads: it took the zip over its 4224 KB cap)
   # t-8ce6: what an installed canon never reads (each reader reads the project's copy or canon's git checkout); named here, not read from the script
@@ -109,7 +112,7 @@ CONTRIBUTING.md	README.md links it
 REQ
   # 3. everything else shipped is byte-identical to the tag, and nothing but the exclusions is missing
   local want got
-  want="$(tree_files | while IFS= read -r f; do for x in "${SLIM[@]}"; do [[ "$f" == "$x" || "$f" == "$x"/* ]] && continue 2; done; echo "$f"; done | grep -vE '^meta/' || true)"
+  want="$(tree_files | while IFS= read -r f; do for x in "${SLIM[@]}"; do [[ "$f" == "$x" || "$f" == "$x"/* ]] && continue 2; done; echo "$f"; done | grep -vE '^meta/|^skills/[^/]+/(evals/history\.jsonl|skill-eval-result\.md)$' || true)"
   got="$(cd "$top" && find . -type f | sed 's#^\./##' | grep -v '^meta/' | LC_ALL=C sort)"
   [[ "$(printf '%s\n' "$want" | LC_ALL=C sort)" == "$got" ]] || echo "the files outside meta/ differ from the tag's tree minus the exclusions"
   if [[ -n "$full" ]]; then   # one git call per file: only for the zip the test expects to be good

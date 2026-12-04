@@ -62,6 +62,10 @@ while IFS= read -r f; do
   if [ "${f%/*}" = "meta/screenshots" ]; then case $'\n'"$keep_shots"$'\n' in *$'\n'"$base"$'\n'*) continue ;; esac; fi
   exclude+=(":(exclude)$f")
 done < <(git -C "$REPO_ROOT" ls-tree -r --name-only "$tag_ref" -- meta 2>/dev/null)
+# t-11b2: canon's own skill-eval records (each close appends to them) are grading history, never read by an install; evals.json stays
+while IFS= read -r f; do
+  case "$f" in skills/*/evals/history.jsonl|skills/*/skill-eval-result.md) exclude+=(":(exclude)$f") ;; esac
+done < <(git -C "$REPO_ROOT" ls-tree -r --name-only "$tag_ref" -- skills 2>/dev/null)
 
 zip="$out/canon-$version.zip"
 git -C "$REPO_ROOT" archive --format=zip --prefix="canon-$version/" -o "$zip" "$tag_ref" -- . "${exclude[@]}" || { rm -f "$zip"; die "git archive failed for $tag"; }
