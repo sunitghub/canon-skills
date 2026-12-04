@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.37] - 2026-12-04
+
+- Added: `sprint start` and `sprint continue` end with a "Start context" block (the ticket body, the acceptance/plan/research states, the active skills, HANDOFF's Current Focus and In Progress, capped), and start-checklist steps 1, 2 and 4 read it instead of opening those files: 7 fewer tool calls before research on a resumed ticket (t-209e)
+
 ## [0.91.36] - 2026-12-04
 
 - Fixed: under Copilot CLI, `sprint complete` refused a passing evaluator in two ways seen on the Windows VM: when Copilot moved the evaluator to the background (its task call returns at the move, before the gate writes its run-id, so the pass looked outside the window), and when a later re-dispatch was cancelled. The close check now takes a gate's end from its own subagent.completed or subagent.failed event and skips a run that did not succeed; a newer run that returned a fail still decides (t-6d9f)
