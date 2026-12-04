@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.34] - 2026-12-04
+
+- Fixed: a ticket sent to the cloud with an approved plan carries its spec check (`spec-review.md`) in the issue, and `sprint import-issue` restores it, so the cloud session no longer runs the spec check a second time (about a minute and its tokens on every send). An unapproved plan is drafted again in the cloud and keeps its own spec check there (t-4e09)
+
 ## [0.91.33] - 2026-12-04
 
 - Fixed: `tkt cloud-env`'s setup script fetches each checkout's default branch (unshallowing a shallow clone and setting `origin/HEAD`), so `sprint base-ref` resolves in a fresh cloud session; a failed fetch prints one `setup:` warning and the session still starts (t-0391)
