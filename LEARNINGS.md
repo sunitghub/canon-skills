@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-04-2026 12:14
+learnings-sweep last run: 12-04-2026 12:23
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-04 | [t-209e](.tickets/t-209e/learnings.md) | Advisory reviewer verdict: NO. Full text in `review-notes.md`. | UNPROMOTED |
 | 2026-12-04 | [t-6d9f](.tickets/t-6d9f/learnings.md) | Diagnose from the harness's own record, not the session's summary of it: the Copilot session said the first pass "fell outside the window" and I first blamed bookkeeping; the real events.jsonl showed a task moved to the background returns at the move, before the run-id exists. Also: a criterion that defers its own evidence ("written at merge") cannot pass at close | UNPROMOTED |
 | 2026-12-04 | [t-667d](.tickets/t-667d/learnings.md) | A skip that only the walker honours is not a skip: the spec check was skipped for Lite at sprint approve but gate-prompt still ran it, so a session following the checklist paid for it anyway; put the refusal in the command the checklist names, and test that the neighbouring gate (the evaluator) is not refused with it | UNPROMOTED |
 | 2026-12-04 | [t-4e09](.tickets/t-4e09/learnings.md) | A revert-proof done before a later change can go vacuous: the unapproved case stopped testing the $approved guard once the pin check rejected its no-plan fixture, and a same-second race hid the missing touch half the time; re-prove guards at the final commit, and pin time comparisons below one second | UNPROMOTED |
