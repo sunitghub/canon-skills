@@ -165,7 +165,7 @@ rm -rf "$CASES"
 rc "$G" add --gate guard --slug a --miss m --cmd true --expect-exit 0 --expect e; assert_eq 2 "$code"; assert_contains "$out" "--expect belongs to a recorded case"
 rc "$G" add --gate guard --slug edge-255 --miss m --cmd true --expect-exit 255; assert_eq 0 "$code"; rm -rf "$CASES"   # 255 is the largest exit code
 rc "$G" add --gate guard --slug a --miss m --cmd true --expect-exit 256;          assert_eq 2 "$code"; assert_contains "$out" "from 0 to 255"
-rc "$G" add --gate guard --slug a --miss m --cmd true --expect-exit 0 --needs "a b"; assert_eq 2 "$code"; assert_contains "$out" "--needs must be one command name"
+rc "$G" add --gate guard --slug a --miss m --cmd true --expect-exit 0 --needs 'a;b'; assert_eq 2 "$code"; assert_contains "$out" "--needs must be command names and relative paths, space-separated"   # t-199c: words, not one name
 rc "$G" add --gate reviewer --slug a --miss m --expect e --needs node;            assert_eq 2 "$code"; assert_contains "$out" "--needs belongs to a run case"
 mkdir -p "$WORK/st2"; chmod 000 "$WORK/st2"
 if [[ "$(id -u)" != 0 ]]; then
@@ -179,6 +179,24 @@ assert_grep "^needs: no-such-tool-for-gate-cases$" "$CASES/needs-tool/case.md"
 rc "$G" run; assert_eq 0 "$code"; assert_contains "$out" "  skipped   needs-tool (guard): needs no-such-tool-for-gate-cases, which is not installed"
 assert_contains "$out" "gate cases: 0 of 0 pass, 0 recorded, 1 skipped"
 rc "$G" run --json; assert_contains "$out" '"skipped":1'; assert_contains "$out" '"result":"skipped"'
+rm -rf "$CASES"
+# t-199c: needs: takes words, each checked, the first missing one the reason; a word with / is a file under CANON_ROOT, relative only
+rc "$G" add --gate guard --slug needs-path --miss m --cmd true --expect-exit 0 --needs "bash missing/x.js"; assert_eq 0 "$code"
+rc "$G" add --gate guard --slug needs-first --miss m --cmd true --expect-exit 0 --needs "no-such-tool-xyz tests/board-spec-guard.js"; assert_eq 0 "$code"
+rc "$G" add --gate guard --slug needs-met --miss m --cmd true --expect-exit 0 --needs "bash tools/sprint"; assert_eq 0 "$code"
+rc "$G" run; assert_eq 0 "$code"
+assert_contains "$out" "  skipped   needs-path (guard): needs missing/x.js, which this install ("
+assert_contains "$out" ") does not have"
+assert_contains "$out" "  skipped   needs-first (guard): needs no-such-tool-xyz, which is not installed"
+assert_contains "$out" "  ok        needs-met (guard)"
+assert_contains "$out" "gate cases: 1 of 1 pass, 0 recorded, 2 skipped"
+for bad in "/etc/passwd" "./x" "a/../../x" "tests/../../x"; do
+  rc "$G" add --gate guard --slug bad-needs --miss m --cmd true --expect-exit 0 --needs "bash $bad"; assert_eq 2 "$code" "add --needs $bad"
+  assert_contains "$out" "needs path must be relative to CANON_ROOT: $bad"
+  mkdir -p "$CASES/bad-needs"; printf -- '---\ngate: guard\nkind: run\nmiss: m\nneeds: %s\ncmd: true\nexpect_exit: 0\n---\n' "$bad" > "$CASES/bad-needs/case.md"
+  rc "$G" run; assert_eq 1 "$code" "run needs $bad"; assert_contains "$out" "  FAIL      bad-needs (guard): malformed case.md: needs path must be relative to CANON_ROOT: $bad"
+  rm -rf "$CASES/bad-needs"
+done
 rm -rf "$CASES"
 # the clean environment: a caller's CANON_TICKETS_DIR and GIT_DIR never reach a case, setup or command; nothing is written into them
 mkdir -p "$CASES/clean-env/state" "$WORK/caller-tickets" "$WORK/caller-gitdir"
@@ -401,6 +419,13 @@ sed -i.bak 's/^\(.*\)!Object.keys(r.tests).length) violations.push(/\1false) vio
 cmp -s "$ROOT/tests/board-spec-guard.js" "$weak/tests/board-spec-guard.js" && fail "gate-cases: the weakened board-spec guard is identical to the real one"
 set +e; out="$(CANON_ROOT="$weak" "$G" run 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "FAIL      board-spec-zero-tests (guard)"; assert_contains "$out" "  ok        stale-evidence-stamp (guard)"
+# t-199c: an install with no tests/ (a zip install) skips the board-spec case with its reason instead of failing pre-gate
+noguard="$WORK/no-guard"; copy_tree "$noguard"; rm -f "$noguard/tests/board-spec-guard.js"
+set +e; out="$(CANON_ROOT="$noguard" "$G" run 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"; assert_contains "$out" "  skipped   board-spec-zero-tests (guard): needs tests/board-spec-guard.js, which this install ($noguard) does not have"
+assert_contains "$out" "  ok        stale-evidence-stamp (guard)"; assert_contains "$out" "  ok        eval-verdict-worktree-copy (guard)"
+set +e; full="$("$G" run 2>&1)"; set -e
+[[ "$(sed -n 's/.* \([0-9]*\) skipped$/\1/p' <<< "$out")" == "$(( $(sed -n 's/.* \([0-9]*\) skipped$/\1/p' <<< "$full") + 1 ))" ]] || fail "gate-cases: the no-guard run should skip one more case: $(tail -1 <<< "$out") vs $(tail -1 <<< "$full")"
 weak2="$WORK/weak-evidence"; copy_tree "$weak2"
 sed -i.bak 's/^  if \[\[ \${#names\[@\]} -eq 0 \]\]; then$/  if true; then/' "$weak2/tools/evidence.sh"; rm -f "$weak2/tools/evidence.sh.bak"
 cmp -s "$ROOT/tools/evidence.sh" "$weak2/tools/evidence.sh" && fail "gate-cases: the weakened evidence.sh is identical to the real one"

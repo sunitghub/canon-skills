@@ -2,7 +2,7 @@
 # gate-cases.sh — t-2178: the gate eval set. Each time a close gate misses something (a script guard that let a bad state through, a
 # reviewer or evaluator that said the wrong thing), the miss becomes a case in tests/gate-cases/<slug>/ so the same miss cannot return unseen.
 #   gate-cases.sh add --gate guard|reviewer|evaluator --slug <name> --miss "<what went wrong>" [--source <ticket>]
-#                     [--cmd "<command>" --expect-exit N --expect-text "<text>" [--needs <tool>]] [--expect "<what the gate should have said>"] [--state <dir>]
+#                     [--cmd "<command>" --expect-exit N --expect-text "<text>" [--needs "<tool|path> ..."]] [--expect "<what the gate should have said>"] [--state <dir>]
 #                     (a guard case with --cmd is run; a guard miss nothing catches yet has --expect instead and is recorded, to become a run case once a guard exists)
 #   gate-cases.sh run [--json]    check every case: a `run` case (a script guard) in a scratch copy of its state/, a `recorded` case listed
 #   gate-cases.sh ls              one line per case
@@ -14,9 +14,9 @@
 # A case is case.md (frontmatter: gate, kind, miss, source, and for a run case cmd, expect_exit, expect_text; for a recorded case expect; for a
 # replay case ref (the commit the gate graded), base, ticket, fix (the commit that fixed the finding), catch (a regex for the finding; empty
 # only with expect_verdict: pass, a clean control) and a state/ticket/ folder with the ticket's acceptance.md and plan.md as graded) plus an
-# optional state/ folder (a state/setup.sh runs first, in the scratch copy). A run case may say `needs: <tool>`: where the tool is missing it is skipped, never failed. A guard case is `run`: the command runs in a clean environment (env -i: only PATH and
+# optional state/ folder (a state/setup.sh runs first, in the scratch copy). A run case may say `needs: <word> ...` (a command, or with a `/` a relative file under CANON_ROOT): where one is missing it is skipped, never failed. A guard case is `run`: the command runs in a clean environment (env -i: only PATH and
 # the pinned HOME, CANON_HOME, TMPDIR, XDG_CONFIG_HOME, CANON_ROOT and a git config that reads nothing), so a caller's CANON_TICKETS_DIR or GIT_DIR cannot
-# reach it; it passes when its exit code and its expected text both match, and `needs: <tool>` skips it where that tool is missing. A case should not need
+# reach it; it passes when its exit code and its expected text both match, and `needs:` skips it where a tool or CANON_ROOT file is missing. A case should not need
 # the network; nothing enforces that. A reviewer or
 # evaluator case is `recorded`: a model's answer differs from run to run (t-6387), so the miss is kept as data with what the gate should have said, and
 # never run. `run` exits 1 when a run case fails or a case file is malformed. The cases folder is tests/gate-cases/ of the git repo you are in
@@ -52,6 +52,29 @@ field() {
 # one_line <text>: a frontmatter value is one line; refuse anything else
 one_line() { [[ "$2" != *$'\n'* && "$2" != *$'\r'* ]] || die "$1 must be one line"; }
 
+# needs_bad <words>: why a path word is malformed (absolute, ./ or ..); empty when fine
+needs_bad() {
+  local w ws=()
+  read -r -a ws <<< "$1"   # never globbed
+  for w in ${ws[@]+"${ws[@]}"}; do
+    [[ "$w" == */* ]] || continue
+    if [[ "$w" == /* || "$w" == ./* || "/$w/" == */../* ]]; then echo "needs path must be relative to CANON_ROOT: $w"; return; fi
+  done
+}
+
+# needs_missing <words>: the first word not met, as the skip reason
+needs_missing() {
+  local w ws=()
+  read -r -a ws <<< "$1"
+  for w in ${ws[@]+"${ws[@]}"}; do
+    if [[ "$w" == */* ]]; then
+      [[ -f "$CANON_ROOT/$w" ]] || { echo "needs $w, which this install ($CANON_ROOT) does not have"; return; }
+    elif ! command -v "$w" >/dev/null 2>&1; then
+      echo "needs $w, which is not installed"; return
+    fi
+  done
+}
+
 cmd_add() {
   local gate="" slug="" miss="" source="" cmd="" ex_exit="" ex_text="" expect="" state="" needs=""
   while [[ $# -gt 0 ]]; do
@@ -74,7 +97,8 @@ cmd_add() {
   [[ -n "$miss" ]] || die "--miss is required: say in one line what the gate got wrong"
   [[ -z "$source" || "$source" =~ ^t-[a-z0-9]{4}$ ]] || die "--source must be a ticket id like t-1234"
   [[ -z "$ex_exit" || ( "$ex_exit" =~ ^[0-9]{1,3}$ && "$ex_exit" -le 255 ) ]] || die "--expect-exit must be a number from 0 to 255"
-  [[ -z "$needs" || "$needs" =~ ^[A-Za-z0-9._+-]+$ ]] || die "--needs must be one command name"
+  [[ -z "$needs" || "$needs" =~ ^[A-Za-z0-9._+/\ -]+$ ]] || die "--needs must be command names and relative paths, space-separated"
+  [[ -z "$(needs_bad "$needs")" ]] || die "--$(needs_bad "$needs")"
   one_line --miss "$miss"; one_line --cmd "$cmd"; one_line --expect-text "$ex_text"; one_line --expect "$expect"
   local kind=recorded
   if [[ "$gate" == guard && -n "$cmd" ]]; then
@@ -152,8 +176,12 @@ cmd_run() {
       if [[ -z "$cmd" || ( -z "$ex_exit" && -z "$ex_text" ) ]]; then
         result=fail; why="malformed case.md: a run case needs cmd and expect_exit or expect_text"
       else
-        if [[ -n "$needs" ]] && ! command -v "$needs" >/dev/null 2>&1; then
-          result=skipped; why="needs $needs, which is not installed"
+        why="$(needs_bad "$needs")"
+        if [[ -n "$why" ]]; then
+          result=fail; why="malformed case.md: $why"
+        else
+          why="$(needs_missing "$needs")"
+          [[ -z "$why" ]] || result=skipped
         fi
       fi
       if [[ "$result" == pass && -n "$cmd" && ( -n "$ex_exit" || -n "$ex_text" ) ]]; then
