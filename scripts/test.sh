@@ -427,6 +427,9 @@ if (( ${#ONLY[@]} )); then
   done
   LABELS=(); ONLY_N="$(printf '%s\n' "${ONLY[@]}" | sort -u | wc -l | tr -d ' ')"
 fi
+# t-0391: the box's setup, first in a stamped log: shellcheck (pre-gate-check's shell step) and the close's base, or why it has none.
+printf '# setup: shellcheck %s\n' "$(command -v shellcheck 2>/dev/null || echo 'not installed')"
+printf '# setup: sprint base-ref %s\n' "$( { cd "$ROOT" && "$ROOT/tools/sprint" base-ref 2>&1; } | head -1 | LC_ALL=C tr -d '\000-\037\177' || true)"
 # t-acfa: no suite may write the user's real project registry (skills.sh add appends to it, and uninstall walks it and edits every
 # folder it names that exists). Copied before the run and compared after, so a new writer fails the run whoever it is.
 REGISTRY="$HOME/.config/canon/projects"; REGISTRY_BEFORE="$(mktemp)"

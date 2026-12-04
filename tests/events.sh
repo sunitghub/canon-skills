@@ -383,7 +383,7 @@ assert_contains "$(event_line evidence.stamped "$aid")" "\"project\":\"$A\""
 [[ -f "$A/.tickets/$aid/evidence/test-sh.log" ]] || fail "t-e1c5: the clone stamp's log is not in the project's ticket folder"
 # t-e398: a test-sh stamp that reuses the pre-commit hook's run of the same content is still one evidence.stamped, marked reused=1 with
 # seconds=0: the card's test-stamp row and the close-time metric (reused runs per close) read it.
-atree="$(git -C "$A" rev-parse 'HEAD^{tree}')"; atmp="$(git -C "$A" commit-tree "$atree" -p HEAD -m tmp)"; mkdir -p "$A/.git/canon/full-suite"
+atree="$(git -C "$A" rev-parse 'HEAD^{tree}')"; atmp="$(git -C "$A" -c user.email=t@t -c user.name=t commit-tree "$atree" -p HEAD -m tmp)"; mkdir -p "$A/.git/canon/full-suite"
 printf 'HEAD %s 2026-12-01T00:00:00Z\n$ scripts/test.sh\n# on x\nok\nexit 0\n' "$atmp" > "$A/.git/canon/full-suite/$atree.log"
 rc=0; (cd "$A" && "$ROOT/tools/evidence.sh" stamp "$aid" test-sh -- scripts/test.sh >/dev/null 2>&1) || rc=$?; assert_eq 0 "$rc"
 assert_contains "$(event_line evidence.stamped "$aid")" '"data":{"exit":"0","name":"test-sh","reused":"1","seconds":"0","ticket":"'"$aid"'"}'

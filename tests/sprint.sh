@@ -1240,7 +1240,7 @@ git update-ref -d "$(git symbolic-ref HEAD)"   # back to the fixture's no-commit
 # Asserts run in the MAIN shell, never inside a subshell, so `fail` exits the suite;
 # only the `cd` is scoped inside command substitution.
 st_git_init() {  # st_git_init <dir>
-  git -C "$1" init -q
+  git -C "$1" init -q -b main   # t-0391: the fixtures name origin/main; git's own default (master) left no origin/master to compare with
   git -C "$1" config user.email t@example.com
   git -C "$1" config user.name test
 }
