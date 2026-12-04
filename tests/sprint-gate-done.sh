@@ -146,6 +146,11 @@ mv "$W/rn.keep" "$t/review-notes.md"
 gp evaluator; printf 'graded-head: x\nModel: sonnet\n\n## Verdict\npass: x\n' > "$t/eval-report.md"
 gd evaluator "${TOK[@]}"; assert_eq 1 "$code"; assert_contains "$err" "eval-report.md line 1 has no evaluator-run-id"
 assert_eq "$r0" "$(runs)"
+# eval-verdict runs: a verdict in the wrong shape stops gate-done before the eval row
+before="$(row eval)"
+gp evaluator; printf 'evaluator-run-id: %s-7\ngraded-head: %s\nModel: sonnet\n\n## Verdict\n**Verdict: pass** — x\n' "$(date +%s)" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+gd evaluator "${TOK[@]}"; [[ "$code" != 0 ]] || fail "gate-done passed an eval report eval-verdict refuses"
+assert_contains "$err" "verdict line in the wrong shape"; assert_eq "$before" "$(row eval)"
 
 # 7d. a NO review logs outcome fail and keeps the reason; a Model line with no (source) writes none; a verdict word on the reason line is dropped
 gp reviewer; review "x"
