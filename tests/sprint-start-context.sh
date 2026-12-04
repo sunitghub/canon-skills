@@ -11,7 +11,7 @@ use_fresh_board "$(mktemp -d)"
 project="$(make_project)"
 trap 'rm -rf "$project"' EXIT
 cd "$project"
-git commit -q --allow-empty -m init
+git -c user.name=t -c user.email=t@t.invalid commit -q --allow-empty -m init
 run() { set +e; out="$("$SPRINT" "$@" 2>&1)"; code=$?; set -e; }
 resume() { set +e; out="$("$SPRINT" continue "$1" 2>&1)"; code=$?; set -e; }
 block() { sed -n '/^Start context (read this instead of opening the files):$/,$p' <<< "$out"; }
