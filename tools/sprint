@@ -47,8 +47,12 @@ EOF
 }
 
 cmd_start() {
-  local arg="${1:-}"
-  [[ -z "$arg" ]] && { echo "Usage: sprint start \"title\" | sprint start <ticket-id>" >&2; exit 1; }
+  local arg="${1:-}" lite=false
+  # t-667d: --lite, only as the last word: the person elects Lite at start, so the spec check never runs
+  if [[ -z "$arg" || "$arg" == --lite || $# -gt 2 || ( $# -eq 2 && "$2" != --lite ) ]]; then
+    echo "Usage: sprint start \"title\" | sprint start <ticket-id>  [--lite]" >&2; exit 1
+  fi
+  [[ "${2:-}" != --lite ]] || lite=true
 
   local current_output current_rc
   set +e
@@ -83,6 +87,7 @@ cmd_start() {
   # bypassing this wrapper, never bound a ticket to its worktree) — no
   # separate write needed here.
   "$TKT_BIN" start "$id" >/dev/null
+  ! $lite || "$TKT_BIN" demo "$id" on >/dev/null   # t-667d: before the start steps and sprint.started; tkt demo is the one writer
   tdir="$(ticket_dir_for "$id")"
   wt_write_ok "$tdir/acceptance.md" "$tdir/plan.md" || exit 1   # t-f7e6
   mkdir -p "$tdir"
@@ -173,6 +178,7 @@ else
   echo "3. Fill in plan.md — write the approach, then wait for explicit approval before coding."
 fi)
 EOF
+  ! $lite || echo "$id: Lite (demo: true): the spec check and the wrapup gates are skipped; the evaluator still runs"
   _models_line "$tdir/plan.md" "$run_agent" "$run_summary"
   _unpromoted_line "$root"
   _recurrence_line "$root"
@@ -2698,6 +2704,11 @@ cmd_gate_prompt() {
   if [[ -f "$root/skills/sprint/reference/$file" ]]; then proto="skills/sprint/reference/$file"
   elif [[ "$harness" == copilot ]]; then proto=".agents/skills/sprint/reference/$file"
   else proto=".claude/skills/sprint/reference/$file"; fi
+  # t-667d: Lite skips the spec check (the pipeline's skip_on: lite, read at sprint approve); refuse it here too, so a session following
+  # start-checklist step 9 by habit does not run it
+  if [[ "$role" == speccheck && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then
+    echo "gate-prompt: $id is Lite: the spec check is skipped; go on to the brief" >&2; exit 1
+  fi
   ev="$(_gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
   [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
   # t-bb74: sessions followed the checklist (gate-prompt, no pre), so the card never saw the spec check start. Record it here unless a

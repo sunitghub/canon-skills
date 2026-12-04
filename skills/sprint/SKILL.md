@@ -85,7 +85,8 @@ High-risk sprints run orient, grill, impact-analysis, required mitigation tests,
 
 **Orthogonal to the risk tiers above** — a user-elected close modifier, not a fifth risk level.
 Set by `demo: true` in ticket frontmatter (`tkt demo <id> on`, or the board's **Lite** option); it rides
-on top of a normal or high-risk sprint and is never chosen at `sprint start`.
+on top of a normal or high-risk sprint and is never chosen by the agent: the person elects it, at start with
+`sprint start --lite` (the spec check then never runs) or later with `tkt demo <id> on`.
 
 One light-close covers **two intents**, both explicit and user-elected:
 - **Live demo** (20–30 min time-box) — trim the close so a demo isn't gated on full wrapup.

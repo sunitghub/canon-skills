@@ -43,7 +43,7 @@ Start checklist — rules that need no reference read (each owned by the step na
      work — signals like *study, research, docs, documentation, UX, mockup, screen
      mockup, wireframe, design*, and the deliverable is `.md`/`.pen` (+ exported
      visuals) with no code — *propose* the Lite light-close (offer to run
-     `tkt demo <id> on`) and say why: heavy wrapup + the advisory reviewer add
+     `tkt demo <id> on`; at a fresh start, `sprint start <id> --lite` skips the spec check too) and say why: heavy wrapup + the advisory reviewer add
      little with no code, while the binding Haiku evaluator still grades the
      doc/mockup against `acceptance.md`. It stays user-elected — propose, don't
      auto-apply — and rides on top of the normal/high-risk tier you classified
