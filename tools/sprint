@@ -172,7 +172,7 @@ Ticket: $tdir/ticket.md
 Agent next steps:
 1. Read the Start context at the end of this output and the related decisions (open a file only when its line says cut or unavailable).
 2. Fill in acceptance.md — add criteria and test-plan checklist items.
-$(if _acceptance_section "Sign-off" "$tdir/plan.md" 2>/dev/null | grep -E '^[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} ' >/dev/null; then
+$(if _plan_approved "$tdir/plan.md"; then
   echo "3. The plan in plan.md is already approved (its Sign-off has the Approved pin): build it without waiting for another approval."   # t-6555: sent approved; t-2bfe: the pin, never a hand-ticked box
 else
   echo "3. Fill in plan.md — write the approach, then wait for explicit approval before coding."
@@ -184,6 +184,12 @@ EOF
   _recurrence_line "$root"
   _decisions_start_lines "$tdir/ticket.md" "$id"
   _start_context "$tdir" "$root" || true
+}
+
+# _plan_approved <plan.md> — true when its Sign-off has the `Approved: sha256:<64 hex> ` pin sprint approve writes (t-2bfe: the pin, never a
+# hand-ticked box). Read errors are false.
+_plan_approved() {
+  _acceptance_section "Sign-off" "$1" 2>/dev/null | grep -E '^[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} ' >/dev/null
 }
 
 # _start_context <ticket dir> <root> — t-209e: what start-checklist steps 1, 2 and 4 had the session open (ticket.md, the planning files,
@@ -212,11 +218,11 @@ _start_context() {
     echo "acceptance.md: $out"
   else echo "acceptance.md: (unavailable)"; fi
   f="$tdir/plan.md"
-  if [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
-      /^##[ \t]/ { s = $0; sub(/^##[ \t]+/, "", s); sub(/[ \t\r]*$/, "", s); next }
-      s == "Sign-off" && /^[ \t]*Approved:[ \t]*sha256:[0-9a-f]+ / { h = $0; sub(/^[ \t]*Approved:[ \t]*sha256:/, "", h); sub(/ .*/, "", h); if (length(h) == 64) a = 1 }
-      s == "Approach" && !/^[ \t\r]*$/ && !/^[ \t]*<!--.*-->[ \t\r]*$/ { w = 1 }
-      END { if (a) print "approved"; else if (w) print "written"; else print "template" }' "$f" 2>/dev/null)"; then
+  if [[ ! -f "$f" || ! -r "$f" ]]; then echo "plan.md: (unavailable)"
+  elif _plan_approved "$f"; then echo "plan.md: approved"
+  elif out="$(_acceptance_section "Approach" "$f" 2>/dev/null | LC_ALL=C awk '
+      !/^[ \t\r]*$/ && !/^[ \t]*<!--.*-->[ \t\r]*$/ { w = 1 }
+      END { print (w ? "written" : "template") }' 2>/dev/null)"; then
     echo "plan.md: $out"
   else echo "plan.md: (unavailable)"; fi
   f="$tdir/research.md"

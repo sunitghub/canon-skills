@@ -14,8 +14,8 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 
 1. **Start:** `sprint start <ticket-id>` with the real id (a title only when no ticket exists); in_progress:
    `sprint continue <id>` and resume at the first unchecked item. Read its Start context; open a file only when
-   its line says `cut` or `(unavailable)`. A template-only description is not "unspecified" when acceptance.md
-   or plan.md hold the contract. If the start is refused, stop: write no planning file.
+   its line says `cut` or `(unavailable)`, or to edit it. A template-only description is not "unspecified" when acceptance.md
+   or plan.md hold the contract. A refused start: stop, write no planning file.
 2. **Skill check:** Start context `skills:`; use a skill that covers the work.
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
    those are close-time downgrades.
