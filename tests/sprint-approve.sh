@@ -195,4 +195,13 @@ nopipe="$(mktemp -d)"; copy_canon_tree "$nopipe"; rm -f "$nopipe/tools/pipeline.
 signoff "Tier: normal"; before="$(cksum < "$plan")"; try "$nopipe/tools/sprint"; rm -rf "$nopipe"
 refused "cannot check the steps before approval"
 
+# t-4e09: --check is read-only: 0 while the pin matches ## Approach, 1 once the Approach changed, 2 with no pin; plan.md never changes.
+# Prod path: tkt send-issue (carries the spec check only for an unchanged approved plan).
+ck() { set +e; "$SPRINT" approve "$id" --check >/dev/null 2>&1; code=$?; set -e; }
+spec_verdict ".tickets/$id"; signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"; assert_grep '^Approved: sha256:' "$plan"
+snap="$(cksum < "$plan")"; ck; assert_eq 0 "$code"; assert_eq "$snap" "$(cksum < "$plan")"
+printf 'One more step.\n' >> "$plan"; snap="$(cksum < "$plan")"; ck; assert_eq 1 "$code"; assert_eq "$snap" "$(cksum < "$plan")"
+grep -v '^Approved: sha256:' "$plan" > "$plan.tmp"; cat "$plan.tmp" > "$plan"; rm -f "$plan.tmp"
+snap="$(cksum < "$plan")"; ck; assert_eq 2 "$code"; assert_eq "$snap" "$(cksum < "$plan")"
+set +e; "$SPRINT" approve "$id" --chek >/dev/null 2>&1; code=$?; set -e; assert_eq 1 "$code"   # only --check is a second word
 echo "sprint-approve: ok"
