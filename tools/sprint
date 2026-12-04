@@ -326,14 +326,19 @@ EOF
 # issue carries and starts its sprint. `sprint start` keeps the imported acceptance.md and plan.md (it writes only
 # missing ones), so an approved plan stays approved.
 cmd_import_issue() {
-  local id
-  id="$("$TKT_BIN" import-issue --cloud "$@" | tail -1)" || exit 1   # t-b277: the cloud session's first step hides canon's own files
+  local id err wrote=false spec
+  err="$(mktemp "${TMPDIR:-/tmp}/sprint-import.XXXXXX")" || exit 1
+  id="$("$TKT_BIN" import-issue --cloud "$@" 2> "$err" | tail -1)" || { cat "$err" >&2; rm -f "$err"; exit 1; }   # t-b277: the cloud session's first step hides canon's own files
+  cat "$err" >&2
+  # t-4e09: only a spec check this import wrote came with the issue; a verdict already on disk graded some other plan
+  grep -q '^import-issue: wrote spec-review.md' "$err" && wrote=true; rm -f "$err"
   [[ -n "$id" ]] || exit 1
-  ( cmd_start "$id" ) || exit $?
-  # t-4e09: a spec check that came with the issue was made for this approved plan: dated after this sprint's start, so
-  # `gate-prompt speccheck` says it already ran instead of running it again
-  local spec; spec="$(ticket_dir_for "$id")/spec-review.md"
-  if [[ -f "$spec" ]] && grep -q '^## Verdict' "$spec"; then touch "$spec"; echo "$id: the spec check came with the issue (spec-review.md); it is not run again"; fi
+  cmd_start "$id"   # not in a subshell: `( … ) || exit` turns errexit off inside it (reviewer), and cmd_start relies on it
+  spec="$(ticket_dir_for "$id")/spec-review.md"
+  # dated after this sprint's start, so `gate-prompt speccheck` says it already ran instead of running it again
+  if $wrote && grep -q '^## Verdict' "$spec" 2>/dev/null; then
+    touch "$spec"; echo "$id: the spec check came with the issue (spec-review.md); it is not run again"
+  fi
 }
 
 # cmd_recent [--strip-handoff] — t-2db7: what the main checkout's HANDOFF.md Recent activity block shows, for an agent in any

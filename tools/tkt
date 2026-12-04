@@ -1684,6 +1684,7 @@ cmd_import_issue() {
       mkdir -p "$tdir/.before-import" && cp -p "$tdir/$f" "$tdir/.before-import/$f" || { echo "import-issue: could not back up $f" >&2; exit 1; }
     fi
     cp "$tmp/$f" "$tdir/$f"
+    [[ "$f" != spec-review.md ]] || echo "import-issue: wrote spec-review.md (the spec check this approved plan was approved on)" >&2   # t-4e09: sprint import-issue keys on it
   done
   if [[ ! -f "$tdir/ticket.md" ]]; then
     {

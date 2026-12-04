@@ -148,6 +148,15 @@ assert_eq "$(sed -n '/^## Verdict/,$p' "$A/$d/spec-review.md")" "$(sed -n '/^## 
 assert_contains "$(cat "$W/import.out")" "the spec check came with the issue (spec-review.md); it is not run again"
 rc=0; out="$(cd "$B" && "$SPRINT" gate-prompt "$id" speccheck 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "the spec check already ran for this sprint"
+# t-4e09 (reviewer): a verdict already on disk that this import did not write graded some other plan: never re-dated, never announced
+S2="$W/cloud-stale"; mkdir "$S2" && git -C "$S2" init -q && git -C "$S2" remote add origin https://github.com/acme/app.git
+awk '/^# Spec check$/ { skip = 1; next } /^# Working on this$/ { skip = 0 } !skip' "$STUB_BODY" > "$W/no-spec.md"
+mkdir -p "$S2/.tickets/$id" && printf '# Spec check: %s\n\n## Verdict\nREADY — an older plan\n' "$id" > "$S2/.tickets/$id/spec-review.md"
+touch -t 200001010000 "$S2/.tickets/$id/spec-review.md"
+out="$(cd "$S2" && "$SPRINT" import-issue 57 --body-file "$W/no-spec.md" 2>&1)" || fail "t-4e09: the import with a stale verdict on disk failed: $out"
+[[ "$out" != *"came with the issue"* ]] || fail "t-4e09: a verdict this import did not write was announced as the issue's"
+[[ "$(date -u -r "$S2/.tickets/$id/spec-review.md" +%Y)" == 2000 ]] || fail "t-4e09: a verdict this import did not write was re-dated"
+rm -rf "$S2"
 (cd "$B" && "$SPRINT" approve "$id" >/dev/null) || fail "t-6555: sprint approve failed in the cloud copy"
 assert_eq "$pin_laptop" "$(sed -n 's/^Approved: sha256:\([0-9a-f]*\) .*/\1/p' "$e/plan.md")"
 assert_contains "$(cat "$W/import.out")" "already approved (its Sign-off has the Approved pin): build it without waiting"
