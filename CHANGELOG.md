@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.35] - 2026-12-04
+
+- Added: `sprint start <id|"title"> --lite` starts a sprint as Lite from the first step, so the spec check never runs (1.6-2.3 min and its tokens saved per Lite run), and `sprint gate-prompt <id> speccheck` now refuses on a Lite ticket instead of running a check Lite skips. Lite is still the person's choice, never the agent's (t-667d)
+
 ## [0.91.34] - 2026-12-04
 
 - Fixed: a ticket sent to the cloud with an approved plan carries its spec check (`spec-review.md`) in the issue, and `sprint import-issue` restores it, so the cloud session no longer runs the spec check a second time (about a minute and its tokens on every send). An unapproved plan is drafted again in the cloud and keeps its own spec check there (t-4e09)
