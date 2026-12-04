@@ -514,6 +514,11 @@ sc; assert_eq 1 "$code"; assert_eq "" "$out"
 assert_contains "$err" "gate-prompt: the spec check already ran for this sprint: fold its findings into the brief; --again runs it once more"
 sc --again; assert_eq 0 "$code"; assert_contains "$out" "You are canon's spec checker for ticket $id"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+# t-4e09: a verdict dated the start's own second counts as this sprint's (sprint import-issue touches it right after its start)
+st="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"sprint.started"' | grep -F "\"ticket\":\"$id\"" | tail -1 | sed -n 's/.*"ts":"\([0-9T:-]*\).*/\1/p' | cut -c1-19)"
+[[ -n "$st" ]] || fail "t-4e09: no sprint.started ts for $id"
+TZ=UTC touch -t "$(printf '%s' "$st" | tr -d ':T-' | sed 's/\(............\)\(..\)/\1.\2/')" "$t/spec-review.md"
+sc; assert_eq 1 "$code"; assert_contains "$err" "the spec check already ran for this sprint"
 touch -t 200001010000 "$t/spec-review.md"   # a verdict from before this sprint started
 sc; assert_eq 0 "$code"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true

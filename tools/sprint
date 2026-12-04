@@ -329,7 +329,11 @@ cmd_import_issue() {
   local id
   id="$("$TKT_BIN" import-issue --cloud "$@" | tail -1)" || exit 1   # t-b277: the cloud session's first step hides canon's own files
   [[ -n "$id" ]] || exit 1
-  cmd_start "$id"
+  ( cmd_start "$id" ) || exit $?
+  # t-4e09: a spec check that came with the issue was made for this approved plan: dated after this sprint's start, so
+  # `gate-prompt speccheck` says it already ran instead of running it again
+  local spec; spec="$(ticket_dir_for "$id")/spec-review.md"
+  if [[ -f "$spec" ]] && grep -q '^## Verdict' "$spec"; then touch "$spec"; echo "$id: the spec check came with the issue (spec-review.md); it is not run again"; fi
 }
 
 # cmd_recent [--strip-handoff] — t-2db7: what the main checkout's HANDOFF.md Recent activity block shows, for an agent in any
@@ -779,10 +783,16 @@ cmd_repair_escapes() {
 
 cmd_approve() {
   local id="${1:-}" root plan digest stamp tmp signoff pstate="" prc=0
-  [[ -n "$id" ]] || { echo "Usage: sprint approve <ticket-id>" >&2; exit 1; }
+  [[ -n "$id" && ( $# -eq 1 || ( $# -eq 2 && "$2" == --check ) ) ]] || { echo "Usage: sprint approve <ticket-id> [--check]" >&2; exit 1; }
   root="$(project_root)"
   plan="$root/.tickets/$id/plan.md"
   [[ -f "$plan" ]] || { echo "sprint approve: no plan.md for $id" >&2; exit 1; }
+  # t-4e09: --check writes nothing: 0 when the pin equals ## Approach's digest now, 1 when the Approach changed after it, 2 with no pin
+  if [[ "${2:-}" == --check ]]; then
+    local pinned; pinned="$(_acceptance_section "Sign-off" "$plan" | sed -n 's/^[[:space:]]*Approved:[[:space:]]*sha256:\([0-9a-f]*\).*/\1/p' | tail -1)"
+    [[ -n "$pinned" ]] || exit 2
+    [[ "$(_approach_digest "$plan")" == "$pinned" ]] && exit 0 || exit 1
+  fi
   _gate_ctrl_chars "$id" "$root/.tickets/$id" "sprint approve" || exit 1   # t-7d5a: never pin corrupted text
   signoff="$(_acceptance_section "Sign-off" "$plan")"
   grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' <<< "$signoff" \
@@ -2691,7 +2701,7 @@ cmd_gate_prompt() {
   # t-2756: one spec check a sprint; a verdict written since this sprint's start refuses a second run unless --again
   if [[ "$role" == speccheck && "$again" == 0 && -f "$tdir/$name" ]] && grep -q '^## Verdict' "$tdir/$name" 2>/dev/null; then
     local started; started="$(_sprint_started_ts "$id")"
-    if [[ -n "$started" && "$(date -u -r "$tdir/$name" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" > "$started" ]]; then
+    if [[ -n "$started" ]] && ! [[ "$(date -u -r "$tdir/$name" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" < "$started" ]]; then
       echo "gate-prompt: the spec check already ran for this sprint: fold its findings into the brief; --again runs it once more" >&2; exit 1
     fi
   fi

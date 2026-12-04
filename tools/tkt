@@ -1150,6 +1150,8 @@ _si_section() {   # _si_section <file> <heading> [keep]: the lines under "## <he
 }
 # acceptance.md's one-line section prompts, as `sprint start` writes them (tools/sprint cmd_start); everything else stays.
 _si_drop_prompts() { grep -vxE 'The checklist of behavior that must be true before the sprint can close\.|The commands or checks that prove the criteria work\.|Edge cases and sign-off\.' | awk 'NF { s = 1 } s' || true; }
+# The "# " parts send-issue writes and import-issue splits on, in order (t-4e09 added Spec check): one owner for both awk readers.
+SI_PARTS='Description|Acceptance|Plan|Research|Spec check|Working on this'
 _si_or_none() { if [[ -n "$1" ]]; then printf '%s\n' "$1"; else printf '(none yet)\n'; fi; }
 # _has_criteria <acceptance.md>: 0 when ## Criteria holds at least one item, a "- " bullet or a "1." numbered line, with text
 # after any checkbox. Captured, not piped into `grep -q`: under pipefail an early exit reads as "none" (t-bcb8).
@@ -1434,6 +1436,17 @@ cmd_send_issue() {
   _has_criteria "$acc" || { echo "send-issue: warning: $id has no acceptance criteria: the session will draft them and wait for your approval" >&2; echo "send-issue: needs: acceptance" >&2; }
   [[ -n "$(_si_section "$plan" Approach)" ]] || { echo "send-issue: warning: $id has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval" >&2; echo "send-issue: needs: plan" >&2; }
   rbody=""; [[ -f "$res" ]] && rbody="$(awk 'NR == 1 && /^# / { next } { print }' "$res" | awk 'NF { s = 1 } s')"
+  # t-4e09: the spec check this approved plan was approved on travels with it, so the cloud session does not run it again; an
+  # unapproved plan is drafted again there, and its spec check runs on that draft
+  local sbody="" spec="$tdir/spec-review.md"
+  if $approved && [[ -f "$spec" ]] && grep -q '^## Verdict' "$spec"; then
+    local prc=0; (cd "$root" && bash "$SCRIPT_DIR/sprint" approve "$id" --check) || prc=$?
+    if (( prc == 0 )) || { $dry && (( prc == 2 )); }; then   # a dry run has not pinned yet: the send would, on this Approach
+      sbody="$(awk 'NR == 1 && /^# / { next } { print }' "$spec" | awk 'NF { s = 1 } s')"
+    else
+      echo "send-issue: $id's plan changed after its approval: the cloud session runs the spec check again" >&2
+    fi
+  fi
   local caps; caps="$(cap_headroom "$root" "$plan" tkt "$id" "$($dry || echo send)")"   # t-cc88: in # Working on this, which import-issue never writes back
 
   local lite; lite="$(get_field "$file" demo)"
@@ -1449,6 +1462,7 @@ cmd_send_issue() {
     printf '\n# Acceptance\n'; _si_or_none "$asecs"
     printf '\n# Plan\n'; _si_or_none "$psecs"
     printf '\n# Research\n'; _si_or_none "$rbody"
+    [[ -z "$sbody" ]] || { printf '\n# Spec check\n'; printf '%s\n' "$sbody"; }
     printf '\n# Working on this\n'
     if $mam; then
       printf '## Tested by the person after the merge\n'
@@ -1642,27 +1656,28 @@ cmd_import_issue() {
     && mam=true
   # Split the body into its "# " parts; "(none yet)" means the part was empty.
   # Only the five headings send-issue writes start a part; any other "# " line (a note, a shell comment) is content.
-  awk -v d="$tmp" '/^```/ { fence = !fence }
-    !fence && /^# (Description|Acceptance|Plan|Research|Working on this)$/ { name = substr($0, 3); f = d "/part-" name; printf "" > f; next }
+  awk -v d="$tmp" -v parts="^# ($SI_PARTS)\$" '/^```/ { fence = !fence }
+    !fence && $0 ~ parts { name = substr($0, 3); f = d "/part-" name; printf "" > f; next }
     name != "" && !/^<!-- canon:ticket / { print >> f }' "$tmp/body"
   part() { local f="$tmp/part-$1"; [[ -f "$f" ]] || return 0; awk 'NF { s = 1 } s' "$f" | awk '{ a[NR] = $0 } END { while (NR && a[NR] == "") NR--; for (i = 1; i <= NR; i++) print a[i] }' | grep -vx '(none yet)' || true; }
   local tdir="$dir/$id"
   _safe_ticket_path "$dir" "$tdir/ticket.md" || exit 1
-  local f; for f in acceptance.md plan.md research.md; do _safe_ticket_path "$dir" "$tdir/$f" || exit 1; done
+  local f; for f in acceptance.md plan.md research.md spec-review.md; do _safe_ticket_path "$dir" "$tdir/$f" || exit 1; done
   mkdir -p "$tdir"
-  local desc acc plan res; desc="$(part Description)"; acc="$(part Acceptance)"; plan="$(part Plan)"; res="$(part Research)"
+  local desc acc plan res spec; desc="$(part Description)"; acc="$(part Acceptance)"; plan="$(part Plan)"; res="$(part Research)"; spec="$(part "Spec check")"
   [[ -n "$acc" ]] && printf '# Acceptance\n\n<!-- Keep the Ticket line below unchanged. -->\nTicket: `%s`\n\n%s\n' "$id" "$acc" > "$tmp/acceptance.md"
   [[ -n "$plan" ]] && printf '# Plan\n\n<!-- Keep the Ticket line below unchanged. -->\nTicket: `%s`\n\n%s\n' "$id" "$plan" > "$tmp/plan.md"
   [[ -n "$res" ]] && printf '# Research: %s\n\n%s\n' "$id" "$res" > "$tmp/research.md"
+  [[ -n "$spec" ]] && printf '# Spec check: %s\n\n%s\n' "$id" "$spec" > "$tmp/spec-review.md"
   local bad=""
-  for f in acceptance.md plan.md research.md; do
+  for f in acceptance.md plan.md research.md spec-review.md; do
     [[ -f "$tmp/$f" && -f "$tdir/$f" ]] && ! cmp -s "$tmp/$f" "$tdir/$f" && bad="$bad $f"
   done
   if [[ -n "$bad" ]] && ! $force; then
     echo "import-issue: .tickets/$id/ already has different:$bad. Re-run with --force to replace them." >&2; exit 1
   fi
   # --force keeps what it replaces in .before-import/, as import-results does.
-  for f in acceptance.md plan.md research.md; do
+  for f in acceptance.md plan.md research.md spec-review.md; do
     [[ -f "$tmp/$f" ]] || continue
     if [[ -f "$tdir/$f" ]] && ! cmp -s "$tmp/$f" "$tdir/$f"; then
       _safe_ticket_path "$dir" "$tdir/.before-import/$f" || exit 1
@@ -1828,7 +1843,7 @@ cmd_sync_issues() {
         cat "$tmp/body-$n"
       else
         printf '# Description\n'
-        awk '/^```/ { fence = !fence } !fence && /^# (Description|Acceptance|Plan|Research|Working on this)$/ { $0 = "#" $0 } { print }' "$tmp/body-$n"
+        awk -v parts="^# ($SI_PARTS)\$" '/^```/ { fence = !fence } !fence && $0 ~ parts { $0 = "#" $0 } { print }' "$tmp/body-$n"
       fi
       printf '\n<!-- canon:ticket %s -->\n' "$id"
     } > "$tmp/synth-$n"

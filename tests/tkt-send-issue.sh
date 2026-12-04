@@ -274,6 +274,24 @@ id3="$("$TKT" create "Bare" -t task -p 3)"
 [[ "$(grep -c '^(none yet)$' "$stub/bare")" == 4 ]] || fail "expected Description, Acceptance, Plan and Research to read (none yet): $(cat "$stub/bare")"
 assert_grep "has no acceptance criteria: the session will draft them and wait for your approval" "$stub/bare.err"
 assert_grep "has no plan .plan.md ## Approach is empty.: the session will draft it and wait for your approval" "$stub/bare.err"
+# t-4e09: a spec check travels only with an approved plan; an unapproved one is drafted again in the cloud, so its old verdict stays home
+printf '# Spec check: %s\n\n## Verdict\nREADY — stale\n' "$id3" > ".tickets/$id3/spec-review.md"
+"$TKT" send-issue "$id3" --dry-run > "$stub/bare-spec" 2>/dev/null
+! grep -q '^# Spec check$' "$stub/bare-spec" || fail "t-4e09: an unapproved plan's spec check was sent: $(cat "$stub/bare-spec")"
+rm -f ".tickets/$id3/spec-review.md"
+# t-4e09: approved, but the report has no verdict yet: no part; approved with a verdict, then the Approach edited: no part, and it says so
+id5="$("$TKT" create "Spec carry" -t task -p 3)"
+printf '# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n\n## Approach\nProfile, then fix.\n' > ".tickets/$id5/plan.md"; pin_plan ".tickets/$id5/plan.md"
+printf '# Spec check: %s\n\nstill running\n' "$id5" > ".tickets/$id5/spec-review.md"
+"$TKT" send-issue "$id5" --dry-run > "$stub/s5" 2>/dev/null
+! grep -q '^# Spec check$' "$stub/s5" || fail "t-4e09: a spec-review.md with no verdict was sent"
+spec_verdict ".tickets/$id5"
+"$TKT" send-issue "$id5" --dry-run > "$stub/s5" 2>/dev/null
+assert_grep '^# Spec check$' "$stub/s5"; assert_grep '^READY — fixture$' "$stub/s5"   # pinned, unchanged, with a verdict: it travels
+printf 'Then measure again.\n' >> ".tickets/$id5/plan.md"
+"$TKT" send-issue "$id5" --dry-run > "$stub/s5" 2> "$stub/s5.err"
+! grep -q '^# Spec check$' "$stub/s5" || fail "t-4e09: a spec check was sent for a plan changed after its approval"
+assert_grep "send-issue: $id5's plan changed after its approval: the cloud session runs the spec check again" "$stub/s5.err"
 # Numbered criteria count; an Approach with text silences the plan warning.
 printf '# Acceptance\n\n## Criteria\n1. The board idles under 5%%\n' > ".tickets/$id3/acceptance.md"
 printf '# Plan\n\n## Approach\nProfile, then fix.\n' > ".tickets/$id3/plan.md"

@@ -76,6 +76,7 @@ printf '# Acceptance\n\n## Criteria\n- [ ] Idle CPU under 5%%\n\n## Test Plan\n-
 # must still match in the cloud once import-issue rebuilds plan.md from the issue
 printf '# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n\n## Approach\n<!-- Describe how you will implement this. Keep this heading unchanged. -->\n1. Profile it.\n# a note in the plan, not a part\n2. Fix it.\n\n## Files\n`server.py`\n' > "$d/plan.md"
 spec_verdict "$d"   # t-2bfe: the send approves, and approve waits for the spec check
+printf '1. GAPS folded: the poll interval is named in the plan.\n' >> "$d/spec-review.md"   # t-4e09: a finding that must arrive intact
 printf '# Research: x\n\n- Polls every 8 s.\n' > "$d/research.md"
 sout="$("$TKT" send-issue "$id")"
 assert_contains "$sout" "approved $id's plan"
@@ -140,7 +141,13 @@ for h in Sign-off Approach Files; do assert_eq "$(sec "$A/$d/plan.md" "$h")" "$(
 assert_grep '^- \[x\] Plan approved$' "$e/plan.md"            # sprint start kept the approved plan
 # t-6555: the pin survived the trip: sprint approve recomputes the cloud copy's Approach digest, and it is the laptop's
 assert_grep "^Approved: sha256:$pin_laptop " "$e/plan.md"
-spec_verdict "$e"   # the issue carries no spec-review.md (t-2bfe: approve waits for one; noted on t-6a4d)
+# t-4e09: the spec check the plan was approved on came with the issue: the same verdict and findings, dated after the cloud sprint's start,
+# so the cloud session's gate-prompt speccheck says it already ran (t-0391's cloud session ran it again: ~1 min and its tokens, every send).
+# Prod path: tkt send-issue's # Spec check part, tkt import-issue, sprint import-issue.
+assert_eq "$(sed -n '/^## Verdict/,$p' "$A/$d/spec-review.md")" "$(sed -n '/^## Verdict/,$p' "$e/spec-review.md")"
+assert_contains "$(cat "$W/import.out")" "the spec check came with the issue (spec-review.md); it is not run again"
+rc=0; out="$(cd "$B" && "$SPRINT" gate-prompt "$id" speccheck 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "the spec check already ran for this sprint"
 (cd "$B" && "$SPRINT" approve "$id" >/dev/null) || fail "t-6555: sprint approve failed in the cloud copy"
 assert_eq "$pin_laptop" "$(sed -n 's/^Approved: sha256:\([0-9a-f]*\) .*/\1/p' "$e/plan.md")"
 assert_contains "$(cat "$W/import.out")" "already approved (its Sign-off has the Approved pin): build it without waiting"
@@ -205,6 +212,15 @@ assert_eq "my local plan" "$(cat ".tickets/$id/plan.md")"
 "$TKT" import-issue 57 --body-file "$STUB_BODY" --force >/dev/null 2>&1
 assert_grep '^1. Profile it.$' ".tickets/$id/plan.md"
 assert_eq "my local plan" "$(cat ".tickets/$id/.before-import/plan.md")"   # --force kept what it replaced
+# t-4e09: spec-review.md has the same refusal and backup as the other three files (the issue's # Spec check part)
+grep -q '^# Spec check$' "$STUB_BODY" || fail "t-4e09: the sent body has no # Spec check part to import"
+printf 'my local spec check\n' > ".tickets/$id/spec-review.md"
+rc=0; out="$("$TKT" import-issue 57 --body-file "$STUB_BODY" 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "spec-review.md"
+assert_eq "my local spec check" "$(cat ".tickets/$id/spec-review.md")"
+"$TKT" import-issue 57 --body-file "$STUB_BODY" --force >/dev/null 2>&1
+assert_grep '^## Verdict$' ".tickets/$id/spec-review.md"
+assert_eq "my local spec check" "$(cat ".tickets/$id/.before-import/spec-review.md")"
 
 # ---- t-b277: --cloud (sprint import-issue) hides canon's own HANDOFF.md and .tickets/.gitignore from git status; a plain import never does ----
 # claude.ai's Stop hook asks to commit every changed file: on ToDo-Demo, where both are TRACKED, info/exclude could not hide them.
