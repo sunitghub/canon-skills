@@ -2532,16 +2532,17 @@ cmd_gate_done() {
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
   bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
     --tokens "$tokens" --minutes "$mins" --tool-uses "$uses" --ticket "$id" || exit $?
+  # each step its own sprint process: `( cmd ) || exit` would turn errexit off inside it, hiding a failed write (t-4e09 reviewer)
   case "$role" in
-    reviewer) ( cmd_check_review_notes "$id" ) || exit $? ;;
-    evaluator) ( cmd_eval_verdict "$id" ) || exit $? ;;
+    reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;
+    evaluator) bash "$SCRIPT_DIR/sprint" eval-verdict "$id" || exit $? ;;
   esac
   if [[ "$role" != speccheck ]]; then
     # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
     l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
     notes="verdict: ${v:-?} — ${l:-see the report} (model: ${model:-?}${src:+ — $src}"
     if [[ "$role" == evaluator ]]; then key=eval notes+="; ${mins}m)"; else key=reviewer notes+=")"; fi
-    ( cmd_wrapup_row "$id" "$key" ran "$notes" ) || exit $?
+    bash "$SCRIPT_DIR/sprint" wrapup-row "$id" "$key" ran "$notes" || exit $?
   fi
   echo "gate-done: $role ${v:-?}"
 }
