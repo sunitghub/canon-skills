@@ -69,6 +69,34 @@ assert_contains "$err" "canon-spec-checker.md not copied"
 assert_contains "$err" '$HOME/.canon/current/agents and $HOME/.canon/agents'; assert_contains "$err" "fallback agents"
 [[ -z "$(ls "$fh/.claude/agents")" ]] || fail "neither: something was copied"
 rm -rf "$fh"
+# t-0391: the default-branch fetch, run as the setup script runs it (from the folder holding the checkouts). A shallow single-branch
+# clone of a work branch has no origin/<default>; afterwards origin/HEAD and origin/<default> exist with history, so sprint base-ref
+# resolves. The default here is not main, so origin/HEAD (set-head) is what names it. An unreachable origin: one setup: line, exit 0.
+fetch_run() { # $1 = folder holding the checkouts (sets rc, err)
+  local f; f="$(sed -n '/^for r in \. \*\/; do$/,/^done$/p' <<< "$base")"
+  [[ -n "$f" ]] || fail "the setup script has no default-branch fetch loop"
+  rc=0; err="$(cd "$1" && bash -c "set -e; $f" 2>&1 >/dev/null)" || rc=$?
+}
+fw="$(mktemp -d)"; fid=(-c user.email=t@t -c user.name=t)
+git init -q -b trunk "$fw/seed"; for i in 1 2 3; do git -C "$fw/seed" "${fid[@]}" commit -q --allow-empty -m "c$i"; done
+git -C "$fw/seed" checkout -q -b work; git -C "$fw/seed" "${fid[@]}" commit -q --allow-empty -m w
+git clone -q --bare "$fw/seed" "$fw/origin.git"; git -C "$fw/origin.git" symbolic-ref HEAD refs/heads/trunk   # origin's default: trunk
+mkdir "$fw/box"; git clone -q --depth 1 --single-branch --branch work "file://$fw/origin.git" "$fw/box/app"
+git -C "$fw/box/app" remote set-head origin -d   # clone --branch points origin/HEAD at work; a cloud checkout has none
+[[ "$(git -C "$fw/box/app" rev-parse --is-shallow-repository)" == true ]] || fail "fixture: the clone is not shallow"
+rc=0; (cd "$fw/box/app" && "$SPRINT" base-ref >/dev/null 2>&1) || rc=$?; [[ "$rc" != 0 ]] || fail "fixture: base-ref resolved before the fetch"
+fetch_run "$fw/box"; assert_eq 0 "$rc"; assert_eq "" "$err"
+assert_eq "origin/trunk" "$(git -C "$fw/box/app" symbolic-ref -q --short refs/remotes/origin/HEAD)"
+assert_eq "false" "$(git -C "$fw/box/app" rev-parse --is-shallow-repository)"
+assert_eq "$(git -C "$fw/seed" rev-parse trunk)" "$(cd "$fw/box/app" && "$SPRINT" base-ref)"
+# origin's HEAD names no branch: `remote show` says "(unknown)", and the loop falls back to main (not a fetch of "(unknown)")
+git -C "$fw/origin.git" symbolic-ref HEAD refs/heads/nope
+fetch_run "$fw/box"; assert_eq 0 "$rc"
+assert_eq "setup: could not fetch origin/main in app/; sprint base-ref may not resolve there" "$err"
+git -C "$fw/box/app" remote set-url origin "file://$fw/nowhere.git"
+fetch_run "$fw/box"; assert_eq 0 "$rc"
+assert_eq "setup: could not fetch origin/main in app/; sprint base-ref may not resolve there" "$err"
+rm -rf "$fw"
 [[ "$(grep -n 'GOV=' <<< "$go" | cut -d: -f1)" -lt "$(grep -n '^for t in' <<< "$go" | cut -d: -f1)" ]] || fail "the Go block is not before the wrappers"
 rc=0; bash "$CE" domains --python >/dev/null 2>&1 || rc=$?; assert_eq 1 "$rc"
 rc=0; bash "$CE" >/dev/null 2>&1 || rc=$?; assert_eq 1 "$rc"

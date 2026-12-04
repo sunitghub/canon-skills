@@ -64,6 +64,19 @@ for a in canon-reviewer canon-evaluator canon-spec-checker; do
 done
 git config --global user.name >/dev/null || git config --global user.name "canon cloud session"
 git config --global user.email >/dev/null || git config --global user.email "noreply@getcanon.dev"
+
+# The close compares against origin/<default branch> (sprint base-ref): fetch it, whole history when the clone is shallow.
+for r in . */; do
+  [ -d "$r/.git" ] || continue
+  b="$(git -C "$r" remote show origin 2>/dev/null | sed -n 's/^  HEAD branch: //p')"
+  case "$b" in ""|"(unknown)") b=main ;; esac
+  un=""; [ "$(git -C "$r" rev-parse --is-shallow-repository 2>/dev/null)" = true ] && un=--unshallow
+  if git -C "$r" fetch -q $un origin "+refs/heads/$b:refs/remotes/origin/$b" >/dev/null 2>&1; then
+    git -C "$r" remote set-head origin "$b" >/dev/null 2>&1 || true
+  else
+    echo "setup: could not fetch origin/$b in $r; sprint base-ref may not resolve there" >&2
+  fi
+done
 SH
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pipeline (t-00e0) — tools/pipeline.sh, the one reader of the sprint pipeline, end to end on a real default file:
-#   - canon's default (skills/sprint/pipeline.yaml) resolves to the 14 real nodes in order, no repo-check, the user-decided locked set,
+#   - canon's default (skills/sprint/pipeline.yaml) resolves to the 16 real nodes in order, no repo-check, the user-decided locked set,
 #     and every node's prompt path exists;
 #   - a project file (<dir>/canon-config/pipeline.yaml) switches off an open node and reorders only the wrapup group, and a CRLF file works;
 #   - it refuses, exit 2 with one message naming the node or line, a locked node, an unknown node, a reorder outside the wrapup group, a
@@ -62,6 +62,8 @@ d="$(mkproj '# team policy\r\nextends: canon-default\r\noff:\r\n  - break-it\r\n
 got="$("$P" resolve --project "$d")"
 [[ "$got" == *"62 break-it agent off open"* && "$got" == *"70 reviewer agent off open"* ]] || fail "pipeline: a CRLF block-list override did not switch break-it and reviewer off"
 d="$(mkproj 'extends: canon-default\n')"
+assert_eq "$expect" "$("$P" resolve --project "$d")"
+d="$(mkproj 'extends: canon-default\r\n')"   # t-0391: the fuzz's CRLF case 41 on bash 5, fixed here for every bash
 assert_eq "$expect" "$("$P" resolve --project "$d")"
 assert_eq "$expect" "$("$P" resolve --project "$T")"   # a folder with no canon-config: canon's default
 
@@ -307,6 +309,8 @@ frags=('extends: canon-default' 'extends: canon-default' 'off: [break-it]' 'off:
   'off: [../../etc/passwd]' 'off: null' 'off: ~' 'off: [[a]]' 'off: [a: b]' 'extends: "canon-default"' "extends: 'canon-default'" 'wrapup-order: [doc-audit, doc-audit, doc-audit]'
   '   deeply:    nested:      more' $'\xff\xfe' 'off: [ΩΩ]' 'off: [a'"$(printf 'b%.0s' $(seq 1 60))"']' '- - - -' '{' ']' '"' "'")
 nf=${#frags[@]}
+# t-0391: an accepted file resolves every default node (was a stale literal 14: bash 3.2's $RANDOM never drew an accepted case from this seed)
+nodes="$(printf '%s\n' "$expect" | wc -l | tr -d ' ')"
 for ((c = 1; c <= CASES; c++)); do
   lines=$((RANDOM % 7)); body=""
   for ((k = 0; k < lines; k++)); do body+="${frags[$((RANDOM % nf))]}"; (( RANDOM % 5 )) || body+=$'\r'; body+=$'\n'; done
@@ -316,7 +320,7 @@ for ((c = 1; c <= CASES; c++)); do
   if [[ "$rc" == 2 ]]; then
     [[ "$(wc -l < "$T/fz.err" | tr -d ' ')" == 1 && "$(head -c 10 "$T/fz.err")" == "pipeline: " ]] || fail "pipeline fuzz case $c: a refusal is not one 'pipeline:' line for $(printf '%q' "$body"): $(head -c 300 "$T/fz.err")"
   else
-    [[ "$(wc -l < "$T/fz.out" | tr -d ' ')" == 14 ]] || fail "pipeline fuzz case $c: accepted a file but printed other than 14 nodes for $(printf '%q' "$body")"
+    [[ "$(wc -l < "$T/fz.out" | tr -d ' ')" == "$nodes" ]] || fail "pipeline fuzz case $c: accepted a file but printed other than $nodes nodes for $(printf '%q' "$body")"
   fi
   [[ -z "$(ls -A "$T/cwd")" ]] || fail "pipeline fuzz case $c: a file made the reader write ($(ls -A "$T/cwd"))"
   rm -rf "$d"

@@ -25,6 +25,10 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 # t-a4e8: the full-suite stamp runs in a clone with CANON_TICKETS_DIR=<project>/.tickets (complete-checklist.md step 3), so a fixture
 # ticket would be looked up in the real project. A suite that needs it sets it per command.
 unset CANON_TICKETS_DIR
+# t-0391: skills.sh never registers a project in a temp folder, and it reads %TEMP%/%TMP% too (tools/skills/project.sh _in_system_temp).
+# A Linux box that exports TEMP=/tmp TMP=/tmp (the Claude cloud image) made every /tmp scratch project unregistered, so the suites that
+# pin TMPDIR to make registration hold still failed. Off Windows the suites' TMPDIR is the one temp folder; on Windows TEMP/TMP stay.
+case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) ;; *) unset TEMP TMP ;; esac
 export CLAUDE_CONFIG_DIR="/nonexistent-canon-test-claude-config"
 # t-eeb5: send-issue fetches origin's branch (the unrelated-history check), and test projects point origin at https://github.com/acme/app.git:
 # no suite may reach GitHub. git may use only the file transport (local paths, and URLs a suite's insteadOf or git wrapper rewrites to
