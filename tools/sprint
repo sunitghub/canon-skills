@@ -2420,22 +2420,34 @@ _docs_unlock() {
 
 # sprint wrapup-row <id> <gate> ran|skipped "<notes>" — t-bcc1: writes or replaces one ## Wrapup Gates row (adding the section) and
 # emits wrapup.gate_finished, which the progress card reads. Refuses, writing nothing, a bad gate, status or multi-line notes.
+# sprint wrapup-row <id> <gate> ran|skipped "<notes>" [<gate> ran|skipped "<notes>"]... — t-2756: several rows in one call; every triple
+# is checked before any is written, so a bad one writes nothing.
 cmd_wrapup_row() {
-  local id="${1:-}" gate="${2:-}" status="${3:-}" notes="${4:-}" tdir acc rc=0
-  if [[ -z "$id" || -z "$gate" || -z "$status" || $# -ne 4 ]]; then
-    echo 'Usage: sprint wrapup-row <id> <gate> ran|skipped "<notes>"' >&2; exit 1
+  local id="${1:-}" tdir acc rc=0 i gate status notes
+  if [[ -z "$id" || $# -lt 4 || $(( ($# - 1) % 3 )) -ne 0 ]]; then
+    echo 'Usage: sprint wrapup-row <id> <gate> ran|skipped "<notes>" [<gate> ran|skipped "<notes>"]...' >&2; exit 1
   fi
-  [[ "$gate" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "sprint wrapup-row: '$gate' is not a gate name (lowercase letters, digits and '-')" >&2; exit 1; }
-  [[ "$status" == ran || "$status" == skipped ]] || { echo "sprint wrapup-row: the status is ran or skipped, not '$status'" >&2; exit 1; }
-  [[ "$notes" != *$'\n'* && "$notes" != *$'\r'* ]] || { echo "sprint wrapup-row: the notes are one line" >&2; exit 1; }
+  shift
+  local -a rows=("$@")
+  for (( i = 0; i < ${#rows[@]}; i += 3 )); do
+    gate="${rows[i]}" status="${rows[i+1]}" notes="${rows[i+2]}"
+    [[ "$gate" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "sprint wrapup-row: '$gate' is not a gate name (lowercase letters, digits and '-')" >&2; exit 1; }
+    [[ "$status" == ran || "$status" == skipped ]] || { echo "sprint wrapup-row: the status is ran or skipped, not '$status'" >&2; exit 1; }
+    [[ "$notes" != *$'\n'* && "$notes" != *$'\r'* ]] || { echo "sprint wrapup-row: the notes are one line" >&2; exit 1; }
+  done
   tdir="$(ticket_dir_for "$id")"; acc="$tdir/acceptance.md"
   [[ -f "$acc" ]] || { echo "sprint wrapup-row: no acceptance.md for $id" >&2; exit 1; }
   _docs_lock "$tdir" || exit 1
-  ( _wrapup_row_write "$acc" "$gate" "| $gate | $status | ${notes//|/\\|} |" ) || rc=$?
+  for (( i = 0; i < ${#rows[@]}; i += 3 )); do
+    notes="${rows[i+2]}"
+    ( _wrapup_row_write "$acc" "${rows[i]}" "| ${rows[i]} | ${rows[i+1]} | ${notes//|/\\|} |" ) || { rc=$?; break; }
+  done
   _docs_unlock
   (( rc == 0 )) || exit "$rc"
-  canon_event wrapup.gate_finished sprint "$(project_root)" "ticket=$id" "gate=$gate" "result=$status"
-  echo "$id: Wrapup Gates row $gate: $status"
+  for (( i = 0; i < ${#rows[@]}; i += 3 )); do
+    canon_event wrapup.gate_finished sprint "$(project_root)" "ticket=$id" "gate=${rows[i]}" "result=${rows[i+1]}"
+    echo "$id: Wrapup Gates row ${rows[i]}: ${rows[i+1]}"
+  done
 }
 
 # _wrapup_row_write <acceptance.md> <gate> <row> — under _docs_lock: replace or add the gate's row, then read it back (t-dd77: a write
@@ -2464,6 +2476,63 @@ _wrapup_row_write() {
 # Copilot gate's shell on Windows is PowerShell, where `date +%s` is Get-Date and `bash -c` may be the WSL stub; `sprint` itself runs in
 # Git Bash through its .cmd shim.
 cmd_run_id() { printf '%s-%s\n' "$(date +%s)" "$RANDOM"; }
+
+# _sprint_started_ts <id> — the UTC time (YYYY-MM-DDTHH:MM:SS) of the ticket's last sprint.started event; nothing when none
+_sprint_started_ts() {
+  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
+  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
+  (( ${#files[@]} )) || return 0
+  awk -v t="\"ticket\":\"$1\"" 'index($0, t) && index($0, "\"kind\":\"sprint.started\"") && match($0, /"ts":"[0-9T:-]+/) { s = substr($0, RSTART + 6, 19) } END { if (s != "") print s }' "${files[@]}"
+}
+
+# sprint gate-done <id> <speccheck|reviewer|evaluator> --tokens N --tool-uses K --minutes M — t-2756: everything after a gate returns, in
+# one call: gate-snapshot post; for the evaluator the run-id skew check before anything is logged (complete.md step 3); subagent-log;
+# check-review-notes or eval-verdict; the Wrapup Gates row from the report's Model and Verdict lines. Each step is the existing command,
+# so it keeps its own refusal; the first failure stops the rest. The second evaluator keeps its own steps.
+cmd_gate_done() {
+  local usage='Usage: sprint gate-done <id> <speccheck|reviewer|evaluator> --tokens N --tool-uses K --minutes M'
+  local id="${1:-}" role="${2:-}" tokens="" uses="" mins="" tdir report snap rid age aid mline model src v l notes key
+  [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator)$ ]] || { echo "$usage" >&2; exit 1; }
+  shift 2
+  while (( $# )); do
+    case "$1" in
+      --tokens) tokens="${2:-}"; shift 2 || break ;;
+      --tool-uses) uses="${2:-}"; shift 2 || break ;;
+      --minutes) mins="${2:-}"; shift 2 || break ;;
+      *) echo "$usage" >&2; exit 1 ;;
+    esac
+  done
+  [[ "$tokens" =~ ^[0-9]+$ && "$uses" =~ ^[0-9]+$ && "$mins" =~ ^[0-9]+$ ]] \
+    || { echo "gate-done: --tokens, --tool-uses and --minutes are whole numbers from the gate's final usage notice (never guessed)" >&2; echo "$usage" >&2; exit 1; }
+  tdir="$(ticket_dir_for "$id")"; report="$tdir/$(gate_report "$role")"; snap="$tdir/gate-snapshot.txt"
+  [[ -f "$report" ]] || { echo "gate-done: no $(basename "$report") for $id" >&2; exit 1; }
+  bash "$SCRIPT_DIR/gate-snapshot.sh" post "$snap" || exit $?
+  aid="$role-$id"
+  if [[ "$role" == evaluator ]]; then
+    rid="$(sed -n '1s/^evaluator-run-id: *//p' "$report")"
+    [[ "$rid" =~ ^([0-9]{10})-[0-9]+$ ]] || { echo "gate-done: eval-report.md line 1 has no evaluator-run-id" >&2; exit 1; }
+    age=$(( $(date +%s) - BASH_REMATCH[1] ))
+    (( age <= 300 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 300 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
+    aid="$rid"
+  fi
+  mline="$(sed -n '/^Model: */{s///p;q;}' "$report")"; model="${mline%% *}"
+  src=""; [[ "$mline" != *"("*")"* ]] || { src="${mline#*(}"; src="${src%)*}"; }
+  bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} \
+    --tokens "$tokens" --minutes "$mins" --tool-uses "$uses" --ticket "$id" || exit $?
+  case "$role" in
+    reviewer) ( cmd_check_review_notes "$id" ) || exit $? ;;
+    evaluator) ( cmd_eval_verdict "$id" ) || exit $? ;;
+  esac
+  v="$(gate_verdict "$role" "$report")"
+  if [[ "$role" != speccheck ]]; then
+    # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
+    l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
+    notes="verdict: ${v:-?} — ${l:-see the report} (model: ${model:-?}${src:+ — $src}"
+    if [[ "$role" == evaluator ]]; then key=eval notes+="; ${mins}m)"; else key=reviewer notes+=")"; fi
+    ( cmd_wrapup_row "$id" "$key" ran "$notes" ) || exit $?
+  fi
+  echo "gate-done: $role ${v:-?}"
+}
 
 # cmd_validate <id | path> — t-c2de: the artifact schema (canon-go validate, internal/artifact) on a ticket's folder or one artifact
 # file: `<path>:<line>: <rule>: <problem>; allowed: <shape>` per finding. Exit and output are canon-go's: 0 ok, 1 findings, 2 unreadable.
@@ -2593,10 +2662,11 @@ _gate_checks_red() {
 # report heading, the verdict line, the Model line), and each loss cost a full gate run. The protocol file owns the report's shape: the
 # prompt names it and the report's first line only. stdout is the prompt; stderr is the dispatch line and the step after the gate.
 cmd_gate_prompt() {
-  local id="${1:-}" role="${2:-}" check=0 tdir root repo branch title harness file name marker label m mline proto ev
-  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check]"
-  [[ $# -le 2 || ( $# -eq 3 && "$3" == --check ) ]] || { echo "$usage" >&2; exit 1; }
+  local id="${1:-}" role="${2:-}" check=0 again=0 tdir root repo branch title harness file name marker label m mline proto ev
+  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check | --again]"
+  [[ $# -le 2 || ( $# -eq 3 && ( "$3" == --check || "$3" == --again ) ) ]] || { echo "$usage" >&2; exit 1; }
   [[ "${3:-}" != --check ]] || check=1
+  [[ "${3:-}" != --again ]] || again=1
   [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator|evaluator2)$ ]] || { echo "$usage" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"
   [[ -f "$tdir/ticket.md" && -f "$tdir/plan.md" ]] || { echo "gate-prompt: no ticket $id with a plan.md here." >&2; echo "$usage" >&2; exit 1; }
@@ -2621,9 +2691,18 @@ cmd_gate_prompt() {
   # pre is open: its scope and specdocs= are there and no verdict landed since (a skipped post must not hide a re-run). Never recurses:
   # pre asks gate-prompt --check only for reviewer/evaluator.
   local snap="$tdir/gate-snapshot.txt"
-  if [[ "$role" == speccheck ]] && ! { [[ -f "$snap.scope" ]] && grep -q '^specdocs=' "$snap" 2>/dev/null && ! [[ "$tdir/$name" -nt "$snap" ]]; }; then
-    bash "$SCRIPT_DIR/gate-snapshot.sh" pre "$snap" --role speccheck >&2 \
-      || { echo "gate-prompt: the spec checker must not run: gate-snapshot pre did not record" >&2; exit 1; }
+  # t-2756: one spec check a sprint; a verdict written since this sprint's start refuses a second run unless --again
+  if [[ "$role" == speccheck && "$again" == 0 && -f "$tdir/$name" ]] && grep -q '^## Verdict' "$tdir/$name" 2>/dev/null; then
+    local started; started="$(_sprint_started_ts "$id")"
+    if [[ -n "$started" && "$(date -u -r "$tdir/$name" +%Y-%m-%dT%H:%M:%S 2>/dev/null)" > "$started" ]]; then
+      echo "gate-prompt: the spec check already ran for this sprint: fold its findings into the brief; --again runs it once more" >&2; exit 1
+    fi
+  fi
+  # t-2756: every gate's pre is recorded here (the close's separate gate-snapshot pre call is gone), unless one is open for this role:
+  # its scope is there, the snapshot names the role, and no report landed since
+  if ! { [[ -f "$snap.scope" ]] && grep -qx "role=$role" "$snap" 2>/dev/null && ! [[ "$tdir/$name" -nt "$snap" ]]; }; then
+    bash "$SCRIPT_DIR/gate-snapshot.sh" pre "$snap" --role "$role" >&2 \
+      || { echo "gate-prompt: the $label must not run: gate-snapshot pre did not record" >&2; exit 1; }
   fi
   m="$(_gate_prompt_model "$id" "$role")" || exit 1
   mline="${m#*$'\t'}"; m="${m%%$'\t'*}"
@@ -3358,6 +3437,7 @@ main() {
     manual-qa) cmd_manual_qa "$@" ;;
     gate-cost) cmd_gate_cost "$@" ;;
     token-spend) cmd_token_spend "$@" ;;
+    gate-done) cmd_gate_done "$@" ;;
     rule-audit) cmd_rule_audit "$@" ;;
     decisions) cmd_decisions "$@" ;;
     # t-96f1: run through sprint so PowerShell reaches them via sprint.cmd (it opens a bare .sh by file association)

@@ -33,7 +33,8 @@ id="$("$SPRINT" start "Gate prompts" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"
 signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [x] Plan approved\n\n## Approach\nx\n' "$1" > "$t/plan.md"; pin_plan "$t/plan.md"; }
 reg() { mkdir -p "$CANON_HOME/cockpit"; printf '%s' "$1" > "$CANON_HOME/cockpit/model-tiers.json"; }
-gp() { set +e; out="$("$SPRINT" gate-prompt "$id" "$1" 2>"$W/err")"; code=$?; err="$(cat "$W/err")"; set -e; }
+# t-2756: a second spec check in a sprint needs --again; these cases print the prompt again on purpose, so gp passes it
+gp() { local a=(); [[ "$1" != speccheck ]] || a=(--again); set +e; out="$("$SPRINT" gate-prompt "$id" "$1" ${a[@]+"${a[@]}"} 2>"$W/err")"; code=$?; err="$(cat "$W/err")"; set -e; }
 absent() { [[ "$1" != *"$2"* ]] || fail "gate-prompt: '$2' must not appear in: $1"; }
 MODELS='"models":{"anthropic":[{"id":"claude-sonnet-5-5","alias":"sonnet"},{"id":"claude-opus-5-5","alias":"opus"},{"id":"claude-haiku-5-5","alias":"haiku"}]}'
 signoff "Tier: normal | Risk: x"
@@ -431,7 +432,7 @@ assert_eq 0 "$code"; assert_eq "" "$out"   # the spec check runs before the clos
 mv "$W/ts" "$t/evidence/test-sh.log"
 for bad in --checkx --foo "--check extra"; do   # only the exact word --check, as the third and last (mutation t-40a9)
   set +e; out="$("$SPRINT" gate-prompt "$id" evaluator $bad 2>&1)"; code=$?; set -e
-  assert_eq 1 "$code"; assert_contains "$out" "[--check]"
+  assert_eq 1 "$code"; assert_contains "$out" "[--check | --again]"
 done
 drop doc-audit; n0="$(starts)"; pre reviewer
 assert_eq 1 "$code"; assert_contains "$out" "missed: doc-audit"; assert_eq "$n0" "$(starts)"; nothing_written reviewer
@@ -453,7 +454,7 @@ assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; asser
 [[ -f "$t/gate-snapshot.txt" && -f "$t/gate-snapshot.txt.scope" ]] || fail "t-40a9: a ready pre wrote no snapshot or scope"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator x 2>&1)"; code=$?; set -e
-assert_eq 1 "$code"; assert_contains "$out" "[--check]"   # only --check is a third word
+assert_eq 1 "$code"; assert_contains "$out" "[--check | --again]"   # only --check or --again is a third word (t-2756)
 
 # 12. t-bb74: gate-prompt speccheck records the spec check's start itself: the checklist sessions follow never ran pre (Windows VM t-sho6,
 # t-lrvl: the card kept Spec check idle with no model). Protects `sprint gate-prompt speccheck`, the spec check dispatch at every sprint
@@ -478,7 +479,7 @@ gp speccheck; assert_eq 0 "$code"; assert_eq 2 "$(nspec)"
 rm -f "$t/spec-review.md"; gp speccheck; assert_eq 2 "$(nspec)"   # the re-run's pre is open now
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null   # (c) after post a re-run starts again
 gp speccheck; assert_eq 0 "$code"; assert_eq 3 "$(nspec)"
-grep -v '^specdocs=' "$t/gate-snapshot.txt" > "$W/snap"; cat "$W/snap" > "$t/gate-snapshot.txt"   # another gate's pre (scope, no specdocs=)
+grep -v '^specdocs=' "$t/gate-snapshot.txt" | sed 's/^role=speccheck$/role=reviewer/' > "$W/snap"; cat "$W/snap" > "$t/gate-snapshot.txt"   # another gate's pre (scope, its own role= line)
 gp speccheck; assert_eq 0 "$code"; assert_eq 4 "$(nspec)"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 reg '{"defaults":{},'"$MODELS"'}'   # no pick: no model field
@@ -491,6 +492,32 @@ assert_contains "$err" "gate-prompt: the spec checker must not run: gate-snapsho
 assert_contains "$err" "gate-snapshot: pre could not write"
 rmdir "$t/gate-snapshot.txt"
 printf '# Spec check: %s\n\n## Verdict\nREADY — x\n' "$id" > "$t/spec-review.md"   # the reviewer waits for the spec verdict (t-2bfe)
-gp reviewer; assert_eq 0 "$code"; assert_eq 5 "$(nspec)"   # only the spec check records its own pre
-[[ ! -e "$t/gate-snapshot.txt" ]] || fail "t-bb74: gate-prompt reviewer wrote a snapshot"
+# t-2756: the reviewer records its own pre too (the close's separate gate-snapshot pre call is gone); a re-run keeps the open one
+rev_starts() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"gate.started"' | grep -F "\"ticket\":\"$id\"" | grep -cF '"role":"reviewer"' || true; }
+r0="$(rev_starts)"
+gp reviewer; assert_eq 0 "$code"; assert_eq 5 "$(nspec)"
+grep -qx 'role=reviewer' "$t/gate-snapshot.txt" || fail "t-2756: gate-prompt reviewer recorded no pre with its role"
+[[ -f "$t/gate-snapshot.txt.scope" ]] || fail "t-2756: gate-prompt reviewer's pre registered no scope"
+assert_eq "$((r0 + 1))" "$(rev_starts)"
+gp reviewer; assert_eq 0 "$code"; assert_eq "$((r0 + 1))" "$(rev_starts)"   # open: kept, no second start
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
+rm -f "$t/gate-snapshot.txt"; mkdir "$t/gate-snapshot.txt"   # pre cannot write: no prompt, exit 1
+gp reviewer; assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "gate-prompt: the advisory reviewer must not run: gate-snapshot pre did not record"
+rmdir "$t/gate-snapshot.txt"
+
+# 13. t-2756: one spec check a sprint. A verdict written since this sprint's sprint.started refuses a second run without --again; an older
+# verdict (an earlier sprint) or a report with no verdict runs. Protects `sprint gate-prompt speccheck` at every sprint start.
+sc() { set +e; out="$("$SPRINT" gate-prompt "$id" speccheck "$@" 2>"$W/err")"; code=$?; err="$(cat "$W/err")"; set -e; }
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+printf '# Spec check: %s\n\n## Verdict\nGAPS — x\n' "$id" > "$t/spec-review.md"; touch -t 203001010000 "$t/spec-review.md"
+sc; assert_eq 1 "$code"; assert_eq "" "$out"
+assert_contains "$err" "gate-prompt: the spec check already ran for this sprint: fold its findings into the brief; --again runs it once more"
+sc --again; assert_eq 0 "$code"; assert_contains "$out" "You are canon's spec checker for ticket $id"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+touch -t 200001010000 "$t/spec-review.md"   # a verdict from before this sprint started
+sc; assert_eq 0 "$code"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+printf '# Spec check: %s\n\nnot finished\n' "$id" > "$t/spec-review.md"; touch -t 203001010000 "$t/spec-review.md"   # no verdict yet
+sc; assert_eq 0 "$code"
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
 echo "sprint-gate-prompt: ok"

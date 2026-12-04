@@ -5,6 +5,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
 RULE='Bash(sprint subagent-log:*)'
+RULE2='Bash(sprint gate-done:*)'   # t-2756: offered and removed with it, one question
 
 # Sandbox HOME (offer_tkt_path would otherwise touch the real ~/.zshrc/.bashrc) and put
 # canon's tools on PATH so offer_tkt_path's own prompt never fires — each interactive
@@ -77,15 +78,30 @@ trap 'rm -rf "$tmp_home" "$project" "$project_scope" "$project2"' EXIT
 run_with_tty "'$SKILLS' add sprint '$project2'" "y"
 assert_file_exists "$project2/.claude/settings.json"
 assert_count 1 "$RULE" "$project2/.claude/settings.json"
+assert_count 1 "$RULE2" "$project2/.claude/settings.json"
 
 # Re-running interactively when already present must not duplicate or re-prompt/hang.
 run_with_tty "'$SKILLS' add sprint '$project2'" "y"
 assert_count 1 "$RULE" "$project2/.claude/settings.json"
+assert_count 1 "$RULE2" "$project2/.claude/settings.json"
+
+# t-2756: a project set up before gate-done has only the subagent-log rule: a refresh adds the missing one, once
+python3 -I - "$project2/.claude/settings.json" <<'PYEOF'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p))
+d["permissions"]["allow"] = [r for r in d["permissions"]["allow"] if r != "Bash(sprint gate-done:*)"]
+json.dump(d, open(p, "w"), indent=2)
+PYEOF
+assert_count 0 "$RULE2" "$project2/.claude/settings.json"
+run_with_tty "'$SKILLS' add sprint '$project2'" "y"
+assert_count 1 "$RULE" "$project2/.claude/settings.json"
+assert_count 1 "$RULE2" "$project2/.claude/settings.json"
 
 # --- real interactive round-trip: remove ---
 
 run_with_tty "'$SKILLS' remove sprint '$project2'" "y"
 [ ! -f "$project2/.claude/settings.json" ] || assert_count 0 "$RULE" "$project2/.claude/settings.json"
+[ ! -f "$project2/.claude/settings.json" ] || assert_count 0 "$RULE2" "$project2/.claude/settings.json"
 
 # --- pre-existing unrelated content survives byte-identical apart from the new rule ---
 
@@ -115,6 +131,7 @@ assert_grep '"model": "opus"' "$project3/.claude/settings.json"
 assert_grep '"defaultMode": "auto"' "$project3/.claude/settings.json"
 assert_grep 'Bash\(git status:\*\)' "$project3/.claude/settings.json"
 assert_count 0 "$RULE" "$project3/.claude/settings.json"
+assert_count 0 "$RULE2" "$project3/.claude/settings.json"
 
 # --- malformed JSON aborts the write, file left untouched ---
 

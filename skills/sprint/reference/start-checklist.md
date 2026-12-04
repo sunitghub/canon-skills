@@ -44,7 +44,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
 9. **Spec check:** (only Lite skips it; never skipped for size or for needing a subagent) `sprint gate-prompt <id> speccheck`
    (records the start); dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
-   `sprint gate-snapshot post .tickets/<id>/gate-snapshot.txt`; `sprint subagent-log --agent-type speccheck`.
+   `sprint gate-done <id> speccheck` + cost flags; it runs once.
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;
    criteria, Test Plan verbatim; questions answered; blockers.

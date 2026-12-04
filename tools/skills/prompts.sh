@@ -250,33 +250,38 @@ offer_install_deny_rules() {
 
 # Adds a Bash permission rule for `sprint subagent-log` (tools/subagent-log.sh run through sprint, per skills/sprint/reference/complete.md; t-96f1) so sprint
 # close stops repeatedly prompting for it — reported on Windows but not actually OS-specific.
-SUBAGENT_LOG_RULE='Bash(sprint subagent-log:*)'   # one owner: the offer and its remover
+# t-2756: and `sprint gate-done`, which runs subagent-log and the other post-gate steps in one call at every gate.
+SPRINT_CLOSE_RULES=('Bash(sprint subagent-log:*)' 'Bash(sprint gate-done:*)')   # one owner: the offer and its remover
 
 offer_subagent_log_permission() {
   local project_dir="$1"
   local settings="$project_dir/.claude/settings.json"
-  local rule="$SUBAGENT_LOG_RULE"
-  local status
+  local rule status missing=()
 
-  _settings_ready "the sprint subagent-log permission rule" || return 0
-  status="$(_settings status "$settings" allow "$rule")"
-  if [ "$status" = "invalid" ]; then
-    echo "  [fail]  $settings is not valid JSON (or a symlink) — skipping the sprint subagent-log permission check"
-    return 0
-  fi
-  [ "$status" = "present" ] && return 0
+  _settings_ready "the sprint close permission rules" || return 0
+  for rule in "${SPRINT_CLOSE_RULES[@]}"; do
+    status="$(_settings status "$settings" allow "$rule")"
+    if [ "$status" = "invalid" ]; then
+      echo "  [fail]  $settings is not valid JSON (or a symlink) — skipping the sprint close permission check"
+      return 0
+    fi
+    [ "$status" = "present" ] || missing+=("$rule")
+  done
+  [ "${#missing[@]}" -gt 0 ] || return 0
 
-  if ! _prompt_or_auto_yes "Add a Bash permission rule for sprint subagent-log to $settings, so sprint close stops prompting for it?"; then
-    echo "  [skip]  add \"$rule\" to permissions.allow in $settings to stop repeated sprint subagent-log prompts at sprint close"
+  if ! _prompt_or_auto_yes "Add Bash permission rules for sprint subagent-log and sprint gate-done to $settings, so sprint close stops prompting for them?"; then
+    echo "  [skip]  add ${missing[*]} to permissions.allow in $settings to stop repeated prompts at sprint close"
     return 0
   fi
 
   mkdir -p "$(dirname "$settings")"
-  if [ "$(_settings add "$settings" allow "$rule")" = ok ]; then
-    echo "  [ok]     $settings — added $rule"
-  else
-    echo "  [fail]   could not update $settings — left untouched"
-  fi
+  for rule in "${missing[@]}"; do
+    if [ "$(_settings add "$settings" allow "$rule")" = ok ]; then
+      echo "  [ok]     $settings — added $rule"
+    else
+      echo "  [fail]   could not update $settings — left untouched"; return 0
+    fi
+  done
 }
 
 # t-5d4e: a project's .claude/skills is a link into canon's install, outside the project, and Claude Code asks before a regex
@@ -307,25 +312,30 @@ offer_remove_canon_dir_access() {
 offer_remove_subagent_log_permission() {
   local project_dir="$1"
   local settings="$project_dir/.claude/settings.json"
-  local rule="$SUBAGENT_LOG_RULE"
+  local rule present=()
 
   [ -f "$settings" ] || return 0
   CANON_BOARD="$(board_helper_bin 2>/dev/null)" || return 0
-  [ "$(_settings status "$settings" allow "$rule")" = "present" ] || return 0
+  for rule in "${SPRINT_CLOSE_RULES[@]}"; do
+    [ "$(_settings status "$settings" allow "$rule")" = "present" ] && present+=("$rule")
+  done
+  [ "${#present[@]}" -gt 0 ] || return 0
 
   if ! _has_tty; then
     return 0
   fi
 
-  printf "Remove the sprint subagent-log permission rule from %s? [y/N] (auto-skips in 15s) " "$settings" > /dev/tty
+  printf "Remove the sprint close permission rules (subagent-log, gate-done) from %s? [y/N] (auto-skips in 15s) " "$settings" > /dev/tty
   _read_tty_answer || { echo "" > /dev/tty; return 0; }
   [[ "$answer" =~ ^[Yy]$ ]] || return 0
 
-  if [ "$(_settings remove "$settings" allow "$rule")" = ok ]; then
-    echo "  $settings — removed the sprint subagent-log permission rule." > /dev/tty
-  else
-    echo "  $settings — could not remove the sprint subagent-log permission rule; left as is." > /dev/tty
-  fi
+  for rule in "${present[@]}"; do
+    if [ "$(_settings remove "$settings" allow "$rule")" = ok ]; then
+      echo "  $settings — removed the permission rule $rule." > /dev/tty
+    else
+      echo "  $settings — could not remove the permission rule $rule; left as is." > /dev/tty; return 0
+    fi
+  done
 }
 
 # ensure_light_check <project> — t-7a51 (user 2026-11-30: on for new projects): a new project's canon-config/pipeline.yaml turns the

@@ -413,7 +413,7 @@ grep -qF -- 'sprint relay-report <id> speccheck' "$ROOT/skills/sprint/reference/
 # for size, and the brief and approval come after the verdict; start.md says gate-prompt records the pre
 SCL="$ROOT/skills/sprint/reference/start-checklist.md"
 step9="$(awk '/^9\. \*\*Spec check:\*\*/ { on = 1 } /^10\. / { on = 0 } on' "$SCL")"
-for p in 'sprint gate-snapshot post' 'subagent-log' 'never skipped'; do
+for p in 'sprint gate-done <id> speccheck' 'never skipped'; do   # t-2756: gate-done runs the post and subagent-log
   [[ "$step9" == *"$p"* ]] || fail "doc-mirror-parity: start-checklist.md step 9 lost '$p' (t-bb74, Check T)"
 done
 for np in '10:after the verdict' '11:before the verdict does not count'; do

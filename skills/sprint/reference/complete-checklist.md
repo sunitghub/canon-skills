@@ -21,27 +21,25 @@ A broad "continue"/"finish" is not approval.
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
-   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`); `reviewer` and
+   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, several triples in one call); `reviewer` and
      `code-reviewer` are separate.
    - Push `origin/main` after the gates.
-2. **Reviewer** (advisory). `sprint gate-snapshot pre .tickets/<id>/gate-snapshot.txt --role reviewer`;
-   `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit): `sprint gate-snapshot post …` (differs: stop,
-   show PRE hash), `sprint subagent-log --agent-id reviewer-<id> --agent-type reviewer` + cost flags, `--model`,
-   `sprint check-review-notes <id>` (`shape refused`: re-dispatch). Row: `verdict: YES|NO — …
-   (model: <m> — <source>)`. NO: surfaced, not blocking.
+2. **Reviewer** (advisory). `sprint gate-prompt <id> reviewer` (records the snapshot);
+   `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit):
+   `sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M` (from the final usage notice): post, subagent-log,
+   check-review-notes, the row. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
      (`mutant-sweep --check` first), triage survivors;
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
    - **Fast evidence**: `sprint fast-evidence <id>`.
-   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3; snapshot
-   pre (`--role evaluator`); `Agent` with `subagent_type: "canon-evaluator"`; post (before fix commits):
-   - Line 1 `evaluator-run-id: <epoch>-<n>`: run `sprint run-id`; skew over 300 s → discard, re-dispatch.
-   - `sprint subagent-log --agent-id <run-id> --agent-type evaluator` + cost flags, `--model`, then `sprint eval-verdict <id>`.
+   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
+   `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
+   `sprint gate-done <id> evaluator --tokens N --tool-uses K --minutes M`: post, the run-id skew check (over 300 s: discard,
+   re-dispatch; nothing logged), subagent-log, eval-verdict, the row.
    - `fail`, `partial` or `not-run`: surface it, stop. A tracked change after grading needs a fresh
      evaluator (`graded-head:`), except the late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF).
-   - Row: `verdict: pass — … (model: <m> — <source>; <N>m)`.
    - `sprint second-eval <id>` names a model: complete.md "Second evaluator".
    - **Heavy stamps** (`test-stamp`) after the pass: `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
      (canon: `scripts/test.sh`), full board spec. Red: fix, re-dispatch.
