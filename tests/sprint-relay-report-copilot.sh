@@ -98,6 +98,21 @@ out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no
 assert_contains "$out" "Reason: the newest matching canon-evaluator task finished at"; assert_contains "$out" "outside the window"   # t-2986: the failed check is named
 drop
 
+# 3d. t-6d9f (Windows VM, t-dwq1): a passing evaluator, then a re-dispatch the person cancelled (its call did not succeed): the close
+# keeps the graded pass instead of refusing on "the newest matching canon-evaluator task failed"
+gate_ticket redispatch; rid="$now-3636"
+session s3d c3d canon-evaluator "$(evp "$gid")" "$(body "$rid" "pass: all criteria met")" "$now"
+session s3d c3e canon-evaluator "$(evp "$gid")" "" "$((now + 60))" false
+body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
+# 3e. ... but a newer run that returned (a fail, with its own run-id) still decides: the older pass never stands in for it
+gate_ticket regraded; rid="$now-3737"
+session s3e c3f canon-evaluator "$(evp "$gid")" "$(body "$rid" "pass: all criteria met")" "$now"
+session s3e c3g canon-evaluator "$(evp "$gid")" "$(body "$now-3738" "fail: criterion 1 not met")" "$((now + 60))"
+body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
+drop
+
 # 4. a general-purpose task never counts; truncated or failed results never count
 gate_ticket fallback; rid="$now-4444"
 session s4 g1 general-purpose "grade $gid" "$(body "$rid" "pass: all criteria met")" "$now"

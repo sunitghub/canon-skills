@@ -5,6 +5,7 @@ import (
 	"canon/internal/common"
 	"canon/internal/transcript"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -194,6 +195,36 @@ func TestCopilotNewestDispatchDecides(t *testing.T) {
 		if got, found, _, _ := copilotFind(home, evalQuery()); found {
 			t.Fatalf("an older run's report stood in for the newer run: %q", got)
 		}
+	}
+}
+
+// t-6d9f: the close check (Record) skips a newer dispatch whose call did not succeed (cancelled on the Windows VM, t-dwq1), in the same
+// file or another, so the graded run's record decides; a newer run that succeeded with a fail still decides; only cancelled runs refuse.
+func TestCopilotRecordSkipsCancelledRedispatch(t *testing.T) {
+	pass := []any{cpStart("c1", "canon-evaluator", evalPrompt), cpSub("c1", "canon-evaluator"), cpDone("c1", "2026-11-21T10:05:00.000Z", report, true)}
+	cancelled := []any{cpStart("c2", "canon-evaluator", evalPrompt), cpSub("c2", "canon-evaluator"), cpDone("c2", "2026-11-21T10:30:00.000Z", "", false)}
+	q := evalQuery()
+	q.Record = true
+	for name, files := range map[string][][]any{"same file": {append(append([]any{}, pass...), cancelled...)}, "two files": {pass, cancelled}} {
+		home := t.TempDir()
+		for i, lines := range files {
+			writeSession(t, home, fmt.Sprintf("s%d", i), lines...)
+		}
+		rec, found, _, why := copilotFind(home, q)
+		if !found || !strings.Contains(rec, "1795000000-1") {
+			t.Fatalf("%s: a cancelled re-dispatch masked the graded run: found=%v why=%q rec=%q", name, found, why, rec)
+		}
+	}
+	home := t.TempDir()
+	failRun := []any{cpStart("c2", "canon-evaluator", evalPrompt), cpSub("c2", "canon-evaluator"), cpDone("c2", "2026-11-21T10:30:00.000Z", "evaluator-run-id: 1795000000-2\nfail: criterion 1 not met\n", true)}
+	writeSession(t, home, "s1", append(append([]any{}, pass...), failRun...)...)
+	if rec, found, _, _ := copilotFind(home, q); !found || strings.Contains(rec, "1795000000-1") || !strings.Contains(rec, "1795000000-2") {
+		t.Fatalf("a newer graded fail must decide, never the older pass: found=%v rec=%q", found, rec)
+	}
+	home = t.TempDir()
+	writeSession(t, home, "s1", cancelled...)
+	if _, found, _, why := copilotFind(home, q); found || why != "the newest matching canon-evaluator task failed" {
+		t.Fatalf("only a cancelled run: found=%v why=%q", found, why)
 	}
 }
 

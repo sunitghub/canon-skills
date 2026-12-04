@@ -227,6 +227,7 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 	}
 	// the newest matching dispatch (by its result event's time) in this file, then whether it holds a usable report or record
 	var newest *copilotTask
+	var failed time.Time // t-6d9f: the newest matching Record-mode dispatch that did not succeed
 	for _, id := range order {
 		t := tasks[id]
 		// Only the canon gate agent: no general-purpose fallback. The main session writes a task's prompt, and general-purpose has
@@ -256,12 +257,24 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 			}
 			continue
 		}
+		// t-6d9f: for the close check (Record), a dispatch whose call did not succeed (cancelled or errored) returned no verdict,
+		// so it never takes the newest slot from a graded run: the newest run that returned decides, and a newer real fail (a
+		// successful call) still does. Relay and usage keep t-4084's rule: the newest dispatch decides whatever it returned.
+		if q.Record && (t.done.Data.Success == nil || !*t.done.Data.Success) {
+			if failed.IsZero() || !when.Before(failed) {
+				failed = when
+			}
+			continue
+		}
 		if newest != nil && when.Before(at) {
 			continue
 		}
 		newest, at = t, when
 	}
 	if newest == nil {
+		if !failed.IsZero() { // only unfinished runs here: not a candidate, so another file's graded run still decides
+			return "", time.Time{}, false, false, copilotMiss{why: fmt.Sprintf("the newest matching %s task failed", q.Agent), rank: 4, at: failed}
+		}
 		return "", time.Time{}, false, false, miss
 	}
 	if newest.done.Data.Success == nil || !*newest.done.Data.Success {

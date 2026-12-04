@@ -1,0 +1,1 @@
+- Fixed: under Copilot CLI, `sprint complete` refused a passing evaluator when a later re-dispatch had been cancelled ("the newest matching canon-evaluator task failed"); the close check now skips a run whose call did not succeed, and a newer run that returned a fail still decides (t-6d9f)
