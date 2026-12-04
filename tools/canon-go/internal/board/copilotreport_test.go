@@ -228,6 +228,32 @@ func TestCopilotRecordSkipsCancelledRedispatch(t *testing.T) {
 	}
 }
 
+// t-6d9f (VM record, run 1 of t-dwq1): Copilot moved the evaluator to the background, so its task call returned at 10:02 ("Agent moved
+// to background") before the gate wrote its run-id; subagent.completed at 10:05 is the real end. The window and outcome follow that
+// event: completed inside the window is found (relay and record); subagent.failed refuses as failed.
+func TestCopilotBackgroundTaskEndsAtItsSubagentEvent(t *testing.T) {
+	moved := cpDone("c1", "2026-11-21T10:02:00.000Z", "Agent moved to background (agent_id: ag-c1). The agent is actively working.", true)
+	own := cpOwn("c1", "assistant.message", map[string]any{"content": report})
+	end := func(typ string) cpEvent {
+		return cpEvent{"type": typ, "timestamp": "2026-11-21T10:05:00.000Z", "agentId": "ag-c1", "data": map[string]any{"toolCallId": "c1", "agentName": "canon-evaluator"}}
+	}
+	q := evalQuery()
+	q.From, _ = time.Parse(time.RFC3339, "2026-11-21T10:04:00Z") // the run-id was minted after the move
+	for _, record := range []bool{false, true} {
+		q.Record = record
+		home := t.TempDir()
+		writeSession(t, home, "s1", cpStart("c1", "canon-evaluator", evalPrompt), cpSub("c1", "canon-evaluator"), moved, own, end("subagent.completed"))
+		if out, found, _, why := copilotFind(home, q); !found || !strings.Contains(out, "1795000000-1") {
+			t.Fatalf("record=%v: a backgrounded gate that completed in the window was refused: why=%q out=%q", record, why, out)
+		}
+		home = t.TempDir()
+		writeSession(t, home, "s1", cpStart("c1", "canon-evaluator", evalPrompt), cpSub("c1", "canon-evaluator"), moved, own, end("subagent.failed"))
+		if _, found, _, why := copilotFind(home, q); found || why != "the newest matching canon-evaluator task failed" {
+			t.Fatalf("record=%v: a backgrounded gate that failed: found=%v why=%q", record, found, why)
+		}
+	}
+}
+
 // Criterion 3: an over-long line is skipped, never fatal; the lines after it still count.
 func TestCopilotLongLineSkipped(t *testing.T) {
 	old := transcript.MaxLine

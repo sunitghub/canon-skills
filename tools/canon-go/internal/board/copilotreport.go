@@ -149,6 +149,24 @@ type copilotTask struct {
 	subagent, agentID string // what subagent.started named for this call
 	done              *copilotLine
 	doneRaw           string
+	end               *copilotLine // t-6d9f: the subagent's own subagent.completed or subagent.failed
+}
+
+// finished is when the gate ended: its own subagent.completed/failed when Copilot logged one (a task moved to the background
+// returns its call early), else the task call's return.
+func (t *copilotTask) finished() string {
+	if t.end != nil {
+		return t.end.Timestamp
+	}
+	return t.done.Timestamp
+}
+
+// succeeded is the gate's own outcome when logged (subagent.completed), else the task call's success flag.
+func (t *copilotTask) succeeded() bool {
+	if t.end != nil {
+		return t.end.Type == "subagent.completed"
+	}
+	return t.done.Data.Success != nil && *t.done.Data.Success
 }
 
 // copilotFindIn scans one session file. A task counts only when it was a `task` dispatch of the wanted canon agent, subagent.started
@@ -182,6 +200,15 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 		text := string(line)
 		l, ok := parseCopilotLine(line)
 		if !ok {
+			continue
+		}
+		if l.AgentID != "" && (l.Type == "subagent.completed" || l.Type == "subagent.failed") {
+			// t-6d9f: the gate's real end. Copilot can move a slow task to the background: its task call then returns at the move
+			// ("Agent moved to background"), before the gate writes its run-id, and only this event says when and how it finished.
+			if t := tasks[l.Data.ToolCallID]; t != nil && t.agentID == l.AgentID {
+				lc := l
+				t.end = &lc
+			}
 			continue
 		}
 		if l.AgentID != "" && l.Type != "subagent.started" {
@@ -235,7 +262,7 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 		if t.done == nil || t.agentType != q.Agent {
 			continue
 		}
-		when, err := time.Parse(time.RFC3339Nano, t.done.Timestamp) // on a tie the later line in the file wins
+		when, err := time.Parse(time.RFC3339Nano, t.finished()) // on a tie the later line in the file wins
 		if err != nil {
 			continue
 		}
@@ -260,7 +287,7 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 		// t-6d9f: for the close check (Record), a dispatch whose call did not succeed (cancelled or errored) returned no verdict,
 		// so it never takes the newest slot from a graded run: the newest run that returned decides, and a newer real fail (a
 		// successful call) still does. Relay and usage keep t-4084's rule: the newest dispatch decides whatever it returned.
-		if q.Record && (t.done.Data.Success == nil || !*t.done.Data.Success) {
+		if q.Record && !t.succeeded() {
 			if failed.IsZero() || !when.Before(failed) {
 				failed = when
 			}
@@ -277,7 +304,7 @@ func copilotFindIn(path string, q copilotQuery) (out string, at time.Time, candi
 		}
 		return "", time.Time{}, false, false, miss
 	}
-	if newest.done.Data.Success == nil || !*newest.done.Data.Success {
+	if !newest.succeeded() {
 		return "", at, true, false, copilotMiss{why: fmt.Sprintf("the newest matching %s task failed", q.Agent)}
 	}
 	if q.Usage {

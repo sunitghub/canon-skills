@@ -113,6 +113,32 @@ body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
 out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "no canon-evaluator task result"
 drop
 
+# 3f. t-6d9f (VM record, t-dwq1 run 1): Copilot moved the evaluator to the background; its task call returned at the move, 2 minutes
+# before the gate wrote its run-id. The gate's own subagent.completed is its end: the close accepts; with subagent.failed it refuses.
+bg() { # <sid> <call-id> <gid> <run-id> <end-type>
+  mkdir -p "$COPILOT_HOME/session-state/$1"
+  node -e '
+    const [f, id, gid, rid, endType, now] = process.argv.slice(1); const t = s => new Date((+now + s) * 1000).toISOString();
+    const rep = "evaluator-run-id: " + rid + "\ngraded-head: abc\nModel: test-model\n\n## Verdict\npass: all criteria met\n";
+    const L = [
+      { type: "tool.execution_start", timestamp: t(-180), data: { toolCallId: id, toolName: "task", arguments: { agent_type: "canon-evaluator", prompt: "You are canon\u0027s evaluator for " + gid + ". Follow skills/sprint/reference/eval.md." } } },
+      { type: "subagent.started", timestamp: t(-180), agentId: "ag-" + id, data: { toolCallId: id, agentType: "canon-evaluator" } },
+      { type: "tool.execution_complete", timestamp: t(-120), data: { toolCallId: id, success: true, result: { content: "Agent moved to background (agent_id: ag-" + id + "). The agent is actively working." } } },
+      { type: "assistant.message", timestamp: t(10), agentId: "ag-" + id, data: { content: rep } },
+      { type: endType, timestamp: t(13), agentId: "ag-" + id, data: { toolCallId: id, agentName: "canon-evaluator" } },
+    ];
+    require("fs").writeFileSync(f, L.map(l => JSON.stringify(l)).join("\n") + "\n");' "$COPILOT_HOME/session-state/$1/events.jsonl" "$2" "$3" "$4" "$5" "$now"
+}
+gate_ticket background; rid="$now-3838"
+bg s3f c3h "$gid" "$rid" subagent.completed
+body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
+assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed"
+gate_ticket background-failed; rid="$now-3939"
+bg s3g c3i "$gid" "$rid" subagent.failed
+body "$rid" "pass: all criteria met" > ".tickets/$gid/eval-report.md"
+out="$(confirm_active; run_fail "$SPRINT" complete)"; assert_contains "$out" "Reason: the newest matching canon-evaluator task failed"
+drop
+
 # 4. a general-purpose task never counts; truncated or failed results never count
 gate_ticket fallback; rid="$now-4444"
 session s4 g1 general-purpose "grade $gid" "$(body "$rid" "pass: all criteria met")" "$now"
