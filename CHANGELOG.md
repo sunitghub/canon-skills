@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.36] - 2026-12-04
+
+- Fixed: under Copilot CLI, `sprint complete` refused a passing evaluator in two ways seen on the Windows VM: when Copilot moved the evaluator to the background (its task call returns at the move, before the gate writes its run-id, so the pass looked outside the window), and when a later re-dispatch was cancelled. The close check now takes a gate's end from its own subagent.completed or subagent.failed event and skips a run that did not succeed; a newer run that returned a fail still decides (t-6d9f)
+
 ## [0.91.35] - 2026-12-04
 
 - Added: `sprint start <id|"title"> --lite` starts a sprint as Lite from the first step, so the spec check never runs (1.6-2.3 min and its tokens saved per Lite run), and `sprint gate-prompt <id> speccheck` now refuses on a Lite ticket instead of running a check Lite skips. Lite is still the person's choice, never the agent's (t-667d)
