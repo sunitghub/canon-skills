@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-03-2026 16:29
+learnings-sweep last run: 12-03-2026 18:53
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-03 | [t-199c](.tickets/t-199c/learnings.md) | A gate case that runs a repo-only file from CANON_ROOT fails on every zip install; and a blocked commit leaves its files staged, so the next `git commit` sweeps them in: check `git diff --cached` before committing after a hook refusal. | UNPROMOTED |
 | 2026-12-03 | [t-8bf0](.tickets/t-8bf0/learnings.md) | In-session rule compliance must be measured from the harness's own transcript, not a model-written log; the first measurement showed bulk-read kept on project files (0/10 misses) while ~64k tokens went to whole reads of oversized Bash-output spill files, and most file reading goes through Bash, which a Read-only audit cannot see. | UNPROMOTED |
 | 2026-12-03 | [t-f3d6](.tickets/t-f3d6/learnings.md) | A bash comment that starts with the word `shellcheck` is parsed as a directive (SC1072) and stops shellcheck: never open a comment with the tool's name. Also: `tools/cloud-env.sh` has no tests/suite-map.txt row, so editing it runs the full suite | UNPROMOTED |
 | 2026-12-03 | [t-6d32](.tickets/t-6d32/learnings.md) | A JSON rewrite by a tool re-encoded untouched rows' em dashes to `\u2014` escapes (diff noise in unrelated eval cases), and the plan's named changelog fragment was never created: check a generated file's diff against the base, and the plan's Files list against `git diff --name-only` | UNPROMOTED |
@@ -80,5 +81,4 @@ learnings-sweep last run: 12-03-2026 16:29
 | 2026-11-23 | [t-2087](.tickets/t-2087/learnings.md) | A busy guard that drops an input must redraw the control it dropped: `pointer-events:none` stops the mouse, not the keyboard, so a select kept a template that was never written until the next load. | `promoted → tools/sprint-check-app/CLAUDE.md` |
 | 2026-11-22 | [t-0abe](.tickets/t-0abe/learnings.md) | A boundary that picks one event among many (first `close.started`, last reviewer `gate.finished`, only the `ran` security-review row) needs a fixture with two of each plus a decoy of the neighbouring kind: with one of each, first/last swaps and dropped filters stayed green until mutants caught them. | `promoted → standards/efficiency-notes.md` |
 | 2026-11-22 | [t-8882](.tickets/t-8882/learnings.md) | `[[ … ]] \|\| X="$(grep …)"` under `set -e` exits the script silently when grep matches nothing (the last command of an `\|\|` list still trips errexit): add `\|\| { echo …; exit 2; }` for an empty input file. | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-22 | [t-ec24](.tickets/t-ec24/learnings.md) | A new test that runs sprint/tkt in a throwaway project must `unset CANON_TICKETS_DIR` (a full-suite stamp from a clone exports it), and a `$(grep … \| sed …)` field reader under `set -euo pipefail` needs a fixture missing the field. | `dismissed (covered: standards/efficiency-notes.md)` |
 <!-- canon:learnings:END -->
