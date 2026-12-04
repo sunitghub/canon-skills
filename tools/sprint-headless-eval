@@ -110,7 +110,7 @@ else
 fi
 
 # Demo mode → default the evaluator to Haiku (ticket-id mode only). Mirrors the
-# interactive close's "Demo mode forces Haiku (evaluator only)" (complete.md step 1):
+# interactive close's "Demo mode takes the Light work pick" (complete.md step 1; headless keeps Haiku):
 # when the ticket carries demo: true and the caller passed no explicit --model, run
 # the (still-binding) evaluator on Haiku for a cheap demo/light-close grade. This
 # reads the flag for MODEL selection only — it never skips a gate, so headless still

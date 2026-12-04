@@ -27,7 +27,7 @@ function note(n, mode) {
   if (sb) return ['skip', 'skipped · ' + sb];
   if (n.id === 'your-test') return ['wait', 'waiting for your test'];
   if (n.id === 'eval' && isManual(mode)) return ['ro', 'read-only audit'];
-  if (n.id === 'eval' && isLite(mode)) return ['ro', 'Haiku'];
+  if (n.id === 'eval' && isLite(mode)) return ['ro', 'Light pick'];   // t-11b2: Admin's Light work pick
   return ['', ''];
 }
 

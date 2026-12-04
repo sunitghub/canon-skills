@@ -111,7 +111,7 @@ COPILOT_CLI=1 gp evaluator
 assert_contains "$out" "Follow skills/sprint/reference/eval.md for this ticket."
 rm -rf skills
 
-# 4. A ticket rule is resolved here, never dropped: the Sign-off's Gate model (Copilot's id under Copilot), the Lite evaluator's Haiku
+# 4. A ticket rule is resolved here, never dropped: the Sign-off's Gate model (Copilot's id under Copilot), the Lite evaluator's Light pick (4c)
 signoff "Tier: normal | Risk: x | Gate model: haiku"
 gp reviewer; assert_contains "$out" "
 Model: haiku (Gate model override)"; assert_contains "$err" "with model: haiku"
@@ -135,7 +135,7 @@ Model: haiku (Lite evaluator: Haiku fallback)"
 "$TKT" demo "$id" off >/dev/null
 
 # 4b. t-3e06: the Close pick is the session's model, never a gate's: with Admin's Close on a model no gate step picks (and a ticket Close
-# model line), the reviewer, evaluator and spec check prompts name their own steps' models, and a Lite evaluator stays Haiku.
+# model line), the reviewer, evaluator and spec check prompts name their own steps' models, and a Lite evaluator with no Light pick stays on the Haiku fallback.
 cp "$CANON_HOME/cockpit/model-tiers.json" "$W/tiers.saved"
 reg '{"defaults":{"reviewer":{"claude":"claude-sonnet-5-5"},"evaluator":{"claude":"claude-sonnet-5-5"},"speccheck":{"claude":"claude-sonnet-5-5"},"close":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'
 signoff "Tier: normal | Risk: x | Close model: opus"

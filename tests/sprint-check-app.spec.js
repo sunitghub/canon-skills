@@ -23466,7 +23466,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Opus 5.5\u2002Copilot CLI \u00b7 GPT-6 Luna');
     await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Sonnet 5\u2002Copilot CLI \u00b7 Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on Haiku');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Light work pick');
   });
 
   // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Lite and Manual skip for a ticket; the page
@@ -23619,7 +23619,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await page.locator('#fac-pipe-prev [data-pl-prev="lite"]').click();
     await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Lite ticket');
     for (const id of ['spec-check', 'code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'reviewer', 'mutation-test']) { await expect(note(id)).toHaveText('skipped \u00b7 Lite'); await expect(row(id)).toHaveClass(/gone/); }
-    await expect(note('eval')).toHaveText('Haiku');
+    await expect(note('eval')).toHaveText('Light pick');
     await expect(row('security-review')).not.toHaveClass(/gone/);
     await expect(row('your-test')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
@@ -23723,7 +23723,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="skill-eval"] .pl-mv')).toHaveCount(0);
     // models: display only, on the agent rows that run on the Admin default; inline gates read "session model"
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toContainText('Claude Sonnet 5');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on Haiku');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Light work pick');
     await expect(page.locator('[data-pl-row="reviewer"]')).not.toContainText('Lite ticket');
     await expect(page.locator('[data-pl-row="security-review"]')).toContainText('session model');
     // mutation-test says it needs python3 (a machine without it records a skip with a reason at close)

@@ -2638,7 +2638,7 @@ _copilot_model_id() {
 }
 
 # _gate_prompt_model <id> <role> — "<model to pass, or empty>\t<Model: line text>" for the gate. Always a Model line (t-072d refuses a
-# report without one): Admin's pick; a ticket rule resolved here (the Sign-off's Gate model, or the Lite evaluator's Haiku); else the
+# report without one): Admin's pick; a ticket rule resolved here (the Sign-off's Gate model, or the Lite evaluator's Light work pick); else the
 # agent file's floor, passed as no model. evaluator2 takes `sprint second-eval`'s model and fails when it says skip.
 _gate_prompt_model() {
   local id="$1" role="$2" tdir plan line v agent floor

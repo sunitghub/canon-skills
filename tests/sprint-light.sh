@@ -4,7 +4,7 @@
 # full check and say why; a dirty tree is refused with nothing recorded (t-323f); the light check off changes nothing.
 # `sprint complete` refuses a light ticket whose change grew one-way.
 # The door reads from the commit the sprint started at (sprint.started's base), so a push during the close hides nothing. On a light ticket
-# the evaluator's model is Admin's, never Lite's Haiku rule; only confirm-close writes `light`.
+# the evaluator's model is Admin's, never Lite's Light-pick rule; only confirm-close writes `light`.
 # Protects `sprint confirm-close`, `sprint complete` and `sprint gate-model` for every project with the light check on.
 set -euo pipefail
 
