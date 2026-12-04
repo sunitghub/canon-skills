@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-03-2026 18:53
+learnings-sweep last run: 12-04-2026 02:16
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-04 | [t-2756](.tickets/t-2756/learnings.md) | Folding a gate's steps into one command left the old instructions beside it (complete.md still asked for a hand-run pre; start.md still said to delete spec-review.md, which bypasses the new once-a-sprint refusal): a fold has to sweep every doc that names the replaced steps, not only the checklist | UNPROMOTED |
 | 2026-12-03 | [t-199c](.tickets/t-199c/learnings.md) | A gate case that runs a repo-only file from CANON_ROOT fails on every zip install; and a blocked commit leaves its files staged, so the next `git commit` sweeps them in: check `git diff --cached` before committing after a hook refusal. | UNPROMOTED |
 | 2026-12-03 | [t-8bf0](.tickets/t-8bf0/learnings.md) | In-session rule compliance must be measured from the harness's own transcript, not a model-written log; the first measurement showed bulk-read kept on project files (0/10 misses) while ~64k tokens went to whole reads of oversized Bash-output spill files, and most file reading goes through Bash, which a Read-only audit cannot see. | UNPROMOTED |
 | 2026-12-03 | [t-f3d6](.tickets/t-f3d6/learnings.md) | A bash comment that starts with the word `shellcheck` is parsed as a directive (SC1072) and stops shellcheck: never open a comment with the tool's name. Also: `tools/cloud-env.sh` has no tests/suite-map.txt row, so editing it runs the full suite | UNPROMOTED |
