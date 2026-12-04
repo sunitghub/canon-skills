@@ -178,7 +178,7 @@ script's Go block:
   every canon release; symlinks work too from 0.11.2, but before it `sprint` and `tkt` could not find their helpers
   through a link. The agent loop gives the session canon's reviewer, evaluator and spec-checker agents (`canon-spec-checker` runs
   at `sprint start`, the other two at the close); a missing file is named on stderr and never stops the session (check with `ls $HOME/.claude/agents`;
-  an environment created before this fix keeps its old setup script until it is recreated or its script is replaced). The session clones your repo itself; the last loop fetches each checkout's default branch (whole history when the clone is shallow), so `origin/<default>` exists and `sprint base-ref` resolves for the close, and a failed fetch only warns. The Go block installs the
+  an environment created before this fix keeps its old setup script until it is recreated or its script is replaced). The session clones your repo itself, before this script runs (the script starts in the folder that holds the checkouts); the last loop fetches each checkout's default branch (whole history when the clone is shallow), so `origin/<default>` exists and `sprint base-ref` resolves for the close, and a failed fetch only warns. The Go block installs the
   version canon pins, so a raised pin follows on the next release; if the download fails, the session starts anyway on the
   image's Go and the setup log says why. Check it in a session with `go version`. The two `git config` lines set an
   identity only where the image has none. The `shellcheck` block installs it with `apt-get` when the image
