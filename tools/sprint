@@ -388,7 +388,7 @@ cmd_continue() {
   cat <<EOF
 
 Agent next steps:
-1. Read the Start context at the end of this output (open a file in $tdir/ only when its line says cut or unavailable).
+1. Read the Start context at the end of this output instead of DECISIONS.md and HANDOFF.md (open those only when its line says cut or unavailable).
 2. Find the first unchecked item in plan.md (approval) and acceptance.md.
 3. Resume from there — do not restart orientation or re-ask for plan approval already recorded.
 4. When the build is done, the next step is the close: read skills/sprint/reference/complete-checklist.md.

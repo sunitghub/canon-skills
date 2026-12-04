@@ -12,7 +12,7 @@ The normal path is `start-checklist.md` (one page); this file is the full protoc
 
 **Trigger:** "sprint start", "start a sprint for X", "let's work on X" — or any normal/high-risk request to add, fix, update, debug, implement, or build something.
 
-**Resuming:** `sprint start <id>` refuses an in_progress ticket. When asked to `sprint continue <id>`, run it: it is read-only and prints the ticket's state and its Start context (step 1). Then read the related DECISIONS rows and that block (open a ticket file only when its line says `cut` or `(unavailable)`), find the first unchecked plan/acceptance item, and carry on from there. Do not re-orient from scratch or re-ask for a plan approval already recorded in `plan.md`.
+**Resuming:** `sprint start <id>` refuses an in_progress ticket. When asked to `sprint continue <id>`, run it: it is read-only and prints the ticket's state and its Start context (step 1). Then read the related DECISIONS rows and that block instead of DECISIONS.md and HANDOFF.md, open `plan.md` and `acceptance.md` to find the first unchecked item, and carry on from there. Do not re-orient from scratch or re-ask for a plan approval already recorded in `plan.md`.
 
 ## Contents
 
