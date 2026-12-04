@@ -183,6 +183,67 @@ EOF
   _unpromoted_line "$root"
   _recurrence_line "$root"
   _decisions_start_lines "$tdir/ticket.md" "$id"
+  _start_context "$tdir" "$root" || true
+}
+
+# _start_context <ticket dir> <root> — t-209e: what start-checklist steps 1, 2 and 4 had the session open (ticket.md, the planning files,
+# the active skills, HANDOFF.md), printed once so planning starts without those tool calls. Capped (60 body lines, 25 HANDOFF lines) because
+# the start output stays in context all session. Never fails a start or continue: a file it cannot read prints `<file>: (unavailable)`.
+# awk does the caps (never `| head`: under pipefail a SIGPIPE would read as a failure).
+_start_context() {
+  local tdir="$1" root="$2" f out
+  echo "Start context (read this instead of opening the files):"
+  f="$tdir/ticket.md"
+  if [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
+      NR == 1 && /^---[ \t\r]*$/ { fm = 1; next }
+      fm && /^---[ \t\r]*$/ { fm = 0; next }
+      fm { next }
+      !n && /^[ \t\r]*$/ { next }
+      { if (++n <= 60) print; else cut = 1 }
+      END { if (cut) print "(cut: read ticket.md for the rest)" }' "$f" 2>/dev/null)"; then
+    printf 'ticket.md:\n%s\n' "$out"
+  else echo "ticket.md: (unavailable)"; fi
+  f="$tdir/acceptance.md"
+  if [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
+      /^##[ \t]+Criteria[ \t\r]*$/ { on = 1; next }
+      /^##[ \t]/ { on = 0 }
+      on && /^[ \t]*(-[ \t]+\[[ xX]\]|[0-9]+\.)[ \t]+[^ \t\r]/ { w = 1 }
+      END { print (w ? "written" : "template") }' "$f" 2>/dev/null)"; then
+    echo "acceptance.md: $out"
+  else echo "acceptance.md: (unavailable)"; fi
+  f="$tdir/plan.md"
+  if [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
+      /^##[ \t]/ { s = $0; sub(/^##[ \t]+/, "", s); sub(/[ \t\r]*$/, "", s); next }
+      s == "Sign-off" && /^[ \t]*Approved:[ \t]*sha256:[0-9a-f]+ / { h = $0; sub(/^[ \t]*Approved:[ \t]*sha256:/, "", h); sub(/ .*/, "", h); if (length(h) == 64) a = 1 }
+      s == "Approach" && !/^[ \t\r]*$/ && !/^[ \t]*<!--.*-->[ \t\r]*$/ { w = 1 }
+      END { print (a ? "approved" : w ? "written" : "template") }' "$f" 2>/dev/null)"; then
+    echo "plan.md: $out"
+  else echo "plan.md: (unavailable)"; fi
+  f="$tdir/research.md"
+  if [[ ! -e "$f" && ! -L "$f" ]]; then echo "research.md: none"
+  elif [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk 'END { print NR }' "$f" 2>/dev/null)"; then echo "research.md: $out lines"
+  else echo "research.md: (unavailable)"; fi
+  f="$root/AGENTS.md"
+  if [[ ! -e "$f" && ! -L "$f" ]]; then echo "skills: none"
+  elif [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
+      /^##[ \t]+Active canon skills[ \t\r]*$/ { on = 1; next }
+      on && (/^##[ \t]/ || /AI-SKILLS:END/) { on = 0 }
+      on && /^\|/ { if (++r <= 2) next; c = $0; sub(/^\|[ \t]*/, "", c); sub(/[ \t]*\|.*$/, "", c); if (c != "") l = l (l == "" ? "" : ", ") c }
+      END { print (l == "" ? "none" : l) }' "$f" 2>/dev/null)"; then echo "skills: $out"
+  else echo "AGENTS.md: (unavailable)"; fi
+  f="$root/HANDOFF.md"
+  if [[ -f "$f" && -r "$f" ]] && out="$(LC_ALL=C awk '
+      function emit(x) { if (++n <= 25) print x; else cut = 1 }
+      function close_sec() { if (on && !body) emit("(empty)"); on = 0 }
+      /^##[ \t]/ { close_sec(); h = $0; sub(/[ \t\r]*$/, "", h)
+                   if (h ~ /^##[ \t]+(Current Focus|In Progress)$/ && !seen[h]++) { on = 1; body = 0; emit(h) }
+                   next }
+      /<!-- canon:handoff:END -->/ { close_sec(); next }
+      on && !/^[ \t\r]*$/ { body = 1; emit($0) }
+      END { close_sec(); if (cut) print "(cut: read HANDOFF.md)" }' "$f" 2>/dev/null)"; then
+    printf 'HANDOFF.md:\n%s\n' "$out"
+  else echo "HANDOFF.md: (unavailable)"; fi
+  return 0
 }
 
 # _recurrence_line <root> — t-70f2: one line per finding class that repeated across the project's last tickets (2 propose a rule, 3 a mechanical
@@ -326,6 +387,7 @@ Agent next steps:
 3. Resume from there — do not restart orientation or re-ask for plan approval already recorded.
 4. When the build is done, the next step is the close: read skills/sprint/reference/complete-checklist.md.
 EOF
+  _start_context "$tdir" "$(project_root)" || true
 }
 
 # cmd_import_issue <N> [--body-file F] [--force] — t-554c: in a cloud session, rebuilds the ticket a `tkt send-issue`
