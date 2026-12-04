@@ -68,6 +68,7 @@ gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "reviewer: $err"
 assert_eq "gate-done: reviewer YES" "$(tail -1 <<< "$out")"
 assert_eq "$((r0 + 1))" "$(runs)"
 assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" "\"reviewer-$id\""
+assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" '"outcome":"pass"' 
 assert_eq "| reviewer | ran | verdict: YES — All criteria met. (model: sonnet — Admin Reviewer default, claude) |" "$(row reviewer)"
 
 # 3. a snapshot difference stops it before anything is logged or written

@@ -204,12 +204,18 @@ headless_parse() {
 # pre-gate-check` prints the Close model line when that run recorded it.
 close_started_since_start() { event_since_start "$1" close.started; }
 
+# event_files — fills the caller's local `files` array with the event logs under $CANON_HOME/events (an array, so a path with a
+# space stays one word); returns 1 when there are none. One owner for every event reader here and in tools/sprint (t-2756).
+event_files() {
+  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f
+  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
+  (( ${#files[@]} ))
+}
+
 # event_since_start <id> <kind> — true when the activity log holds a <kind> event for <id> after its newest sprint.started
 # (t-c9fb: one rule for close.started and the person's close.confirmed).
 event_since_start() {
-  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
-  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
-  (( ${#files[@]} )) || return 1
+  local files=(); event_files || return 1
   awk -v t="\"ticket\":\"$1\"" -v k="\"kind\":\"$2\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) s = 0; else if (index($0, k)) s = 1 } END { exit !s }' "${files[@]}"
 }
 
@@ -259,9 +265,7 @@ gate_finished_event() {
 # gate_finished_relayed <ticket> <role> — t-e371: true when the newest gate.started/gate.finished for that ticket and role is Copilot's
 # relay-report gate.finished (source sprint): that run is already logged, so subagent-log writes no second event for it.
 gate_finished_relayed() {
-  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
-  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
-  (( ${#files[@]} )) || return 1
+  local files=(); event_files || return 1
   T="\"ticket\":\"$1\"" R="\"role\":\"$2\"" awk '
     index($0, ENVIRON["T"]) && index($0, ENVIRON["R"]) {
       if (index($0, "\"kind\":\"gate.started\"")) s = 0

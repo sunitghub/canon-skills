@@ -1626,9 +1626,7 @@ _light_decide() {
 
 # _light_confirmed <id> — the newest close.confirmed for the ticket since its newest sprint.started carries check=light
 _light_confirmed() {
-  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
-  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
-  (( ${#files[@]} )) || return 1
+  local files=(); event_files || return 1
   awk -v t="\"ticket\":\"$1\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) s = 0; else if (index($0, "\"kind\":\"close.confirmed\"")) s = index($0, "\"check\":\"light\"") > 0 } END { exit !s }' "${files[@]}"
 }
 
@@ -2479,9 +2477,7 @@ cmd_run_id() { printf '%s-%s\n' "$(date +%s)" "$RANDOM"; }
 
 # _sprint_started_ts <id> — the UTC time (YYYY-MM-DDTHH:MM:SS) of the ticket's last sprint.started event; nothing when none
 _sprint_started_ts() {
-  local d="${CANON_HOME:-${HOME:-}/.canon}/events" f files=()
-  for f in "$d"/*.jsonl; do [[ -f "$f" ]] && files+=("$f"); done
-  (( ${#files[@]} )) || return 0
+  local files=(); event_files || return 0
   awk -v t="\"ticket\":\"$1\"" 'index($0, t) && index($0, "\"kind\":\"sprint.started\"") && match($0, /"ts":"[0-9T:-]+/) { s = substr($0, RSTART + 6, 19) } END { if (s != "") print s }' "${files[@]}"
 }
 
@@ -2517,13 +2513,14 @@ cmd_gate_done() {
   fi
   mline="$(sed -n '/^Model: */{s///p;q;}' "$report")"; model="${mline%% *}"
   src=""; [[ "$mline" != *"("*")"* ]] || { src="${mline#*(}"; src="${src%)*}"; }
-  bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} \
+  v="$(gate_verdict "$role" "$report")"; local oc=()   # complete.md rule 5: reviewer YES / evaluator pass -> pass, else fail
+  case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
+  bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
     --tokens "$tokens" --minutes "$mins" --tool-uses "$uses" --ticket "$id" || exit $?
   case "$role" in
     reviewer) ( cmd_check_review_notes "$id" ) || exit $? ;;
     evaluator) ( cmd_eval_verdict "$id" ) || exit $? ;;
   esac
-  v="$(gate_verdict "$role" "$report")"
   if [[ "$role" != speccheck ]]; then
     # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
     l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
