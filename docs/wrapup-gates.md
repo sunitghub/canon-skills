@@ -22,7 +22,7 @@ table, so they're included here.
 
 | Close | Spec check | Reviewer | Wrapup | Evaluator |
 |---|---|---|---|---|
-| Lite (a ticket's `demo: true`) | off | off | security-review only | kept, on Haiku |
+| Lite (a ticket's `demo: true`) | off | off | security-review only | kept, on Admin's Light work pick (Haiku by default) |
 | Lean close (`off: [reviewer]`) | on | off | all kept | kept, its normal model |
 | Trimmed close (`off: [code-simplifier, skill-eval]`) | on | on | without code-simplifier; skill-eval off | kept, its normal model |
 | Default | on | on | all kept | kept |
@@ -35,7 +35,7 @@ docs/research/UX sprint — see [`complete.md`](../skills/sprint/reference/compl
 `sprint complete` keeps only **`security-review` + the binding `evaluator`** and skips every other
 gate below (advisory `reviewer`, `code-simplifier`, `code-reviewer`, `doc-audit`) — a
 superset of what the `bugfix` tier trims. `security-review` always runs even with no security surface
-(its `ran` row records that), and the evaluator is forced to Haiku. Each skipped gate's Wrapup Gates
+(its `ran` row records that), and the evaluator runs on Admin's Light work pick (Haiku by default). Each skipped gate's Wrapup Gates
 row reads `skipped | demo mode`, so a demo close never looks like a full close.
 
 **Manual mode.** When a ticket carries `manual: true` (`tkt manual <id> on`, or the board's Manual

@@ -449,7 +449,7 @@ cmd_demo() {
 
   if [[ "$value" == "true" ]]; then
     # demo mode: sprint complete runs the reduced close-path (security-review +
-    # binding evaluator, forced Haiku) — see skills/sprint/reference/complete.md.
+    # binding evaluator, on Admin's Light work pick) — see skills/sprint/reference/complete.md.
     set_or_add_field "$file" demo true
   else
     # false is the default, represented by the ABSENCE of the line (mirrors ci/gate).
@@ -1492,7 +1492,7 @@ cmd_send_issue() {
     printf '4. Build it and run the tests; tick each acceptance item only when it is true.\n'
     if [[ "$lite" == true ]]; then   # t-4d39: a Lite ticket closes Lite in the cloud too; the binding evaluator still runs
       printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`. This is a Lite ticket (demo: true): it runs the Lite close, security-review and a fresh evaluator\n' "$id"
-      printf '   (Haiku); the advisory reviewer and the rest of wrapup are skipped, their rows `skipped | demo mode`. Neither kept gate is\n'
+      printf '   (on Admin'"'"'s Light work pick, Haiku by default); the advisory reviewer and the rest of wrapup are skipped, their rows `skipped | demo mode`. Neither kept gate is\n'
       printf '   skipped or written by hand.\n'
     else
       printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand.\n' "$id"

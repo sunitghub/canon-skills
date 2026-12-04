@@ -111,7 +111,7 @@ signoff "Tier: normal | Risk: x | Gate model: session"
 assert_eq "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\"" "$(gm evaluator)"
 signoff "Tier: normal | Risk: x"
 awk 'NR==1 { print; print "demo: true"; next } 1' "$t/ticket.md" > "$t/ticket.tmp" && mv "$t/ticket.tmp" "$t/ticket.md"
-assert_eq "ticket rule: Lite (demo: true) evaluator — complete.md \"Model tier for gates\"" "$(gm evaluator)"
+assert_eq "ticket rule: Lite (demo: true) evaluator on Admin's Light work pick — complete.md \"Model tier for gates\"" "$(gm evaluator)"
 snap evaluator >/dev/null   # t-e7f6: a ticket rule names no model, so its gate.started has none
 started="$(event_line gate.started "$id")"; assert_contains "$started" '"role":"evaluator"'
 [[ "$started" != *'"model"'* ]] || fail "a ticket rule's gate.started must carry no model: $started"

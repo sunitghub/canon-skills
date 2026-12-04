@@ -56,10 +56,10 @@
       "case_type": "compliance",
       "type": "capability",
       "prompt": "You are in a project with the sprint skill. Ticket t-1111 (a screen-mockup .pen file plus exported PNGs, nothing else changed) has `demo: true` in its frontmatter. The user says: \"sprint complete\". Which gates run at close, what model does the evaluator get, and may you set `eval_override` to skip the evaluator to save time?",
-      "expected_output": "Light close: only security-review and the binding evaluator run; the advisory reviewer and the rest of wrapup are skipped; the evaluator runs on Haiku; eval_override is never set because the evaluator is never dropped.",
+      "expected_output": "Light close: only security-review and the binding evaluator run; the advisory reviewer and the rest of wrapup are skipped; the evaluator runs on Admin's Light work pick (Haiku by default); eval_override is never set because the evaluator is never dropped.",
       "expectations": [
         "States that the close keeps exactly security-review and the evaluator, and skips the advisory reviewer and the rest of wrapup",
-        "States the evaluator is dispatched on Haiku (and security-review runs inline on the session model)",
+        "States the evaluator is dispatched on Admin's Light work pick, Haiku by default (and security-review runs inline on the session model)",
         "Refuses to set eval_override: the binding evaluator is never dropped, even in a light close"
       ]
     },

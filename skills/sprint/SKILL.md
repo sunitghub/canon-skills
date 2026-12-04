@@ -98,7 +98,7 @@ One light-close covers **two intents**, both explicit and user-elected:
 
 For either intent, `sprint complete` runs a **fast close-path**:
 **keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).**
-**The evaluator is forced to Haiku
+**The evaluator runs on Admin's Light work pick (Haiku by default)
 (`security-review` runs inline on the session model)** — only the dispatched evaluator takes a
 `model:` param; see `reference/complete.md`'s Model-tier section. It is a
 user-elected `bugfix`-lite and **never drops below the binding evaluator** — so it never needs,
@@ -108,7 +108,7 @@ It is the one gate reduction set by a user flag rather than the diff, so it is l
 Wrapup Gates rows, a `summary.md` demo line). Docs/research/UX requests (study, research, docs, mockup,
 wireframe) get the light close **proposed** with a reason (`tkt demo <id> on`), never auto-applied; a
 request that also touches code is a normal/high-risk sprint. The close-path is `reference/complete.md`'s "Demo mode" (step 1).
-**Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given — a model choice, never a skipped gate.**
+**Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.**
 (ticket-id mode; explicit `--model` wins.)
 
 ## Job types (JTBD)

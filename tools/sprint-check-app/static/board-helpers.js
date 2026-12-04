@@ -225,7 +225,7 @@ export function ciBadge(t) {
 // t-be64: the badge, the switch, the New-ticket pill and the model hint name the reason (demo, docs, UX work), not the
 // effect. The ticket flag stays `demo: true` (CLI, route, docs); only this text is "Lite".
 export const LITE_LABEL = 'Lite';
-export const LITE_TIP = 'Lite close — for live demos or docs/research/UX-mockup work: sprint complete runs security-review + the binding evaluator only (forced Haiku), skipping the advisory reviewer + rest of wrapup. Never drops below the evaluator.';
+export const LITE_TIP = 'Lite close — for live demos or docs/research/UX-mockup work: sprint complete runs security-review + the binding evaluator only (on Admin\'s Light work pick), skipping the advisory reviewer + rest of wrapup. Never drops below the evaluator.';
 
 // t-51c6: Manual, Lite's sibling: the user tests by hand and signs off; the ticket flag is `manual: true`.
 export const MANUAL_LABEL = 'Manual';

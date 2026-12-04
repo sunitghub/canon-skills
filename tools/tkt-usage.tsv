@@ -23,7 +23,7 @@ Status	archive <id>	Set status to archived (off the board, searchable)
 Status	copy-back <id>	Copy a worktree's own ticket folder back to main
 Close options	ci <id> [on|off]	CI-eligible for headless grading (default on)
 Close options	gate <id> [eval|full]	Headless gate mode with ci on: eval (evaluator only) or full (default); no arg prints it
-Close options	demo <id> [on|off]	Lite close: security-review + the evaluator (Haiku) only; no arg prints it
+Close options	demo <id> [on|off]	Lite close: security-review + the evaluator (Admin's Light work pick) only; no arg prints it
 Close options	manual <id> [on|off]	User-tested close: your sprint manual-qa record is the evidence; no arg prints it
 After the close	learn <id> [--force]	Distill a closed sprint's deviations and findings into an UNPROMOTED learnings.md
 After the close	compact [--older-than DAYS] [--dry-run]	Shrink old closed tickets' evidence/ (DAYS: 14)

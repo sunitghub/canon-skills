@@ -195,9 +195,9 @@ function injectSignoffControls(container, content, t) {
   if (String(t.demo) === 'true' && recognized && currentLower !== 'default' && currentLower !== 'haiku') {
     const hint = document.createElement('span');
     hint.className = 'model-tier-note model-tier-demo-hint';
-    hint.textContent = `Overrides ${LITE_LABEL}’s Haiku`;   // short: this row is already tight (full text in the title)
+    hint.textContent = `Overrides ${LITE_LABEL}’s Light pick`;   // short: this row is already tight (full text in the title)
     hint.style.whiteSpace = 'nowrap';
-    hint.title = `${LITE_LABEL} is on, which normally forces a Haiku evaluator. An explicit Gate model overrides that, so this ticket’s gate runs on the model you picked.`
+    hint.title = `${LITE_LABEL} is on, which normally runs the evaluator on Admin’s Light work pick. An explicit Gate model overrides that, so this ticket’s gate runs on the model you picked.`
       + (currentLower.startsWith('openai:') ? ' An OpenAI pick only applies under Copilot CLI; elsewhere the gate falls back to Haiku.' : '');
     wrap.appendChild(hint);
   }

@@ -2455,7 +2455,7 @@ cmd_gate_model() {
     echo "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\""; return 0
   fi
   if [[ "$role" == evaluator && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then
-    echo "ticket rule: Lite (demo: true) evaluator — complete.md \"Model tier for gates\""; return 0
+    echo "ticket rule: Lite (demo: true) evaluator on Admin's Light work pick — complete.md \"Model tier for gates\""; return 0
   fi
   _gate_admin_line "$role" "$label" "$(_gate_agent)"
 }
@@ -2672,9 +2672,14 @@ _gate_prompt_model() {
           [[ "$agent" != copilot ]] || v="$(_copilot_model_id "$v")"
           printf '%s\t%s\n' "$v" "$v (Gate model override)"; return 0
         fi
-      else   # the Lite evaluator (gate-model's other ticket rule)
+      else   # the Lite evaluator (gate-model's other ticket rule): t-11b2, Admin's Simple / Light work pick, else Haiku
+        line="$(_gate_admin_line light "Light work" "$agent")"
+        if [[ "$line" == "model: "* ]]; then
+          line="${line#model: }"; v="${line%% *}"; line="${line#"$v" (Admin Light work default, }"
+          printf '%s\t%s\n' "$v" "$v (Lite evaluator: Admin Light work default, $line"; return 0
+        fi
         v=haiku; [[ "$agent" != copilot ]] || v="$(_copilot_model_id haiku)"
-        printf '%s\t%s\n' "$v" "$v (Lite evaluator)"; return 0
+        printf '%s\t%s\n' "$v" "$v (Lite evaluator: Haiku fallback)"; return 0
       fi ;;
   esac
   case "$role" in speccheck) agent=canon-spec-checker ;; *) agent="canon-$role" ;; esac

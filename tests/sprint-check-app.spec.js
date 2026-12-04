@@ -2607,7 +2607,7 @@ test.describe('board modal', () => {
       // Demo is on (frontmatter): an explicit model replaces the forced-Haiku evaluator, and the Plan tab says so.
       const hint = page.locator('.model-tier-demo-hint');
       await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');
-      await expect(hint).toHaveText('Overrides Lite’s Haiku');
+      await expect(hint).toHaveText('Overrides Lite’s Light pick');
       await expect(hint).toHaveAttribute('title', /Copilot CLI/);
       await select.selectOption('sonnet');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).toContain('Gate model: sonnet');
@@ -2621,7 +2621,7 @@ test.describe('board modal', () => {
       await expect(hint).toHaveCount(0);   // Default = no override, nothing to warn about
       // With demo off there is nothing to override either.
       await select.selectOption('sonnet');
-      await expect(hint).toHaveText('Overrides Lite’s Haiku');
+      await expect(hint).toHaveText('Overrides Lite’s Light pick');
       await page.locator('.signoff-demo-toggle').click();
       await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'false');
       await expect(hint).toHaveCount(0);
@@ -18199,7 +18199,7 @@ test.describe('ticket modal polish (t-612f)', () => {
     await openModalFor(page, id);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
     await page.locator('.model-tier-select').selectOption('opus');
-    await expect(page.locator('.model-tier-demo-hint')).toHaveText('Overrides Lite’s Haiku');
+    await expect(page.locator('.model-tier-demo-hint')).toHaveText('Overrides Lite’s Light pick');
     await expect.poll(() => page.evaluate(() => document.getElementById('modal').getAnimations().length)).toBe(0);
     const r = await page.evaluate(() => {
       const q = s => document.querySelector(s).getBoundingClientRect();
