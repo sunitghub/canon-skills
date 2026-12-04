@@ -89,6 +89,10 @@ fetch_run "$fw/box"; assert_eq 0 "$rc"; assert_eq "" "$err"
 assert_eq "origin/trunk" "$(git -C "$fw/box/app" symbolic-ref -q --short refs/remotes/origin/HEAD)"
 assert_eq "false" "$(git -C "$fw/box/app" rev-parse --is-shallow-repository)"
 assert_eq "$(git -C "$fw/seed" rev-parse trunk)" "$(cd "$fw/box/app" && "$SPRINT" base-ref)"
+# origin's HEAD names no branch: `remote show` says "(unknown)", and the loop falls back to main (not a fetch of "(unknown)")
+git -C "$fw/origin.git" symbolic-ref HEAD refs/heads/nope
+fetch_run "$fw/box"; assert_eq 0 "$rc"
+assert_eq "setup: could not fetch origin/main in app/; sprint base-ref may not resolve there" "$err"
 git -C "$fw/box/app" remote set-url origin "file://$fw/nowhere.git"
 fetch_run "$fw/box"; assert_eq 0 "$rc"
 assert_eq "setup: could not fetch origin/main in app/; sprint base-ref may not resolve there" "$err"
