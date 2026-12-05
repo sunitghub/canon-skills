@@ -1845,13 +1845,14 @@ cmd_complete() {
   # happened, so a compact failure only warns.
   # t-e07c: compaction's own deletions are committed on their own (canon_own_commit), so the next sprint starts on a clean tree.
   local compact_out compact_rc=0 own_before
-  own_before="$(mktemp)"; canon_own_snapshot "$(worktree_root)" > "$own_before"
+  local own_root; own_root="$(worktree_root)"
+  own_before="$(mktemp)"; canon_own_snapshot "$own_root" > "$own_before"
   compact_out="$("$TKT_BIN" compact 2>&1)" || compact_rc=$?
   printf '%s\n' "$compact_out" | grep -E '^compact: (total|WARNING|ERROR)' || true
   if (( compact_rc != 0 )); then
     echo "warning: tkt compact exited $compact_rc; the close stands. Run 'tkt compact --dry-run' to see why."
   fi
-  canon_own_commit "$(worktree_root)" "chore: tkt compact" "$own_before" || true
+  canon_own_commit "$own_root" "chore: tkt compact" "$own_before"
   rm -f "$own_before"
   return 0
 }

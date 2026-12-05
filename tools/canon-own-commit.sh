@@ -34,12 +34,13 @@ canon_own_commit() {
       echo "canon: not committed: the refresh changed ${outside[*]}, which canon does not own; commit the refresh by hand after reviewing them."
       return 0
     fi
+    local manual="git add -- ${mine[*]} && git commit -m '$subject'"
     if [[ -s "$before" ]]; then
-      echo "canon: not committed: the tree had uncommitted changes before the refresh; commit the refresh by hand: git add -- ${mine[*]} && git commit -m '$subject'"
+      echo "canon: not committed: the tree had uncommitted changes before the refresh; commit the refresh by hand: $manual"
       return 0
     fi
     if ! git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1; then
-      echo "canon: not committed: HEAD is detached; commit the refresh by hand: git add -- ${mine[*]} && git commit -m '$subject'"
+      echo "canon: not committed: HEAD is detached; commit the refresh by hand: $manual"
       return 0
     fi
   fi
