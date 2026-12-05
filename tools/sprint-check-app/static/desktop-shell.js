@@ -290,7 +290,7 @@ function wire() {
       return;
     }
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
-    if (t.dataset.mode) { showSettings(false); setMode(t.dataset.mode); return; }
+    if (t.dataset.mode && t.closest('.dk-mode')) { showSettings(false); setMode(t.dataset.mode); return; }   // the theme picker's Mode buttons carry data-mode too
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }

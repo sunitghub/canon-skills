@@ -24323,7 +24323,10 @@ test.describe('desktop shell (t-ac13)', () => {
     await s.locator('#dk-restart').click();
     await expect(page.locator('#cc-title')).toHaveText('Restart the Cockpit daemon?');
     await expect(page.locator('#cconfirm')).toBeVisible();
-    await page.locator('#cc-cancel').click();   // nothing restarts in the test
+    const posted = [];
+    await page.route('**/api/cockpit-restart', r => { posted.push(r.request().postDataJSON()); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"restarted":true}' }); });
+    await page.locator('#cc-ok').click();   // today's Restart Daemon call, answered by the stub: nothing real restarts
+    await expect.poll(() => posted).toEqual([{ force: true }]);
   });
 
   test('Settings names a Windows PC and shows — with no app version', async ({ browser }) => {
@@ -24382,8 +24385,14 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect.poll(() => page.locator('#dk-week').isVisible()).toBe(true);   // the last of the shell's loads has answered
     const bg = () => page.locator('.dk-side').evaluate(e => getComputedStyle(e).backgroundColor);
     const dark = await bg();
-    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
-    expect(await bg()).not.toBe(dark);
+    // through the sidebar footer's ◐ picker (the app's real path), not by setting data-theme
+    await page.locator('#dk-fbtns #theme-btn').click();
+    await page.locator('#theme-pop [data-mode="light"]').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', /light/);
+    await expect.poll(bg).not.toBe(dark);
+    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'true');   // picking a theme mode leaves Quick | Deep alone
+    await page.locator('#theme-pop [data-mode="dark"]').click();
+    await expect.poll(bg).toBe(dark);
     expect(errors).toEqual([]);
   });
 });
