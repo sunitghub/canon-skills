@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.39] - 2026-12-05
+
+- Fixed: canon commits its own writes: `canon update` commits a refresh on a clean tree as `chore: canon <ver> install update` and prints the commit (or why not), the close commits compaction's changes as `chore: tkt compact`, and pre-gate no longer calls those files unplanned, so the next close does not stop on a dirty tree (t-e07c)
+
 ## [0.91.38] - 2026-12-04
 
 - Changed: a Lite ticket's evaluator runs on Admin's Light work pick (Haiku 5.5 on Copilot, was 4.5), else Haiku (t-11b2)

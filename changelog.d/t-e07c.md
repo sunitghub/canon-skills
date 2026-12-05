@@ -1,1 +1,0 @@
-- Fixed: canon commits its own writes: `canon update` commits a refresh on a clean tree as `chore: canon <ver> install update` and prints the commit (or why not), the close commits compaction's changes as `chore: tkt compact`, and pre-gate no longer calls those files unplanned, so the next close does not stop on a dirty tree (t-e07c)
