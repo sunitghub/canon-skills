@@ -44,11 +44,16 @@ canon_own_commit() {
       return 0
     fi
   fi
-  for p in "${mine[@]}"; do git -C "$top" add -A -- "$p" 2>/dev/null || git -C "$top" rm -q --cached --ignore-unmatch -- "$p" 2>/dev/null || true; done   # a deleted path stages its removal
-  if git -C "$top" commit -q -m "$subject" -- "${mine[@]}" 2>/dev/null; then
+  # a deleted path stages its removal; a failed stage or commit keeps git's first line, so the cause is never hidden
+  local out err=""
+  for p in "${mine[@]}"; do
+    out="$(git -C "$top" add -A -- "$p" 2>&1)" || out="$(git -C "$top" rm -q --cached --ignore-unmatch -- "$p" 2>&1)" || err="${err:-$out}"
+  done
+  if out="$(git -C "$top" commit -q -m "$subject" -- "${mine[@]}" 2>&1)"; then
     echo "canon: committed ${#mine[@]} canon-owned path(s) as $(git -C "$top" rev-parse --short HEAD): $subject"
   else
-    echo "canon: could not commit ${mine[*]} ($subject); they stay uncommitted. Commit them by hand."
+    err="${err:-$out}"
+    echo "canon: could not commit ${mine[*]} ($subject); they stay uncommitted. git: ${err%%$'\n'*}"
   fi
   return 0
 }

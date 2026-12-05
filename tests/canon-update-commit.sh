@@ -89,6 +89,29 @@ before="$WORK/b-c2"; canon_own_snapshot "$R" > "$before"
 n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
 [[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: an ignored or untracked .tickets gave a commit or a line: [$out]"
 
+# --- a refused commit names git's first line, never a silent "could not commit" ---
+newrepo c3
+printf 'mine3\n' > "$R/HANDOFF.md"; git -C "$R" add HANDOFF.md; git -C "$R" commit -qm handoff
+printf '#!/usr/bin/env bash\necho "hook: nope" >&2\nexit 1\n' > "$R/.git/hooks/pre-commit"; chmod +x "$R/.git/hooks/pre-commit"
+before="$WORK/b-c3"; canon_own_snapshot "$R" > "$before"
+git -C "$R" rm -q .tickets/old/evid.log
+out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
+[[ "$out" == *"could not commit"*"git: hook: nope"* ]] || fail "refused commit: git's first line is not named: $out"
+
+# --- the real call site: `skills.sh refresh <dir>` (tools/skills/cmd-refresh.sh) commits its refresh with the real VERSION ---
+F="$WORK/refresh-proj"; mkdir -p "$F"; git -C "$F" init -q
+printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F/AGENTS.md"
+git -C "$F" add -A; git -C "$F" commit -qm init
+RH="$WORK/refresh-home"; mkdir -p "$RH/tmp"
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+  bash "$ROOT/tools/skills.sh" refresh "$F" </dev/null >"$WORK/refresh.out" 2>&1 || fail "refresh: skills.sh refresh failed: $(tail -n 3 "$WORK/refresh.out")"
+want_ver="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+[[ "$(git -C "$F" log -1 --format=%s)" == "chore: canon $want_ver install update" ]] || fail "refresh call site: expected 'chore: canon $want_ver install update', got '$(git -C "$F" log -1 --format=%s)'"
+[[ "$want_ver" != unknown && -n "$want_ver" ]] || fail "refresh call site: VERSION did not read"
+git -C "$F" show --name-only --format= HEAD > "$WORK/last-files"; grep -qx AGENTS.md "$WORK/last-files" || fail "refresh call site: AGENTS.md not in the commit"
+[[ -z "$(git -C "$F" status --porcelain)" ]] || fail "refresh call site: tree not clean after the commit"
+grep -q "canon: committed" "$WORK/refresh.out" || fail "refresh call site: the commit is not named in the output: $(cat "$WORK/refresh.out")"
+
 # --- canary: nothing wrote into the pinned home ---
 [[ -f "$WORK/home/canary" && "$(ls -A "$WORK/home" | wc -l | tr -d ' ')" == 1 ]] || fail "canary: the test wrote into HOME"
 
