@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-04-2026 15:31
+learnings-sweep last run: 12-04-2026 21:54
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-05 | [t-e07c](.tickets/t-e07c/learnings.md) | A "before" snapshot that guards user edits must fail closed: `git status … \|\| true` turned a failed read into "tree was clean", the one condition keeping a user's edits out of canon's own commit | UNPROMOTED |
 | 2026-12-04 | [t-11b2](.tickets/t-11b2/learnings.md) | A rename's sweep must cover every surface that states the fact, board JS included: grep the old claim across the repo, not only the docs listed in the plan; the reviewer found two board texts that still said Haiku. And a shipped size cap at its edge turns every close's record into a failure: keep developer-only records out of the release | UNPROMOTED |
 | 2026-12-04 | [t-209e](.tickets/t-209e/learnings.md) | Advisory reviewer verdict: NO. Full text in `review-notes.md`. | UNPROMOTED |
 | 2026-12-04 | [t-6d9f](.tickets/t-6d9f/learnings.md) | Diagnose from the harness's own record, not the session's summary of it: the Copilot session said the first pass "fell outside the window" and I first blamed bookkeeping; the real events.jsonl showed a task moved to the background returns at the move, before the run-id exists. Also: a criterion that defers its own evidence ("written at merge") cannot pass at close | UNPROMOTED |
