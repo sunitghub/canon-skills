@@ -172,6 +172,7 @@ want_ver="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 git -C "$F" show --name-only --format= HEAD > "$WORK/last-files"; grep -qx AGENTS.md "$WORK/last-files" || fail "refresh call site: AGENTS.md not in the commit"
 [[ -z "$(git -C "$F" status --porcelain)" ]] || fail "refresh call site: tree not clean after the commit"
 grep -q "canon: committed" "$WORK/refresh.out" || fail "refresh call site: the commit is not named in the output: $(cat "$WORK/refresh.out")"
+[[ -z "$(find "$RH/tmp" -mindepth 1 -print -quit)" ]] || fail "refresh call site: the before-snapshot temp file was left in TMPDIR: $(find "$RH/tmp" -mindepth 1)"
 
 # the same call site on a tree with the user's own uncommitted .gitignore (a canon-managed path): skills.sh refresh must leave it alone and commit nothing
 F2="$WORK/refresh-dirty"; mkdir -p "$F2"; git -C "$F2" init -q

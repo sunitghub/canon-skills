@@ -22,7 +22,6 @@ canon_own_snapshot() {
 canon_own_commit() {
   local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=()
   [[ -f "$before" ]] || return 0   # no snapshot of the tree before this step: nothing can be told apart from the user's edits
-  git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 0
   after="$(canon_own_snapshot "$top")"
   while IFS= read -r p; do
