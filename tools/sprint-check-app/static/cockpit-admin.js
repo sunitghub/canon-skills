@@ -44,7 +44,7 @@ export function renderAdminSessions(views){
       const meta=[proj?proj.name:e.project_root,e.agent,intrSince(e)&&'since '+intrSince(e)].filter(Boolean).join(' \u00b7 ');
       return `<tr class="st st-stopped" data-id="${escAttr(e.id)}">`+
       `<td><span class="stcell"><span class="sdot"></span>stopped</span></td>`+
-      `<td class="sess" colspan="2"><div class="s1" title="${escAttr(e.project_root)}">${who}<span class="s1meta">${esc(meta)}</span></div>`+
+      `<td class="sess"><div class="s1" title="${escAttr(e.project_root)}">${who}<span class="s1meta">${esc(meta)}</span></div>`+
       (e.resumable!==true&&e.reason?`<div class="s3">${esc('Can\u2019t resume: '+e.reason)}</div>`:'')+`</td>`+
       `<td><div class="acts">${e.resumable===true?`<button class="intr-btn b-accent" data-act="resume" data-id="${escAttr(e.id)}">Resume</button>`:''}<button class="intr-btn b-neutral" data-act="dismiss" data-id="${escAttr(e.id)}">Dismiss</button></div></td></tr>`;
     }).join('')+

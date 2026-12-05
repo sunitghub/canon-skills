@@ -7280,6 +7280,10 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.evaluate(async () => { const { showView } = await import('/static/cockpit-views.js'); return ( showView('admin')); });
       await expect(page.locator('#view-admin .slabel', { hasText: 'Sessions · all projects' })).toBeVisible();
       await expect(page.locator('#ad-sessions tr.st-stopped')).toHaveCount(6);
+      // t-deff: a stopped row spans exactly the header's columns (a colspan left over from the Reaper column pushed Dismiss into a fourth one)
+      const cols = await page.locator('#ad-sessions thead th').count();
+      const spans = await page.locator('#ad-sessions tbody tr').evaluateAll(rs => rs.map(r => [...r.cells].reduce((n, c) => n + c.colSpan, 0)));
+      expect(spans, `row spans vs ${cols} header columns`).toEqual(spans.map(() => cols));
       await expect(page.locator('#ad-sessions tr[data-id="t-ux01"] .s3')).toHaveText('Can\u2019t resume: project is gone');
       await expect(page.locator('#ad-sessions tr[data-id="t-ux01"] [data-act="resume"]')).toHaveCount(0);
       await expect(page.locator('#ad-tile-agents')).toHaveText('0');   // Running agents counts live sessions only
