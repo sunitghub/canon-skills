@@ -17081,6 +17081,7 @@ test.describe('Canon Cockpit help', () => {
     // t-aa60: the chip is the Cockpit's own state; the daemon's state lives in its rows. Protects: Admin's daemon panel (loadAdmin).
     for (const [name, cockpit, chip, cls, uptime, hint] of [
       ['daemon not started: the Cockpit still reads Running', { running: false }, 'Running', 'healthy', 'Not started', 'Daemon: starts with the first session.'],
+      ['a stale flag with no running daemon is still not started', { running: false, stale: true }, 'Running', 'healthy', 'Not started', 'Daemon: starts with the first session.'],
       ['daemon running and current', { running: true, stale: false, running_build: { version: '9.9.9', uptime_secs: 3720 } }, 'Running', 'healthy', '1h 2m', null],
       ['daemon running but out of date: the chip names the daemon', { running: true, stale: true, running_build: { version: '9.9.8', uptime_secs: 120 } }, 'Daemon out of date', 'stale', '2m', null],
       ['/api/cockpit unreadable: no claim the daemon is down', 'abort', 'Running', 'healthy', '—', '—'],
