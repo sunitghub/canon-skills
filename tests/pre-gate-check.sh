@@ -329,6 +329,11 @@ printf '# Plan\n\n## Files\ntests/t.sh\n' > ".tickets/$ID/plan.md"
 run "$ID"; [[ "$out" != *"unplanned: AGENTS.md"* ]] || fail "pre-gate-check: a canon install-update commit must not be unplanned: $out"
 printf 'v3\n' > AGENTS.md; commit
 run "$ID"; assert_contains "$out" "unplanned: AGENTS.md" "pre-gate-check: the ticket's own commit touching a canon-owned file is still unplanned"
+# a subject that only contains the canon words is not canon's: an unanchored subject match would hide AGENTS.md
+reset
+printf 'v2\n' > AGENTS.md; git add -A && git commit -qm "wip chore: tkt compact"
+printf '# Plan\n\n## Files\ntests/t.sh\n' > ".tickets/$ID/plan.md"
+run "$ID"; assert_contains "$out" "unplanned: AGENTS.md" "pre-gate-check: a subject that merely contains the canon words must not exempt a file"
 set +e; out="$(cd "$R" && PRE_GATE_BASE="$BASE" PRE_GATE_ID="$ID" bash "$S/pre-gate-check.sh" --run 2>&1)"; set -e
 assert_contains "$out" "size: skipped | no limits in size-caps.tsv" "pre-gate-check: a missing limits table is skipped"
 # clean diff with every exclusion at once: a modified (not new) source file, a binary (numstat `-`), a .tickets file, the plan naming files

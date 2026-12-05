@@ -70,6 +70,31 @@ printf '@/x\n' > "$R/CLAUDE.md"
 refresh "$before" >/dev/null
 in_last_commit CLAUDE.md || fail "refresh: CLAUDE.md (canon-managed @-imports) was not committed"
 
+# an unanchored managed-path regex would own docs/AGENTS.md and AGENTS.md.bak: neither is canon's, so nothing is committed
+newrepo r6
+mkdir -p "$R/docs"; printf 'd\n' > "$R/docs/AGENTS.md"; printf 'b\n' > "$R/AGENTS.md.bak"; git -C "$R" add -A; git -C "$R" commit -qm extra
+before="$WORK/b-r6"; canon_own_snapshot "$R" > "$before"
+printf 'x\n' > "$R/docs/AGENTS.md"
+n="$(head_count)"; out="$(refresh "$before")"
+[[ "$(head_count)" == "$n" && "$out" == *"docs/AGENTS.md"*"does not own"* ]] || fail "managed regex: docs/AGENTS.md was owned: $out"
+git -C "$R" checkout -q -- docs/AGENTS.md
+canon_own_snapshot "$R" > "$before"; printf 'x\n' > "$R/AGENTS.md.bak"
+out="$(refresh "$before")"
+[[ "$(head_count)" == "$n" && "$out" == *"AGENTS.md.bak"*"does not own"* ]] || fail "managed regex: AGENTS.md.bak was owned: $out"
+
+# a detached HEAD commits nothing and says so
+newrepo r7
+git -C "$R" checkout -q --detach
+before="$WORK/b-r7"; canon_own_snapshot "$R" > "$before"
+printf 'agents v2\n' > "$R/AGENTS.md"
+n="$(head_count)"; rc=0; out="$(refresh "$before")" || rc=$?
+[[ "$rc" == 0 && "$(head_count)" == "$n" && "$out" == *"HEAD is detached"*"git add -- AGENTS.md"* ]] || fail "detached HEAD: committed or silent (rc=$rc): $out"
+
+# not a git repository: nothing is printed and the call succeeds, so a refresh of a plain folder never fails on the commit step
+NR="$WORK/not-a-repo"; mkdir -p "$NR"; : > "$WORK/b-nr"
+rc=0; out="$(canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b-nr" "$CANON_REFRESH_MANAGED_RE")" || rc=$?
+[[ "$rc" == 0 && -z "$out" ]] || fail "non-repo: rc=$rc out=[$out]"
+
 # --- fix 2: compaction (no managed regex: path rule) ---
 newrepo c1
 printf 'mine2\n' > "$R/HANDOFF.md"; printf 'mine2\n' > "$R/notes.txt"    # close's own dirty files, before compaction
@@ -122,6 +147,16 @@ want_ver="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 git -C "$F" show --name-only --format= HEAD > "$WORK/last-files"; grep -qx AGENTS.md "$WORK/last-files" || fail "refresh call site: AGENTS.md not in the commit"
 [[ -z "$(git -C "$F" status --porcelain)" ]] || fail "refresh call site: tree not clean after the commit"
 grep -q "canon: committed" "$WORK/refresh.out" || fail "refresh call site: the commit is not named in the output: $(cat "$WORK/refresh.out")"
+
+# the same call site on a tree with the user's own uncommitted .gitignore (a canon-managed path): skills.sh refresh must leave it alone and commit nothing
+F2="$WORK/refresh-dirty"; mkdir -p "$F2"; git -C "$F2" init -q
+printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F2/AGENTS.md"
+git -C "$F2" add -A; git -C "$F2" commit -qm init; printf 'node_modules/\n' > "$F2/.gitignore"   # the user's own file, a path canon would own
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+  bash "$ROOT/tools/skills.sh" refresh "$F2" </dev/null >"$WORK/refresh2.out" 2>&1 || fail "refresh (dirty): skills.sh refresh failed: $(tail -n 3 "$WORK/refresh2.out")"
+[[ "$(git -C "$F2" log -1 --format=%s)" == init ]] || fail "refresh call site: committed on a tree with the user's own file"
+grep -q "not committed" "$WORK/refresh2.out" || fail "refresh call site: the refusal is not named: $(cat "$WORK/refresh2.out")"
+[[ "$(git -C "$F2" status --porcelain .gitignore)" == "?? .gitignore" ]] || fail "refresh call site: the user's .gitignore was committed or touched"
 
 # --- canary: nothing wrote into the pinned home ---
 [[ -f "$WORK/home/canary" && "$(ls -A "$WORK/home" | wc -l | tr -d ' ')" == 1 ]] || fail "canary: the test wrote into HOME"
