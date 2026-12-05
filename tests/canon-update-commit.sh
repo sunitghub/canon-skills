@@ -99,9 +99,11 @@ n="$(head_count)"; rc=0; out="$(refresh "$before")" || rc=$?
 [[ "$rc" == 0 && "$(head_count)" == "$n" && "$out" == *"HEAD is detached"*"git add -- AGENTS.md"* ]] || fail "detached HEAD: committed or silent (rc=$rc): $out"
 
 # not a git repository: nothing is printed and the call succeeds, so a refresh of a plain folder never fails on the commit step
+# run from inside another repo with a canon-managed change: a non-repo root must never fall through to the caller's repo (git -C "")
 NR="$WORK/not-a-repo"; mkdir -p "$NR"; : > "$WORK/b-nr"
-rc=0; out="$(canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b-nr" "$CANON_REFRESH_MANAGED_RE")" || rc=$?
-[[ "$rc" == 0 && -z "$out" ]] || fail "non-repo: rc=$rc out=[$out]"
+newrepo nr-cwd; printf 'agents v2\n' > "$R/AGENTS.md"; n="$(head_count)"
+rc=0; out="$(cd "$R" && canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b-nr" "$CANON_REFRESH_MANAGED_RE")" || rc=$?
+[[ "$rc" == 0 && -z "$out" && "$(head_count)" == "$n" ]] || fail "non-repo: rc=$rc out=[$out] (a commit landed in the caller's repo?)"
 
 # --- fix 2: compaction (no managed regex: path rule) ---
 newrepo c1
