@@ -17106,6 +17106,21 @@ test.describe('Canon Cockpit help', () => {
         if (hint) await expect(page.locator('#ad-daemon-hint')).toHaveText(hint);
       });
     }
+    test('Admin chip: a read that fails after a good one clears the daemon rows on the next open (t-aa60)', async ({ page }) => {
+      let fail = false;
+      await page.route('**/api/cockpit', route => fail ? route.abort()
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: false }) }));
+      await page.goto(BASE + '/cockpit');
+      await page.locator('#nav-admin').click();
+      await expect(page.locator('#ad-uptime')).toHaveText('Not started');
+      await expect(page.locator('#ad-daemon-hint')).toHaveText('Daemon: starts with the first session.');
+      fail = true;
+      await page.locator('#nav-projects').click();
+      await page.locator('#nav-admin').click();   // loadAdmin runs again on every Admin open
+      await expect(page.locator('#ad-uptime')).toHaveText('—');
+      await expect(page.locator('#ad-daemon-hint')).toHaveText('—');
+      await expect(page.locator('#ad-status')).toHaveText('Running');
+    });
     test('a 64-character stamp wraps inside the panel on a phone instead of overflowing @webkit', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await daemonRow(page, { version: '0.3.0 (23efca20)', cockpit: { version: '0.3.0', commit: 'a'.repeat(64) } });
