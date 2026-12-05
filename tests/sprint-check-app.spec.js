@@ -24157,14 +24157,14 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets } = {}) {
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets, ticketsB = [] } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA, PB]) }));
     await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
     await page.route(/\/api\/v1\/tickets\?project=/, r => {
       const pid = new URL(r.request().url()).searchParams.get('project');
-      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, tickets: pid === 'proj-a' ? (boardTickets || TICKETS_A) : [] }) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, tickets: pid === 'proj-a' ? (boardTickets || TICKETS_A) : ticketsB }) });
     });
     await page.route('**/api/v1/week', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(week) }));
     await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
@@ -24280,7 +24280,20 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.locator('#dk-new').click();
     const board = page.frameLocator('#view-proj-a iframe');
     await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+    await expect(board.locator('#ck-scratch-kind')).toBeVisible();   // shown only in scratch mode: the markup always holds the word
     await expect(board.locator('#ck-scratch-kind')).toHaveText('SCRATCH');
+  });
+
+  test('New task follows the selected row project, else the first project, not the open tab', async ({ page }) => {
+    await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
+    // no row selected, proj-b's board open: the criterion's fallback is the first project
+    await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'proj-b'));
+    await page.locator('#dk-new').click();
+    await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
+    // a proj-b row selected: New task starts there
+    await page.locator('.dk-tk[data-pid="proj-b"][data-id="t-bb01"]').click();
+    await page.locator('#dk-new').click();
+    await expect(page.frameLocator('#view-proj-b iframe').locator('#ck-scratch-kind')).toBeVisible();
   });
 
   test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {

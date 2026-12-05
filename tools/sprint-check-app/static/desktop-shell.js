@@ -237,7 +237,7 @@ function setMode(m) {
 }
 function selectedProject() {
   const ps = getProjects();
-  return (selected && ps.find(p => p.id === selected.pid)) || ps.find(p => p.id === activeTab) || ps[0] || null;
+  return (selected && ps.find(p => p.id === selected.pid)) || ps[0] || null;   // the selected row's project, else the first (criterion)
 }
 
 // ── build the frame once ─────────────────────────────────────────────────────
