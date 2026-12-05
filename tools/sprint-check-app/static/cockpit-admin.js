@@ -80,7 +80,10 @@ export async function loadAdmin(){
   fillVersions({canon:'ad-ver-canon', board:'ad-ver-board', daemon:'ad-ver-daemon', machine:'ad-machine'});   // not awaited: the uptime rows below must not wait behind two fetches
   document.getElementById('ad-shell-uptime').textContent=fmtUptime(ck.shell_uptime_secs);
   const up=(ck.running_build&&ck.running_build.uptime_secs);
-  document.getElementById('ad-uptime').textContent=ck.running?fmtUptime(up):(ckRead?'Not started':'—');
+  const upEl=document.getElementById('ad-uptime');
+  if(ck.running) upEl.textContent=fmtUptime(up);
+  else if(ckRead) upEl.textContent='Not started';
+  else upEl.textContent='—';
   // t-ffb9: reflect the daemon's REAL debug_enabled value (from /version via
   // /api/cockpit's running_build) on every poll — never trust only this
   // browser tab's last action, since another tab or a daemon restart could
