@@ -28,10 +28,9 @@ canon_own_commit() {
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     grep -Fxq -- "$p" "$before" 2>/dev/null && continue
-    # Compaction: a path new to git (an evidence.tgz) is committed only into a ticket folder git already tracks at HEAD, so an
-    # untracked .tickets/ stays untracked. A refresh skips this: a first install adds skill links to folders git does not track yet.
-    if [[ -z "$managed" ]] && ! git -C "$top" cat-file -e "HEAD:$p" 2>/dev/null \
-       && [[ -z "$(git --literal-pathspecs -C "$top" ls-tree -r --name-only HEAD -- "$(dirname "$p")" 2>/dev/null)" ]]; then
+    # Compaction: a path is committed only in a folder git tracks at HEAD (a tracked file's own folder always is), so a new evidence.tgz
+    # in an untracked .tickets/ stays untracked. A refresh skips this: a first install adds skill links to folders git does not track yet.
+    if [[ -z "$managed" && -z "$(git --literal-pathspecs -C "$top" ls-tree -r --name-only HEAD -- "$(dirname "$p")" 2>/dev/null)" ]]; then
       continue
     fi
     mine+=("$p")

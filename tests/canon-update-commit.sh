@@ -11,7 +11,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 OWN="$ROOT/tools/canon-own-commit.sh"
 
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d)"; finished=0
+trap 'rm -rf "$WORK"; [[ "$finished" == 1 ]] || exit 1' EXIT   # bash 3.2 exits 0 on an unbound variable: only reaching the end passes
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$WORK/xdg" LC_ALL=C
 mkdir -p "$WORK/tmp" "$WORK/home"; : > "$WORK/home/canary"
 export TMPDIR="$WORK/tmp" HOME="$WORK/home"
@@ -69,6 +70,13 @@ before="$WORK/b-r5"; canon_own_snapshot "$R" > "$before"
 printf '@/x\n' > "$R/CLAUDE.md"
 refresh "$before" >/dev/null
 in_last_commit CLAUDE.md || fail "refresh: CLAUDE.md (canon-managed @-imports) was not committed"
+
+# a first install: a new skill link in a folder git does not track yet is still the refresh's to commit
+newrepo r8
+before="$WORK/b-r8"; canon_own_snapshot "$R" > "$before"
+mkdir -p "$R/.claude/skills/sprint"; printf 'skill\n' > "$R/.claude/skills/sprint/SKILL.md"
+refresh "$before" >/dev/null
+in_last_commit .claude/skills/sprint/SKILL.md || fail "refresh: a first install's new skill link was not committed"
 
 # an unanchored managed-path regex would own docs/AGENTS.md and AGENTS.md.bak: neither is canon's, so nothing is committed
 newrepo r6
@@ -193,4 +201,5 @@ rc=0; (cd "$F3" && bash "$ROOT/tools/evidence.sh" stamp t-e2e0 quick -- true) >"
 # --- canary: nothing wrote into the pinned home ---
 [[ -f "$WORK/home/canary" && "$(ls -A "$WORK/home" | wc -l | tr -d ' ')" == 1 ]] || fail "canary: the test wrote into HOME"
 
+finished=1
 echo "canon-update-commit: ok"
