@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.40] - 2026-12-05
+
+- Fixed: Admin's chip beside "Canon Cockpit" shows the Cockpit's own state, `Running`, instead of "Not running" while the daemon has not started; a stale daemon reads `Daemon out of date`, Daemon Uptime reads `Not started`, and a failed status read shows `—` rather than "not started" (t-aa60)
+
 ## [0.91.39] - 2026-12-05
 
 - Fixed: canon commits its own writes: `canon update` commits a refresh on a clean tree as `chore: canon <ver> install update` and prints the commit (or why not), the close commits compaction's changes as `chore: tkt compact`, and pre-gate no longer calls those files unplanned, so the next close does not stop on a dirty tree (t-e07c)

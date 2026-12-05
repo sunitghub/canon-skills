@@ -1,1 +1,0 @@
-- Fixed: Admin's chip beside "Canon Cockpit" shows the Cockpit's own state, `Running`, instead of "Not running" while the daemon has not started; a stale daemon reads `Daemon out of date`, Daemon Uptime reads `Not started`, and a failed status read shows `—` rather than "not started" (t-aa60)
