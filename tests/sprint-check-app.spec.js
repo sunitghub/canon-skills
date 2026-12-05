@@ -15577,7 +15577,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await page.route('**/api/cockpit', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: false }) }));
     await openModelTiers(page, { ok: true, source: 'fallback', read_at: '', models: [] });
     // (user) the daemon panel's idle hint is one short line
-    await expect(page.locator('#ad-daemon-hint')).toHaveText('Daemon spawns lazily on first Start/Resume.');
+    await expect(page.locator('#ad-daemon-hint')).toHaveText('Daemon: starts with the first session.');
     // (user) Read Copilot's models is a canon secondary button: the .btn base (padding, radius) with the neutral role
     await page.locator('#mt-agent').selectOption('copilot');
     const btn = page.locator('#mt-cp-read');
@@ -17078,6 +17078,33 @@ test.describe('Canon Cockpit help', () => {
       const lab = await page.locator('.dgrid .drow .k').evaluateAll(els => els.map(e => e.getClientRects().length));
       expect(Math.max(...lab)).toBe(1);   // every label on one line (the Host row once wrapped)
     });
+    // t-aa60: the chip is the Cockpit's own state; the daemon's state lives in its rows. Protects: Admin's daemon panel (loadAdmin).
+    for (const [name, cockpit, chip, cls, uptime, hint] of [
+      ['daemon not started: the Cockpit still reads Running', { running: false }, 'Running', 'healthy', 'Not started', 'Daemon: starts with the first session.'],
+      ['daemon running and current', { running: true, stale: false, running_build: { version: '9.9.9', uptime_secs: 3720 } }, 'Running', 'healthy', '1h 2m', null],
+      ['daemon running but out of date: the chip names the daemon', { running: true, stale: true, running_build: { version: '9.9.8', uptime_secs: 120 } }, 'Daemon out of date', 'stale', '2m', null],
+      ['/api/cockpit unreadable: no claim the daemon is down', 'abort', 'Running', 'healthy', '—', '—'],
+      ['/api/cockpit answers 500: also unread, not "not started"', 500, 'Running', 'healthy', '—', '—'],
+    ]) {
+      test(`Admin chip: ${name} (t-aa60)`, async ({ page }) => {
+        await page.route('**/api/cockpit', route => cockpit === 'abort' ? route.abort()
+          : cockpit === 500 ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' })
+          : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(cockpit) }));
+        await page.goto(BASE + '/cockpit');
+        await page.locator('#nav-admin').click();
+        const st = page.locator('#ad-status');
+        await expect(st).toHaveText(chip);
+        await expect(st).toHaveClass(`dstatus ${cls}`);
+        const [color, want] = await st.evaluate(el => {
+          const probe = document.createElement('span'); probe.style.color = el.classList.contains('stale') ? 'var(--amber,#fbbf24)' : 'var(--col-done)';
+          document.body.appendChild(probe); const w = getComputedStyle(probe).color; probe.remove();
+          return [getComputedStyle(el).color, w];
+        });
+        expect(color).toBe(want);   // green for Running, amber for the stale daemon
+        await expect(page.locator('#ad-uptime')).toHaveText(uptime);
+        if (hint) await expect(page.locator('#ad-daemon-hint')).toHaveText(hint);
+      });
+    }
     test('a 64-character stamp wraps inside the panel on a phone instead of overflowing @webkit', async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await daemonRow(page, { version: '0.3.0 (23efca20)', cockpit: { version: '0.3.0', commit: 'a'.repeat(64) } });

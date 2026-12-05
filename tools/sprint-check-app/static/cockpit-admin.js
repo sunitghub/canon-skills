@@ -72,15 +72,15 @@ export async function loadAdmin(){
   const setTxt=(id,val)=>{const e=document.getElementById(id); if(e) e.textContent=val;};
   setTxt('ad-tile-projects',projects.length);
   // daemon health + version + uptime from /api/cockpit (+ /api/version)
-  let ck={}; try{ ck=await (await fetch('/api/cockpit')).json(); }catch(e){}
+  let ck={}, ckRead=false; try{ const r=await fetch('/api/cockpit'); if(r.ok){ ck=await r.json(); ckRead=true; } }catch(e){}
+  // t-aa60: the chip is the Cockpit's own state (this page is served, so it runs); the daemon's not-started state lives in its rows
   const st=document.getElementById('ad-status');
-  if(!ck.running){ st.className='dstatus down'; st.textContent='Not running'; }
-  else if(ck.stale){ st.className='dstatus stale'; st.textContent='Out of date'; }
-  else { st.className='dstatus healthy'; st.textContent='Healthy'; }
+  if(ck.running&&ck.stale){ st.className='dstatus stale'; st.textContent='Daemon out of date'; }
+  else { st.className='dstatus healthy'; st.textContent='Running'; }
   fillVersions({canon:'ad-ver-canon', board:'ad-ver-board', daemon:'ad-ver-daemon', machine:'ad-machine'});   // not awaited: the uptime rows below must not wait behind two fetches
   document.getElementById('ad-shell-uptime').textContent=fmtUptime(ck.shell_uptime_secs);
   const up=(ck.running_build&&ck.running_build.uptime_secs);
-  document.getElementById('ad-uptime').textContent=ck.running?fmtUptime(up):'—';
+  document.getElementById('ad-uptime').textContent=ck.running?fmtUptime(up):(ckRead?'Not started':'—');
   // t-ffb9: reflect the daemon's REAL debug_enabled value (from /version via
   // /api/cockpit's running_build) on every poll — never trust only this
   // browser tab's last action, since another tab or a daemon restart could
@@ -98,12 +98,14 @@ export async function loadAdmin(){
   const rb=ck.running_build||{}, rp=document.getElementById('ad-reaper');
   rp.hidden=!(rb.idle_timeout_secs>0 && rb.idle_timeout_main_secs>0);
   rp.textContent=rp.hidden?'':('Idle sessions save & end after '+fmtUptime(rb.idle_timeout_secs)+' (worktree) or '+fmtUptime(rb.idle_timeout_main_secs)+' (main checkout). Activity resets the timer.');   // t-864c (user): tighter
-  // t-ade9: a per-state hint under the daemon panel \u2014 "Healthy" alone doesn't
+  // t-ade9: a per-state hint under the daemon panel \u2014 "Running" alone doesn't
   // say whether any agent is actually running, which reads as a contradiction
   // once you know the daemon spawns lazily on first Start/Resume.
   const hint=document.getElementById('ad-daemon-hint');
-  if(!ck.running){
-    hint.textContent='Daemon spawns lazily on first Start/Resume.';   // t-864c (user): short, so the panel stays small
+  if(!ckRead){
+    hint.textContent='—';   // t-aa60: an unread status must not read as "not started"
+  } else if(!ck.running){
+    hint.textContent='Daemon: starts with the first session.';   // t-864c (user): short, so the panel stays small
   } else if(sessions.length===0){
     hint.textContent='Daemon is idle \u2014 no agents currently running.';
   } else {
