@@ -51,18 +51,20 @@ func TestAPIv1WeekCountsClosedAndFirstTryVerdicts(t *testing.T) {
 	gcWrite(t, filepath.Join(home, "events", day(d2)+".jsonl"),
 		gate(d2, "/p/one", "t-aaaa", "evaluator", "pass")+ // pass, then fail: its first verdict passed
 			gate(d2, "/p/one", "t-bbbb", "evaluator", "fail")+ // fail, then pass: not first try
+			gate(d2, "/p/one", "t-gggg", "evaluator", "fail")+ // a second fail-then-pass, so counting the last verdict instead would read 3
 			gate(d2, "/p/one", "t-cccc", "evaluator", "unknown")+ // no verdict: not evaluated
 			gate(d2, "/p/one", "t-dddd", "reviewer", "YES")+ // a reviewer verdict is not the evaluator's
 			done(d2, "/p/one", "t-aaaa"))
 	gcWrite(t, filepath.Join(home, "events", day(d1)+".jsonl"),
 		gate(d1, "/p/one", "t-aaaa", "evaluator", "fail")+
 			gate(d1, "/p/one", "t-bbbb", "evaluator", "pass")+
+			gate(d1, "/p/one", "t-gggg", "evaluator", "pass")+
 			done(d1, "/p/one", "t-aaaa")+ // completed twice: closed once
 			done(d1, "/p/one", "t-bbbb")+
 			gate(d1, "/p/two", "t-aaaa", "evaluator", "pass")+ // another project, the same id: its own ticket
 			done(d1, "/p/two", "t-aaaa"))
 	got := weekSummary(home, weekDays, now)
-	want := map[string]any{"days": 7, "closed": 3, "evaluated": 3, "first_pass": 2}
+	want := map[string]any{"days": 7, "closed": 3, "evaluated": 4, "first_pass": 2}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("week[%q] = %v, want %v (all: %v)", k, got[k], v, got)
