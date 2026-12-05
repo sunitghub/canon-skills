@@ -133,7 +133,7 @@ refresh_projects() {
     # Windows ARM64 (live: the refresh froze after 5 dots). Each project takes ~10s there.
     [ -t 1 ] && printf '  refreshing %s (please wait)...\n' "$p"
     SKILLS_SH_NO_TTY=1 "$SCRIPT_DIR/skills.sh" refresh "$p" >"$outfile" 2>&1 </dev/null && rc=0 || rc=$?
-    if [ "$rc" = 0 ]; then echo "  refreshed: $p"
+    if [ "$rc" = 0 ]; then echo "  refreshed: $p"; sed -n 's/^canon: /    canon: /p' "$outfile"   # t-e07c: its own commit, or why not
     elif grep -q "No canon skills registered" "$outfile"; then echo "  skipped (no skills installed): $p"
     else echo "  refresh FAILED: $p (run: skills.sh refresh \"$p\")"; echo "    $(tail -n 1 "$outfile")"; failed=1; fi
   done < <(grep -oE '"path"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"' "$registry")

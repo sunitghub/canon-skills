@@ -45,6 +45,9 @@ if [[ "$(basename "$2")" == spawner ]]; then (sleep 4 &); fi
 if [[ "$(basename "$2")" == slow ]]; then sleep 2.5; fi
 if [[ "$(basename "$2")" == empty ]]; then echo "No canon skills registered in: $2"; exit 1; fi
 [[ "$(basename "$2")" != bad ]] || { echo "boom: bad project"; exit 1; }
+# t-e07c: the refresh's own commit line (or its refusal) must reach the update's output; other refresh output stays in the file
+if [[ "$(basename "$2")" == p1 ]]; then echo "refresh noise"; echo "canon: committed 2 canon-owned path(s) as abc1234: chore: canon 9.9.9 install update"; fi
+if [[ "$(basename "$2")" == p2 ]]; then echo "canon: not committed: HEAD is detached; commit the refresh by hand: git add -- AGENTS.md"; fi
 SH
 chmod +x "$WORK/seed/tools/skills.sh"
 git -C "$WORK/seed" "${ident[@]}" add -A && git -C "$WORK/seed" "${ident[@]}" commit -qm seed && git -C "$WORK/seed" push -q origin main 2>/dev/null
@@ -80,6 +83,9 @@ out="$("$CANON" update)"
 assert_contains "$out" "canon is up to date ($(head_of))."
 assert_contains "$out" "refreshed: $WORK/p1"
 assert_contains "$out" "refreshed: $WORK/p2"
+assert_contains "$out" "    canon: committed 2 canon-owned path(s) as abc1234: chore: canon 9.9.9 install update"
+assert_contains "$out" "    canon: not committed: HEAD is detached; commit the refresh by hand: git add -- AGENTS.md"
+[[ "$out" != *"refresh noise"* ]] || fail "canon-update: a refresh's other output leaked into the update's"
 assert_contains "$out" 'skipped (folder missing): C:\Users\me\Proj'
 assert_contains "$out" "skipped (folder missing): $WORK/gone"
 assert_eq "refresh $WORK/p1"$'\n'"prompts off: 1"$'\n'"refresh $WORK/p2"$'\n'"prompts off: 1" "$(cat "$REFRESH_LOG")"

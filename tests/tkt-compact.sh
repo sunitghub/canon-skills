@@ -151,6 +151,26 @@ else
   assert_contains "$co" "warning: tkt compact exited 1; the close stands."
   assert_grep "^status: closed$" ".tickets/$sid/ticket.md"
   chmod u+w .tickets/t-c010 .tickets/t-c010/evidence/sub
+
+  # t-e07c: with tracked tickets, the close commits compaction's own changes (deletions and the new archive) as `chore: tkt compact`,
+  # so the next sprint starts clean. Protects: sprint complete's compaction step (tools/sprint, canon_own_commit).
+  mk t-c014 closed 15
+  git add -A .tickets && git commit -qm "track tickets"
+  start_out="$("$SPRINT" start "close commits its compaction")"
+  sid="$(awk '/Sprint started:/ { print $3 }' <<< "$start_out")"
+  printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > ".tickets/$sid/summary.md"
+  printf '# Acceptance\n## Criteria\n- [x] item\n## Test Plan\n- [x] test\n## Wrapup Gates\n| Gate | Status | Reason |\n|------|--------|--------|\n| code-reviewer | ran | clean |\n' > ".tickets/$sid/acceptance.md"
+  printf '# Plan\n## Sign-off\n- [x] Plan approved\nTier: trivial\n## Approach\ntest\n' > ".tickets/$sid/plan.md"
+  rc=0; co="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
+  [[ "$rc" == 0 ]] || fail "sprint complete (tracked tickets) failed, got $rc: $co"
+  assert_contains "$co" "canon: committed"
+  assert_contains "$co" ": chore: tkt compact"
+  assert_eq "chore: tkt compact" "$(git log -1 --format=%s)"
+  git show --name-only --format= HEAD > "$outside/compact-files"
+  grep -qx .tickets/t-c014/evidence.tgz "$outside/compact-files" || fail "the close's compaction commit lacks the new archive"
+  grep -qx .tickets/t-c014/evidence/test-sh.log "$outside/compact-files" || fail "the close's compaction commit lacks the packed file's deletion"
+  grep -q "^.tickets/$sid/" "$outside/compact-files" && fail "the close's own ticket files went into canon's compaction commit"
+  [[ -z "$(git status --porcelain -- .tickets/t-c014)" ]] || fail "compacted ticket left dirty: $(git status --porcelain -- .tickets/t-c014)"
 fi
 
 echo "tkt-compact: ok"
