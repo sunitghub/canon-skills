@@ -8,6 +8,7 @@
 
 # The one owner of the paths a refresh writes: AGENTS.md and CLAUDE.md (@-imports, blank-line collapse), the repo-root .gitignore/.gitattributes,
 # .tickets/.gitignore, and the linked skill folders. Anything else a refresh changes is not canon's to commit.
+# shellcheck disable=SC2034 # read by tools/skills/cmd-refresh.sh
 CANON_REFRESH_MANAGED_RE='^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.gitattributes|\.tickets/\.gitignore|\.claude/skills/.+|\.agents/skills/.+)$'
 
 # canon_own_snapshot <root> — prints the paths with any change (tracked or untracked, staged or not), one per line.
@@ -17,7 +18,7 @@ canon_own_snapshot() {
 
 # canon_own_commit <root> <subject> <before-file> [managed-regex] — commits the paths this step changed (see the header for each mode).
 canon_own_commit() {
-  local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=() ver
+  local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=()
   git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 0
   after="$(canon_own_snapshot "$top")"
