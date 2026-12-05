@@ -11,20 +11,29 @@
 # shellcheck disable=SC2034 # read by tools/skills/cmd-refresh.sh
 CANON_REFRESH_MANAGED_RE='^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.gitattributes|\.tickets/\.gitignore|\.claude/skills/.+|\.agents/skills/.+)$'
 
-# canon_own_snapshot <root> — prints the paths with any change (tracked or untracked, staged or not), one per line.
+# canon_own_snapshot <root> — prints the paths with any change (tracked or untracked, staged or not), one per line. A failed `git status`
+# returns 1: an empty "before" would read as a clean tree and let the user's edits into canon's commit, so callers drop the file then.
 canon_own_snapshot() {
-  git -C "$1" -c core.quotepath=off status --porcelain --untracked-files=all 2>/dev/null | sed -n 's/^.. //p' || true
+  local s; s="$(git -C "$1" -c core.quotepath=off status --porcelain --untracked-files=all 2>/dev/null)" || return 1
+  [[ -z "$s" ]] || sed -n 's/^.. //p' <<<"$s"
 }
 
 # canon_own_commit <root> <subject> <before-file> [managed-regex] — commits the paths this step changed (see the header for each mode).
 canon_own_commit() {
   local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=()
+  [[ -f "$before" ]] || return 0   # no snapshot of the tree before this step: nothing can be told apart from the user's edits
   git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 0
   after="$(canon_own_snapshot "$top")"
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     grep -Fxq -- "$p" "$before" 2>/dev/null && continue
+    # Compaction: a path new to git (an evidence.tgz) is committed only into a ticket folder git already tracks at HEAD, so an
+    # untracked .tickets/ stays untracked. A refresh skips this: a first install adds skill links to folders git does not track yet.
+    if [[ -z "$managed" ]] && ! git -C "$top" cat-file -e "HEAD:$p" 2>/dev/null \
+       && [[ -z "$(git --literal-pathspecs -C "$top" ls-tree -r --name-only HEAD -- "$(dirname "$p")" 2>/dev/null)" ]]; then
+      continue
+    fi
     mine+=("$p")
   done <<<"$after"
   (( ${#mine[@]} )) || return 0

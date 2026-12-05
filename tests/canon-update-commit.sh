@@ -99,10 +99,11 @@ rc=0; out="$(canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b
 newrepo c1
 printf 'mine2\n' > "$R/HANDOFF.md"; printf 'mine2\n' > "$R/notes.txt"    # close's own dirty files, before compaction
 before="$WORK/b-c1"; canon_own_snapshot "$R" > "$before"
-git -C "$R" rm -q .tickets/old/evid.log
+git -C "$R" rm -q .tickets/old/evid.log; mkdir -p "$R/.tickets/old"; printf 'tgz\n' > "$R/.tickets/old/evidence.tgz"   # what compaction does: delete loose, write the archive
 out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
 [[ "$(last_subject)" == "chore: tkt compact" ]] || fail "compact: no commit: $out"
 in_last_commit .tickets/old/evid.log || fail "compact: the deletion is not in the commit"
+in_last_commit .tickets/old/evidence.tgz || fail "compact: the new evidence.tgz is not in the commit (left untracked, the next close is dirty)"
 in_last_commit HANDOFF.md && fail "compact: a close file dirty before was committed"
 in_last_commit notes.txt && fail "compact: an unrelated dirty file was committed"
 [[ "$out" != *HANDOFF.md* ]] || fail "compact: the close's own dirty file is named in the output: $out"
@@ -113,6 +114,22 @@ printf '.tickets/\n' > "$R/.gitignore"; git -C "$R" add .gitignore; git -C "$R" 
 before="$WORK/b-c2"; canon_own_snapshot "$R" > "$before"
 n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
 [[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: an ignored or untracked .tickets gave a commit or a line: [$out]"
+
+# an untracked (not ignored) .tickets/: compaction's new archive stays untracked, never a lone commit into the user's repo
+newrepo c5
+git -C "$R" rm -rq --cached .tickets; git -C "$R" commit -qm untrack
+before="$WORK/b-c5"; canon_own_snapshot "$R" > "$before"
+rm "$R/.tickets/old/evid.log"; printf 'tgz\n' > "$R/.tickets/old/evidence.tgz"
+n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
+[[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: an untracked .tickets/ got a commit or a line: [$out]"
+
+# a failed "before" snapshot (callers drop the file) commits nothing: an empty one would read as a clean tree and sweep the user's edits
+newrepo c6
+printf 'user edit\n' > "$R/notes.txt"; git -C "$R" rm -q .tickets/old/evid.log
+n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$WORK/b-c6-missing")"
+[[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: committed without a before snapshot: [$out]"
+rc=0; canon_own_snapshot "$WORK/not-a-repo-c6" >/dev/null 2>&1 || rc=$?
+[[ "$rc" != 0 ]] || fail "snapshot: a failed git status returned 0 (callers would keep an empty before file)"
 
 # --- a changed file named like a glob must not pull in the user's own dirty file that the glob matches (security: --literal-pathspecs) ---
 newrepo c4
@@ -157,6 +174,21 @@ env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONF
 [[ "$(git -C "$F2" log -1 --format=%s)" == init ]] || fail "refresh call site: committed on a tree with the user's own file"
 grep -q "not committed" "$WORK/refresh2.out" || fail "refresh call site: the refusal is not named: $(cat "$WORK/refresh2.out")"
 [[ "$(git -C "$F2" status --porcelain .gitignore)" == "?? .gitignore" ]] || fail "refresh call site: the user's .gitignore was committed or touched"
+
+# acceptance: update then close, no step between — the refresh and the close's compaction each commit their own writes, so the tree is
+# clean and the close's first stamp runs (evidence.sh refuses a dirty tree with 125). Protects: the close's first stamp after `canon update`.
+F3="$WORK/refresh-close"; mkdir -p "$F3/.tickets/t-e2e0" "$F3/.tickets/old"; git -C "$F3" init -q
+printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F3/AGENTS.md"
+printf -- '---\nid: t-e2e0\nstatus: in_progress\n---\n# e2e\n' > "$F3/.tickets/t-e2e0/ticket.md"; printf 'a\n' > "$F3/.tickets/old/evid.log"
+git -C "$F3" add -A; git -C "$F3" commit -qm init
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+  bash "$ROOT/tools/skills.sh" refresh "$F3" </dev/null >"$WORK/refresh3.out" 2>&1 || fail "update+close: skills.sh refresh failed: $(tail -n 3 "$WORK/refresh3.out")"
+canon_own_snapshot "$F3" > "$WORK/b-f3"
+rm "$F3/.tickets/old/evid.log"; printf 'tgz\n' > "$F3/.tickets/old/evidence.tgz"
+R="$F3"; canon_own_commit "$F3" "chore: tkt compact" "$WORK/b-f3" >/dev/null
+[[ -z "$(git -C "$F3" status --porcelain)" ]] || fail "update+close: tree not clean: $(git -C "$F3" status --porcelain)"
+rc=0; (cd "$F3" && bash "$ROOT/tools/evidence.sh" stamp t-e2e0 quick -- true) >"$WORK/stamp3.out" 2>&1 || rc=$?
+[[ "$rc" == 0 ]] || fail "update+close: the first stamp exited $rc (125 = dirty tree): $(cat "$WORK/stamp3.out")"
 
 # --- canary: nothing wrote into the pinned home ---
 [[ -f "$WORK/home/canary" && "$(ls -A "$WORK/home" | wc -l | tr -d ' ')" == 1 ]] || fail "canary: the test wrote into HOME"

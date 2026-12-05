@@ -82,7 +82,7 @@ cmd_refresh() {
 
   # t-e07c: what this refresh changes is committed on its own (canon_own_commit, the end of this function); snapshot first.
   local own_before; own_before="$(mktemp)"
-  canon_own_snapshot "$project_dir" > "$own_before"
+  canon_own_snapshot "$project_dir" > "$own_before" || rm -f "$own_before"
 
   _retarget_imports "$project_dir"
   _retarget_worktree_links "$project_dir"
