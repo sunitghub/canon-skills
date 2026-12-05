@@ -338,30 +338,26 @@ func raBashFile(cmd, cwd string) string {
 	}
 	script := name != "sed" && name != "awk" // a script still to come
 	var ops []string
-	for i := 1; i < len(words); i++ {
-		a := words[i]
+	value := false // the next word is an option's value
+	for _, a := range words[1:] {
 		if strings.ContainsAny(a, "$*?`<>") {
 			return ""
 		}
-		if strings.HasPrefix(a, "-") {
-			switch {
-			case (name == "head" || name == "tail") && (a == "-n" || a == "-c"),
-				(name == "sed" || name == "awk") && (a == "-e" || a == "-f"):
-				if name == "sed" || name == "awk" {
-					script = true
-				}
-				i++
-				if i < len(words) && strings.ContainsAny(words[i], "$*?`<>") {
-					return ""
-				}
+		switch {
+		case value:
+			value = false
+		case strings.HasPrefix(a, "-"):
+			if (name == "head" || name == "tail") && (a == "-n" || a == "-c") {
+				value = true
 			}
-			continue
-		}
-		if !script {
+			if (name == "sed" || name == "awk") && (a == "-e" || a == "-f") {
+				value, script = true, true
+			}
+		case !script:
 			script = true
-			continue
+		default:
+			ops = append(ops, a)
 		}
-		ops = append(ops, a)
 	}
 	if len(ops) != 1 {
 		return ""
