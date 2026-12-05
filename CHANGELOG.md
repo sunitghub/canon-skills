@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.41] - 2026-12-05
+
+- Changed: a Cockpit session ends only when you end it. The idle timer that saved and ended a session after 5 minutes in a worktree (30 in the main checkout) is gone, with Admin's "Idle sessions save & end after…" line and Reaper column, the "reaps in" countdown on the Agents list and cards, and "Auto save" in the session top bar; a Terminal stays open until you `exit` or Kill it (a full shell under `su` still ends after 10 minutes). **Reap now** is renamed **Save & End**. The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**); until then the old daemon still ends idle sessions (t-deff).
+
 ## [0.91.40] - 2026-12-05
 
 - Fixed: Admin's chip beside "Canon Cockpit" shows the Cockpit's own state, `Running`, instead of "Not running" while the daemon has not started; a stale daemon reads `Daemon out of date`, Daemon Uptime reads `Not started`, and a failed status read shows `—` rather than "not started" (t-aa60)
