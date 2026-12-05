@@ -140,8 +140,8 @@ func TestRuleAuditTableAndLast(t *testing.T) {
 	out, _, rc := f.audit("--ticket", "t-aaaa", "--skill", skill)
 	// reads in the window: a..f, j, k, n, o, q, h, i, l = 14; at or over 300 lines: all but b = 13; whole: a d e f j k o q h i l = 11,
 	// 200*2+150*9 = 1750 tokens; spill: k, 200
-	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %10d %9s", "t-aaaa", 14, 13, 11, tsH(1750), 1, "200", 4, "650")
-	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-aaaa  /p/a.go  400 lines  ~200 tokens") {
+	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %8d %9s %10d %9s", "t-aaaa", 14, 13, 11, tsH(1750), 1, "200", 0, "0", 4, "650")
+	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-aaaa  read  /p/a.go  400 lines  ~200 tokens") {
 		t.Fatalf("table:\n%s\nwant row %q", out, row)
 	}
 	f.events("t-bbbb", "12:00:00", "", "13:00:00")
@@ -218,5 +218,117 @@ func TestRuleAuditKindInSchema(t *testing.T) {
 	}
 	if strings.Join(names, " ") != "ticket rule file lines tool_use" {
 		t.Errorf("rule.deviation fields: %v", names)
+	}
+}
+
+// raBash is a Bash tool_use of cmd and its result whose tool_result content is out (stdout carries the same text).
+func raBash(ts, id, cmd, out string) []string {
+	in, _ := json.Marshal(map[string]string{"command": cmd, "description": "d"})
+	c, _ := json.Marshal(out)
+	return []string{raUse(ts, id, "Bash", string(in)),
+		fmt.Sprintf(`{"type":"user","message":{"role":"user","content":[{"tool_use_id":"%s","type":"tool_result","content":%s,"is_error":false}]},"toolUseResult":{"stdout":%s,"stderr":"","interrupted":false,"isImage":false},"timestamp":"2026-10-01T%s.000Z","cwd":"CWD"}`,
+			id, c, c, ts)}
+}
+
+// t-8b11: the fixture sprint t-bbbb, 10:00 to 11:00. Bash deviations: x.go (400 lines), e3.go (exactly 300, no final newline: 149
+// tokens), hd.go (`head -n 400`, array content), sd.go (`sed -n '1,400p' f | head`); and r.go, a Read deviation. Bash big but excused:
+// ed.go (Edited later), hk.go (a haiku run), rel.go (relative, Edited by its absolute path). None for: 299 lines, a persisted output
+// whose preview is short (stdout 400), `cat $F`, `cat *.go`, grep, two operands, a spill file, a reader after &&.
+func raBashFixture(t *testing.T) (*tsFix, string) {
+	f := newTSFix(t)
+	f.events("t-bbbb", "10:00:00", "", "11:00:00")
+	n := func(k int) string { return strings.Repeat("x\n", k) }
+	spill := filepath.Join(claudeDir(f.root, f.cfg), "s1", "tool-results", "b1.txt")
+	var m []string
+	m = append(m, raBash("10:01:00", "toolu_b1", "cat /p/x.go", n(400))...)
+	m = append(m, raBash("10:02:00", "toolu_b2", "cat /p/e3.go", n(299)+"x")...)
+	m = append(m, raBash("10:03:00", "toolu_b3", "cat /p/u.go", n(299))...)
+	pv := raBash("10:04:00", "toolu_b4", "cat /p/big.log", "<persisted-output>\nOutput too large (20KB). Full output saved to: /x/tool-results/b4.txt\n\nPreview (first 2KB):\nx\nx\n</persisted-output>")
+	stdout, _ := json.Marshal(n(400))
+	pv[1] = strings.Replace(pv[1], `"toolUseResult":{"stdout":"\u003cpersisted`, `"toolUseResult":{"stdout":`+string(stdout)+`,"x":"\u003cpersisted`, 1)
+	if !strings.Contains(pv[1], `"stdout":"x\nx\n`) {
+		t.Fatal("the persisted fixture's stdout was not replaced")
+	}
+	m = append(m, pv...)
+	m = append(m, raBash("10:05:00", "toolu_b5", "cat $F", n(400))...)
+	m = append(m, raBash("10:06:00", "toolu_b6", "cat *.go", n(400))...)
+	hd := raBash("10:07:00", "toolu_b7", "head -n 400 /p/hd.go", n(400))
+	c, _ := json.Marshal(n(400))
+	hd[1] = strings.Replace(hd[1], `"content":`+string(c)+`,"is_error"`, `"content":[{"type":"text","text":`+string(c)+`}],"is_error"`, 1)
+	m = append(m, hd...)
+	m = append(m, raBash("10:08:00", "toolu_b8", "cat /p/ed.go", n(400))...)
+	m = append(m, raUse("10:08:30", "toolu_b8e", "Edit", `{"file_path":"/p/ed.go","old_string":"x","new_string":"y"}`))
+	m = append(m, raBash("10:09:00", "toolu_b9", "grep -n foo /p/gr.go", n(400))...)
+	m = append(m, raBash("10:10:00", "toolu_b10", "cat /p/a /p/b", n(400))...)
+	m = append(m, raBash("10:11:00", "toolu_b11", "cat "+spill, n(400))...)
+	m = append(m, raBash("10:12:00", "toolu_b12", "cat rel.go", n(400))...)
+	m = append(m, raUse("10:12:30", "toolu_b12e", "Write", `{"file_path":"`+filepath.Join(f.root, "rel.go")+`","content":"y"}`))
+	m = append(m, raBash("10:13:00", "toolu_b13", "sed -n '1,400p' /p/sd.go | head", n(400))...)
+	m = append(m, raBash("10:14:00", "toolu_b14", "cd /p && cat /p/and.go", n(400))...)
+	m = append(m, raReadPair("10:15:00", "toolu_r", "/p/r.go", 400, "")...)
+	f.main("s1", m...)
+	f.sub("a2", "", "", raBash("10:20:00", "toolu_hk", "cat /p/hk.go", n(400))...)
+	f.write(filepath.Join(claudeDir(f.root, f.cfg), "s1", "subagents", "agent-a2.meta.json"), `{"agentType":"general-purpose","model":"haiku"}`)
+	return f, f.skill(raSkill300)
+}
+
+// Protects `sprint complete`'s record for bulk-read-bash: which Bash reads are misses, the five fields, once per tool_use, and the
+// printed N and tokens counting both rules.
+func TestRuleAuditBashRecords(t *testing.T) {
+	f, skill := raBashFixture(t)
+	out, errs, rc := f.audit("--ticket", "t-bbbb", "--record", "--skill", skill)
+	if rc != 0 || out != "rule-audit: 5 949\n" { // x, hd, sd, r 200 each + e3 149
+		t.Fatalf("rc %d out %q err %q", rc, out, errs)
+	}
+	got := f.deviations()
+	files := ""
+	for _, d := range got {
+		if len(d) != 5 || d["ticket"] != "t-bbbb" || !strings.HasPrefix(d["tool_use"], "toolu_") {
+			t.Errorf("event fields: %v", d)
+		}
+		files += d["rule"] + " " + d["file"] + ":" + d["lines"] + " "
+	}
+	want := "bulk-read-bash /p/x.go:400 bulk-read-bash /p/e3.go:300 bulk-read-bash /p/hd.go:400 bulk-read-bash /p/sd.go:400 bulk-read /p/r.go:400 "
+	if files != want {
+		t.Errorf("deviations\n got %q\nwant %q", files, want)
+	}
+	if out, _, _ := f.audit("--ticket", "t-bbbb", "--record", "--skill", skill); out != "rule-audit: 5 949\n" || len(f.deviations()) != 5 {
+		t.Errorf("second record: %q, %d events", out, len(f.deviations()))
+	}
+}
+
+// Protects `canon-go rule-audit`'s table: the bash big column and its tokens (before the edit and haiku excuses), deviations of both
+// rules, each listed with its rule.
+func TestRuleAuditBashTable(t *testing.T) {
+	f, skill := raBashFixture(t)
+	out, _, rc := f.audit("--ticket", "t-bbbb", "--skill", skill)
+	// bash big: x e3 hd ed rel sd hk = 7, 6*200+149 = 1349 tokens
+	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %8d %9s %10d %9s", "t-bbbb", 1, 1, 1, "200", 0, "0", 7, tsH(1349), 5, "949")
+	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-bbbb  bash  /p/x.go  400 lines  ~200 tokens") ||
+		!strings.Contains(out, "t-bbbb  read  /p/r.go  400 lines  ~200 tokens") {
+		t.Fatalf("table:\n%s\nwant row %q", out, row)
+	}
+}
+
+// Protects the Bash read classifier's quoting and option rules beyond the fixture's cases.
+func TestRuleAuditBashFile(t *testing.T) {
+	for cmd, want := range map[string]string{
+		`sed -e 's/a/b/' /p/s.go`: "/p/s.go",
+		`awk '{print}' /p/w.go`:   "/p/w.go",
+		`cat -n "/p/a b.go"`:      "/p/a b.go",
+		`tail -c 9 /p/t.go`:       "/p/t.go",
+		`cat /p/x.go; ls`:         "/p/x.go",
+		`cat /p/x.go || true`:     "/p/x.go",
+		`cat /p/x.go && ls`:       "/p/x.go",
+		`wc -l /p/x.go`:           "",
+		`cat /p/x.go 2>/dev/null`: "",
+		`sed -n '1,$p' /p/s.go`:   "",
+		`sed -n '1,40p'`:          "",
+		`/bin/cat /p/x.go`:        "",
+		`cat 'unclosed /p/x.go`:   "",
+	} {
+		if got := raBashFile(cmd, "/cwd"); got != want {
+			t.Errorf("%s: %q, want %q", cmd, got, want)
+		}
 	}
 }
