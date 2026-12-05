@@ -856,7 +856,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
 9. **Close.** Run `sprint complete` — never write `ticket.md` status directly. After the cost line it may print `close: <why it was slow>` (over the tier's target, re-stamps, gate rejections; t-bc1e): carry a recurring cause into the summary or a ticket. If it refuses
    because a required file is missing or checklist items remain unchecked, report the blockers
    and stop. After closing it runs `tkt compact` (`t-2fb6`), which shrinks `evidence/` of tickets
-   closed more than 14 days ago and prints one total line; a compact warning never undoes the close.
+   closed more than 14 days ago and prints one total line; a compact warning never undoes the close. Its deletions and new `evidence.tgz` archives are committed on their own as `chore: tkt compact` (`t-e07c`, path-scoped: only the paths compaction changed that were clean before it, in the project whose tickets it compacted; the close's own dirty files stay uncommitted and unnamed; an untracked or ignored `.tickets/` gets no commit).
 
 10. **Commit & Push.** Always run this at the end, once close succeeds — even if no code
     changed (docs and config still need committing). This step owns Commit & Push — wrapup's

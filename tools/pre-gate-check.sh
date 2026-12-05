@@ -36,6 +36,16 @@ source "$SCRIPT_DIR/ticket-root.sh"
 # t-835f: is_test_path <path>: a test file by canon's names. Written with a prefix strip, not a `tests/` glob: evidence.sh's scope audit refuses a reader source that builds a suite path at run time.
 is_test_path() { [[ "${1#tests/}" != "$1" ]] && return 0; case "$1" in *_test.go|*.test.js|*.spec.js) return 0 ;; esac; return 1; }
 
+# t-e07c: canon_only_file <base> <path>: every commit in base..HEAD that changes the path is canon's own (`chore: canon <ver> install update` or `chore: tkt compact`), so it is not an unplanned change.
+canon_only_file() {
+  local subj seen=0
+  while IFS= read -r subj; do
+    seen=1
+    [[ "$subj" =~ ^chore:\ (canon\ .+\ install\ update|tkt\ compact)$ ]] || return 1
+  done < <(git log --format=%s "$1"..HEAD -- "$2" 2>/dev/null)
+  (( seen ))
+}
+
 # t-835f: size_report <base> prints the `size (advisory)` text. Flags are advisory; a missing plan, limit table or diff says skipped, never a pass.
 size_report() {
   local base="$1" root td plan sect fnet tnet a d f n=0 m=0 ta=0 tdl=0 dirs="" tok planned unp="" nu=0 large="" newsrc="" nn=0 hastest=0 st flags
@@ -54,6 +64,7 @@ size_report() {
     m=$((m + 1)); ta=$((ta + a)); tdl=$((tdl + d)); planned=0
     [[ "$sect" == *"$f"* ]] && planned=1
     while IFS= read -r tok; do [[ -n "$tok" && "$f" == "$tok"* ]] && planned=1; done <<<"$dirs"
+    canon_only_file "$base" "$f" && planned=1   # t-e07c
     if ((planned)); then n=$((n + 1)); else nu=$((nu + 1)); ((nu > 8)) || unp+=" $f"; fi
     ((a - d > fnet)) && large+=" $f +$((a - d))"
     ! is_test_path "$f" || hastest=1
