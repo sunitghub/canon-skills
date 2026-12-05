@@ -18,7 +18,7 @@ const FOLD_KEY = 'canon-desktop-folded';
 let mode = 'quick';            // 'quick' | 'deep'
 let selected = null;           // {pid, id}
 let settingsOpen = false;
-let sessions = [], sessionsUp = false;
+let sessions = [];
 const tickets = new Map();     // pid -> [v1 ticket]
 let seen = new Set(), folded = new Set();
 let projectsFolded = false;
@@ -155,12 +155,13 @@ function weekLine(w) {
 function renderSettings() {
   const box = $('dk-settings'); if (!box) return;
   const hello = coreInfo.hello || {}, ck = coreInfo.cockpit || {};
-  const live = sessions.filter(s => s.status !== 'exited');
-  const n = live.length;
+  const n = sessions.length;   // the sessions list holds live sessions only
   const addr = location.host;
-  const rows = live.map(s => {
+  const rows = sessions.map(s => {
     const v = sessionView(s);
-    const st = v.state === 'working' || v.state === 'running' ? 'run' : v.state === 'needs-you' ? 'ask' : '';
+    let st = '';
+    if (v.state === 'working' || v.state === 'running') st = 'run';
+    else if (v.state === 'needs-you') st = 'ask';
     return `<div class="cv-srow"><span class="dk-dot ${st}"></span><code>${esc(v.ticket || v.scratch || '')}</code><span>${esc(v.projName || v.name)}</span><span class="mut">${esc(v.label || '')}</span><small>${esc(typeof v.since === 'number' ? ageShort(v.since) : '')}</small></div>`;
   }).join('') || '<div class="cv-none">No active sessions.</div>';
   box.innerHTML = `<div class="st-win">
@@ -274,7 +275,7 @@ function wire() {
     if (t.id === 'dk-gear') { showSettings(!settingsOpen); return; }
     if (t.id === 'dk-coll') {
       const c = document.documentElement.classList.toggle('dk-coll');
-      t.textContent = c ? '›' : '‹'; t.title = t.ariaLabel = c ? 'Expand sidebar' : 'Collapse sidebar'; t.setAttribute('aria-label', t.title); return;
+      t.textContent = c ? '›' : '‹'; t.title = c ? 'Expand sidebar' : 'Collapse sidebar'; t.setAttribute('aria-label', t.title); return;
     }
     if (t.id === 'dk-projh') { projectsFolded = !projectsFolded; renderSidebar(); return; }
     if (t.id === 'dk-restart') { restartDaemon(); return; }
@@ -291,7 +292,7 @@ function wire() {
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
   });
   document.addEventListener('canon-sessions', ev => {
-    sessions = (ev.detail && ev.detail.rows) || []; sessionsUp = !!(ev.detail && ev.detail.up);
+    sessions = (ev.detail && ev.detail.rows) || [];
     renderSidebar(); renderStatus(); if (settingsOpen) renderSettings();
   });
   document.addEventListener('canon-projects', () => loadTickets());

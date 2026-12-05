@@ -39,7 +39,7 @@ export async function pollSessions(){
   const changed = differs(next,liveTabIds) || differs(nextNeeds,needsTabIds);
   liveTabIds=next; needsTabIds=nextNeeds;
   lastSessions=sessions;
-  document.dispatchEvent(new CustomEvent('canon-sessions',{detail:{rows:sessions,up}}));   // t-ac13: the desktop shell draws from this same poll
+  document.dispatchEvent(new CustomEvent('canon-sessions',{detail:{rows:sessions}}));   // t-ac13: the desktop shell draws from this same poll
   renderSessionSurfaces();
   // t-90f5: every open board renders its header chip and cards from this same answer, so they agree with the Agents list.
   for(const t of openTabs){

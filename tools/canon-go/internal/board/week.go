@@ -17,7 +17,12 @@ func weekSummary(home string, days int, now time.Time) map[string]any {
 	closed := map[[2]string]bool{}
 	first := map[[2]string]string{}
 	files := events.DayFiles(home)
+	// Open only the window's days, not the whole retention; a day early, as a file's day and its events' UTC stamps can differ.
+	oldest := cutoff.Add(-24 * time.Hour).Format("2006-01-02")
 	for i := len(files) - 1; i >= 0; i-- { // oldest day first, so a ticket's first verdict is the first one read
+		if dayOf(files[i]) < oldest {
+			continue
+		}
 		_ = events.EachIn(files[i], func(e events.Event) {
 			if e.TS.Before(cutoff) || e.TS.After(now.UTC().Add(time.Minute)) {
 				return
