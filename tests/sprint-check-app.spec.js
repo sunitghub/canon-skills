@@ -24373,8 +24373,13 @@ test.describe('desktop shell (t-ac13)', () => {
   test('light and dark both render from the board tokens, with no console errors', async ({ page }) => {
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
+    // The stub projects (proj-a, proj-b) do not exist on the spec's board, so its per-project panels (logbook, project-stats,
+    // skills-health, ticket docs) answer 400/404 and log "Failed to load resource". The desktop page's own routes must not fail.
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    const OWN = /^\/(desktop|api\/v1\/(tickets|sessions|week|hello)|api\/projects|api\/cockpit|api\/admin\/model-tiers)/;
+    page.on('response', r => { const u = new URL(r.url()); if (r.status() >= 400 && OWN.test(u.pathname)) errors.push(r.status() + ' ' + u.pathname); });
     await openDesktop(page);
+    await expect.poll(() => page.locator('#dk-week').isVisible()).toBe(true);   // the last of the shell's loads has answered
     const bg = () => page.locator('.dk-side').evaluate(e => getComputedStyle(e).backgroundColor);
     const dark = await bg();
     await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
