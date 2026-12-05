@@ -284,7 +284,6 @@ export async function renderCockpitRail(t) {
     return;
   }
   await renderCockpitWorktree(t);
-  renderDesktopWorkingIn();
   // t-1357: once the worktree lock/main path are known, pull the active
   // ticket's docs from the worktree the session runs in (if any) so the rail
   // reflects that tree, not the main checkout. Then (re)render the doc panels.
@@ -303,19 +302,6 @@ async function renderDesktopAgent(t) {
   const model = buildModelName(await modelTiers(), agent);
   el.innerHTML = '<div class="ck-tc-k">Agent</div><b>' + esc(AGENT_LABEL[agent] || agent) + '</b>' + (model ? '<div class="ck-tc-m">Build ' + esc(model) + '</div>' : '');
   el.hidden = false;
-}
-
-// t-ac13: the desktop window's Worktree section leads with where the session works ("Working in: New worktree · sprint/t-xxxx"),
-// read from the row the worktree picker has selected.
-function renderDesktopWorkingIn() {
-  const box = document.getElementById('ck-worktree');
-  if (!DESKTOP || !box) return;
-  let line = box.parentElement.querySelector('.ck-wt-in');
-  const sel = box.querySelector('.ck-worktree-row.selected');
-  const label = sel ? [sel.querySelector('.ck-worktree-label')?.textContent, sel.querySelector('.ck-worktree-sub')?.textContent].filter(Boolean).join(' · ') : '';
-  if (!label) { if (line) line.remove(); return; }
-  if (!line) { line = document.createElement('div'); line.className = 'ck-wt-in'; box.before(line); }
-  line.textContent = 'Working in: ' + label;
 }
 
 // t-8a2a: one shared 5s poll for every open tab, not N independent timers

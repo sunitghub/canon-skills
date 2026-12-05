@@ -24254,6 +24254,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(board.locator('#ck-tc-agent')).toHaveText(/^Agent\s*Claude Code\s*Build Opus 5\.5$/);
       await expect(board.locator('.ck-details-title')).toHaveText('Ticket details');
       await expect(board.locator('#ck-details-note')).toHaveText('Description · Plan · Acceptance');
+      // one "Working in:" line in the Worktree section: the board's own note (mockup: a single line)
+      await expect(board.locator('.ck-rail').getByText(/^Working in:/)).toHaveCount(1);
       await expect(board.locator('.ck-back')).toBeHidden();
       await expect(board.locator('.ck-loopbar')).toBeHidden();
       const railWidth = await board.locator('.ck-rail').evaluate(e => e.getBoundingClientRect().width);
