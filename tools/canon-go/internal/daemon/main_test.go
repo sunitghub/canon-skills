@@ -8309,7 +8309,7 @@ func TestEndSessionRefusesWithoutEndingAnything(t *testing.T) {
 	}
 }
 
-// Reap now must refuse a Copilot menu the way the reaper does (never type into it).
+// Reap now must refuse a Copilot menu, as saveAndEnd's own guard does (never type into it).
 func TestReapNowRefusesACopilotMenu(t *testing.T) {
 	bin, recv := fakeAgentOnMenu(t, "copilot-approval-menu.bin")
 	s, ts, sid, _ := startMenuSession(t, bin, config{saveFallback: time.Hour})
@@ -8459,7 +8459,7 @@ func TestRelayPageIsGuardedUncachedAndCarriesTheToken(t *testing.T) {
 	}
 }
 
-// t-3c9a break-it: one end, one note. Concurrent Kills, or a Kill while Reap now (or the idle reaper) is already
+// t-3c9a break-it: one end, one note. Concurrent Kills, or a Kill while Reap now is already
 // ending a scratch session, must not write the HANDOFF note again.
 func TestKillNotesAScratchSessionOnce(t *testing.T) {
 	t.Parallel()

@@ -570,7 +570,7 @@ async function ckLeaveSaveAndEnd(skipSave, opts) {
     return;
   }
   // t-8efc: the modal's liveness check runs once, at open time. If the
-  // automatic idle-reap ends the session while the modal is still sitting
+  // session ends elsewhere (Kill or Save & End from Admin, the agent exiting) while the modal is still sitting
   // open, cockpitState.status already advances to non-live (the daemon's
   // exit event drives this via the existing 'status' postMessage) — but
   // nothing re-reads it until now. Without this check, save-and-end fires
@@ -621,7 +621,7 @@ async function ckLeaveSaveAndEnd(skipSave, opts) {
     teardownCockpit();
   };
   // t-98d8: arm the ended-handler and the fallback BEFORE the async status
-  // fetch below, not after — otherwise an idle-reap 'ended' landing during the
+  // fetch below, not after — otherwise an 'ended' from elsewhere landing during the
   // fetch window arrives while _onEnded is still null (teardownCockpit clears
   // it) and is dropped, leaving the flow to resolve only via the 90s fallback.
   // `closed` is read lazily by this closure, so it reflects the fetch result if
@@ -657,7 +657,7 @@ async function ckLeaveSaveAndEnd(skipSave, opts) {
   // save turn — skip the save-state prompt and end cleanly via force-end. Status
   // is fetched fresh (isTicketClosed), failing safe to the save path on error.
   closed = await isTicketClosed(cockpitState.id);
-  if (done) return; // idle-reap already ended us during the fetch — nothing to send
+  if (done) return; // the session already ended during the fetch — nothing to send
   // t-27bc: the tab's last-known status can say running after the agent has exited (sprint complete, then the agent ends) and the daemon
   // has dropped the session; force-end then reaches nothing, no 'ended' ever comes, and the tab sat on "Ending…" for the 90 s fallback. The
   // shell's fresh session list is the Agents list's own answer, when the daemon answered it: no row for this ticket means it is already over, so finish at once.

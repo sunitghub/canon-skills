@@ -6933,7 +6933,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       // Project shows the registered name (as in the sidebar), not the folder: this row's root is C:\Users\me\Proj-X.
       await expect(box.locator('tbody tr').nth(2).locator('.s2')).toHaveText('proj-x · claude · main checkout');
       // Same width as the other Admin sections, and the table fits without scrolling.
-            const fit = await page.evaluate(() => {
+      const fit = await page.evaluate(() => {
         const w = s => Math.round(document.querySelector('#view-admin ' + s).getBoundingClientRect().width);
         const wrap = document.querySelector('#ad-sessions .ad-table-wrap');
         return { sessions: w('.sessions'), tiles: w('.tiles'), tabs: w('.ad-tabs'), scrolls: wrap.scrollWidth > wrap.clientWidth };
@@ -10319,13 +10319,11 @@ test.describe('cockpit in board (t-ddc8)', () => {
         // (the stubbed session is never live), so freeze what was set: the test then measures it, not a race. The
         // board's functions are module-private (t-1543), so the freeze is on the elements, not the renderers.
         const desc = (el, p) => { for (let o = el; o; o = Object.getPrototypeOf(o)) { const d = Object.getOwnPropertyDescriptor(o, p); if (d) return d; } };
-        for (const el of [chip]) {
-          for (const p of ['textContent', 'className', 'hidden', 'title']) {
-            const d = desc(el, p);
-            Object.defineProperty(el, p, { configurable: true, get() { return d.get.call(this); }, set() {} });
-          }
-          el.removeAttribute = () => {};
+        for (const p of ['textContent', 'className', 'hidden', 'title']) {
+          const d = desc(chip, p);
+          Object.defineProperty(chip, p, { configurable: true, get() { return d.get.call(this); }, set() {} });
         }
+        chip.removeAttribute = () => {};
       });
     }
     const CONTROLS = ['#ck-back', '#ck-id', '#ck-status', '#ck-tab-strip-topbar', '#ck-state-chip', '#ck-end-session'];
