@@ -651,7 +651,7 @@ async function onDebugToggleChange(e){
 async function _cockpitLiveSessionCount(){
   return (await fetchSessions()).rows.length;
 }
-async function restartDaemon(){
+export async function restartDaemon(){
   const n=await _cockpitLiveSessionCount();
   // t-89b1: the restart runs inside the confirm when sessions are live, else under the Restart button's spinner
   if(n>0){ if(!(await cockpitConfirm({title:'Restart the Cockpit daemon?', body:n+' active agent session'+(n===1?'':'s')+' across all projects will be ended.', okLabel:'Restart', danger:true, busyLabel:'Restarting\u2026', action:()=>daemonPost('restart',n)}))) return; }

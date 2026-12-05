@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"canon/internal/common"
@@ -30,7 +31,10 @@ const v1FieldMax = 200
 var v1TicketIDRe = regexp.MustCompile(`^t-[a-z0-9]{4}$`)
 
 // v1Ticket is a ticket's served fields, in this order; the one list the handler, the schema and the tests share.
-var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed"}
+var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed", "tags", "agent"} // t-ac13: + tags, agent (the desktop sidebar)
+
+// v1TicketSource names the ticket key a served field is read from when the two differ (t-ac13: agent is the front matter's run_agent).
+var v1TicketSource = map[string]string{"agent": "run_agent"}
 
 // v1EventKeys are an event line's served keys (the stream's envelope, t-15b5; the machine's host name is not served).
 var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "actor", "data"}
@@ -65,6 +69,7 @@ var v1Responses = map[string][]string{
 	"/api/v1/events":              {"schema", "events", "cursor"},
 	"/api/v1/pipeline":            {"schema", "nodes"},
 	"/api/v1/hello":               {"schema", "version", "commit", "protocol", "daemon_key", "pid", "port", "proof"}, // t-84b7
+	"/api/v1/week":                {"schema", "days", "closed", "evaluated", "first_pass"},                           // t-ac13
 }
 
 // v1DaemonHeader says whether the daemon answered: a down daemon gives an empty list, which is not "no sessions".
@@ -192,6 +197,14 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 		v1Send(w, map[string]any{"nodes": v1PipelineOf(nodes)})
 	case len(seg) == 1 && seg[0] == "hello": // t-84b7
 		v1Hello(w, r)
+	case len(seg) == 1 && seg[0] == "week": // t-ac13: the desktop status bar's "This week" line
+		if !v1ScanGate.acquire() {
+			w.Header().Set("Retry-After", "1")
+			v1Error(w, http.StatusServiceUnavailable, "busy: try again")
+			return
+		}
+		defer v1ScanGate.release()
+		v1Send(w, weekSummary(events.Home(), weekDays, time.Now()))
 	default:
 		v1Error(w, http.StatusNotFound, "no such route")
 	}
@@ -201,7 +214,11 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 func v1TicketOf(t ticket) map[string]any {
 	out := map[string]any{}
 	for _, k := range v1Ticket {
-		if v, ok := t[k]; ok {
+		src := k
+		if s, ok := v1TicketSource[k]; ok {
+			src = s
+		}
+		if v, ok := t[src]; ok && v != nil {
 			if str, isStr := v.(string); isStr && utf8.RuneCountInString(str) > v1FieldMax {
 				v = string([]rune(str)[:v1FieldMax])
 			}

@@ -71,6 +71,9 @@ export const DEBUG = new URLSearchParams(location.search).has('debug');
 // t-67ab: the token the Canon Cockpit gave this tab's iframe; echoed on every message to the
 // shell so it knows which tab sent it (Safari reports the shell itself as event.source).
 export const SHELL_TAB = new URLSearchParams(location.search).get('tab') || '';
+// t-ac13: a board inside the desktop window (/desktop) lays its ticket cockpit out as the mockup's Quick page (board-cockpit.css, html.desktop).
+export const DESKTOP = new URLSearchParams(location.search).has('desktop');
+if (DESKTOP) document.documentElement.classList.add('desktop');
 function debugLog(...args) {
   if (DEBUG) console.log('[sprint-check]', ...args);
 }

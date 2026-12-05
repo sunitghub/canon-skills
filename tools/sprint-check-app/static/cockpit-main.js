@@ -13,6 +13,7 @@ import { initFactory } from './cockpit-factory.js';
 import { initPipeline } from './cockpit-pipeline.js';
 import { initTabs } from './cockpit-tabs.js';
 import { initProjects } from './cockpit-projects.js';
+import { initDesktop } from './desktop-shell.js';
 
 initCore();
 initTheme();
@@ -26,3 +27,4 @@ initFactory();
 initPipeline();
 initTabs();
 initProjects();
+initDesktop();   // t-ac13: only on /desktop

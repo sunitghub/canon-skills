@@ -231,7 +231,7 @@ func TestEnsureShowsAPageInsteadOfAttaching(t *testing.T) {
 		})
 	}
 	port := stubBoard(t, proven(WantProtocol, "0.80.0"))
-	if url, _, err := Ensure(context.Background(), Config{Port: port, Launcher: "canon", Env: env, AppVersion: "0.92.0"}); err != nil || url != CockpitURL(port) {
+	if url, _, err := Ensure(context.Background(), Config{Port: port, Launcher: "canon", Env: env, AppVersion: "0.92.0"}); err != nil || url != WindowURL(port, "0.92.0") {
 		t.Errorf("a proven board on the same protocol: %q %v", url, err)
 	}
 }

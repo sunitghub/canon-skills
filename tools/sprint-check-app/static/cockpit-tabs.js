@@ -1,7 +1,7 @@
 // t-565f: the Cockpit shell's tabs code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initTabs(), which cockpit-main.js runs in order once every module has loaded.
 import { bindSplitHandle, clampRatio as clampBy, validRatio } from './split-handle.js';
-import { esc, toast } from './cockpit-core.js';
+import { IS_DESKTOP, esc, toast } from './cockpit-core.js';
 import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, cloudTabsChanged, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
 import { ensureGit, getProjects, registerSkill } from './cockpit-projects.js';
 
@@ -54,7 +54,12 @@ export function openSessionInTab(v){
   if(typeof v.ticket==='string'&&TICKET_ID_RE.test(v.ticket)) msg={source:'canon-cockpit-shell',type:v.show===true?'show-ticket':'open-ticket',ticket:v.ticket};   // t-4456: a Cloud row shows the card on the board; a local row opens the session
   else if(typeof v.scratch==='string'&&SCRATCH_ID_RE.test(v.scratch)) msg={source:'canon-cockpit-shell',type:'open-scratch',id:v.scratch};
   if(!msg) return;
-  const ifr=document.getElementById('view-'+proj.id).querySelector('iframe');
+  postToBoard(proj.id,msg);
+}
+// Send a message to a project tab's board, now or once its iframe has loaded (t-ac13: shared with the desktop shell).
+export function postToBoard(pid,msg){
+  const ifr=document.getElementById('view-'+pid)?.querySelector('iframe');
+  if(!ifr) return;
   const send=()=>{ try{ ifr.contentWindow.postMessage(msg, location.origin); }catch(err){} };
   // A just-created tab's iframe is still loading; its board's listener isn't up yet. A fresh iframe
   // reports readyState 'complete' for its initial about:blank, hence the href check.
@@ -103,7 +108,7 @@ export function ensureView(id,name){
     const f=document.createElement('iframe');
     const tok=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
     tabTokens.set(tok,id);
-    f.src='/?project='+encodeURIComponent(id)+'&theme='+currentTheme()+'&tab='+tok;
+    f.src='/?project='+encodeURIComponent(id)+'&theme='+currentTheme()+'&tab='+tok+(IS_DESKTOP?'&desktop=1':'');   // t-ac13: the board lays its ticket cockpit out for the desktop window
     f.setAttribute('aria-label',name||id);   // t-e523: a title would show as a tooltip over the whole board
     f.addEventListener('load',()=>{ delete paneSent[id]; sendPaneState(); });   // t-416c: a board that loads late still learns its pane state
     v.appendChild(f);

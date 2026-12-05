@@ -829,12 +829,26 @@ export async function moveCard(t, newStatus) {
   if (modalOpen) closeModal(); else renderBoard();
 }
 
+// The Model tiers registry, read once per page (t-ac13: the Gate-model dropdown and the desktop ticket card share it); null when it can't be read.
+let tiersOnce = null;
+export function modelTiers() {
+  return tiersOnce ||= fetch('/api/admin/model-tiers').then(r => (r.ok ? r.json() : null)).catch(() => null);
+}
+// t-ac13: the model a ticket's Build step runs for `agent`, as a short name ("Opus 5.5"): Admin's saved pick, named from the registry.
+export function buildModelName(reg, agent) {
+  const id = reg && reg.defaults && reg.defaults.build && reg.defaults.build[agent];
+  if (!id) return '';
+  const lists = [...Object.values((reg && reg.models) || {}), (reg && reg.copilot_models) || []].filter(Array.isArray);
+  const m = lists.flat().find(x => x && (x.id === id || x.alias === id));
+  return String((m && m.name) || id).replace(/^Claude\s+/, '');
+}
+
 // t-1543: this file's load-time code; board-main.js runs it after every module has loaded.
 export function initDocs() {
   (async () => {
     try {
-      const r = await fetch('/api/admin/model-tiers');
-      const reg = await r.json();
+      const reg = await modelTiers();
+      if (!reg) return;
       // Gate model: persists the short alias (fable/opus/sonnet/haiku), not the
       // full API id — matches the value `claude -p --model` has always been
       // passed (DECISIONS.md t-4003) and every ticket's already-saved plan.md.

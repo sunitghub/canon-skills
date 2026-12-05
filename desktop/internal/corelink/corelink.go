@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,13 +77,16 @@ func attach(ctx context.Context, cfg Config) (string, error) {
 	if r := Check(ctx, cfg.Port, cfg.Env); r.Verdict != OK {
 		return "", checkError(r, cfg)
 	}
-	return CockpitURL(cfg.Port), nil
+	return WindowURL(cfg.Port, cfg.AppVersion), nil
 }
 
 func (e *StartError) Error() string { return e.Reason + " (" + e.Command + ")" }
 
-// CockpitURL is the page the window loads.
-func CockpitURL(port int) string { return fmt.Sprintf("http://127.0.0.1:%d/cockpit", port) }
+// WindowURL is the page the window loads: core's desktop page (t-ac13; the browser keeps /cockpit), told the app's version for
+// Settings › Core process, which only the app knows.
+func WindowURL(port int, appVersion string) string {
+	return fmt.Sprintf("http://127.0.0.1:%d/desktop?app=%s", port, url.QueryEscape(appVersion))
+}
 
 var client = &http.Client{Timeout: time.Second}
 

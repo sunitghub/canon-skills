@@ -102,7 +102,7 @@ func TestEnsureAttachesWithoutRunningLauncher(t *testing.T) {
 	if err != nil || started {
 		t.Fatalf("attach: got started=%v err=%v", started, err)
 	}
-	if url != "http://127.0.0.1:"+strconv.Itoa(port)+"/cockpit" {
+	if url != "http://127.0.0.1:"+strconv.Itoa(port)+"/desktop?app=0.92.0" { // t-ac13: the desktop page, told the app's version
 		t.Fatalf("attach: url %q", url)
 	}
 	if _, err := os.Stat(filepath.Join(cfg.Dir, "ran")); err == nil {
@@ -133,7 +133,7 @@ func TestEnsureStartsLauncherWithNoBrowser(t *testing.T) {
 	}()
 
 	url, started, err := Ensure(context.Background(), cfg)
-	if err != nil || !started || !strings.HasSuffix(url, "/cockpit") {
+	if err != nil || !started || !strings.HasSuffix(url, "/desktop?app=0.92.0") {
 		t.Fatalf("start: url=%q started=%v err=%v", url, started, err)
 	}
 	env, _ := os.ReadFile(filepath.Join(cfg.Dir, "env"))
@@ -279,4 +279,14 @@ func samePath(a, b string) bool {
 	ra, _ := filepath.EvalSymlinks(a)
 	rb, _ := filepath.EvalSymlinks(b)
 	return ra == rb
+}
+
+// t-ac13: the window opens core's desktop page and passes the app's version, escaped, because only the app knows it.
+func TestWindowURLIsTheDesktopPageWithTheAppVersion(t *testing.T) {
+	if got, want := WindowURL(8899, "0.91.41-3a2b1c4-dirty"), "http://127.0.0.1:8899/desktop?app=0.91.41-3a2b1c4-dirty"; got != want {
+		t.Errorf("WindowURL = %q, want %q", got, want)
+	}
+	if got := WindowURL(8899, "a&b=c d"); got != "http://127.0.0.1:8899/desktop?app=a%26b%3Dc+d" {
+		t.Errorf("WindowURL did not escape the version: %q", got)
+	}
 }

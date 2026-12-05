@@ -8,6 +8,8 @@ import { closeTabMenu } from './cockpit-tabs.js';
 import { esc, escAttr } from './html-escape.js';
 import { withBusy } from './busy.js';
 export { esc, escAttr };
+// t-ac13: /desktop serves this shell as the desktop app's window (desktop-shell.js); one test for it.
+export const IS_DESKTOP=location.pathname==='/desktop';
 export function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2600);}
 
 // ── Reusable canon-styled confirm (t-5849) ─────────────────────────────────

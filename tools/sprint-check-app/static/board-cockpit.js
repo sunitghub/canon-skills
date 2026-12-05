@@ -834,6 +834,10 @@ export function initCockpit() {
       if (typeof d.ticket === 'string' && COCKPIT_TICKET_ID.test(d.ticket)) openTicketWhenLoaded(d.ticket, 20);
       return;
     }
+    if (d.type === 'show-board') {                         // t-ac13: the desktop window's Deep: the board, the session tabs keep running
+      closeCockpit();
+      return;
+    }
     if (d.type === 'show-ticket') {                        // t-4456: a Cloud row of the Agents list: pulse the card, open nothing
       if (typeof d.ticket === 'string' && COCKPIT_TICKET_ID.test(d.ticket)) showTicketWhenLoaded(d.ticket, 20);
       return;

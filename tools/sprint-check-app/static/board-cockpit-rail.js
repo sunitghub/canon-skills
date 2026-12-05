@@ -1,9 +1,9 @@
-import { SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
+import { DESKTOP, SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
 import { displayTicketId, effectiveStatus, esc, escAttr } from './board-helpers.js';
 import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postWrite, renderScratchWhere, showToast } from './board-render.js';
 import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
-import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
+import { buildModelName, hasFilledCheckbox, hasUsefulSectionText, modelTiers, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
 import { lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
@@ -277,18 +277,45 @@ export async function renderCockpitRail(t) {
   document.getElementById('ck-id').textContent = displayTicketId(t);
   document.getElementById('ck-tc-id').textContent = displayTicketId(t);
   document.getElementById('ck-tc-title').textContent = t.title || '';
+  renderDesktopAgent(t);
   renderCockpitStatusBadge(t);
   if (t.scratch) {   // t-47f1: no worktree, plan, acceptance or state to show
     renderScratchWhere(cockpitState);
     return;
   }
   await renderCockpitWorktree(t);
+  renderDesktopWorkingIn();
   // t-1357: once the worktree lock/main path are known, pull the active
   // ticket's docs from the worktree the session runs in (if any) so the rail
   // reflects that tree, not the main checkout. Then (re)render the doc panels.
   await fetchCockpitWorktreeDocs(t);
   await renderCockpitDocs(t);
   await renderCockpitProgress(t);
+}
+
+// t-ac13: in the desktop window the ticket card also names the agent and its Build model (mockup tab 22: AGENT / Claude Code /
+// Build Opus 5.5); the browser board keeps its card as it is.
+const AGENT_LABEL = { claude: 'Claude Code', copilot: 'GitHub Copilot CLI', pi: 'Pi' };
+async function renderDesktopAgent(t) {
+  const el = document.getElementById('ck-tc-agent');
+  if (!DESKTOP || t.scratch) { el.hidden = true; return; }
+  const agent = String(t.run_agent || 'claude');
+  const model = buildModelName(await modelTiers(), agent);
+  el.innerHTML = '<div class="ck-tc-k">Agent</div><b>' + esc(AGENT_LABEL[agent] || agent) + '</b>' + (model ? '<div class="ck-tc-m">Build ' + esc(model) + '</div>' : '');
+  el.hidden = false;
+}
+
+// t-ac13: the desktop window's Worktree section leads with where the session works ("Working in: New worktree · sprint/t-xxxx"),
+// read from the row the worktree picker has selected.
+function renderDesktopWorkingIn() {
+  const box = document.getElementById('ck-worktree');
+  if (!DESKTOP || !box) return;
+  let line = box.parentElement.querySelector('.ck-wt-in');
+  const sel = box.querySelector('.ck-worktree-row.selected');
+  const label = sel ? [sel.querySelector('.ck-worktree-label')?.textContent, sel.querySelector('.ck-worktree-sub')?.textContent].filter(Boolean).join(' · ') : '';
+  if (!label) { if (line) line.remove(); return; }
+  if (!line) { line = document.createElement('div'); line.className = 'ck-wt-in'; box.before(line); }
+  line.textContent = 'Working in: ' + label;
 }
 
 // t-8a2a: one shared 5s poll for every open tab, not N independent timers

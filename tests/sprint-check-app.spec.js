@@ -24138,3 +24138,212 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     release();
   });
 });
+
+// t-ac13: the desktop app's window (/desktop, mockup tab 22). Protects what the desktop app shows: the sidebar's rows and states from
+// the v1 routes, New task, Quick (the board's ticket page laid out for the desktop), Deep, Settings › Core process and the status bar.
+test.describe('desktop shell (t-ac13)', () => {
+  const PA = { id: 'proj-a', path: '/tmp/proj-a', name: 'proj-a', description: '', added: '2026-09-26' };
+  const PB = { id: 'proj-b', path: '/tmp/proj-b', name: 'proj-b', description: '', added: '2026-09-26' };
+  const ago = h => new Date(Date.now() - h * 3600e3).toISOString();
+  const v1t = (id, status, extra = {}) => ({ id, title: 'Title ' + id, status, type: 'feature', priority: 2, created: ago(48), ...extra });
+  // proj-a: two live sessions, a closed ticket not yet opened, two paused, three open (two tagged now), more than five rows in all.
+  const TICKETS_A = [
+    v1t('t-wk01', 'in_progress', { created: ago(5) }), v1t('t-nd02', 'in_progress', { created: ago(6) }),
+    v1t('t-dn03', 'closed', { closed: ago(1) }), v1t('t-ps04', 'in_progress', { created: ago(30), agent: 'copilot' }),
+    v1t('t-ps05', 'in_progress', { created: ago(40) }), v1t('t-nw06', 'open', { tags: 'now,ui' }), v1t('t-nw07', 'open', { tags: 'now' }),
+    v1t('t-op08', 'open'), v1t('t-old9', 'closed', { closed: ago(72) }),
+  ];
+  const SESS = [
+    { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
+    { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
+  ];
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets } = {}) {
+    const shellHits = [];
+    page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
+    await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA, PB]) }));
+    await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
+    await page.route(/\/api\/v1\/tickets\?project=/, r => {
+      const pid = new URL(r.request().url()).searchParams.get('project');
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, tickets: pid === 'proj-a' ? (boardTickets || TICKETS_A) : [] }) });
+    });
+    await page.route('**/api/v1/week', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(week) }));
+    await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    await page.route('**/api/cockpit', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true, shell_uptime_secs: 11520 }) }));
+    await page.route(/\/api\/doc\/t-[a-z0-9]{4}\/ticket\.md\?project=/, r => r.fulfill({ status: 404, body: '' }));
+    // The two projects are not real: their boards read this repo's own data.
+    await page.route(/\/api\/(tickets|handoff|git|worktrees)(\?|$)/, async r => {
+      const u = new URL(r.request().url());
+      if (!['proj-a', 'proj-b'].includes(u.searchParams.get('project')) && u.pathname !== '/api/worktrees') return r.fallback();
+      const real = await page.request.get(BASE + u.pathname + (u.searchParams.get('all') ? '?all=1' : '') + (u.searchParams.get('ticket') ? '?ticket=' + u.searchParams.get('ticket') : ''));
+      return r.fulfill({ status: real.status(), contentType: 'application/json', body: await real.text() });
+    });
+    await page.goto(BASE + '/desktop' + query);
+    await expect(page.locator('html')).toHaveClass(/\bdesktop\b/);
+    await expect(page.locator('.dk-tk').first()).toBeVisible();
+    return shellHits;
+  }
+  test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
+  const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id));
+
+  test('the sidebar lists five rows per project in order, with their states, + N on the board and Logbook; Search and Plugins are not shown', async ({ page }) => {
+    const shellHits = await openDesktop(page);
+    // live first, then closed-and-unseen, then paused, then open + now: five rows
+    await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-dn03', 't-ps04', 't-ps05']);
+    const row = id => page.locator(`.dk-tk[data-id="${id}"]`);
+    await expect(row('t-wk01').locator('.dk-spin')).toHaveCount(1);
+    await expect(row('t-wk01').locator('small')).toHaveText('7m');
+    await expect(row('t-nd02').locator('.dk-need')).toHaveText('Needs you');
+    await expect(row('t-dn03').locator('.dk-okdot')).toHaveCount(1);
+    await expect(row('t-ps04').locator('.dk-pause')).toHaveCount(1);
+    await expect(row('t-ps04').locator('.ag-mk-copilot')).toHaveCount(1);   // no session: the ticket's own agent
+    await expect(row('t-nd02').locator('.ag-mk-copilot')).toHaveCount(1);   // a session: the session's agent
+    await expect(row('t-wk01').locator('.ag-mk-claude')).toHaveCount(1);
+    // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count)
+    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 on the board');
+    await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('≡ Logbook');
+    await expect(page.locator('#dk-needsh')).toHaveText('Needs you');
+    await expect(page.locator('.dk-needrow')).toHaveCount(1);
+    await expect(page.locator('#dk-projh')).toContainText('Projects');
+    await expect(page.locator('#dk-projh small')).toHaveText('2');
+    await expect(page.locator('#dk-new')).toHaveText('+ New task');
+    await expect(page.locator('#dk-fbtns > button')).toHaveCount(4);   // Settings, Theme, Keyboard, Help
+    await expect(page.locator('.dk-side')).not.toContainText(/Search|Plugins|Marketplace/);
+    expect(shellHits, 'the desktop page reads /api/v1/tickets, never the slow /api/tickets').toEqual([]);
+    // a closed ticket, once opened, loses its dot
+    await row('t-dn03').click();
+    await expect(row('t-dn03').locator('.dk-okdot')).toHaveCount(0);
+  });
+
+  test('with no sessions the order is paused, then open tickets tagged now, and the Needs you header is gone', async ({ page }) => {
+    await openDesktop(page, { sessions: [], boardTickets: TICKETS_A.filter(t => t.status !== 'closed') });
+    await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-ps04', 't-ps05', 't-nw06']);
+    await expect(page.locator('#dk-needsh')).toHaveCount(0);
+    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+2 on the board');
+  });
+
+  test('title bar: canon, version, collapse, and the Quick | Deep switch', async ({ page }) => {
+    await openDesktop(page);
+    await expect(page.locator('.dk-app')).toHaveText('canon');
+    await expect(page.locator('.dk-mode button')).toHaveText(['Quick', 'Deep']);
+    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.dk-mode button[data-mode="deep"]').click();
+    await expect(page.locator('.dk-mode button[data-mode="deep"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#dk-coll').click();
+    await expect(page.locator('.dk-side')).toBeHidden();
+    await expect(page.locator('#dk-coll')).toHaveText('›');
+    await page.locator('#dk-coll').click();
+    await expect(page.locator('.dk-side')).toBeVisible();
+  });
+
+  test('Quick opens a ticket as the desktop ticket page (agent and Build model on the card); Deep shows the board', async ({ page }) => {
+    const id = claimTicketId(PROJECT_ROOT, 't-dk7a');   // a real t-xxxx id: the shell and the board open only those
+    const dir = path.join(PROJECT_ROOT, '.tickets', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: open', 'type: feature', 'priority: 2', 'created: 2026-12-01T00:00:00Z', 'run_agent: claude', '---', '', `# Desktop ticket ${id}`, ''].join('\n'));
+    try {
+      await page.route('**/api/admin/model-tiers', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        defaults: { build: { claude: 'claude-opus-5-5' } }, models: { anthropic: [{ id: 'claude-opus-5-5', alias: 'opus', name: 'Claude Opus 5.5' }] }, copilot_models: [], sources: [] }) }));
+      await openDesktop(page, { sessions: [], boardTickets: [v1t(id, 'open', { tags: 'now', agent: 'claude' })] });
+      await page.locator(`.dk-tk[data-id="${id}"]`).click();
+      await expect(page.locator(`.dk-tk[data-id="${id}"]`)).toHaveClass(/\bon\b/);
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('html')).toHaveClass(/\bdesktop\b/);
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+      await expect(board.locator('#ck-tc-id')).toHaveText(id);
+      await expect(board.locator('#ck-tc-agent')).toHaveText(/^Agent\s*Claude Code\s*Build Opus 5\.5$/);
+      await expect(board.locator('.ck-details-title')).toHaveText('Ticket details');
+      await expect(board.locator('#ck-details-note')).toHaveText('Description · Plan · Acceptance');
+      await expect(board.locator('.ck-back')).toBeHidden();
+      await expect(board.locator('.ck-loopbar')).toBeHidden();
+      const railWidth = await board.locator('.ck-rail').evaluate(e => e.getBoundingClientRect().width);
+      expect(railWidth).toBe(270);
+      await page.locator('.dk-mode button[data-mode="deep"]').click();
+      await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);   // Deep: the board, the session tab still held
+      await page.locator('.dk-mode button[data-mode="quick"]').click();
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+    }
+  });
+
+  test('the browser board keeps its own ticket card: no agent line, no desktop class', async ({ page }) => {
+    await page.goto(BASE + '/?standalone=1');
+    await expect(page.locator('html')).not.toHaveClass(/\bdesktop\b/);
+    await expect(page.locator('#ck-tc-agent')).toBeHidden();
+  });
+
+  test('New task starts a scratch session in the selected project', async ({ page }) => {
+    await openDesktop(page);
+    await page.locator('#dk-new').click();
+    const board = page.frameLocator('#view-proj-a iframe');
+    await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+    await expect(board.locator('#ck-scratch-kind')).toHaveText('SCRATCH');
+  });
+
+  test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openDesktop(page);
+    await page.locator('#dk-gear').click();
+    await expect(page.locator('#dk-gear')).toHaveClass(/\bon\b/);
+    const s = page.locator('#dk-settings');
+    await expect(s.locator('.st-tab')).toHaveText(['canon']);
+    await expect(s.locator('.st-ni')).toHaveText(['Core process']);
+    await expect(s.locator('h3')).toHaveText('Core process');
+    await expect(s.locator('.st-src')).toHaveText('Started by the desktop app. The CLI and the browser Cockpit use this same core.');
+    await expect(s.locator('.cv-h')).toHaveText(/canon core\s*Running/);
+    await expect(s.locator('.cv-r > span')).toHaveText(['Desktop app', 'Core', 'Address', 'Uptime']);
+    await expect(s.locator('#dk-app-ver')).toHaveText('0.1.4');
+    await expect(s.locator('.cv-r').nth(1)).toContainText('canon-go');
+    await expect(s.locator('.cv-r').nth(2)).toContainText(/127\.0\.0\.1:\d+ · this Mac only|localhost:\d+ · this Mac only/);
+    await expect(s.locator('.cv-r').nth(3)).toContainText('3h 12m');
+    await expect(s.locator('.cv-note')).toHaveText('2 agents running. Closing the window keeps them going.');
+    await expect(s.locator('.cv-t')).toHaveText(['2Projects', '2Running agents']);
+    await expect(s.locator('.cv-sess h4')).toHaveText(/Sessions · all projects/i);
+    await expect(s.locator('.cv-srow code')).toHaveText(['t-wk01', 't-nd02']);
+    await expect(s.locator('.st-find, #dk-stop')).toHaveCount(0);
+    await s.locator('#dk-diag').click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Desktop app: 0\.1\.4[\s\S]*Core: canon-go[\s\S]*t-wk01 · proj-a/);
+    // two live sessions: Restart core asks first, as Admin's Restart Daemon does
+    await s.locator('#dk-restart').click();
+    await expect(page.locator('#cc-title')).toHaveText('Restart the Cockpit daemon?');
+    await expect(page.locator('#cconfirm')).toBeVisible();
+    await page.locator('#cc-cancel').click();   // nothing restarts in the test
+  });
+
+  test('Settings names a Windows PC and shows — with no app version', async ({ browser }) => {
+    const ctx = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' });
+    const page = await ctx.newPage();
+    try {
+      await openDesktop(page, { query: '' });
+      await page.keyboard.press('Control+,');
+      await expect(page.locator('#dk-settings .cv-r').nth(2)).toContainText('this PC only');
+      await expect(page.locator('#dk-app-ver')).toHaveText('—');
+    } finally { await ctx.close(); }
+  });
+
+  test('the status bar: running per agent, the week line and core running', async ({ page }) => {
+    await openDesktop(page);
+    await expect(page.locator('.dk-meter2')).toHaveText(['Claude1 running', 'Copilot1 running']);
+    await expect(page.locator('#dk-week')).toHaveText('This week: 12 closed · 78% verified first try');
+    await expect(page.locator('#dk-core')).toHaveText('core running');
+  });
+
+  test('the week line with no verdicts names only the closed count', async ({ page }) => {
+    await openDesktop(page, { sessions: [], week: { schema: 1, days: 7, closed: 4, evaluated: 0, first_pass: 0 } });
+    await expect(page.locator('#dk-week')).toHaveText('This week: 4 closed');
+    await expect(page.locator('.dk-meter2')).toHaveCount(0);
+  });
+
+  test('light and dark both render from the board tokens, with no console errors', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+    await openDesktop(page);
+    const bg = () => page.locator('.dk-side').evaluate(e => getComputedStyle(e).backgroundColor);
+    const dark = await bg();
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    expect(await bg()).not.toBe(dark);
+    expect(errors).toEqual([]);
+  });
+});

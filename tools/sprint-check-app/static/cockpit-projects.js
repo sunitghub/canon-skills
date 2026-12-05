@@ -31,6 +31,7 @@ export async function load(){
   let projects=[];
   try{const r=await fetch('/api/projects');projects=await r.json();}catch(e){}
   registeredProjects=projects;
+  document.dispatchEvent(new CustomEvent('canon-projects'));   // t-ac13: the desktop sidebar lists them
   knownIds=new Set(projects.map(p=>p.id));
   document.getElementById('pcount').textContent=projects.length;
 

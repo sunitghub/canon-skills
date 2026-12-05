@@ -347,7 +347,7 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		serveFile(w, appHTML, "text/html; charset=utf-8")
-	case "/cockpit":
+	case "/cockpit", "/desktop": // t-ac13: /desktop is the same shell, laid out as the desktop app's window by desktop-shell.js
 		if exists(cockpitHTML) {
 			serveFile(w, cockpitHTML, "text/html; charset=utf-8")
 		} else {
