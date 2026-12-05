@@ -279,7 +279,7 @@ func raLines(s string) int {
 }
 
 // raBashFile is the one file a Bash command's first simple command reads, or "" when it is not a classified read: a reader name, quotes
-// respected, options skipped (head/tail's -n/-c take a value; sed/awk's first non-option word is the script unless -e/-f gave it), no
+// respected (a backslash outside single quotes leaves it unclassified), options skipped (head/tail's -n/-c take a value; sed/awk's first non-option word is the script unless -e/-f gave it), no
 // word with $, *, ?, a backtick, < or >, and exactly one operand left. A relative operand is joined to cwd.
 func raBashFile(cmd, cwd string) string {
 	var words []string
@@ -297,9 +297,8 @@ func raBashFile(cmd, cwd string) string {
 		if q != 0 {
 			if c == q {
 				q = 0
-			} else if c == '\\' && q == '"' && i+1 < len(cmd) {
-				i++
-				w.WriteByte(cmd[i])
+			} else if c == '\\' && q == '"' {
+				return "" // an escape: not worth a shell's rules
 			} else {
 				w.WriteByte(c)
 			}
@@ -309,11 +308,7 @@ func raBashFile(cmd, cwd string) string {
 		case '\'', '"':
 			q, in = c, true
 		case '\\':
-			in = true
-			if i+1 < len(cmd) {
-				i++
-				w.WriteByte(cmd[i])
-			}
+			return ""
 		case ' ', '\t':
 			end()
 		case '|', ';', '&', '\n': // the first simple command ends at |, ||, ;, &&
@@ -518,7 +513,7 @@ func raScan(paths []string, wins []*raWin, thr int, from string) {
 		}
 		spill := strings.HasPrefix(r.file, spillDir) && strings.Contains(filepath.ToSlash(r.file), "/tool-results/")
 		if r.bash {
-			if spill || !r.got || r.lines < thr {
+			if spill || r.lines < thr { // no result: 0 lines
 				continue
 			}
 			w.bashBig++

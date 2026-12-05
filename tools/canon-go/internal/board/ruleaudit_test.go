@@ -231,9 +231,9 @@ func raBash(ts, id, cmd, out string) []string {
 }
 
 // t-8b11: the fixture sprint t-bbbb, 10:00 to 11:00. Bash deviations: x.go (400 lines), e3.go (exactly 300, no final newline: 149
-// tokens), hd.go (`head -n 400`, array content), sd.go (`sed -n '1,400p' f | head`); and r.go, a Read deviation. Bash big but excused:
+// tokens), hd.go (`head -n 400`, array content), notes.md (under Claude's projects dir, not tool-results/), sd.go (`sed -n '1,400p' f | head`); and r.go, a Read deviation. Bash big but excused:
 // ed.go (Edited later), hk.go (a haiku run), rel.go (relative, Edited by its absolute path). None for: 299 lines, a persisted output
-// whose preview is short (stdout 400), `cat $F`, `cat *.go`, grep, two operands, a spill file, a reader after &&.
+// whose preview is short (stdout 400), a failed Read, `cat $F`, `cat *.go`, grep, two operands, a spill file, a reader after &&.
 func raBashFixture(t *testing.T) (*tsFix, string) {
 	f := newTSFix(t)
 	f.events("t-bbbb", "10:00:00", "", "11:00:00")
@@ -261,11 +261,15 @@ func raBashFixture(t *testing.T) (*tsFix, string) {
 	m = append(m, raBash("10:09:00", "toolu_b9", "grep -n foo /p/gr.go", n(400))...)
 	m = append(m, raBash("10:10:00", "toolu_b10", "cat /p/a /p/b", n(400))...)
 	m = append(m, raBash("10:11:00", "toolu_b11", "cat "+spill, n(400))...)
+	notes := filepath.Join(claudeDir(f.root, f.cfg), "s1", "notes.md") // under the projects dir, not a spill
+	m = append(m, raBash("10:11:30", "toolu_b11n", "cat "+notes, n(400))...)
 	m = append(m, raBash("10:12:00", "toolu_b12", "cat rel.go", n(400))...)
 	m = append(m, raUse("10:12:30", "toolu_b12e", "Write", `{"file_path":"`+filepath.Join(f.root, "rel.go")+`","content":"y"}`))
 	m = append(m, raBash("10:13:00", "toolu_b13", "sed -n '1,400p' /p/sd.go | head", n(400))...)
 	m = append(m, raBash("10:14:00", "toolu_b14", "cd /p && cat /p/and.go", n(400))...)
 	m = append(m, raReadPair("10:15:00", "toolu_r", "/p/r.go", 400, "")...)
+	m = append(m, raUse("10:16:00", "toolu_rx", "Read", `{"file_path":"/p/gone.go"}`), // a failed Read: its result has no file
+		`{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_rx","type":"tool_result","content":"File does not exist.","is_error":true}]},"toolUseResult":"Error: File does not exist.","timestamp":"2026-10-01T10:16:00.000Z","cwd":"CWD"}`)
 	f.main("s1", m...)
 	f.sub("a2", "", "", raBash("10:20:00", "toolu_hk", "cat /p/hk.go", n(400))...)
 	f.write(filepath.Join(claudeDir(f.root, f.cfg), "s1", "subagents", "agent-a2.meta.json"), `{"agentType":"general-purpose","model":"haiku"}`)
@@ -277,7 +281,7 @@ func raBashFixture(t *testing.T) (*tsFix, string) {
 func TestRuleAuditBashRecords(t *testing.T) {
 	f, skill := raBashFixture(t)
 	out, errs, rc := f.audit("--ticket", "t-bbbb", "--record", "--skill", skill)
-	if rc != 0 || out != "rule-audit: 5 949\n" { // x, hd, sd, r 200 each + e3 149
+	if rc != 0 || out != "rule-audit: 6 1149\n" { // x, hd, notes, sd, r 200 each + e3 149
 		t.Fatalf("rc %d out %q err %q", rc, out, errs)
 	}
 	got := f.deviations()
@@ -288,11 +292,12 @@ func TestRuleAuditBashRecords(t *testing.T) {
 		}
 		files += d["rule"] + " " + d["file"] + ":" + d["lines"] + " "
 	}
-	want := "bulk-read-bash /p/x.go:400 bulk-read-bash /p/e3.go:300 bulk-read-bash /p/hd.go:400 bulk-read-bash /p/sd.go:400 bulk-read /p/r.go:400 "
+	notes := filepath.Join(claudeDir(f.root, f.cfg), "s1", "notes.md")
+	want := "bulk-read-bash /p/x.go:400 bulk-read-bash /p/e3.go:300 bulk-read-bash /p/hd.go:400 bulk-read-bash " + notes + ":400 bulk-read-bash /p/sd.go:400 bulk-read /p/r.go:400 "
 	if files != want {
 		t.Errorf("deviations\n got %q\nwant %q", files, want)
 	}
-	if out, _, _ := f.audit("--ticket", "t-bbbb", "--record", "--skill", skill); out != "rule-audit: 5 949\n" || len(f.deviations()) != 5 {
+	if out, _, _ := f.audit("--ticket", "t-bbbb", "--record", "--skill", skill); out != "rule-audit: 6 1149\n" || len(f.deviations()) != 6 {
 		t.Errorf("second record: %q, %d events", out, len(f.deviations()))
 	}
 }
@@ -302,8 +307,13 @@ func TestRuleAuditBashRecords(t *testing.T) {
 func TestRuleAuditBashTable(t *testing.T) {
 	f, skill := raBashFixture(t)
 	out, _, rc := f.audit("--ticket", "t-bbbb", "--skill", skill)
-	// bash big: x e3 hd ed rel sd hk = 7, 6*200+149 = 1349 tokens
-	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %8d %9s %10d %9s", "t-bbbb", 1, 1, 1, "200", 0, "0", 7, tsH(1349), 5, "949")
+	// bash big: x e3 hd ed notes rel sd hk = 8, 7*200+149 = 1549 tokens
+	row := fmt.Sprintf("%-10s %6d %10d %10d %9s %7d %9s %8d %9s %10d %9s", "t-bbbb", 2, 1, 1, "200", 0, "0", 8, tsH(1549), 6, tsH(1149))
+	head := fmt.Sprintf("%-10s %6s %10s %10s %9s %7s %9s %8s %9s %10s %9s", "ticket", "reads", "big reads", "big whole", "~tokens", "spill", "~tokens", "bash big", "~tokens", "deviations", "~tokens")
+	if !strings.Contains(out, "Rule audit: bulk-read (whole-file Read, or a Bash cat/head/tail/sed/awk/nl/less/more of one file, of 300+ lines") ||
+		!strings.Contains(out, "bash big: Bash reads with 300+ output lines.") || !strings.Contains(out, head) {
+		t.Errorf("header:\n%s", out)
+	}
 	if rc != 0 || !strings.Contains(out, row) || !strings.Contains(out, "t-bbbb  bash  /p/x.go  400 lines  ~200 tokens") ||
 		!strings.Contains(out, "t-bbbb  read  /p/r.go  400 lines  ~200 tokens") {
 		t.Fatalf("table:\n%s\nwant row %q", out, row)
@@ -321,6 +331,20 @@ func TestRuleAuditBashFile(t *testing.T) {
 		`cat /p/x.go || true`:     "/p/x.go",
 		`cat /p/x.go && ls`:       "/p/x.go",
 		`wc -l /p/x.go`:           "",
+		` cat /p/x.go`:            "/p/x.go",
+		``:                        "",
+		`nl /p/x.go`:              "/p/x.go",
+		`less /p/x.go`:            "/p/x.go",
+		`more /p/x.go`:            "/p/x.go",
+		`head -q /p/x.go`:         "/p/x.go",
+		`sed -e 1d -e 2d /p/s.go`: "/p/s.go",
+		`sed -f a -f b /p/s.go`:   "/p/s.go",
+		`awk -f a -f b /p/w.go`:   "/p/w.go",
+		`awk -e a -e b /p/w.go`:   "/p/w.go",
+		`cat a\b.go`:              "",
+		`cat "a\b.go"`:            "",
+		`cat -e /p/x.go`:          "/p/x.go",
+		`cat '' /p/x.go`:          "",
 		`cat /p/x.go 2>/dev/null`: "",
 		`sed -n '1,$p' /p/s.go`:   "",
 		`sed -n '1,40p'`:          "",
