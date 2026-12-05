@@ -28,6 +28,10 @@ const $ = id => document.getElementById(id);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode: state lasts the page */ } };
 const tkey = (pid, id) => pid + '/' + id;
+// The session poll redraws every 5 s: rewrite a region only when its markup changed, so focus, a selection and the
+// "Copied" label survive a poll that changed nothing (ages are whole minutes).
+const drawn = new WeakMap();
+function setHTML(el, html) { if (drawn.get(el) !== html) { el.innerHTML = html; drawn.set(el, html); } }
 const appVersion = () => { const v = new URLSearchParams(location.search).get('app') || ''; return /^[0-9A-Za-z.+_-]{1,40}$/.test(v) ? v : ''; };
 const onWindows = () => /Windows/i.test(navigator.userAgent);
 
@@ -124,7 +128,7 @@ function renderSidebar() {
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;
     h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}">≡ Logbook</button>`;
   }
-  side.querySelector('.dk-sidelist').innerHTML = h;
+  setHTML(side.querySelector('.dk-sidelist'), h);
 }
 
 // ── render: title bar, status bar ────────────────────────────────────────────
@@ -139,8 +143,8 @@ function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
   const counts = new Map();
   for (const s of sessions) { const a = String(s.agent || ''); if (a === 'claude' || a === 'copilot') counts.set(a, (counts.get(a) || 0) + 1); }
-  box.innerHTML = [...counts].map(([a, n]) =>
-    `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join('');
+  setHTML(box, [...counts].map(([a, n]) =>
+    `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join(''));
   const core = $('dk-core'); if (core) core.innerHTML = '<span class="dk-sdot"></span>core running';
 }
 function weekLine(w) {
@@ -164,7 +168,7 @@ function renderSettings() {
     else if (v.state === 'needs-you') st = 'ask';
     return `<div class="cv-srow"><span class="dk-dot ${st}"></span><code>${esc(v.ticket || v.scratch || '')}</code><span>${esc(v.projName || v.name)}</span><span class="mut">${esc(v.label || '')}</span><small>${esc(typeof v.since === 'number' ? ageShort(v.since) : '')}</small></div>`;
   }).join('') || '<div class="cv-none">No active sessions.</div>';
-  box.innerHTML = `<div class="st-win">
+  setHTML(box, `<div class="st-win">
     <div class="st-top"><div class="st-tabs" role="tablist"><button type="button" class="st-tab on" role="tab" aria-selected="true" title="This computer and every project: core, updates, alerts, models, logs"><svg viewBox="0 0 16 16"><path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/></svg>canon</button></div></div>
     <div class="st-main">
       <nav class="st-nav"><button type="button" class="st-ni" aria-current="true"><span class="st-ic"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v4H3zM3 9.5h10v3H3zM5 5.5h.01M5 11h.01"/></svg></span>Core process</button></nav>
@@ -187,7 +191,7 @@ function renderSettings() {
         <div class="cv-sess"><h4>Sessions · all projects</h4>${rows}</div>
         <div class="cv-acts"><button type="button" class="dk-b" id="dk-diag" title="Versions and build, address, uptime and the session list">Copy diagnostics</button></div>
       </div>
-    </div></div>`;
+    </div></div>`);
 }
 export function diagnostics() {
   const hello = coreInfo.hello || {}, ck = coreInfo.cockpit || {};
@@ -279,7 +283,12 @@ function wire() {
     }
     if (t.id === 'dk-projh') { projectsFolded = !projectsFolded; renderSidebar(); return; }
     if (t.id === 'dk-restart') { restartDaemon(); return; }
-    if (t.id === 'dk-diag') { navigator.clipboard?.writeText(diagnostics()).then(() => { t.textContent = 'Copied'; setTimeout(() => { t.textContent = 'Copy diagnostics'; }, 1500); }, () => {}); return; }
+    if (t.id === 'dk-diag') {
+      const show = label => { t.textContent = label; setTimeout(() => { t.textContent = 'Copy diagnostics'; }, 1500); };
+      const copy = navigator.clipboard ? navigator.clipboard.writeText(diagnostics()) : Promise.reject();
+      copy.then(() => show('Copied'), () => show('Copy failed'));   // a failed copy says so, not a dead click
+      return;
+    }
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
     if (t.dataset.mode) { showSettings(false); setMode(t.dataset.mode); return; }
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }

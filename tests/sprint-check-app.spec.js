@@ -24329,6 +24329,26 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('#dk-core')).toHaveText('core running');
   });
 
+  test('a session poll that changes nothing keeps keyboard focus in the sidebar and Settings', async ({ page }) => {
+    await openDesktop(page);
+    await page.evaluate(() => { window.__polls = 0; document.addEventListener('canon-sessions', () => { window.__polls++; }); });
+    const waitPoll = async () => {
+      const n = await page.evaluate(() => window.__polls);
+      await expect.poll(() => page.evaluate(() => window.__polls), { timeout: 15000 }).toBeGreaterThan(n);
+    };
+    const row = page.locator('.dk-tk').first();
+    await row.focus();
+    await row.evaluate(e => { e.__mark = 1; });
+    await waitPoll();
+    expect(await page.evaluate(() => document.activeElement.__mark === 1)).toBe(true);
+    await page.locator('#dk-gear').click();
+    const diag = page.locator('#dk-diag');
+    await diag.focus();
+    await diag.evaluate(e => { e.__mark = 2; });
+    await waitPoll();
+    expect(await page.evaluate(() => document.activeElement.__mark === 2)).toBe(true);
+  });
+
   test('the week line with no verdicts names only the closed count', async ({ page }) => {
     await openDesktop(page, { sessions: [], week: { schema: 1, days: 7, closed: 4, evaluated: 0, first_pass: 0 } });
     await expect(page.locator('#dk-week')).toHaveText('This week: 4 closed');

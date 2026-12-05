@@ -218,7 +218,7 @@ func v1TicketOf(t ticket) map[string]any {
 		if s, ok := v1TicketSource[k]; ok {
 			src = s
 		}
-		if v, ok := t[src]; ok && v != nil {
+		if v, ok := t[src]; ok {
 			if str, isStr := v.(string); isStr && utf8.RuneCountInString(str) > v1FieldMax {
 				v = string([]rune(str)[:v1FieldMax])
 			}
