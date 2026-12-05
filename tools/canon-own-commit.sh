@@ -44,12 +44,13 @@ canon_own_commit() {
       return 0
     fi
   fi
-  # a deleted path stages its removal; a failed stage or commit keeps git's first line, so the cause is never hidden
-  local out err=""
+  # --literal-pathspecs: a changed file named like a glob (`n*.txt`) must not pull in the user's own dirty files that match it.
+  # A deleted path stages its removal; a failed stage or commit keeps git's first line, so the cause is never hidden.
+  local out err="" g=(git --literal-pathspecs -C "$top")
   for p in "${mine[@]}"; do
-    out="$(git -C "$top" add -A -- "$p" 2>&1)" || out="$(git -C "$top" rm -q --cached --ignore-unmatch -- "$p" 2>&1)" || err="${err:-$out}"
+    out="$("${g[@]}" add -A -- "$p" 2>&1)" || out="$("${g[@]}" rm -q --cached --ignore-unmatch -- "$p" 2>&1)" || err="${err:-$out}"
   done
-  if out="$(git -C "$top" commit -q -m "$subject" -- "${mine[@]}" 2>&1)"; then
+  if out="$("${g[@]}" commit -q -m "$subject" -- "${mine[@]}" 2>&1)"; then
     echo "canon: committed ${#mine[@]} canon-owned path(s) as $(git -C "$top" rev-parse --short HEAD): $subject"
   else
     err="${err:-$out}"

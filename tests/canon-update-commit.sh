@@ -29,7 +29,7 @@ newrepo() {
 }
 last_subject() { git -C "$R" log -1 --format=%s; }
 head_count() { git -C "$R" rev-list --count HEAD; }
-in_last_commit() { git -C "$R" show --name-only --format= HEAD > "$WORK/last-files"; grep -qx -- "$1" "$WORK/last-files"; }   # a file, not a pipe: grep -q would SIGPIPE git under pipefail
+in_last_commit() { git -C "$R" show --name-only --format= HEAD > "$WORK/last-files"; grep -Fqx -- "$1" "$WORK/last-files"; }   # a file, not a pipe: grep -q would SIGPIPE git under pipefail
 refresh() {   # refresh <before-file> <subject>: the same call cmd-refresh.sh makes, with its managed-path regex
   canon_own_commit "$R" "chore: canon 9.9.9 install update" "$1" "$CANON_REFRESH_MANAGED_RE"
 }
@@ -88,6 +88,17 @@ printf '.tickets/\n' > "$R/.gitignore"; git -C "$R" add .gitignore; git -C "$R" 
 before="$WORK/b-c2"; canon_own_snapshot "$R" > "$before"
 n="$(head_count)"; out="$(canon_own_commit "$R" "chore: tkt compact" "$before")"
 [[ "$(head_count)" == "$n" && -z "$out" ]] || fail "compact: an ignored or untracked .tickets gave a commit or a line: [$out]"
+
+# --- a changed file named like a glob must not pull in the user's own dirty file that the glob matches (security: --literal-pathspecs) ---
+newrepo c4
+printf 'g\n' > "$R/n*.txt"; git -C "$R" add -A; git -C "$R" commit -qm glob
+printf 'user edit\n' > "$R/notes.txt"
+before="$WORK/b-c4"; canon_own_snapshot "$R" > "$before"
+rm -f "$R/n*.txt"
+canon_own_commit "$R" "chore: tkt compact" "$before" >/dev/null
+in_last_commit 'n*.txt' || fail "glob path: the changed file n*.txt was not committed"
+in_last_commit notes.txt && fail "glob path: the user's dirty notes.txt was committed through the glob"
+[[ "$(git -C "$R" status --porcelain -- notes.txt)" == " M notes.txt" ]] || fail "glob path: notes.txt not left dirty"
 
 # --- a refused commit names git's first line, never a silent "could not commit" ---
 newrepo c3
