@@ -255,7 +255,7 @@ cmd_refresh() {
     offer_tkt_path
   fi
 
-  local canon_ver; canon_ver="$(tr -d '[:space:]' < "$(dirname "$SCRIPT")/../VERSION" 2>/dev/null || echo unknown)"
+  local canon_ver; canon_ver="$(tr -d '[:space:]' 2>/dev/null < "$(dirname "$SCRIPT")/../VERSION" || echo unknown)"
   canon_own_commit "$project_dir" "chore: canon $canon_ver install update" "$own_before" "$CANON_REFRESH_MANAGED_RE"
   rm -f "$own_before"
 }
