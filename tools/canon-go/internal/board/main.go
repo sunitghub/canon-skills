@@ -4763,13 +4763,11 @@ func cockpitRunningBuild(addr string) map[string]any {
 	}
 	defer resp.Body.Close()
 	var v struct {
-		Version         string `json:"version"`
-		Commit          any    `json:"commit"`
-		DaemonKey       any    `json:"daemon_key"`
-		UptimeSecs      int64  `json:"uptime_secs"`
-		DebugEnabled    bool   `json:"debug_enabled"`
-		IdleTimeout     int64  `json:"idle_timeout_secs"`
-		IdleTimeoutMain int64  `json:"idle_timeout_main_secs"`
+		Version      string `json:"version"`
+		Commit       any    `json:"commit"`
+		DaemonKey    any    `json:"daemon_key"`
+		UptimeSecs   int64  `json:"uptime_secs"`
+		DebugEnabled bool   `json:"debug_enabled"`
 	}
 	if json.NewDecoder(resp.Body).Decode(&v) != nil {
 		return nil
@@ -4784,8 +4782,7 @@ func cockpitRunningBuild(addr string) map[string]any {
 	if !buildStampRe.MatchString(key) {
 		key = ""
 	}
-	return map[string]any{"version": v.Version, "commit": commit, "daemon_key": key, "uptime_secs": v.UptimeSecs, "debug_enabled": v.DebugEnabled,
-		"idle_timeout_secs": v.IdleTimeout, "idle_timeout_main_secs": v.IdleTimeoutMain}
+	return map[string]any{"version": v.Version, "commit": commit, "daemon_key": key, "uptime_secs": v.UptimeSecs, "debug_enabled": v.DebugEnabled}
 }
 
 // cockpitSetDebug forwards the Admin panel's debug-logging toggle to the

@@ -100,7 +100,7 @@ function prefixAction(key){
     if(f){ try{ f.contentWindow.postMessage({source:'canon-cockpit-shell',type:'end-session-request'},location.origin); }catch(e){} }
     return;
   }
-  if(key==='t'){   // t-3c9a: the session menu (Reap now / Kill) for this tab's agent; the tab's board says which session is open
+  if(key==='t'){   // t-3c9a: the session menu (Save & End / Kill) for this tab's agent; the tab's board says which session is open
     const f=activeTab!=='projects'&&document.querySelector('#view-'+activeTab+' iframe');
     if(!f){ toast('Open a project tab first \u2014 or right-click a row under Agents'); return; }
     try{ f.contentWindow.postMessage({source:'canon-cockpit-shell',type:'session-menu-request'},location.origin); }catch(e){}

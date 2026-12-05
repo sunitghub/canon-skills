@@ -171,7 +171,7 @@ session for a closed or cancelled ticket (409); a session still running one can 
 were already read-only. To work on it again, move it out of Done. The picker's "Last used" agent is read from the ticket's own
 project, so a ticket from another project shows the agent it really ran on.
 
-**Working (`t-187e`).** When you start an agent by hand in a plain terminal (`sprint start` there), the Cockpit knows nothing about it, and Resume would start a second agent on the same ticket. So the commands an agent runs (`sprint start` / `continue`, `tkt start`, `evidence.sh stamp`, `gate-snapshot.sh`, `subagent-log.sh`) write a small heartbeat, `.tickets/ACTIVE.beat` (the ticket, the time, this machine and the agent's process id when it can be found; `tkt close` and `sprint complete` remove it). While `.tickets/ACTIVE` names the ticket and the heartbeat is fresh, its card shows a **● Working** pill instead of Resume. Fresh means: the agent's process is still alive and the last command was under 4 hours ago, or, when no process could be checked (another machine, Windows, an agent canon does not recognise), the last command was under 10 minutes ago. When the agent stops, or the machine restarts, the pill goes back to Resume within a few seconds with nothing to clean up. A Cockpit session's heartbeat also names its session (`COCKPIT_SESSION`), and ending that session (End, Save & End, the idle reaper, Kill, or the agent exiting) removes exactly that heartbeat, so the card shows Resume at once, on Windows too (t-25f1); another agent's heartbeat is never touched. Click the pill for how long ago and where; **Resume anyway** starts the Cockpit session as Resume does. A live Cockpit session still shows Open / Answer. It is a label only: it never blocks anything, and only the ticket this checkout's `ACTIVE` names can show it (an agent in another worktree keeps its own `ACTIVE`).
+**Working (`t-187e`).** When you start an agent by hand in a plain terminal (`sprint start` there), the Cockpit knows nothing about it, and Resume would start a second agent on the same ticket. So the commands an agent runs (`sprint start` / `continue`, `tkt start`, `evidence.sh stamp`, `gate-snapshot.sh`, `subagent-log.sh`) write a small heartbeat, `.tickets/ACTIVE.beat` (the ticket, the time, this machine and the agent's process id when it can be found; `tkt close` and `sprint complete` remove it). While `.tickets/ACTIVE` names the ticket and the heartbeat is fresh, its card shows a **● Working** pill instead of Resume. Fresh means: the agent's process is still alive and the last command was under 4 hours ago, or, when no process could be checked (another machine, Windows, an agent canon does not recognise), the last command was under 10 minutes ago. When the agent stops, or the machine restarts, the pill goes back to Resume within a few seconds with nothing to clean up. A Cockpit session's heartbeat also names its session (`COCKPIT_SESSION`), and ending that session (End, Save & End, Kill, or the agent exiting) removes exactly that heartbeat, so the card shows Resume at once, on Windows too (t-25f1); another agent's heartbeat is never touched. Click the pill for how long ago and where; **Resume anyway** starts the Cockpit session as Resume does. A live Cockpit session still shows Open / Answer. It is a label only: it never blocks anything, and only the ticket this checkout's `ACTIVE` names can show it (an agent in another worktree keeps its own `ACTIVE`).
 
 - **What it does:** a background daemon (`canon-go daemon`, the same program as the board, t-bdb0) owns a real
   **PTY** running an interactive `claude` session on the ticket, and serves an
@@ -183,7 +183,7 @@ project, so a ticket from another project shows the agent it really ran on.
   is a rounded card whose header has two rows: the agent picker, **Run sprint** (**Run agent** for a
   scratch session), the session's **Model** and stage (plan, then build after the switch), **Cache**, **LLM calls**,
   **Tool calls**, **Subagents** and the font size; then the session's folder on its own line (`t-45b1`); the top bar keeps Back,
-  the id or SCRATCH tag, the tab pills, **Auto save** and **End session**, and shows a **Needs you**
+  the id or SCRATCH tag, the tab pills and **End session**, and shows a **Needs you**
   chip only when the agent is waiting on you. The state itself is in the Agents list. A reopened tab only
   reattaches once you press **Run sprint** again; until then **End session**
   can't reach the still-running agent, so it says so (and leaves the tab open)
@@ -269,7 +269,7 @@ project, so a ticket from another project shows the agent it really ran on.
   `<repo>/../<name>-worktrees/scratch-<n>`, and removes worktree and branch when the
   session ends only if nothing was done in it (no uncommitted changes, no new commits).
   **Terminal** (`t-57ab`, a `>_` icon; keyboard: the prefix `ctrl+.` then `m` opens one as a pane below the tab you are on (the Board, or an open session tab; `M` puts it beside), then `x` closes the open session tab, and a live Terminal asks first: Enter yes, `c` cancel; the `×` on a Terminal's tab and the **End Session** button ask the same question (`t-2aed`), because a Terminal starts as soon as it opens and has no agent to end first, while an agent tab's `×` still only hides the tab), beside Scratch on the path bar, opens a scratch-style tab that runs a restricted prompt
-  instead of an agent, straight to the prompt with no Start button; when it ends (`exit`, Kill or the idle reaper) the board closes its tab. It opens with a welcome (**Canon Console**) that lists what you can run and what needs `su`; `help` (or a lone `?`) shows it
+  instead of an agent, straight to the prompt with no Start button; when it ends (`exit` or Kill) the board closes its tab. It opens with a welcome (**Canon Console**) that lists what you can run and what needs `su`; `help` (or a lone `?`) shows it
   again, `clear` or `cls` wipes the screen and `pwd` prints the project folder. `ls` (always the long form, folders blue) and `cat` work inside the project; `ls`, `cat` and `tkt` page a screenful at a time (Enter or space for more, `q` or Ctrl-C to stop; Ctrl-C stops only the command, never the Terminal); code is coloured; `.env*` and `.git/` in any letter case, symlinks that leave the
   project, binary files and files over 1 MB are refused; control characters in a file or in `tkt`'s output are shown as symbols), read-only
   `tkt` (`current`, `ls`, `show`, `why`, `github-doctor`, `github-status`) and the ten `tkt` commands for the cloud workflow, which change a ticket or post to GitHub the way the board's own buttons do (`create`, `start`, `demo`, `close`, `reopen`, `archive`, `send-issue`, `import-issue`, `open-pr`, `import-results`; each is logged as a `terminal.tkt` event naming the subcommand only), `su` and `exit`. `tkt merge-pr` (it runs the PR's code on your machine), every other `tkt` subcommand and the flags `--test` and `--body-file` still need `su`. Tab completes commands, read-only `tkt` subcommands and project paths (never `.git`, `.env*` or anything outside the project), Up and Down walk the history, and Ctrl-U and Ctrl-W edit the line. There is no shell: no pipes,
@@ -303,10 +303,9 @@ project, so a ticket from another project shows the agent it really ran on.
   end**, **Keep changes, end**, or **Discard changes, end** (a second click confirms; it
   stops the agent, then undoes tracked edits and deletes untracked files — ignored files
   stay; offered only if the checkout was clean when the session started). Whatever a
-  scratch session leaves behind — on End or when the idle reaper ends it, which now
-  happens even with changes — is noted in the main checkout's `HANDOFF.md` under
-  `## Scratch` (after canon's managed block; nothing else in the file changes). The reaper
-  never discards or commits.
+  scratch session leaves behind — on End, Save & End or Kill, even with changes — is noted
+  in the main checkout's `HANDOFF.md` under `## Scratch` (after canon's managed block;
+  nothing else in the file changes). Ending never discards or commits.
 - **Sessions interrupted by a daemon restart (`t-d9e6`):** the daemon keeps a small
   `sessions.json` of its live sessions in its state dir (0600; id, project, directory,
   agent — no tokens, no terminal content). A session that ends on purpose (Save & End,
@@ -328,7 +327,7 @@ project, so a ticket from another project shows the agent it really ran on.
   (owner looked up in `/proc/net/tcp`, failing closed; not yet on macOS/Windows, t-68ae);
   the state folder (`$XDG_RUNTIME_DIR/canon-cockpit`, else the user cache dir) must be
   yours with mode 0700, or the cockpit refuses to start;
-  a boot token gates session start and `/end-session` (Reap now / Kill, sent only by
+  a boot token gates session start and `/end-session` (Save & End / Kill, sent only by
   the daemon's own `/relay` page) and a per-session token gates stream/input/kill;
   ticket ids are validated `^t-[a-z0-9]{4}$` and exec'd as an argv slice (never a
   shell); tokens travel via a `0600` state file, never argv. Transport is stdlib
@@ -449,12 +448,9 @@ project, so a ticket from another project shows the agent it really ran on.
   *uncommitted changes*, *branch not merged*, or *folder missing* (run `git worktree prune`). Once the
   ticket's own worktree is selected, the rail shows just that row plus **Change worktree**.
   The card/modal divergence note says "uncommitted changes in worktree" rather than
-  "branch merged" when the worktree has unsaved work. Idle-reap
-  is tiered by cwd: a worktree session keeps the 5-minute default, a session in its
-  own project's main checkout (whichever project it runs in, `t-824e`) gets a longer
-  30-minute safety net instead of never reaping. A session that needs you is never
-  reaped; a done one is. Admin shows both timeouts, and the ticket cockpit shows the
-  countdown next to End session.
+  "branch merged" when the worktree has unsaved work. No timer ends a session (`t-deff`):
+  an idle one, in a worktree or the main checkout, keeps running until you end it (End,
+  Save & End or Kill), so one waiting on its own long command is never cut off.
 - **Check & merge for a worktree ticket (`t-2906`):** once a sprint run in a worktree closes, its card shows the
   same **Check & merge** a ticket out on GitHub gets, with the same dialog: the checks that run none of the branch's
   code, then **Run tests & merge** (or **Merge (no tests)** when the project has no `scripts/test.sh`), progress with
@@ -480,10 +476,10 @@ project, so a ticket from another project shows the agent it really ran on.
   resolved files and lands exactly that tree, saying so; a conflict in any other file still stops it with the files named and nothing changed (`t-27bc`).
   That record is left uncommitted in the main checkout, so **Push** first commits exactly canon's own files for the ticket (`ticket.md`, `cockpit-sessions.md`, and `HANDOFF.md` only when its whole change is the generated Recent activity block)
   as `chore: record merge of <id>`, then pushes; any file you edited stays as it is and is named. A closed ticket's session tab says it can be closed once no session is running, and an End on a tab whose session is already gone finishes at once instead of waiting out the 90 s fallback.
-- **Reap now / Kill (`t-3c9a`):** end a session you aren't attached to. Right-click an
-  Agents row (or Shift+F10 on it) for **Open / Reap now / Kill…**, or press the prefix
+- **Save & End / Kill (`t-3c9a`; `t-deff` renamed Reap now):** end a session you aren't attached to. Right-click an
+  Agents row (or Shift+F10 on it) for **Open / Save & End / Kill…**, or press the prefix
   then **t** for the menu of the active tab's agent; Admin's session rows have the same
-  two buttons next to Open. **Reap now** does what the idle reaper would:
+  two buttons next to Open. With **Save & End**
   a ticket session is asked to save, then ends; a scratch session's leftovers are noted
   in `HANDOFF.md` `## Scratch`, then it ends. It is offered only for an idle or done
   session, never one that needs you, is working, or shows a Copilot menu. **Kill** ends

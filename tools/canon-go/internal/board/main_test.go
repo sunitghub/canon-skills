@@ -1374,25 +1374,23 @@ func TestRunSkillEvalExitCodes(t *testing.T) {
 	}
 }
 
-// t-824e: the daemon's two reaper timeouts reach Admin through /api/cockpit's running_build; a
-// daemon predating them reports 0 (Admin then hides the reaper line). Mirrors server.py's check
-// in tests/canon.sh.
-func TestCockpitRunningBuildPassesReaperTimeouts(t *testing.T) {
-	for _, c := range []struct {
-		body           string
-		idle, idleMain float64
-	}{
-		{`{"version":"v","daemon_key":"k","uptime_secs":2,"debug_enabled":true,"idle_timeout_secs":300,"idle_timeout_main_secs":1800}`, 300, 1800},
-		{`{"version":"v","daemon_key":"k","uptime_secs":2,"debug_enabled":false}`, 0, 0},
+// t-deff: there is no idle timer, so running_build carries no timeout, even from a daemon predating the
+// removal that still reports one (Admin has nothing to show for it).
+func TestCockpitRunningBuildHasNoReaperTimeouts(t *testing.T) {
+	for _, body := range []string{
+		`{"version":"v","daemon_key":"k","uptime_secs":2,"debug_enabled":true,"idle_timeout_secs":300,"idle_timeout_main_secs":1800}`,
+		`{"version":"v","daemon_key":"k","uptime_secs":2,"debug_enabled":false}`,
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, c.body) }))
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
 		got := cockpitRunningBuild(strings.TrimPrefix(srv.URL, "http://"))
 		srv.Close()
 		raw, _ := json.Marshal(got)
 		var m map[string]any
 		json.Unmarshal(raw, &m)
-		if m["idle_timeout_secs"] != c.idle || m["idle_timeout_main_secs"] != c.idleMain || m["version"] != "v" {
-			t.Errorf("running_build for %s = %v", c.body, m)
+		_, idle := m["idle_timeout_secs"]
+		_, idleMain := m["idle_timeout_main_secs"]
+		if idle || idleMain || m["version"] != "v" {
+			t.Errorf("running_build for %s = %v", body, m)
 		}
 	}
 }

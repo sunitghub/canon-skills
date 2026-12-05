@@ -88,23 +88,20 @@ func isScratch(id string) bool { return strings.HasPrefix(id, "s-") }
 var cwdPrefillRe = regexp.MustCompile(`^[A-Za-z0-9._:/-]+$`)
 
 type config struct {
-	addr              string        // loopback bind address
-	token             string        // daemon boot token (gates /session/start)
-	sprintBin         string        // binary to exec (default "claude")
-	projectRoot       string        // working dir for the spawned command
-	scrollback        int           // bytes of replayable output per session
-	sessionReapTTL    time.Duration // grace period after natural exit before a session entry is reaped
-	stateDir          string        // daemon-owned dir for daemon.json + per-session hook settings
-	idleTimeout       time.Duration // t-2e7e: reap a session after this much PTY inactivity (default 5m, nebula's own default)
-	idleTimeoutMain   time.Duration // t-cd06: longer idle timeout for a main-checkout session (default 30m) — nebula's own 5m default assumes a disposable worktree; the main checkout has no such disposability, so it keeps a longer but still-bounded safety net rather than running forever unreaped
-	idleCheckInterval time.Duration // t-2e7e: how often to scan for idle sessions (default 30s)
-	saveFallback      time.Duration // t-2e7e: force-kill if the save marker never appears within this long (default 60s)
-	registryFile      string        // t-5a4b: projects.json path override (tests); default $CANON_HOME|~/.canon /cockpit/projects.json
-	changesHome       string        // t-5a4b: override of canon's per-user cockpit dir (tests); default $CANON_HOME|~/.canon /cockpit
-	saveQuiesce       time.Duration // t-2c9e: after a watched state file changes, conclude "saved" once writes quiesce for this long (default 2s) — mtime-bump != save-complete, so this debounce avoids killing mid-multi-file-write
-	resumeGrace       time.Duration // t-67a6: copilot --resume grace window (default copilotResumeGraceWindow); tests shorten it
-	exitDrain         time.Duration // t-67a6: waitExit's drain grace (default exitDrainGrace); tests shorten it
-	scratchReapWait   time.Duration // t-67a6: Discard/Restore's wait for the killed agent (default endScratchReapWait); tests shorten it
+	addr            string        // loopback bind address
+	token           string        // daemon boot token (gates /session/start)
+	sprintBin       string        // binary to exec (default "claude")
+	projectRoot     string        // working dir for the spawned command
+	scrollback      int           // bytes of replayable output per session
+	sessionReapTTL  time.Duration // grace period after natural exit before a session entry is reaped
+	stateDir        string        // daemon-owned dir for daemon.json + per-session hook settings
+	saveFallback    time.Duration // t-2e7e: force-kill if the save marker never appears within this long (default 60s)
+	registryFile    string        // t-5a4b: projects.json path override (tests); default $CANON_HOME|~/.canon /cockpit/projects.json
+	changesHome     string        // t-5a4b: override of canon's per-user cockpit dir (tests); default $CANON_HOME|~/.canon /cockpit
+	saveQuiesce     time.Duration // t-2c9e: after a watched state file changes, conclude "saved" once writes quiesce for this long (default 2s) — mtime-bump != save-complete, so this debounce avoids killing mid-multi-file-write
+	resumeGrace     time.Duration // t-67a6: copilot --resume grace window (default copilotResumeGraceWindow); tests shorten it
+	exitDrain       time.Duration // t-67a6: waitExit's drain grace (default exitDrainGrace); tests shorten it
+	scratchReapWait time.Duration // t-67a6: Discard/Restore's wait for the killed agent (default endScratchReapWait); tests shorten it
 }
 
 type server struct {
@@ -170,7 +167,7 @@ type session struct {
 	killed        bool      // set by handleKill so readLoop's natural-exit path skips the reaper (already deleted)
 	reaping       bool      // t-2e7e: set while saveAndEndIdle is in flight, guards against a second reap goroutine
 	onNaturalExit func()    // set by spawn(); schedules the reap-after-TTL cleanup
-	lastActivity  time.Time // t-2e7e: bumped on PTY output and on input; idle reaper's clock
+	lastActivity  time.Time // t-2e7e: bumped on PTY output and on input; the idle state's clock
 	cols, rows    int       // t-6291: last size from /resize (0 = unknown) — Save & End's screen model needs it to wrap and scroll like the terminal
 	menuSince     time.Time // t-7c4f: when a pending on-screen menu was first seen (zero when none)
 	promptHook    bool      // t-d2ab: this Claude Code session carries the daemon's UserPromptSubmit hook (its `prompt` ping)
@@ -202,15 +199,6 @@ func newServer(cfg config) *server {
 	if cfg.stateDir == "" {
 		cfg.stateDir = common.EnvOr("COCKPIT_STATE_DIR", common.DefaultCockpitStateDir())
 	}
-	if cfg.idleTimeout <= 0 {
-		cfg.idleTimeout = 5 * time.Minute
-	}
-	if cfg.idleTimeoutMain <= 0 {
-		cfg.idleTimeoutMain = 30 * time.Minute
-	}
-	if cfg.idleCheckInterval <= 0 {
-		cfg.idleCheckInterval = 30 * time.Second
-	}
 	if cfg.saveFallback <= 0 {
 		cfg.saveFallback = 60 * time.Second
 	}
@@ -226,9 +214,7 @@ func newServer(cfg config) *server {
 	if cfg.scratchReapWait <= 0 {
 		cfg.scratchReapWait = endScratchReapWait
 	}
-	s := &server{cfg: cfg, sessions: map[string]*session{}}
-	s.startIdleReaper()
-	return s
+	return &server{cfg: cfg, sessions: map[string]*session{}} // t-deff: no idle timer; a session ends only when the user ends it
 }
 
 func randToken() string {
@@ -262,8 +248,7 @@ func (s *server) handler() http.Handler {
 	// one file, so its mtime moves with every board-only release too).
 	mux.HandleFunc("/version", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"version": canonVersion(), "commit": commit, "daemon_key": daemonKey, "uptime_secs": int64(time.Since(startTime).Seconds()), "debug_enabled": debugEnabled.Load(),
-			"idle_timeout_secs": int64(s.cfg.idleTimeout.Seconds()), "idle_timeout_main_secs": int64(s.cfg.idleTimeoutMain.Seconds())}) // t-824e: Admin's reaper line
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": canonVersion(), "commit": commit, "daemon_key": daemonKey, "uptime_secs": int64(time.Since(startTime).Seconds()), "debug_enabled": debugEnabled.Load()})
 	})
 	// t-ffb9: toggles verbose session-lifecycle logging (see debugf). Deliberately
 	// token-free like /version/healthz, NOT s.guard-wrapped like /session/* or
@@ -1231,19 +1216,18 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Status      string `json:"status"`
 		Started     string `json:"started"`
 		// t-824e: the one place session state is decided; the pages only display it.
-		State         string        `json:"state"`              // needs-you | done | working | idle
-		StateSecs     int64         `json:"state_secs"`         // seconds in this state (idle: since last activity)
-		IdleSecs      int64         `json:"idle_secs"`          // seconds since terminal output or input
-		IdleLimitSecs int64         `json:"idle_limit_secs"`    // the reaper's timeout for this session
-		Signal        string        `json:"signal"`             // where needs-you comes from: hook | copilot-menu | activity
-		Title         string        `json:"title,omitempty"`    // t-f553: a scratch session's user-given title
-		Attached      int           `json:"attached"`           // t-61c7: browser streams attached right now
-		Shared        bool          `json:"shared"`             // t-5a4b: another live session works in the same folder, and it has no git to keep them apart
-		Meter         *sessionMeter `json:"meter,omitempty"`    // t-d00c: cache %, LLM/tool calls, sub-agents from the claude transcript
-		SuUntil       string        `json:"su_until,omitempty"` // t-a4f8: a Terminal whose full shell (su) is on: when it ends, RFC 3339
-		Model         string        `json:"model,omitempty"`    // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
-		Stage         string        `json:"stage,omitempty"`    // t-45b1: plan | switching | build (empty for pi and terminal)
-		convID        string        // t-b1c8: never sent; the id meterFor reads by
+		State     string        `json:"state"`              // needs-you | done | working | idle
+		StateSecs int64         `json:"state_secs"`         // seconds in this state (idle: since last activity)
+		IdleSecs  int64         `json:"idle_secs"`          // seconds since terminal output or input
+		Signal    string        `json:"signal"`             // where needs-you comes from: hook | copilot-menu | activity
+		Title     string        `json:"title,omitempty"`    // t-f553: a scratch session's user-given title
+		Attached  int           `json:"attached"`           // t-61c7: browser streams attached right now
+		Shared    bool          `json:"shared"`             // t-5a4b: another live session works in the same folder, and it has no git to keep them apart
+		Meter     *sessionMeter `json:"meter,omitempty"`    // t-d00c: cache %, LLM/tool calls, sub-agents from the claude transcript
+		SuUntil   string        `json:"su_until,omitempty"` // t-a4f8: a Terminal whose full shell (su) is on: when it ends, RFC 3339
+		Model     string        `json:"model,omitempty"`    // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
+		Stage     string        `json:"stage,omitempty"`    // t-45b1: plan | switching | build (empty for pi and terminal)
+		convID    string        // t-b1c8: never sent; the id meterFor reads by
 	}
 	// Lock order is s.mu (outer) then se.mu (inner), matching handleShutdown.
 	s.mu.Lock()
@@ -1303,14 +1287,12 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			out[i].SuUntil = t.UTC().Format(time.RFC3339)
 		}
 	}
-	// idleTimeoutFor resolves symlinks on disk — done outside the locks.
 	live := map[string]bool{}
 	for i := range out {
 		if out[i].Agent == "claude" && out[i].convID != "" {
 			out[i].Meter = meterFor(out[i].convID) // t-b1c8: by claude's conversation id, not the daemon's session id; reads transcripts, so outside the locks
 			live[out[i].convID] = true
 		}
-		out[i].IdleLimitSecs = int64(s.idleTimeoutFor(out[i].ProjectRoot, out[i].Cwd).Seconds())
 	}
 	meterPrune(live) // t-c21a: an ended session's running count goes with it
 	w.Header().Set("Content-Type", "application/json")
@@ -1579,7 +1561,7 @@ func (s *server) handleKill(w http.ResponseWriter, r *http.Request, se *session)
 // line still ends promptly instead of waiting out the board's 90s fallback.
 // Returns 202 immediately; the client ends on the "saved" SSE frame (or the
 // stream closing on kill). Guarded by se.reaping so it can't double-run or race
-// the idle reaper.
+// Reap now.
 // ── t-f553: scratch title, promote to a ticket, adopt ────────────────────────
 
 // cleanTitle drops control characters (so a title typed into the agent can never press
@@ -2372,7 +2354,7 @@ func (s *server) handleSaveAndEnd(w http.ResponseWriter, r *http.Request, se *se
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// killSession is the shared teardown handleKill and the idle reaper
+// killSession is the shared teardown handleKill and Save & End
 // (t-2e7e) both use — no orphaned children, hook dir removed, session
 // entry dropped. Safe to call on an already-exited/already-killed session:
 // killProcess on a dead pid just errors silently, markDone is a sync.Once,
@@ -2381,7 +2363,7 @@ func (s *server) killSession(se *session) {
 	se.mu.Lock()
 	if se.killed {
 		se.mu.Unlock()
-		return // already torn down by a concurrent caller (e.g. handleKill racing the idle reaper)
+		return // already torn down by a concurrent caller (e.g. handleKill racing Save & End)
 	}
 	se.killed = true
 	se.mu.Unlock()
@@ -2390,7 +2372,7 @@ func (s *server) killSession(se *session) {
 	se.closePty()
 	se.markDone()
 	se.cleanup()
-	clearOwnBeat(se) // t-25f1: every explicit end (End, Save & End, reaper, Kill) lands here; the card shows Resume at once
+	clearOwnBeat(se) // t-25f1: every explicit end (End, Save & End, Kill) lands here; the card shows Resume at once
 	// t-5a4b: what changed, kept for the board. t-67a6: counted in s.recording before the entry
 	// goes, so whoever sees the session gone and waits on s.recording waits for this record too.
 	s.recordChangesAsync(se)
@@ -2813,33 +2795,12 @@ func (se *session) isExited() bool {
 	return se.exited
 }
 
-// ── idle reaping (t-2e7e) ────────────────────────────────────────────────
+// ── save & end (t-2e7e) ──────────────────────────────────────────────────
 //
-// Verified against nebula's actual README, not assumed: it does not tie
-// cleanup to client disconnect at all ("Quit the UI, close the laptop lid,
-// come back tomorrow — the agents never stopped"). What it reaps is purely
-// idle-based ("idle PTYs... are killed after session_idle_timeout — pinned
-// agents, working agents, ones waiting on you... are all spared"). This
-// mirrors that: idle-ness is a property of the PTY's own activity, not of
-// whether a browser is attached, so it works even if the tab was closed
-// with zero JS ever running (the exact gap t-f6b6's client-side flow can't
-// close on its own).
+// t-deff: no idle timer ends a session; the user does (Save & End, Kill, End). The save prompt and its marker
+// below serve Save & End.
 
 const cockpitSaveMarker = "COCKPIT_STATE_SAVED"
-
-// startIdleReaper runs for the server's whole lifetime. Each tick, any
-// session that is not needs-you, not already exited, and has produced zero
-// new PTY output (and received no input) for cfg.idleTimeout gets ended via
-// saveAndEndIdle.
-func (s *server) startIdleReaper() {
-	go func() {
-		ticker := time.NewTicker(s.cfg.idleCheckInterval)
-		defer ticker.Stop()
-		for range ticker.C {
-			s.reapIdleSessions()
-		}
-	}()
-}
 
 // startLogMaintenance seals closed days of the activity log, gzips old ones and removes those past the retention setting, once at
 // start and then every hour (t-3137). Only Run calls it, so a test server never touches a real log. Errors go to emit-errors.log.
@@ -2857,67 +2818,8 @@ func startLogMaintenance() {
 	}()
 }
 
-// idleTimeoutFor picks the idle-reap timeout tier for a session's cwd
-// (t-cd06): nebula's own 5m default assumes the session runs in a
-// disposable worktree, safe to auto-kill without a second thought. The main
-// checkout has no such disposability, so it keeps a longer but still-bounded
-// safety net (idleTimeoutMain) rather than running unreaped forever — a
-// deliberate compromise, not an exemption, so cockpit never regresses to
-// leaking indefinitely-idle agent processes on the main checkout.
-// t-824e: projectRoot is the session's own project (t-391a: one daemon serves every project), not
-// the daemon's launch root — comparing with the launch root gave another project's main checkout
-// the worktree timeout. "" falls back to the launch root, as before.
-func (s *server) idleTimeoutFor(projectRoot, cwd string) time.Duration {
-	if projectRoot == "" {
-		projectRoot = s.cfg.projectRoot
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(projectRoot)
-	if err != nil {
-		resolvedRoot = projectRoot
-	}
-	if cwd == "" || common.SamePath(cwd, resolvedRoot) || common.SamePath(cwd, projectRoot) {
-		return s.cfg.idleTimeoutMain
-	}
-	return s.cfg.idleTimeout
-}
-
-func (s *server) reapIdleSessions() {
-	s.mu.Lock()
-	candidates := make([]*session, 0, len(s.sessions))
-	for _, se := range s.sessions {
-		candidates = append(candidates, se)
-	}
-	s.mu.Unlock()
-	for _, se := range candidates {
-		se.mu.Lock()
-		idleFor, idleLimit := time.Since(se.lastActivity), s.idleTimeoutFor(se.projectRoot, se.cwd)
-		idle := idleFor > idleLimit
-		why := ""
-		if idle {
-			why = reapBlockedLocked(se)
-			if why == reapBlockedMenu {
-				se.debugf("idle reap skipped: menu pending")
-			}
-		}
-		if idle && why == "" {
-			se.reaping = true
-		}
-		se.mu.Unlock()
-		if !idle || why != "" {
-			continue
-		}
-		if isScratch(se.ticket) {
-			se.debugf("idle reap: scratch inactive for %s (timeout %s)", idleFor.Round(time.Second), idleLimit)
-			go s.endIdleScratch(se, "left by the idle auto-end")
-			continue
-		}
-		se.debugf("idle reap: inactive for %s (timeout %s) — starting save-and-end", idleFor.Round(time.Second), idleLimit)
-		go s.saveAndEnd(se)
-	}
-}
-
 // noteScratchOnce writes a scratch session's HANDOFF note unless another end already has (t-3c9a break-it:
-// concurrent Kills, or a Kill during Reap now / an idle reap, each noted the session again). The claim is taken
+// concurrent Kills, or a Kill during Reap now, each noted the session again). The claim is taken
 // under se.mu and given back if the write fails, so a failed note never stops a later one.
 func (s *server) noteScratchOnce(se *session, wt *scratchWorktree, total, commits int, why string) error {
 	se.mu.Lock()
@@ -2939,7 +2841,7 @@ func (s *server) noteScratchOnce(se *session, wt *scratchWorktree, total, commit
 const reapBlockedMenu = "a prompt in its terminal is waiting for an answer"
 
 // reapBlockedLocked says why a session can't be reaped, or "" when it can (caller holds se.mu). Shared by
-// the idle reaper and Reap now (t-3c9a), so the two can't drift apart.
+// Reap now (t-3c9a) and the save-and-end endpoint.
 func reapBlockedLocked(se *session) string {
 	switch {
 	case se.exited || se.killed:
@@ -3005,14 +2907,14 @@ func (s *server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 		}
 		if why != "" {
 			se.mu.Unlock()
-			http.Error(w, "can't reap now: "+why, http.StatusConflict)
+			http.Error(w, "can't save & end now: "+why, http.StatusConflict)
 			return
 		}
 		se.reaping = true
 		se.mu.Unlock()
 		se.debugf("reap now: requested from the Cockpit")
 		if isScratch(se.ticket) {
-			go s.endIdleScratch(se, "left by Reap now")
+			go s.endScratch(se, "left by Save & End")
 		} else {
 			go s.saveAndEnd(se)
 		}
@@ -3025,7 +2927,7 @@ func (s *server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 	se.mu.Unlock()
 	reply := map[string]any{"ok": true, "mode": "kill"}
 	if isScratch(se.ticket) {
-		// Kill skips the save, not the note: a scratch session's leftovers are kept and noted like the reaper's (user, t-3c9a).
+		// Kill skips the save, not the note: a scratch session's leftovers are kept and noted like Reap now's (user, t-3c9a).
 		_, total, commits, _, err := s.leftovers(se.projectRoot, se.ticket, cwd, wt)
 		if err == nil && (total > 0 || commits > 0) {
 			err = s.noteScratchOnce(se, wt, total, commits, "left by Kill")
@@ -3056,16 +2958,16 @@ func (s *server) handleRelay(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, strings.ReplaceAll(string(raw), "__COCKPIT_TOKEN__", s.cfg.token))
 }
 
-// endIdleScratch ends an idle scratch session (t-47f1). A scratch session has no ticket
+// endScratch ends a scratch session for Reap now (t-47f1). A scratch session has no ticket
 // to save state into, so there is no save prompt. Anything it leaves behind — uncommitted
 // changes, worktree commits — is kept, never discarded or committed, and noted in
 // HANDOFF.md first (t-86fe); if git or the note fails, the session is kept instead.
-func (s *server) endIdleScratch(se *session, why string) {
+func (s *server) endScratch(se *session, why string) {
 	keep := func(why string, err error) {
 		se.mu.Lock()
 		se.reaping = false
 		se.mu.Unlock()
-		se.debugf("idle reap skipped: %s: %v", why, err)
+		se.debugf("reap skipped: %s: %v", why, err)
 	}
 	se.mu.Lock()
 	cwd, wt := se.cwd, se.scratchWT
@@ -3081,7 +2983,7 @@ func (s *server) endIdleScratch(se *session, why string) {
 			return
 		}
 	}
-	se.debugf("idle reap: scratch ending (files=%d commits=%d)", total, commits)
+	se.debugf("reap: scratch ending (files=%d commits=%d)", total, commits)
 	s.killSession(se)
 }
 
@@ -3100,10 +3002,10 @@ func checkoutDirty(dir string) (bool, error) {
 // its own already-buffered output for the exact marker line, then kills. A
 // bounded fallback force-kills if the marker never appears — same shape as
 // the client-side version's own fallback, so an idle-but-unresponsive
-// session can't block the reaper forever.
+// session can't block Save & End forever.
 // saveAndEnd mirrors t-f6b6's client-side Save & End, moved server-side so it
 // works with zero browser attached: the daemon owns the PTY directly, so no
-// HTTP round-trip to itself is needed. Shared by the idle reaper and the
+// HTTP round-trip to itself is needed. Shared by Reap now and the
 // interactive POST /session/<id>/save-and-end (t-2c9e). Writes the save prompt,
 // then ends on the FIRST of: the PTY marker (claude fast path), file-settle (a
 // watched state file changed then quiesced — agent-agnostic, covers pi), or the
@@ -5430,13 +5332,10 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 		return 2
 	}
 	cfg := config{
-		addr:              *addr,
-		token:             common.EnvOr("COCKPIT_TOKEN", randToken()),
-		sprintBin:         common.EnvOr("COCKPIT_SPRINT_BIN", "claude"),
-		projectRoot:       common.EnvOr("COCKPIT_PROJECT_ROOT", common.Getwd()),
-		idleTimeout:       envDurationOr("COCKPIT_IDLE_TIMEOUT", 0),
-		idleTimeoutMain:   envDurationOr("COCKPIT_IDLE_TIMEOUT_MAIN", 0),
-		idleCheckInterval: envDurationOr("COCKPIT_IDLE_CHECK_INTERVAL", 0),
+		addr:        *addr,
+		token:       common.EnvOr("COCKPIT_TOKEN", randToken()),
+		sprintBin:   common.EnvOr("COCKPIT_SPRINT_BIN", "claude"),
+		projectRoot: common.EnvOr("COCKPIT_PROJECT_ROOT", common.Getwd()),
 	}
 	s := newServer(cfg)
 	startLogMaintenance()
@@ -5498,22 +5397,4 @@ func writeStateFile(dir, addr string) error {
 	// relaunch) cross-platform without holding the boot token (t-ddc8 preserved).
 	data, _ := json.Marshal(map[string]string{"addr": addr, "pid": strconv.Itoa(os.Getpid())})
 	return os.WriteFile(f, data, 0o600)
-}
-
-// envDurationOr reads a Go duration string (e.g. "10s", "2m") from the named
-// env var, falling back to def (0 means "let newServer apply its own
-// default") on an unset or malformed value. t-cd06: lets an operator
-// shorten idleTimeout/idleTimeoutMain to observe idle-reap live without
-// waiting the real 5m/30m default.
-func envDurationOr(k string, def time.Duration) time.Duration {
-	v := os.Getenv(k)
-	if v == "" {
-		return def
-	}
-	d, err := time.ParseDuration(v)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "cockpit: ignoring invalid %s %q: %v\n", k, v, err)
-		return def
-	}
-	return d
 }

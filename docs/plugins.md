@@ -29,7 +29,7 @@ renamed or removed.
 | `ts` | when it was written, RFC 3339 UTC with milliseconds |
 | `kind` | one of the kinds below |
 | `source` | the program that wrote it: `tkt`, `sprint`, `board`, `gate-snapshot`, `subagent-log`, `evidence` or `daemon` |
-| `actor` | optional: who caused it: `user` (a person at the board or the command line), `agent` (an agent in a session) or `system` (canon itself: a timer, the idle reaper, a retention job). Different from `source`, which is the program that wrote the line. Absent from every event written before it existed and from any emitter that does not know it: treat absent as unknown. The set is closed in v1: a line with any other value is not a v1 event |
+| `actor` | optional: who caused it: `user` (a person at the board or the command line), `agent` (an agent in a session) or `system` (canon itself: a timer, a retention job). Different from `source`, which is the program that wrote the line. Absent from every event written before it existed and from any emitter that does not know it: treat absent as unknown. The set is closed in v1: a line with any other value is not a v1 event |
 | `host` | optional: the hostname of the machine that wrote it (t-c542), as the OS reports it. Absent from every event written before it existed. It stays in this log: Admin > Logging's **Export** includes it, and nothing canon sends to GitHub carries it |
 | `project` | the project's root folder, an absolute path (symlinks resolved) |
 | `data` | only the fields listed for the kind; every value is a string |

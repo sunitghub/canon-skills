@@ -211,17 +211,13 @@ export function sessionView(s){
   s=s||{};
   const state=(typeof s.state==='string' && STATE_LABEL[s.state]) ? s.state : (s.status==='needs-you' ? 'needs-you' : 'running');
   const num=v=>(typeof v==='number' && isFinite(v) && v>=0) ? v : null;
-  const since=num(s.state_secs), idle=num(s.idle_secs), limit=num(s.idle_limit_secs);
-  const reapIn=(limit!==null && idle!==null) ? Math.max(0,limit-idle) : null;
-  let reaper='';
-  if(state==='needs-you') reaper='paused \u00b7 waiting on you';
-  else if(reapIn!==null) reaper=(s.agent==='term' ? 'closes in ' : 'auto-save & end in ')+(reapIn>0 ? fmtDur(reapIn) : 'under a minute');   // a Terminal has nothing to save
+  const since=num(s.state_secs);
   const proot=String(s.project_root||''), ticket=String(s.ticket||'');
   const proj=getProjects().find(p=>_projKey(p.path)===_projKey(proot));
   const startMs=Date.parse(s.started);   // t-aca6: the daemon's session start (RFC 3339); missing on old daemons
   return {
     elapsed:isNaN(startMs)?null:Math.max(0,Math.round((Date.now()-startMs)/1000)), startMs:isNaN(startMs)?null:startMs,
-    state, label:STATE_LABEL[state], short:STATE_SHORT[state], since, reaper, reapIn, pid:proj?proj.id:'', projName:proj?proj.name:'',
+    state, label:STATE_LABEL[state], short:STATE_SHORT[state], since, pid:proj?proj.id:'', projName:proj?proj.name:'',
     signal:SIGNAL_LABEL[s.signal]||'',
     ticket:TICKET_ID_RE.test(ticket)?ticket:'',
     scratch:SCRATCH_ID_RE.test(ticket)?ticket:'',   // t-47f1: a scratch session (s-xxxx), no ticket
@@ -240,7 +236,7 @@ function notStartedScratch(live){
     const proj=getProjects().find(p=>p.id===pid);
     if(!proj) continue;
     for(const t of tabs) if(!live.has(t.id)) out.push({
-      state:'not-started', label:'not started \u00b7 pick an agent to start it', short:'not started', since:null, reaper:'', reapIn:null, elapsed:null, startMs:null,
+      state:'not-started', label:'not started \u00b7 pick an agent to start it', short:'not started', since:null, elapsed:null, startMs:null,
       pid, projName:proj.name, signal:'', ticket:'', scratch:t.id, scrTitle:t.title, proot:proj.path,
       name:String(proj.path).split(/[\\/]/).filter(Boolean).pop()||proj.path, agent:'', cwd:'', sid:'',
     });
@@ -280,15 +276,13 @@ function stateGlyph(state){
   if(state==='working' || state==='running') return '<span class="sdot spin ag-ring"></span>';
   return '<span class="sdot"></span>';   // done: solid (the state colour); idle and not-started: hollow (CSS)
 }
-// Sidebar state line: short, with the countdown where the reaper applies.
-// Sidebar state line, Herdr-style: state (+ age), the agent, then the reap countdown where it applies.
+// Sidebar state line, Herdr-style: state (+ age), then the agent. t-deff: no reap countdown (no idle timer).
 function agentLine(v){
   const since=v.since!==null ? fmtDur(v.since) : '';
   const agent=v.agent ? ' \u00b7 '+v.agent : '';
-  const reaps=v.reapIn!==null ? ' \u00b7 reaps in '+fmtDur(v.reapIn) : '';
   if(v.state==='needs-you') return 'needs you'+(since?' \u00b7 '+since:'')+agent;
   if(v.state==='not-started') return 'not started';
-  if(v.state==='idle' || v.state==='done') return v.short+(since?' '+since:'')+agent+reaps;
+  if(v.state==='idle' || v.state==='done') return v.short+(since?' '+since:'')+agent;
   return v.short+agent;
 }
 // t-5a4b: two sessions in one folder without git can overwrite each other — say so, once, under
@@ -464,7 +458,7 @@ export function renderSessionSurfaces(){
   list.querySelectorAll('.ag-row:not(.ag-cloud)').forEach(b=>{
     const v=rail[+b.dataset.i];
     b.addEventListener('click',()=>openSessionInTab(v));
-    // t-3c9a: Open / Reap now / Kill — right-click, or Shift+F10 / the ContextMenu key on the focused row.
+    // t-3c9a: Open / Save & End / Kill — right-click, or Shift+F10 / the ContextMenu key on the focused row.
     b.addEventListener('contextmenu',e=>{ e.preventDefault(); openSessionMenu(v,e.clientX,e.clientY); });
     b.addEventListener('keydown',e=>{
       if(!(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))) return;

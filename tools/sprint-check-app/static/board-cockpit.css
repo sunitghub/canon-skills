@@ -92,7 +92,6 @@
     .ck-state-chip.st-done { --st: var(--st-done); }
     .ck-state-chip.st-idle::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--st-idle); }
     .ck-state-chip.st-needs-you { background: var(--st-need); border-color: var(--st-need); color: var(--st-ink); animation: pulse 1.4s ease-in-out infinite; }
-    .ck-reaper { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* t-b91f */
     /* t-47f1: a scratch session has no ticket docs — the rail shows only a label */
     #cockpit.scratch-mode .ck-accordion-section, #cockpit.scratch-mode .ck-details { display: none; }
     .ck-scratch-note { display: none; margin-top: 10px; padding: 10px 12px; border: 1px dashed var(--border-hover); border-radius: 8px; font-size: 12px; line-height: 1.5; color: var(--text-muted); }

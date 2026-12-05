@@ -326,7 +326,7 @@ function ensureCockpitPollTimer() {
         }
       }
     } catch {}
-    refreshSessionStateChip(); // t-824e: the active tab's state chip + reaper line
+    refreshSessionStateChip(); // t-824e: the active tab's state chip
     const ct = findTicketById(activeTabId);
     if (!ct || ct.scratch) return;
     await fetchCockpitWorktreeDocs(ct);

@@ -5804,7 +5804,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    // t-3c9a: Reap now / Kill from the Agents row menu and Admin. The shell frames the daemon's /relay page; here a fake
+    // t-3c9a: Save & End (mode reap; t-deff renamed it from Reap now) / Kill from the Agents row menu and Admin. The shell frames the daemon's /relay page; here a fake
     // relay at the stub daemon's address records every message it is sent and answers as the test says.
     const endRows = () => [
       { session: 'e1', ticket: 't-aaa1', project_root: '/tmp/proj-a', cwd: '/tmp/proj-a', agent: 'claude', status: 'awaiting-input', state: 'idle', state_secs: 400, idle_secs: 400, idle_limit_secs: 1800, signal: 'hook' },
@@ -5823,7 +5823,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     const agentRow = (page, id) => page.locator('#ag-list .ag-row', { hasText: id });
     const menuItems = page => page.locator('#tabmenu button');
 
-    test('t-3c9a: an Agents row opens Open / Reap now / Kill by right-click or Shift+F10; Reap now is off unless idle @webkit', async ({ page }) => {
+    test('t-3c9a: an Agents row opens Open / Save & End / Kill by right-click or Shift+F10; Save & End is off unless idle @webkit', async ({ page }) => {
       await stubRelay(page);
       await openShell(page, endRows());
       await page.evaluate(async () => (await import('/static/cockpit-sessions.js')).pollSessions());
@@ -5831,7 +5831,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator('#tabmenu')).toBeVisible();
       await expect(page.locator('#tabmenu .head')).toContainText('t-bbb2');                 // the menu names its session
       await expect(page.locator('#tabmenu .head small')).toHaveText('proj-a \u00b7 claude \u00b7 working');
-      await expect(menuItems(page)).toHaveText(['Open', 'Reap nowsave & end', 'Kill…no save']);
+      await expect(menuItems(page)).toHaveText(['Open', 'Save & End', 'Kill…no save']);
       await expect(menuItems(page).nth(1)).toBeDisabled();
       await expect(menuItems(page).nth(1)).toHaveAttribute('title', 'Working — the agent isn’t at its prompt');
       await expect(menuItems(page).nth(2)).toBeEnabled();
@@ -5844,7 +5844,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await agentRow(page, 't-aaa1').focus();
       await page.keyboard.press('Shift+F10');
       await expect(menuItems(page).nth(0)).toBeFocused();
-      await expect(menuItems(page).nth(1)).toBeEnabled();                                 // idle: Reap now is on
+      await expect(menuItems(page).nth(1)).toBeEnabled();                                 // idle: Save & End is on
       await page.keyboard.press('ArrowDown');
       await expect(menuItems(page).nth(1)).toBeFocused();
       await page.keyboard.press('Escape');
@@ -5904,30 +5904,30 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('t-3c9a: Admin rows offer Reap now (idle only) and Kill; stopped rows keep Resume/Dismiss; a refusal is shown @webkit', async ({ page }) => {
+    test('t-3c9a: Admin rows offer Save & End (idle only) and Kill; stopped rows keep Resume/Dismiss; a refusal is shown @webkit', async ({ page }) => {
       interruptedStubbed.add(page);
       await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json',
         body: JSON.stringify([{ id: 't-zzz9', project_root: '/tmp/proj-a', cwd: '/tmp/proj-a', agent: 'claude', started: '2026-10-12T10:00:00Z', resumable: true, reason: '' }]) }));
       const calls = await stubRelay(page, d => d.ticket === 't-aaa1' && calls.length > 1
-        ? { status: 409, text: "can't reap now: it is waiting on you\n" } : { status: 202, text: '{"ok":true,"mode":"reap"}' });
+        ? { status: 409, text: "can't save & end now: it is waiting on you\n" } : { status: 202, text: '{"ok":true,"mode":"reap"}' });
       await openShell(page, endRows());
       await page.locator('#nav-admin').click();
       const row = id => page.locator('#ad-sessions tbody tr', { hasText: id });
-      await expect(row('t-aaa1').locator('.ad-end')).toHaveText(['Reap now', 'Kill']);
+      await expect(row('t-aaa1').locator('.ad-end')).toHaveText(['Save & End', 'Kill']);
       await expect(row('t-bbb2').locator('.ad-end')).toHaveText(['Kill']);
       await expect(row('t-ccc3').locator('.ad-end')).toHaveText(['Kill']);
       await expect(row('t-zzz9').locator('.ad-end')).toHaveCount(0);
       await expect(row('t-zzz9').locator('.intr-btn')).toHaveText(['Resume', 'Dismiss']);
-      await row('t-aaa1').locator('.ad-end', { hasText: 'Reap now' }).click();
-      await expect(page.locator('#cc-title')).toHaveText('Reap “t-aaa1” now?');
-      await expect(page.locator('#cc-body')).toHaveText('Asks proj-a · claude to save its state, then ends it — what the idle reaper would do in 23m.');
+      await row('t-aaa1').locator('.ad-end', { hasText: 'Save & End' }).click();
+      await expect(page.locator('#cc-title')).toHaveText('Save & End “t-aaa1”?');
+      await expect(page.locator('#cc-body')).toHaveText('Asks proj-a · claude to save its state, then ends it.');   // t-deff: no idle timer to compare with
       await expect(page.locator('#cc-ok')).toBeFocused();
       await page.keyboard.press('Enter');
-      await expect(page.locator('#toast')).toHaveText('Reaping “t-aaa1”: saving, then ending.');
+      await expect(page.locator('#toast')).toHaveText('Saving “t-aaa1”, then ending it.');
       expect(calls.map(c => c.mode)).toEqual(['reap']);
-      await row('t-aaa1').locator('.ad-end', { hasText: 'Reap now' }).click();
+      await row('t-aaa1').locator('.ad-end', { hasText: 'Save & End' }).click();
       await page.locator('#cc-ok').click();
-      await expect(page.locator('#toast')).toHaveText('Didn’t reap “t-aaa1”: can\'t reap now: it is waiting on you');
+      await expect(page.locator('#toast')).toHaveText('Didn’t save & end “t-aaa1”: can\'t save & end now: it is waiting on you');
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
@@ -5966,7 +5966,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator('#tabmenu')).toBeVisible();
       await expect(page.locator('#tabmenu .head')).toContainText('t-aaa1');                 // named: nothing else on screen says which session
       await expect(page.locator('#tabmenu .head small')).toHaveText('proj-a \u00b7 claude \u00b7 idle');
-      await expect(page.locator('#tabmenu button').nth(1)).toBeEnabled();                  // t-aaa1 is idle: Reap now is on
+      await expect(page.locator('#tabmenu button').nth(1)).toBeEnabled();                  // t-aaa1 is idle: Save & End is on
       const tab = await page.locator('.tab.project[data-tab="proj-a"]').boundingBox(), menu = await page.locator('#tabmenu').boundingBox();
       expect(menu.y).toBeGreaterThanOrEqual(tab.y + tab.height);                           // under the tab
       await page.locator('#tabmenu button').nth(2).click();
@@ -6061,11 +6061,11 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator('#toast')).toHaveText('“t-bbb2” has already ended.');
       await page.route('**/api/v1/sessions', sessionsBody(endRows()));
       await page.evaluate(async () => (await import('/static/cockpit-sessions.js')).pollSessions());
-      await row('t-aaa1').locator('.ad-end', { hasText: 'Reap now' }).click();
+      await row('t-aaa1').locator('.ad-end', { hasText: 'Save & End' }).click();
       await expect(page.locator('#cconfirm')).toHaveClass(/show/);
       await page.route('**/api/v1/sessions', sessionsBody(endRows().map(r => r.session === 'e1' ? { ...r, state: 'working', state_secs: 1, idle_secs: 1 } : r)));
       await page.locator('#cc-ok').click();
-      await expect(page.locator('#toast')).toHaveText('Can’t reap “t-aaa1” now: working — the agent isn’t at its prompt.');
+      await expect(page.locator('#toast')).toHaveText('Can’t save & end “t-aaa1” now: working — the agent isn’t at its prompt.');
       await page.waitForTimeout(300);
       expect(calls).toHaveLength(0);
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -6332,7 +6332,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         // t-d0ed: one line per row; the words are the tooltip, the state is the glyph (pill, ring, solid, hollow)
         await expect(list.locator('.ag-row', { hasText: 't-aaa1' }).locator('.ag-pill')).toHaveText('Needs you');
         await expect(list.locator('.ag-row', { hasText: 't-aaa1' })).toHaveAttribute('aria-label', /needs you · 30s/);
-        await expect(list.locator('.ag-row', { hasText: 't-ccc3' })).toHaveAttribute('aria-label', /done 1m · claude · reaps in 28m/);
+        await expect(list.locator('.ag-row', { hasText: 't-ccc3' })).toHaveAttribute('aria-label', /done 1m · claude · proj-x · state from/);   // t-deff: no reap countdown
         await expect(list.locator('.ag-row', { hasText: 't-bbb2' })).toHaveAttribute('aria-label', /working · claude/);
         await expect(list.locator('.ag-row', { hasText: 't-bbb2' }).locator('.ag-ring')).toHaveCount(1);
         expect(await list.locator('.ag-row', { hasText: 't-bbb2' }).locator('.ag-ring').evaluate(e => getComputedStyle(e).animationDuration)).toBe('1s');   // t-ae96: the rail's ring turns at the shared speed
@@ -6366,15 +6366,15 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    test('shell Admin (t-824e): session table, Needs you tile, daemon line and reaper line; no Save & End or Stop @webkit', async ({ page }) => {
+    test('shell Admin (t-824e): session table, Needs you tile and daemon line; no reaper line or column (t-deff), no Stop @webkit', async ({ page }) => {
       await openShell(page, stateRows());
       await page.route('**/api/cockpit', route => route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, stale: false, running_build: { version: 'x', uptime_secs: 60, idle_timeout_secs: 300, idle_timeout_main_secs: 1800 } }) }));
+        body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, stale: false, running_build: { version: 'x', uptime_secs: 60, idle_timeout_secs: 300, idle_timeout_main_secs: 1800 } }) }));   // an old board's keys: shown nowhere
       await page.evaluate(() => { window.__pwned = 0; });
       await page.locator('#nav-admin').click();
       const box = page.locator('#ad-sessions');
       // t-e69b: ticket, project, agent and directory share the Session cell; since and signal live in the State cell.
-      await expect(box.locator('th')).toHaveText(['State', 'Session', 'Reaper', '']);
+      await expect(box.locator('th')).toHaveText(['State', 'Session', '']);
       await expect(box.locator('tbody tr')).toHaveCount(6);
       await expect(page.locator('#ad-tile-agents')).toHaveText('6');
       await expect(page.locator('#ad-tile-needs')).toHaveText('2');
@@ -6391,26 +6391,22 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
       await page.evaluate(t => { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }, theme0);
       await expect(page.locator('#ad-daemon-hint')).toHaveText('6 agents running · 2 needs you');
-      await expect(page.locator('#ad-reaper')).toHaveText('Idle sessions save & end after 5m (worktree) or 30m (main checkout). Activity resets the timer.');   // t-864c (user): tighter
+      await expect(page.locator('#ad-reaper')).toHaveCount(0);   // t-deff: no idle timer to describe
       await expect(box.locator('button.ad-open.answer')).toHaveCount(2);
       await expect(box.locator('button.ad-open')).toHaveText(['Answer', 'Answer', 'Open', 'Open', 'Open', 'Open']);
-      await expect(box).not.toContainText('Save & End');
+      await expect(box).not.toContainText(/reap|auto-save/i);   // t-deff: no Reaper column or countdown, even with idle_limit_secs in the rows
       await expect(box).not.toContainText('Stop');
       const copilot = box.locator('tbody tr').nth(1);
-      await expect(copilot).toContainText('paused · waiting on you');
       await expect(copilot.locator('td').nth(0)).toHaveText('needs you · 1m');
       await expect(copilot.locator('td').nth(0)).toHaveAttribute('title', 'needs you · state from: Copilot approval menu');
       await expect(copilot.locator('.s2')).toHaveText('proj-x · copilot · wt');
-      await expect(box.locator('tbody tr').nth(2)).toContainText('auto-save & end in 29m');
-      // Old-daemon row: status fallback, no countdown or signal, never "undefined".
+      // Old-daemon row: status fallback, no signal, never "undefined".
       const old = box.locator('tbody tr').nth(4);
       await expect(old).toContainText('running');
       await expect(old.locator('td').nth(0)).toHaveText('running');
-      await expect(old.locator('td').nth(2)).toHaveText('—');
       await expect(box).not.toContainText('undefined');
-      // Hostile row: a non-number limit gives no countdown; markup stays text; the quote can't break out of title.
+      // Hostile row: markup stays text; the quote can't break out of title.
       const hostile = box.locator('tbody tr').nth(5);
-      await expect(hostile.locator('td').nth(2)).toHaveText('—');
       expect(await hostile.locator('.s2').getAttribute('title')).toContain(HOSTILE_CWD);
       await expect(hostile).toContainText('<img src=x onerror=window.__pwned=1>');
       await expect(box.locator('img, b')).toHaveCount(0);
@@ -6434,8 +6430,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator('#ag-list .ag-row .ag-pill')).toHaveText('Needs you');
       await expect(page.locator('#ag-list')).not.toContainText('undefined');
       await page.locator('#nav-admin').click();
-      await expect(page.locator('#ad-sessions tbody tr td').nth(2)).toHaveText('paused · waiting on you');
-      await expect(page.locator('#ad-reaper')).toBeHidden(); // no timeouts from an old daemon
+      await expect(page.locator('#ad-sessions tbody tr td')).toHaveCount(3);   // State, Session, actions: no Reaper cell
       await page.unroute('**/api/v1/sessions');
       await page.route('**/api/v1/sessions', sessionsBody([]));
       await page.evaluate(async () => { const { pollSessions } = await import('/static/cockpit-sessions.js'); return ( pollSessions()); });
@@ -6872,7 +6867,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(list.locator('.ag-proj span')).toHaveText(['3', '3']);
       const row = id => list.locator('.ag-row', { has: page.locator('.ag-id', { hasText: id }) });
       await expect(row('t-aaa1').locator('.ag-t1')).toHaveText('t-aaa1Test scripts leak board servers');
-      // t-d0ed: the state line (state + age, agent, reap countdown) is the tooltip; the agent's name is its own cell.
+      // t-d0ed: the state line (state + age, agent) is the tooltip; the agent's name is its own cell.
       await expect(row('t-aaa1')).toHaveAttribute('aria-label', /needs you · 30s · claude/);
       await expect(row('t-aaa1').locator('.ag-at')).toHaveText('Claude');
       await expect(row('t-aaa1')).toHaveAttribute('title', 'Test scripts leak board servers');   // t-d0ed: the tooltip is the title alone, no state, time or meter
@@ -6882,7 +6877,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(row('t-bbb2').locator('.ag-t1')).toHaveText('t-bbb2');            // 404 → id alone
       await expect(row('t-bbb2')).toHaveAttribute('aria-label', /working · claude/);
       await expect(row('t-ccc3').locator('.ag-t1')).toHaveText('t-ccc3Due-date reminders'); // no frontmatter
-      await expect(row('t-ccc3')).toHaveAttribute('aria-label', /done 1m · claude · reaps in 28m/);
+      await expect(row('t-ccc3')).toHaveAttribute('aria-label', /done 1m · claude · proj-x · state from/);   // t-deff: no reap countdown
       await expect(row('t-ddd4')).toHaveAttribute('aria-label', /running · claude/);  // older daemon row
       await expect(row('t-ddd4').locator('.ag-t1')).toHaveText('t-ddd4Export ToDo to CSV'); // frontmatter title, quotes stripped
       await expect(list.locator('.ag-row.st-idle')).toHaveAttribute('aria-label', /idle 6m · <img src=x onerror=window.__pwned=1>/); // no countdown; agent inert (an unknown agent has no name cell)
@@ -6938,8 +6933,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       // Project shows the registered name (as in the sidebar), not the folder: this row's root is C:\Users\me\Proj-X.
       await expect(box.locator('tbody tr').nth(2).locator('.s2')).toHaveText('proj-x · claude · main checkout');
       // Same width as the other Admin sections, and the table fits without scrolling.
-      await expect(page.locator('#ad-reaper')).toBeVisible();   // its long line is what used to widen the block
-      const fit = await page.evaluate(() => {
+            const fit = await page.evaluate(() => {
         const w = s => Math.round(document.querySelector('#view-admin ' + s).getBoundingClientRect().width);
         const wrap = document.querySelector('#ad-sessions .ad-table-wrap');
         return { sessions: w('.sessions'), tiles: w('.tiles'), tabs: w('.ad-tabs'), scrolls: wrap.scrollWidth > wrap.clientWidth };
@@ -7029,8 +7023,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(Q.need).locator('.card-start')).toHaveText('Answer ▸');
         await expect(card(Q.work).locator('.card-state')).toHaveText('Working');
         await expect(card(Q.work).locator('.card-start')).toHaveText('Open ▸');
-        await expect(card(Q.idle).locator('.card-state')).toHaveText('Idle 3m · reaps in 2m');
-        await expect(card(Q.done).locator('.card-state')).toHaveText('Done 1m · reaps in 28m');
+        await expect(card(Q.idle).locator('.card-state')).toHaveText('Idle 3m');   // t-deff: no reap countdown
+        await expect(card(Q.done).locator('.card-state')).toHaveText('Done 1m');
         await expect(card(Q.old).locator('.card-state')).toHaveText('Running');          // older daemon: no countdown
         await expect(card(Q.other).locator('.card-state')).toHaveCount(0);               // another project's session
         // The board's own sessions panel uses the same palette; idle is a hollow green ring.
@@ -7745,8 +7739,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.locator('#nav-admin').click();
       await expect(page.locator('#ad-sessions .s1')).toHaveText('Terminal');
       await expect(page.locator('#ad-sessions .s1 svg.scr-ico')).toHaveAttribute('aria-label', 'Terminal');
-      await expect(page.locator('#ad-sessions .reap')).toContainText('closes in');   // nothing to auto-save in a Terminal
-      await expect(page.locator('#ad-sessions .ad-end[data-end="reap"]')).toHaveCount(0);   // so no Reap now, only Kill
+      await expect(page.locator('#ad-sessions')).not.toContainText('closes in');   // t-deff: a Terminal ends only when you end it
+      await expect(page.locator('#ad-sessions .ad-end[data-end="reap"]')).toHaveCount(0);   // nothing to save in a Terminal: no Save & End, only Kill
       await expect(page.locator('#ad-sessions .ad-end.kill')).toHaveCount(1);
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
@@ -8428,7 +8422,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    // A Terminal that is no longer live (idle: reaped or its shell exited) has nothing to end: its x and End Session just close the tab, no dialog.
+    // A Terminal that is no longer live (its shell exited or was killed) has nothing to end: its x and End Session just close the tab, no dialog.
     test('Terminal x (t-2aed): a Terminal that is not live closes at once from its x and from End Session, with no dialog @webkit', async ({ page }) => {
       const stubPage = `<!doctype html><html><body><script>parent.postMessage({source:'canon-cockpit',type:'status',status:'idle'},'*');</script></body></html>`;
       await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: stubPage }));
@@ -8454,7 +8448,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    test('Terminal exit (t-5157): when the Terminal ends (exit, Kill, reaper) the board closes its tab @webkit', async ({ page }) => {
+    test('Terminal exit (t-5157): when the Terminal ends (exit or Kill) the board closes its tab @webkit', async ({ page }) => {
       const stubPage = `<!doctype html><html><body><script>parent.postMessage({source:'canon-cockpit',type:'status',status:'running'},'*');
         addEventListener('message',function(e){ var d=e.data; if(d&&d.type==='test-exit') parent.postMessage({source:'canon-cockpit',type:'status',status:'done'},'*'); });</script></body></html>`;
       await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: stubPage }));
@@ -10316,17 +10310,16 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.locator(`.card[data-id="${id}"] .card-start`).click();
       await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
       if (collapse) await page.locator('#ck-rail-toggle').click();
-      // Worst case for the right-hand side: the Needs you chip, the auto-save text, four tab pills.
+      // Worst case for the right-hand side: the Needs you chip and four tab pills.
       await page.evaluate(() => {
         const chip = document.getElementById('ck-state-chip'); chip.className = 'ck-state-chip st-needs-you'; chip.textContent = 'Needs you'; chip.hidden = false;
-        const r = document.getElementById('ck-reaper'); r.textContent = 'Auto-save & end in 30m \u00b7 resets on activity'; r.hidden = false;
         const ts = document.getElementById('ck-tab-strip-topbar'); ts.hidden = false;
         ts.innerHTML = ['t-a319', 't-b91f', 't-ccd6', 't-07a8'].map(n => `<span class="ck-tab-pill"><span class="ck-tab-pill-id">${n}</span><button class="ck-tab-pill-close" type="button">\u00d7</button></span>`).join('');   // the real pill markup (renderTabStrip)
         // The page's own renderers (its 5s poll, the sessions and plan.md fetches) would overwrite this a moment later
         // (the stubbed session is never live), so freeze what was set: the test then measures it, not a race. The
         // board's functions are module-private (t-1543), so the freeze is on the elements, not the renderers.
         const desc = (el, p) => { for (let o = el; o; o = Object.getPrototypeOf(o)) { const d = Object.getOwnPropertyDescriptor(o, p); if (d) return d; } };
-        for (const el of [chip, r]) {
+        for (const el of [chip]) {
           for (const p of ['textContent', 'className', 'hidden', 'title']) {
             const d = desc(el, p);
             Object.defineProperty(el, p, { configurable: true, get() { return d.get.call(this); }, set() {} });
@@ -10335,7 +10328,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         }
       });
     }
-    const CONTROLS = ['#ck-back', '#ck-id', '#ck-status', '#ck-tab-strip-topbar', '#ck-state-chip', '#ck-reaper', '#ck-end-session'];
+    const CONTROLS = ['#ck-back', '#ck-id', '#ck-status', '#ck-tab-strip-topbar', '#ck-state-chip', '#ck-end-session'];
     const ONE_LINE = { '#ck-back': 42, '#ck-id': 22, '#ck-status': 22, '#ck-state-chip': 28, '#ck-end-session': 36, '#ck-tab-strip-topbar': 32 };
 
     test('collapsed rail: every control lies inside the bar and the window, nothing wraps (t-b91f) @webkit', async ({ page }) => {
@@ -10368,13 +10361,11 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    test('long text gives way with an ellipsis, End session is reachable (t-b91f) @webkit', async ({ page }) => {
+    test('End session is reachable at 900 px (t-b91f) @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'b91fb');
       try {
         await openBar(page, id, { collapse: true });
         await page.setViewportSize({ width: 900, height: 720 });
-        const css = await page.locator('#ck-reaper').evaluate(el => { const c = getComputedStyle(el); return { o: c.overflow, t: c.textOverflow, w: c.whiteSpace }; });
-        expect(css, '#ck-reaper').toMatchObject({ o: 'hidden', t: 'ellipsis', w: 'nowrap' });
         // A trial click checks the button is visible, stable and not covered by anything, without pressing it
         // (pressing it with no live session closes the cockpit).
         await page.locator('#ck-end-session').click({ trial: true });
@@ -10412,7 +10403,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         for (const w of [1280, 900]) {
           await page.setViewportSize({ width: w, height: 720 });
           for (const sel of ['#ck-id', '#ck-status']) await expect(page.locator(sel), `${sel} hidden at ${w}`).toBeHidden();
-          for (const sel of ['#ck-back', '#ck-state-chip', '#ck-reaper', '#ck-end-session']) {
+          for (const sel of ['#ck-back', '#ck-state-chip', '#ck-end-session']) {
             const b = await page.locator(sel).boundingBox();
             expect(b.x + b.width, `${sel} right at ${w}`).toBeLessThanOrEqual(w + 0.5);
             if (ONE_LINE[sel]) expect(b.height, `${sel} wrapped at ${w}`).toBeLessThanOrEqual(ONE_LINE[sel]);
@@ -10481,16 +10472,15 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await page.locator('#board-search').fill(id);
         await page.locator(`.card[data-id="${id}"] .card-start`).click();
         await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
-        // The widest real state: the Needs you chip and the paused auto-save text beside Back, the pill and End session.
+        // The widest real state: the Needs you chip beside Back, the pill and End session.
         await page.evaluate(() => {
           const chip = document.getElementById('ck-state-chip'); chip.className = 'ck-state-chip st-needs-you'; chip.textContent = 'Needs you'; chip.hidden = false;
-          const r = document.getElementById('ck-reaper'); r.textContent = 'Auto save paused'; r.hidden = false;
         });
         for (const collapse of [false, true]) {
           if (collapse) await page.locator('#ck-rail-toggle').click();
           for (const w of [1280, 1024, 900]) {
             await page.setViewportSize({ width: w, height: 720 });
-            for (const sel of ['#ck-back', '#ck-state-chip', '#ck-reaper', '#ck-end-session', '#ck-tab-strip-topbar']) {
+            for (const sel of ['#ck-back', '#ck-state-chip', '#ck-end-session', '#ck-tab-strip-topbar']) {
               const m = await page.locator(sel).evaluate(el => ({ sw: el.scrollWidth, cw: el.clientWidth }));
               expect(m.sw, `${sel} is clipped at ${w}px (rail ${collapse ? 'collapsed' : 'open'}): scrollWidth ${m.sw} > clientWidth ${m.cw}`).toBeLessThanOrEqual(m.cw + 1);
             }
@@ -13073,7 +13063,7 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       // Never replies to save-and-end (huge delay) — if the click handler
       // still waits on the iframe instead of re-checking status, this test
       // would only pass by timing out at endDelayMs, not by resolving fast.
-      // A separate timer simulates the daemon's idle-reap 'exit' landing
+      // A separate timer simulates the session's own 'exit' landing
       // (via the real 'status' postMessage channel) while the modal is open
       // but before Save & End is clicked.
       const html = `<!doctype html><html><body><script>
@@ -13095,7 +13085,7 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       await expect(modal).toHaveClass(/open/);
       // Let the delayed 'status: done' land while the modal is still open.
       await page.waitForTimeout(200);
-      await expect(modal).toHaveClass(/open/); // still open — idle-reap doesn't touch the modal itself
+      await expect(modal).toHaveClass(/open/); // still open — the exit doesn't touch the modal itself
       await page.locator('#ck-leave-save').click();
       // Resolves right away — no 'Saving state…' wait, no need for the
       // (never-firing, 60s) fake reply or the 90s production fallback.
@@ -13246,7 +13236,7 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       removeTestTicket(PROJECT_ROOT, id);
     }
   });
-  test('ticket cockpit state chip + reaper line (t-824e): working, done, Copilot needs-you, old daemon @webkit', async ({ page }) => {
+  test('ticket cockpit state chip (t-824e): working, done, Copilot needs-you, old daemon; no auto-save text (t-deff) @webkit', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'chip');
     let rows = [];
     try {
@@ -13255,7 +13245,7 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       const base = { session: 's1', ticket: id, project_root: PROJECT_ROOT, cwd: PROJECT_ROOT, agent: 'claude', status: 'running' };
       rows = [{ ...base, state: 'working', state_secs: 4, idle_secs: 10, idle_limit_secs: 300, signal: 'hook', model: 'claude-sonnet-5-5', stage: 'build', meter: { cache_pct: 87, llm_calls: 42, tool_calls: 130, sub_agents: 2 } }];
       await openResumedCockpit(page, id, fakeCockpitPage({ initialStatus: 'running' }));
-      const chip = page.locator('#ck-state-chip'), reaper = page.locator('#ck-reaper');
+      const chip = page.locator('#ck-state-chip');
       const paneInfo = () => page.frameLocator('#ck-iframe').locator('body').evaluate(() => window.__paneInfo || null);
       const poke = () => page.frameLocator('#ck-iframe').locator('body').evaluate(() => {
         window.parent.postMessage({ source: 'canon-cockpit', type: 'status', status: 'running' }, '*');
@@ -13266,31 +13256,27 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       // t-45b1: each field on its own (the page labels them), the session's model and stage included
       await expect.poll(paneInfo).toEqual({ info: { cache_pct: 87, llm_calls: 42, tool_calls: 130, sub_agents: 2 }, cwd: PROJECT_ROOT });   // t-3df9: no model or stage
       await expect(page.locator('#ck-meter')).toHaveCount(0);
-      // t-91c5: the Agents sidebar already shows the countdown, so the top bar says only "Auto save"; the sentence is the tooltip.
-      await expect(reaper).toHaveText('Auto save');
-      await expect(reaper).toHaveAttribute('title', 'Auto-save & end in 4m · resets on activity');
+      // t-deff: no idle timer, so no "Auto save" in the bar (t-91c5's line is gone), even with idle_limit_secs in the row
+      await expect(page.locator('#ck-reaper')).toHaveCount(0);
+      await expect(page.locator('#cockpit-overlay .ck-topbar')).not.toContainText(/auto.?save/i);
       fs.mkdirSync(path.join(PROJECT_ROOT, '.tickets', 't-824e', 'visuals'), { recursive: true });
       await page.locator('#cockpit-overlay .ck-topbar').screenshot({ path: path.join(PROJECT_ROOT, '.tickets', 't-824e', 'visuals', 'ticket-cockpit.png') });
 
       rows = [{ ...base, status: 'awaiting-input', state: 'done', state_secs: 70, idle_secs: 70, idle_limit_secs: 1800, signal: 'hook' }];
       await poke();
       await expect(chip).toBeHidden();
-      await expect(reaper).toHaveText('Auto save');
-      await expect(reaper).toHaveAttribute('title', 'Auto-save & end in 28m · resets on activity');
+      await expect(page.locator('#cockpit-overlay .ck-topbar')).not.toContainText(/auto.?save/i);
 
       rows = [{ ...base, agent: 'copilot', state: 'needs-you', state_secs: 12, idle_secs: 12, idle_limit_secs: 300, signal: 'copilot-menu' }];
       await poke();
       await expect(chip).toHaveText('Needs you');
       await expect(chip).toHaveAttribute('title', 'State from: Copilot approval menu');
-      await expect(reaper).toHaveText('Auto save paused');
-      await expect(reaper).toHaveAttribute('title', 'Auto-save paused · waiting on you');
+      await expect(page.locator('#cockpit-overlay .ck-topbar')).not.toContainText(/auto.?save/i);
 
       rows = [{ ...base }]; // pre-t-824e daemon: status only
       await poke();
       await expect(chip).toBeHidden();
-      await expect(reaper).toBeHidden();
       await expect.poll(paneInfo).toEqual({ info: {}, cwd: PROJECT_ROOT });   // t-d00c: no meter fields on a row without one (not "0%"); t-3df9: never a model
-      await expect(reaper).not.toHaveAttribute('title', /Auto-save/);   // no stale tooltip once the text is gone
       await expect(page.locator('#cockpit-overlay')).not.toContainText('undefined');
     } finally {
       removeTestTicket(PROJECT_ROOT, id);

@@ -178,7 +178,7 @@ func now() time.Time {
 	return time.Now().UTC()
 }
 
-// actors is who caused an event (t-15b5): a person at the board or CLI, an agent in a session, or canon itself (a timer, the reaper, a
+// actors is who caused an event (t-15b5): a person at the board or CLI, an agent in a session, or canon itself (a timer, a
 // retention job). It is optional: absent from every line written before it existed and from an emitter that does not know it.
 var actors = map[string]bool{"user": true, "agent": true, "system": true}
 

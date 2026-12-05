@@ -2140,48 +2140,14 @@ func fakeAgentThatIgnores(t *testing.T) (bin string) {
 	return
 }
 
-func TestIdleReapSparesNeedsYouSession(t *testing.T) {
-	t.Parallel()
-	bin := fakeAgentThatIgnores(t)
-	root := t.TempDir()
-	seedTicketDir(t, root, "t-ab12")
-	s := newServer(config{
-		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: 20 * time.Millisecond,
-	})
-	ts := httptest.NewServer(s.handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(func() { killAllSessions(s) })
-
-	resp := startSession(t, ts.URL, "t-ab12", bootTok)
-	var out struct{ Session, Token string }
-	json.NewDecoder(resp.Body).Decode(&out)
-	resp.Body.Close()
-
-	s.mu.Lock()
-	se := s.sessions[out.Session]
-	s.mu.Unlock()
-	se.setStatus("needs-you")
-
-	// Well past idleTimeout — if the exemption didn't work, this would be reaped.
-	time.Sleep(300 * time.Millisecond)
-
-	s.mu.Lock()
-	_, stillThere := s.sessions[out.Session]
-	s.mu.Unlock()
-	if !stillThere {
-		t.Fatal("needs-you session was reaped — must always be exempted")
-	}
-}
-
-func TestIdleReapKillsIdleSessionAfterSaveMarker(t *testing.T) {
+// t-deff: Save & End (no idle timer any more) ends a session whose agent prints the save marker.
+func TestSaveAndEndKillsAfterSaveMarker(t *testing.T) {
 	t.Parallel()
 	bin := fakeAgentThatSaves(t)
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: 20 * time.Millisecond,
 		saveFallback: 3 * time.Second,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2192,6 +2158,9 @@ func TestIdleReapKillsIdleSessionAfterSaveMarker(t *testing.T) {
 	var out struct{ Session, Token string }
 	json.NewDecoder(resp.Body).Decode(&out)
 	resp.Body.Close()
+	if code, body := postSaveAndEnd(t, ts.URL, out.Session, out.Token); code != http.StatusAccepted {
+		t.Fatalf("save-and-end: want 202, got %d %s", code, body)
+	}
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -2203,21 +2172,20 @@ func TestIdleReapKillsIdleSessionAfterSaveMarker(t *testing.T) {
 			waitSnapshotGone(t, s, "t-ab12")
 			waitEvent(t, out.Session, "session.saved", map[string]string{"by": "marker"}) // t-8854
 			waitEvent(t, out.Session, "session.exited", map[string]string{"reason": "killed"})
-			return // reaped — success
+			return // saved and ended — success
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("idle session with a responsive fake agent was never reaped")
+	t.Fatal("Save & End with a responsive fake agent never ended the session")
 }
 
-func TestIdleReapFallbackKillsWhenMarkerNeverAppears(t *testing.T) {
+func TestSaveAndEndFallbackKillsWhenMarkerNeverAppears(t *testing.T) {
 	t.Parallel()
 	bin := fakeAgentThatIgnores(t)
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: 20 * time.Millisecond,
 		saveFallback: 200 * time.Millisecond,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2228,8 +2196,11 @@ func TestIdleReapFallbackKillsWhenMarkerNeverAppears(t *testing.T) {
 	var out struct{ Session, Token string }
 	json.NewDecoder(resp.Body).Decode(&out)
 	resp.Body.Close()
+	if code, body := postSaveAndEnd(t, ts.URL, out.Session, out.Token); code != http.StatusAccepted {
+		t.Fatalf("save-and-end: want 202, got %d %s", code, body)
+	}
 
-	// idleTimeout (50ms) + saveFallback (200ms) + generous margin.
+	// saveFallback (200ms) + generous margin.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
@@ -2240,7 +2211,7 @@ func TestIdleReapFallbackKillsWhenMarkerNeverAppears(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("idle session with an unresponsive fake agent was never fallback-killed")
+	t.Fatal("Save & End with an unresponsive fake agent was never fallback-killed")
 }
 
 // fakeAgentThatTouches simulates a full-screen TUI (pi) that saves state on the
@@ -2276,7 +2247,6 @@ func TestSaveAndEndFileSettleEndsSession(t *testing.T) {
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour, // no idle-reap interference
 		saveFallback: 30 * time.Second, saveQuiesce: 200 * time.Millisecond,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2350,7 +2320,6 @@ func TestSaveAndEndDetectsCopilotNotLoggedIn(t *testing.T) {
 	t.Setenv("COCKPIT_COPILOT_BIN", bin)
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2419,7 +2388,6 @@ func TestSaveAndEndDetectsPreExistingCopilotNotLoggedIn(t *testing.T) {
 	t.Setenv("COCKPIT_COPILOT_BIN", bin)
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2497,7 +2465,6 @@ func TestSaveAndEndDoesNotFalsePositiveOnStaleLoginMention(t *testing.T) {
 	t.Setenv("COCKPIT_COPILOT_BIN", bin)
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 6 * time.Second, saveQuiesce: 200 * time.Millisecond,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2554,7 +2521,6 @@ func TestSaveAndEndDoesNotShortCircuitNonCopilotAgent(t *testing.T) {
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 2 * time.Second, saveQuiesce: time.Hour,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2611,7 +2577,6 @@ func TestSaveAndEndEndpointRequiresToken(t *testing.T) {
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 	})
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
@@ -2686,7 +2651,6 @@ func TestSaveAndEndDebounceHoldsThroughContinuedWrites(t *testing.T) {
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 30 * time.Second, saveQuiesce: 1 * time.Second,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2754,9 +2718,7 @@ func fakeAgentWithStaleMarker(t *testing.T) (bin string) {
 	dir := t.TempDir()
 	bin = filepath.Join(dir, "fake-agent-stale-marker.sh")
 	// The trailing "sleep 1" guarantees the marker line lands in se.buf and
-	// this process goes truly idle well before idleTimeout elapses — without
-	// it, a short test idleTimeout can race the shell's own fork/exec/printf
-	// startup, letting the reaper fire before the "stale" line even exists.
+	// this process goes quiet before the test sends Save & End.
 	script := "#!/bin/sh\n" +
 		"printf '" + cockpitSaveMarker + "\\n'\n" +
 		"sleep 1\n" +
@@ -2767,20 +2729,14 @@ func fakeAgentWithStaleMarker(t *testing.T) (bin string) {
 	return
 }
 
-func TestIdleReapIgnoresMarkerPredatingTheSavePrompt(t *testing.T) {
+func TestSaveAndEndIgnoresMarkerPredatingTheSavePrompt(t *testing.T) {
 	t.Parallel()
 	bin := fakeAgentWithStaleMarker(t)
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		// idleTimeout generous enough that fork/exec/shell-startup latency under
-		// heavy machine load (e.g. running alongside other -race tests) can never
-		// race past it before the stale marker is flushed — a 150ms budget was
-		// reviewer-caught as flaky under load (reproduced: 3/3 failures running 3
-		// copies concurrently under -race). 2s comfortably exceeds observed worst-case.
-		idleTimeout: 2 * time.Second, idleTimeoutMain: 2 * time.Second, idleCheckInterval: 50 * time.Millisecond,
-		// saveFallback deliberately longer than saveAndEndIdle's fixed 500ms poll
+		// saveFallback deliberately longer than saveAndEnd's fixed 500ms poll
 		// interval, so the "early" check below lands after at least one real poll
 		// (where a whole-buffer-scan bug would already have false-killed) but well
 		// before the fallback would kill it anyway — otherwise the fallback alone
@@ -2796,10 +2752,14 @@ func TestIdleReapIgnoresMarkerPredatingTheSavePrompt(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&out)
 	resp.Body.Close()
 
-	// The stale marker lands in se.buf immediately (before idle-reap even
-	// starts). Wait past idleTimeout + one 500ms poll tick, so a whole-buffer
-	// scan bug would already have false-killed by now.
-	time.Sleep(3 * time.Second)
+	// The stale marker lands in se.buf before the save prompt: let the fake agent print it and go quiet
+	// (its sleep 1), then Save & End, then wait past one 500ms poll tick, so a whole-buffer scan bug would
+	// already have false-killed by now.
+	time.Sleep(2 * time.Second)
+	if code, body := postSaveAndEnd(t, ts.URL, out.Session, out.Token); code != http.StatusAccepted {
+		t.Fatalf("save-and-end: want 202, got %d %s", code, body)
+	}
+	time.Sleep(1500 * time.Millisecond)
 	s.mu.Lock()
 	_, stillThereEarly := s.sessions[out.Session]
 	s.mu.Unlock()
@@ -2807,9 +2767,8 @@ func TestIdleReapIgnoresMarkerPredatingTheSavePrompt(t *testing.T) {
 		t.Fatal("session was killed on a stale marker line that predates any save prompt")
 	}
 
-	// It must still be reaped eventually via the fallback (the agent never
-	// responds to the real save prompt either) — proving this isn't just a
-	// reaper that silently never fires.
+	// It must still end eventually via the fallback (the agent never responds
+	// to the real save prompt either) — proving Save & End did run.
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
@@ -2820,32 +2779,23 @@ func TestIdleReapIgnoresMarkerPredatingTheSavePrompt(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	t.Fatal("session was never reaped via the fallback path")
+	t.Fatal("session was never ended via the fallback path")
 }
 
-// TestIdleReapAbortsWhenHumanReturnsMidSave proves saveAndEndIdle honors
+// TestSaveAndEndAbortsWhenHumanReturnsMidSave proves saveAndEnd honors
 // plan.md's stated guarantee ("any real activity resets it") even after the
 // save-and-kill sequence has already begun (t-2e7e, reviewer-caught: the
 // original implementation only checked activity BEFORE starting the
 // sequence, never during the wait for the save marker/fallback).
-func TestIdleReapAbortsWhenHumanReturnsMidSave(t *testing.T) {
+func TestSaveAndEndAbortsWhenHumanReturnsMidSave(t *testing.T) {
 	t.Parallel()
 	bin := fakeAgentThatIgnores(t)
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
-	// Generous absolute values (not just generous ratios) so this survives
-	// -race contention the way TestIdleReapIgnoresMarkerPredatingTheSavePrompt
-	// initially didn't. idleTimeout(1s) means the first reap cycle starts
-	// ~1-1.4s in; saveFallback(4s) puts its ORIGINAL kill deadline at roughly
-	// t=5.4s if never aborted. The human's input lands well before that. If
-	// the fix works, the abort happens within one 100ms poll tick and the
-	// session survives past t=5.4s; a *second*, legitimate idle cycle (the
-	// fake agent still never responds) won't reach its own kill deadline
-	// until ~t=6.5s+, so checking at t=6.0s cleanly distinguishes "aborted
-	// the original kill" from "never aborted at all."
+	// saveFallback(4s) puts the kill deadline 4s after Save & End starts; the human's input lands well before it, and the
+	// abort happens within one 100ms poll tick, so the session must survive past that deadline.
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Second, idleTimeoutMain: time.Second, idleCheckInterval: 100 * time.Millisecond,
 		saveFallback: 4 * time.Second,
 	})
 	ts := httptest.NewServer(s.handler())
@@ -2857,28 +2807,17 @@ func TestIdleReapAbortsWhenHumanReturnsMidSave(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&out)
 	resp.Body.Close()
 
-	// Wait for the reaper to fire and enter its save-and-wait window (normally ~1-1.4s in). t-67a6: poll for it rather than
-	// sleep a fixed 1.5s, which a loaded machine (the faster, more parallel suite) could overshoot or undershoot; every later
-	// time in this test is measured from the moment it was seen.
 	s.mu.Lock()
-	se, ok := s.sessions[out.Session]
+	_, ok := s.sessions[out.Session]
 	s.mu.Unlock()
 	if !ok {
 		t.Fatal("session already gone before the human could respond")
 	}
-	var reapSeen time.Time
-	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		se.mu.Lock()
-		reaping := se.reaping
-		se.mu.Unlock()
-		if reaping {
-			reapSeen = time.Now()
-			break
-		}
+	reapSeen := time.Now()
+	if code, body := postSaveAndEnd(t, ts.URL, out.Session, out.Token); code != http.StatusAccepted {
+		t.Fatalf("save-and-end: want 202, got %d %s", code, body)
 	}
-	if reapSeen.IsZero() {
-		t.Fatal("reaper never entered the save-and-wait sequence")
-	}
+	time.Sleep(300 * time.Millisecond)
 
 	// A human sends real input mid-wait — this must abort the pending kill.
 	inReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/session/"+out.Session+"/input", strings.NewReader("still here\n"))
@@ -2892,8 +2831,7 @@ func TestIdleReapAbortsWhenHumanReturnsMidSave(t *testing.T) {
 		t.Fatalf("input: want 204, got %d", ir.StatusCode)
 	}
 
-	// Confirm the session survives past what would have been the ORIGINAL fallback kill (reap start + saveFallback 4s) and
-	// before a legitimate second idle cycle's own deadline could fire (input + ~1s idle + 4s fallback): check at reap start + 4.5s.
+	// Confirm the session survives past what would have been the fallback kill (Save & End start + saveFallback 4s).
 	time.Sleep(time.Until(reapSeen.Add(4500 * time.Millisecond)))
 	s.mu.Lock()
 	_, stillThere := s.sessions[out.Session]
@@ -3687,92 +3625,6 @@ func TestCockpitCwdPrefill(t *testing.T) {
 		if !strings.Contains(page, `var PREFILL_CWD = "";`) {
 			t.Fatalf("malformed cwd %q: want empty PREFILL_CWD fallback", bad)
 		}
-	}
-}
-
-// t-cd06: envDurationOr — a set, valid env var wins; unset or malformed
-// falls back to the default (0 meaning "let newServer apply its own").
-func TestEnvDurationOr(t *testing.T) {
-	const key = "COCKPIT_TEST_DURATION_ENV"
-	cases := []struct {
-		name, envVal string
-		def, want    time.Duration
-	}{
-		{"unset falls back to default", "", 5 * time.Minute, 5 * time.Minute},
-		{"valid value wins over default", "10s", 5 * time.Minute, 10 * time.Second},
-		{"malformed value falls back to default", "not-a-duration", 5 * time.Minute, 5 * time.Minute},
-		{"zero default with unset env stays zero", "", 0, 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if c.envVal == "" {
-				os.Unsetenv(key)
-			} else {
-				t.Setenv(key, c.envVal)
-			}
-			if got := envDurationOr(key, c.def); got != c.want {
-				t.Errorf("envDurationOr(%q, %v) = %v, want %v", c.envVal, c.def, got, c.want)
-			}
-		})
-	}
-}
-
-// t-cd06: a worktree-rooted session reaps at the short (worktree) idle
-// timeout, matching nebula's own "disposable checkout" default; a
-// main-checkout session with the SAME configured worktree timeout survives
-// well past it, only subject to the longer idleTimeoutMain safety net —
-// proving the tiering actually keys off cwd, not just leaving the timeout
-// unconditionally longer for everyone.
-func TestIdleReapUsesShorterTimeoutForWorktreeThanMainCheckout(t *testing.T) {
-	t.Parallel()
-	bin := fakeAgentThatIgnores(t)
-	root := t.TempDir()
-	seedTicketDir(t, root, "t-ab12")
-	seedTicketDir(t, root, "t-cd34") // t-c8be: one live session per ticket, so the worktree session needs its own ticket
-	wt := gitWorktreeFixture(t, root)
-	seedTicketDir(t, wt, "t-cd34") // t-e5ff: the worktree must physically hold the ticket dir to be startable
-	s := newServer(config{
-		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 5 * time.Second, idleCheckInterval: 20 * time.Millisecond,
-		saveFallback: 100 * time.Millisecond,
-	})
-	ts := httptest.NewServer(s.handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(func() { killAllSessions(s) })
-
-	mainResp := startSession(t, ts.URL, "t-ab12", bootTok)
-	var mainOut struct{ Session, Token string }
-	json.NewDecoder(mainResp.Body).Decode(&mainOut)
-	mainResp.Body.Close()
-
-	wtResp := startSessionCwd(t, ts.URL, "t-cd34", wt, bootTok)
-	var wtOut struct{ Session, Token string }
-	json.NewDecoder(wtResp.Body).Decode(&wtOut)
-	wtResp.Body.Close()
-
-	// idleTimeout (50ms) + saveFallback (100ms) + generous margin — well
-	// under idleTimeoutMain (5s), so surviving this proves the main-checkout
-	// session got the LONGER tier, not just a slow reaper tick.
-	deadline := time.Now().Add(2 * time.Second)
-	worktreeReaped := false
-	for time.Now().Before(deadline) {
-		s.mu.Lock()
-		_, wtStillThere := s.sessions[wtOut.Session]
-		_, mainStillThere := s.sessions[mainOut.Session]
-		s.mu.Unlock()
-		if !wtStillThere {
-			worktreeReaped = true
-		}
-		if !mainStillThere {
-			t.Fatal("main-checkout session was reaped at the short worktree timeout — tiering is not keying off cwd")
-		}
-		if worktreeReaped {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !worktreeReaped {
-		t.Fatal("worktree session was never reaped at the short timeout")
 	}
 }
 
@@ -5269,7 +5121,6 @@ func saveAndEndWith(t *testing.T, bin string, fallback, within time.Duration) (e
 	seedTicketDir(t, root, "t-ab12")
 	s := newServer(config{
 		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: fallback, saveQuiesce: time.Hour, // only the marker (or the fallback) can end it
 	})
 	ts := httptest.NewServer(s.handler())
@@ -5452,7 +5303,6 @@ func TestClaudeTrustPendingOnRealCapture(t *testing.T) {
 func TestClaudeTrustScreenIsNeedsYouNotIdle(t *testing.T) {
 	bin, recv := fakeAgentOnMenu(t, "claude-trust-menu.bin")
 	s, ts, sid, tok := startMenuSessionAs(t, bin, config{
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
 	}, "claude")
 	s.mu.Lock()
@@ -5610,7 +5460,6 @@ func TestSaveAndEndNeverTypesIntoCopilotMenu(t *testing.T) {
 		t.Run(tc.fixture, func(t *testing.T) {
 			bin, recv := fakeAgentOnMenu(t, tc.fixture)
 			s, ts, sid, tok := startMenuSession(t, bin, config{
-				idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 				saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
 			})
 			status, body := postSaveAndEnd(t, ts.URL, sid, tok)
@@ -5654,51 +5503,6 @@ func TestSaveAndEndMenuCheckIsCopilotOnly(t *testing.T) {
 	}
 }
 
-// The idle reaper treats a menu as "waiting on a human", not abandoned: it must not
-// write a save prompt into it. A session that is merely idle at a composer is still reaped.
-func TestIdleReaperSkipsCopilotOnMenu(t *testing.T) {
-	debugEnabled.Store(true) // the skip is only observable through the verbose log (saveAndEnd's own guard also writes nothing)
-	t.Cleanup(func() { debugEnabled.Store(false) })
-	for _, tc := range []struct {
-		fixture string
-		reaped  bool
-	}{
-		{"copilot-approval-menu.bin", false},
-		{"copilot-command-menu.bin", false}, // t-7c4f: "… (Esc to stop)" variant, rebuilt from a user screenshot's text
-		{"copilot-composer-after-tool.bin", true},
-	} {
-		t.Run(tc.fixture, func(t *testing.T) {
-			bin, recv := fakeAgentOnMenu(t, tc.fixture)
-			s, _, sid, _ := startMenuSession(t, bin, config{
-				idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: time.Hour,
-				saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
-			})
-			// Reap repeatedly: output landing late on a loaded machine resets the idle clock (so one
-			// fixed-time reap is timing-fragile), and the save prompt needs its 300ms gap to land.
-			deadline := time.Now().Add(8 * time.Second)
-			for i := 0; time.Now().Before(deadline); i++ {
-				time.Sleep(100 * time.Millisecond)
-				s.reapIdleSessions()
-				if got, _ := os.ReadFile(recv); tc.reaped && len(got) > 0 {
-					break
-				}
-				if !tc.reaped && i >= 8 {
-					break
-				}
-			}
-			b := waitBytes(recv, 600*time.Millisecond) // a wrongly-sent prompt would have landed by now
-			if got := len(b) > 0; got != tc.reaped {
-				t.Fatalf("PTY received %d bytes, reaped=%v want %v", len(b), got, tc.reaped)
-			}
-			log, _ := os.ReadFile(filepath.Join(s.ticketsDirIn(s.cfg.projectRoot), "t-ab12", ".cockpit-debug.log"))
-			if skipped := strings.Contains(string(log), "idle reap skipped: menu pending"); skipped == tc.reaped {
-				t.Errorf("reaper skip logged=%v, want %v; log:\n%s", skipped, !tc.reaped, log)
-			}
-			_ = sid
-		})
-	}
-}
-
 // saveAndEnd's own guard (the callers check too): a menu that appears after a caller's
 // check must still never receive the prompt, and the reaping flag is released.
 func TestSaveAndEndGuardRefusesMenuDirectly(t *testing.T) {
@@ -5711,7 +5515,6 @@ func TestSaveAndEndGuardRefusesMenuDirectly(t *testing.T) {
 func saveAndEndRefusesMenu(t *testing.T, fixture string) {
 	bin, recv := fakeAgentOnMenu(t, fixture)
 	s, _, sid, _ := startMenuSession(t, bin, config{
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour,
 		saveFallback: 30 * time.Second, saveQuiesce: time.Hour,
 	})
 	s.mu.Lock()
@@ -5993,40 +5796,11 @@ func TestVerboseLogPreviewRootReasons(t *testing.T) {
 	}
 }
 
-func TestVerboseLogIdleReap(t *testing.T) {
-	verboseDebug(t, true)
-	bin := fakeAgentScript(t, "exec cat")
-	s, ts, root := verboseServer(t, bin, config{idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: time.Hour})
-	resp := startSession(t, ts.URL, "t-ab12", bootTok)
-	resp.Body.Close()
-	waitVerboseLog(t, root, "t-ab12", "spawn agent=")
-	// Reap repeatedly until the session is quiet for the 50ms timeout: output that lands late (a
-	// loaded machine) resets the idle clock, so a single fixed-time reap is timing-fragile.
-	var log string
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-		s.reapIdleSessions()
-		if log = readVerboseLog(root, "t-ab12"); strings.Contains(log, "idle reap: inactive for") {
-			break
-		}
-	}
-	if !strings.Contains(log, "idle reap: inactive for") {
-		t.Fatalf("no idle reap line; log:\n%s", log)
-	}
-	if !strings.Contains(log, "(timeout 50ms)") {
-		t.Errorf("idle reap line must carry the timeout; log:\n%s", log)
-	}
-	if strings.Contains(log, verboseSentinel) {
-		t.Fatal("PTY text leaked into the debug log")
-	}
-}
-
 // With verbose logging off none of the new sites may write anything — not even create the file.
 func TestVerboseLogOffWritesNothing(t *testing.T) {
 	verboseDebug(t, false)
 	bin := fakeAgentScript(t, "exec cat")
-	s, ts, root := verboseServer(t, bin, config{idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: time.Hour})
+	s, ts, root := verboseServer(t, bin, config{})
 	resp := startSession(t, ts.URL, "t-ab12", bootTok)
 	var out struct{ Session, Token string }
 	json.NewDecoder(resp.Body).Decode(&out)
@@ -6039,7 +5813,7 @@ func TestVerboseLogOffWritesNothing(t *testing.T) {
 		r.Body.Close()
 	}
 	time.Sleep(200 * time.Millisecond)
-	s.reapIdleSessions()
+	postSaveAndEnd(t, ts.URL, out.Session, out.Token)
 	time.Sleep(800 * time.Millisecond)
 	killAllSessions(s)
 	time.Sleep(300 * time.Millisecond)
@@ -6096,77 +5870,12 @@ func TestSessionStateDerivation(t *testing.T) {
 	}
 }
 
-// t-824e: the timeout tier keys off the session's own project, not the daemon's launch project —
-// in both directions (another project's main checkout gets the main tier, its worktree does not).
-func TestIdleTimeoutForUsesSessionProject(t *testing.T) {
-	launch, other := t.TempDir(), t.TempDir()
-	s := newServer(config{token: bootTok, projectRoot: launch, stateDir: t.TempDir(), idleTimeout: time.Minute, idleTimeoutMain: time.Hour})
-	link := filepath.Join(t.TempDir(), "link")
-	if err := os.Symlink(other, link); err != nil {
-		t.Fatal(err)
-	}
-	resolvedOther, _ := filepath.EvalSymlinks(other)
-	for _, c := range []struct {
-		name, root, cwd string
-		want            time.Duration
-	}{
-		{"launch project main checkout", launch, launch, time.Hour},
-		{"other project main checkout", other, other, time.Hour},
-		{"other project, root given via a symlink", link, resolvedOther, time.Hour},
-		{"other project worktree", other, filepath.Join(other, "wt"), time.Minute},
-		{"launch root while cwd is another project", launch, other, time.Minute},
-		{"empty cwd", other, "", time.Hour},
-		{"no project root falls back to launch", "", launch, time.Hour},
-	} {
-		if got := s.idleTimeoutFor(c.root, c.cwd); got != c.want {
-			t.Errorf("%s: idleTimeoutFor(%q, %q) = %v, want %v", c.name, c.root, c.cwd, got, c.want)
-		}
-	}
-}
-
-// t-824e: a session the hook marked awaiting-input (finished, at the prompt) is reaped on the normal
-// timer; only needs-you is exempt (TestIdleReapSparesNeedsYouSession).
-func TestIdleReapReapsAwaitingInputSession(t *testing.T) {
-	t.Parallel()
-	bin := fakeAgentThatSaves(t)
-	root := t.TempDir()
-	seedTicketDir(t, root, "t-ab12")
-	s := newServer(config{
-		token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: 20 * time.Millisecond,
-		saveFallback: 3 * time.Second,
-	})
-	ts := httptest.NewServer(s.handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(func() { killAllSessions(s) })
-	resp := startSession(t, ts.URL, "t-ab12", bootTok)
-	var out struct{ Session, Token string }
-	json.NewDecoder(resp.Body).Decode(&out)
-	resp.Body.Close()
-	s.mu.Lock()
-	se := s.sessions[out.Session]
-	s.mu.Unlock()
-	se.setStatus("awaiting-input")
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		s.mu.Lock()
-		_, stillThere := s.sessions[out.Session]
-		s.mu.Unlock()
-		if !stillThere {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("an awaiting-input (done) session was never reaped")
-}
-
 // t-824e: /sessions carries the derived state fields and still no token.
 func TestSessionsEndpointStateFields(t *testing.T) {
 	bin := fakeAgentThatIgnores(t)
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
-	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Minute, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour})
+	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir()})
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { killAllSessions(s) })
@@ -6188,7 +5897,7 @@ func TestSessionsEndpointStateFields(t *testing.T) {
 		t.Fatalf("rows: %v %s", err, raw)
 	}
 	row := rows[0]
-	if row["state"] != "needs-you" || row["signal"] != "hook" || row["idle_limit_secs"] != float64(3600) {
+	if row["state"] != "needs-you" || row["signal"] != "hook" {
 		t.Errorf("row = %v", row)
 	}
 	for _, k := range []string{"state_secs", "idle_secs"} {
@@ -6203,8 +5912,11 @@ func TestSessionsEndpointStateFields(t *testing.T) {
 	var ver map[string]any
 	json.NewDecoder(v.Body).Decode(&ver)
 	v.Body.Close()
-	if ver["idle_timeout_secs"] != float64(60) || ver["idle_timeout_main_secs"] != float64(3600) {
-		t.Errorf("/version timeouts = %v", ver)
+	if _, ok := ver["idle_timeout_secs"]; ok {
+		t.Errorf("/version still reports an idle timeout (t-deff): %v", ver)
+	}
+	if _, ok := ver["idle_timeout_main_secs"]; ok {
+		t.Errorf("/version still reports an idle timeout (t-deff): %v", ver)
 	}
 }
 
@@ -6470,9 +6182,9 @@ func TestScratchRefusesWorktreeCwd(t *testing.T) {
 	}
 }
 
-// t-47f1: an idle scratch session is ended with no save prompt. t-86fe: one with
+// t-47f1: Reap now ends a scratch session with no save prompt. t-86fe: one with
 // uncommitted changes is ended too, its changes kept and noted in HANDOFF.md.
-func TestIdleReapScratch(t *testing.T) {
+func TestReapNowScratch(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
@@ -6490,8 +6202,7 @@ func TestIdleReapScratch(t *testing.T) {
 			if tc.dirty {
 				os.WriteFile(filepath.Join(root, "notes.txt"), []byte("work in progress\n"), 0o644)
 			}
-			s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(), addr: "127.0.0.1:8455",
-				idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: time.Hour, saveFallback: 30 * time.Second})
+			s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(), addr: "127.0.0.1:8455", saveFallback: 30 * time.Second})
 			ts := httptest.NewServer(s.handler())
 			t.Cleanup(ts.Close)
 			t.Cleanup(func() { killAllSessions(s) })
@@ -6502,25 +6213,28 @@ func TestIdleReapScratch(t *testing.T) {
 			s.mu.Lock()
 			se := s.sessions[out.Session]
 			s.mu.Unlock()
+			makeIdle(t, s, out.Session)
+			if code, body := endSessionReq(t, ts.URL, bootTok, endBody(s, out.Session, "reap")); code != http.StatusAccepted {
+				t.Fatalf("reap: want 202, got %d %s", code, body)
+			}
 			deadline := time.Now().Add(3 * time.Second)
 			for time.Now().Before(deadline) && !se.isExited() {
 				time.Sleep(100 * time.Millisecond)
-				s.reapIdleSessions()
 			}
 			time.Sleep(300 * time.Millisecond)
 			if !se.isExited() {
-				t.Fatalf("dirty=%v: the idle scratch session must end", tc.dirty)
+				t.Fatalf("dirty=%v: Reap now must end the scratch session", tc.dirty)
 			}
 			if tc.dirty {
 				if b, _ := os.ReadFile(filepath.Join(root, "notes.txt")); string(b) != "work in progress\n" {
-					t.Fatal("the reaper must keep the changes")
+					t.Fatal("Reap now must keep the changes")
 				}
-				if b, _ := os.ReadFile(filepath.Join(root, "HANDOFF.md")); !strings.Contains(string(b), "s-ab12: 1 file changed in the main checkout — left by the idle auto-end") {
-					t.Fatalf("idle end not noted:\n%s", b)
+				if b, _ := os.ReadFile(filepath.Join(root, "HANDOFF.md")); !strings.Contains(string(b), "s-ab12: 1 file changed in the main checkout — left by Save & End") {
+					t.Fatalf("end not noted:\n%s", b)
 				}
 			}
 			if b, _ := os.ReadFile(recv); len(b) != 0 {
-				t.Fatalf("the reaper typed into a scratch session: %q", b)
+				t.Fatalf("Reap now typed into a scratch session: %q", b)
 			}
 		})
 	}
@@ -7328,7 +7042,7 @@ func TestScratchEndGuardDiscardErrorKeeps(t *testing.T) {
 	}
 }
 
-func TestScratchIdleReapNotesDirty(t *testing.T) {
+func TestEndScratchNotesDirty(t *testing.T) {
 	root, base, s := endGuardProject(t)
 	st := startScratchSession(t, base, "s-ff06", root)
 	s.mu.Lock()
@@ -7336,7 +7050,7 @@ func TestScratchIdleReapNotesDirty(t *testing.T) {
 	s.mu.Unlock()
 	os.WriteFile(filepath.Join(root, "a.txt"), []byte("edited\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "u.txt"), []byte("new\n"), 0o644)
-	s.endIdleScratch(se, "left by the idle auto-end")
+	s.endScratch(se, "left by the idle auto-end")
 	if !sessionGone(s, st.Session) {
 		t.Fatal("the reaper must end a dirty scratch session now")
 	}
@@ -7347,7 +7061,7 @@ func TestScratchIdleReapNotesDirty(t *testing.T) {
 		t.Fatal("the reaper must never delete untracked files")
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "HANDOFF.md")); !strings.Contains(string(b), "s-ff06: 2 files changed in the main checkout — left by the idle auto-end") {
-		t.Fatalf("idle end not noted:\n%s", b)
+		t.Fatalf("end not noted:\n%s", b)
 	}
 	// A git failure keeps the session.
 	st2 := startScratchSession(t, base, "s-gg07", root)
@@ -7358,7 +7072,7 @@ func TestScratchIdleReapNotesDirty(t *testing.T) {
 	se2.cwd = filepath.Join(root, "missing")
 	se2.reaping = true
 	se2.mu.Unlock()
-	s.endIdleScratch(se2, "left by the idle auto-end")
+	s.endScratch(se2, "left by the idle auto-end")
 	if sessionGone(s, st2.Session) {
 		t.Fatal("a git error must keep the session")
 	}
@@ -7935,16 +7649,15 @@ func TestSharedFlagOnlyForSessionsSharingAFolderWithoutGit(t *testing.T) {
 	}
 }
 
-// The idle reaper judges a folder without git by the snapshot: it ends the session, and what the
+// Reap now judges a folder without git by the snapshot: it ends the session, and what the
 // agent changed is noted (not thrown away).
-func TestIdleReapScratchWithoutGit(t *testing.T) {
+func TestReapNowScratchWithoutGit(t *testing.T) {
 	t.Parallel()
 	bin := writingAgent(t, false)
 	root := t.TempDir()
 	reg := filepath.Join(t.TempDir(), "projects.json")
 	writeRegistry(t, reg, root)
-	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: t.TempDir(), stateDir: t.TempDir(), registryFile: reg, changesHome: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: time.Hour, saveFallback: 30 * time.Second})
+	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: t.TempDir(), stateDir: t.TempDir(), registryFile: reg, changesHome: t.TempDir(), saveFallback: 30 * time.Second})
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { killAllSessions(s) })
@@ -7956,20 +7669,25 @@ func TestIdleReapScratchWithoutGit(t *testing.T) {
 	s.mu.Lock()
 	se := s.sessions[sid]
 	s.mu.Unlock()
+	se.mu.Lock()
+	se.lastActivity = time.Now().Add(-time.Minute) // this agent writes a file but prints nothing, so no makeIdle wait
+	se.mu.Unlock()
+	if code, body := endSessionReq(t, ts.URL, bootTok, endBody(s, sid, "reap")); code != http.StatusAccepted {
+		t.Fatalf("reap: want 202, got %d %s", code, body)
+	}
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) && !se.isExited() {
 		time.Sleep(100 * time.Millisecond)
-		s.reapIdleSessions()
 	}
 	time.Sleep(300 * time.Millisecond)
 	if !se.isExited() {
-		t.Fatal("the idle scratch session in a folder without git must end (judged by the snapshot, not git status)")
+		t.Fatal("Reap now must end the scratch session in a folder without git (judged by the snapshot, not git status)")
 	}
 	if b, err := os.ReadFile(filepath.Join(root, "agent-out.md")); err != nil || string(b) == "" {
-		t.Fatalf("the reaper must keep what the agent wrote: %v", err)
+		t.Fatalf("Reap now must keep what the agent wrote: %v", err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(root, "HANDOFF.md")); !strings.Contains(string(b), "s-ab12") {
-		t.Fatalf("idle end with changes not noted:\n%s", b)
+		t.Fatalf("Reap now end with changes not noted:\n%s", b)
 	}
 }
 
@@ -8515,8 +8233,7 @@ func newEndServer(t *testing.T, bin string, saveFallback time.Duration) (*server
 	t.Helper()
 	root := t.TempDir()
 	seedTicketDir(t, root, "t-ab12")
-	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour, saveFallback: saveFallback})
+	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(), saveFallback: saveFallback})
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
 	t.Cleanup(func() { killAllSessions(s) })
@@ -8595,7 +8312,7 @@ func TestEndSessionRefusesWithoutEndingAnything(t *testing.T) {
 // Reap now must refuse a Copilot menu the way the reaper does (never type into it).
 func TestReapNowRefusesACopilotMenu(t *testing.T) {
 	bin, recv := fakeAgentOnMenu(t, "copilot-approval-menu.bin")
-	s, ts, sid, _ := startMenuSession(t, bin, config{idleTimeout: time.Hour, idleTimeoutMain: time.Hour, idleCheckInterval: time.Hour, saveFallback: time.Hour})
+	s, ts, sid, _ := startMenuSession(t, bin, config{saveFallback: time.Hour})
 	makeIdle(t, s, sid)
 	if code, body := endSessionReq(t, ts.URL, bootTok, endBody(s, sid, "reap")); code != http.StatusConflict || !strings.Contains(body, reapBlockedMenu) {
 		t.Fatalf("want 409 %q, got %d %s", reapBlockedMenu, code, body)
@@ -8676,7 +8393,7 @@ func TestReapNowAndKillNoteScratchLeftovers(t *testing.T) {
 	//lint:ignore SA2001 a barrier: taking the lock orders killSession's registration before the teardown's Wait
 	snapMu.Unlock()
 	hand := func() string { b, _ := os.ReadFile(filepath.Join(root, "HANDOFF.md")); return string(b) }
-	if !strings.Contains(hand(), "s-aa01: 1 file changed in the main checkout — left by Reap now") {
+	if !strings.Contains(hand(), "s-aa01: 1 file changed in the main checkout — left by Save & End") {
 		t.Fatalf("Reap now not noted:\n%s", hand())
 	}
 
@@ -8739,33 +8456,6 @@ func TestRelayPageIsGuardedUncachedAndCarriesTheToken(t *testing.T) {
 	r2.Body.Close()
 	if r2.StatusCode != http.StatusForbidden {
 		t.Fatalf("a foreign Origin: want 403, got %d", r2.StatusCode)
-	}
-}
-
-// The idle reaper and Reap now share reapBlockedLocked: the reaper must never even start on a needs-you session
-// (se.reaping stays false). TestIdleReapSparesNeedsYouSession can't see this: its 300 ms check ends long before the
-// save fallback would kill the session.
-func TestIdleReaperNeverStartsOnANeedsYouSession(t *testing.T) {
-	t.Parallel()
-	bin := fakeAgentThatIgnores(t)
-	root := t.TempDir()
-	seedTicketDir(t, root, "t-ab12")
-	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir(),
-		idleTimeout: 50 * time.Millisecond, idleTimeoutMain: 50 * time.Millisecond, idleCheckInterval: 20 * time.Millisecond, saveFallback: time.Hour})
-	ts := httptest.NewServer(s.handler())
-	t.Cleanup(ts.Close)
-	t.Cleanup(func() { killAllSessions(s) })
-	sid, _ := startTicket(t, ts.URL)
-	s.mu.Lock()
-	se := s.sessions[sid]
-	s.mu.Unlock()
-	se.setStatus("needs-you")
-	time.Sleep(300 * time.Millisecond)
-	se.mu.Lock()
-	reaping := se.reaping
-	se.mu.Unlock()
-	if reaping {
-		t.Fatal("the idle reaper started a save on a session that is waiting on you")
 	}
 }
 
@@ -10613,5 +10303,62 @@ func TestCockpitPageReadOnlyGuards(t *testing.T) {
 	}
 	if !strings.Contains(page, `var RO_HINT = "Closed: read-only. Reopen the ticket to work on it.";`) {
 		t.Error("read-only hint text changed")
+	}
+}
+
+// t-deff: no idle timer ends a session. A ticket, a scratch and a Terminal session, each idle for two hours by
+// its own clock, are all still live, and /sessions carries no idle limit for any page to count down.
+func TestIdleSessionIsNeverEnded(t *testing.T) {
+	bin := fakeAgentThatIgnores(t)
+	term := filepath.Join(t.TempDir(), "fake-term.sh")
+	if err := os.WriteFile(term, []byte("#!/bin/sh\nprintf 'READY\\n'\nexec cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := termProgram
+	termProgram = func() (string, error) { return term, nil }
+	t.Cleanup(func() { termProgram = old })
+	root := t.TempDir()
+	seedTicketDir(t, root, "t-ab12")
+	s := newServer(config{token: bootTok, sprintBin: bin, projectRoot: root, stateDir: t.TempDir()})
+	ts := httptest.NewServer(s.handler())
+	t.Cleanup(ts.Close)
+	t.Cleanup(func() { killAllSessions(s) })
+	var all []*session
+	for _, c := range []struct{ ticket, kind string }{{"t-ab12", "claude"}, {"s-ab13", "claude"}, {"s-ab14", "term"}} {
+		se, err := s.spawn(c.ticket, root, root, c.kind)
+		if err != nil {
+			t.Fatalf("%s %s: %v", c.ticket, c.kind, err)
+		}
+		all = append(all, se)
+	}
+	for _, se := range all {
+		waitFirstOutput(t, se)
+		se.mu.Lock()
+		se.lastActivity = time.Now().Add(-2 * time.Hour)
+		se.mu.Unlock()
+	}
+	time.Sleep(500 * time.Millisecond)
+	for _, se := range all {
+		if se.isExited() || sessionGone(s, se.sid) {
+			t.Errorf("%s (%s) idle for 2h was ended; only the user ends a session", se.ticket, se.agent)
+		}
+	}
+	r, err := http.Get(ts.URL + "/sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	var rows []map[string]any
+	if err := json.Unmarshal(raw, &rows); err != nil || len(rows) != 3 {
+		t.Fatalf("want 3 rows: %v %s", err, raw)
+	}
+	for _, row := range rows {
+		if _, ok := row["idle_limit_secs"]; ok {
+			t.Errorf("idle_limit_secs is gone with the idle timer: %v", row)
+		}
+		if row["state"] != "idle" {
+			t.Errorf("a quiet session still reads idle: %v", row)
+		}
 	}
 }

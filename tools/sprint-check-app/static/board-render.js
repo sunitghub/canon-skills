@@ -114,11 +114,10 @@ function ckDur(secs) {
 function cardStateInner(row) {
   const st = ckRowState(row);
   const num = v => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : null;
-  const since = num(row.state_secs), idle = num(row.idle_secs), limit = num(row.idle_limit_secs);
-  const reap = st !== 'needs-you' && idle !== null && limit !== null ? ` \u00b7 reaps in ${ckDur(limit - idle)}` : '';
+  const since = num(row.state_secs);
   const label = { 'needs-you': 'Needs you', working: 'Working', idle: 'Idle', done: 'Done', running: 'Running' }[st];
   const age = since !== null && st !== 'working' && st !== 'running' ? (st === 'needs-you' ? ' \u00b7 ' : ' ') + ckDur(since) : '';
-  return `<span class="sdot"></span>${esc(label + age + (st === 'idle' || st === 'done' ? reap : ''))}`;
+  return `<span class="sdot"></span>${esc(label + age)}`;
 }
 function cardStateHTML(t, row) {
   const st = ckRowState(row);

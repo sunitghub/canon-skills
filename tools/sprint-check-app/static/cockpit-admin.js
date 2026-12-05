@@ -20,10 +20,10 @@ export function renderAdminSessions(views){
   document.getElementById('ad-tile-agents').textContent=views.length;
   document.getElementById('ad-tile-needs').textContent=needs;
   if(!views.length && !interrupted.length){ box.innerHTML='<div class="srow snone">No active sessions.</div>'; return; }
-  // The board holds no session token (t-391a): Answer/Open jumps to the session's tab, and Reap now / Kill go
+  // The board holds no session token (t-391a): Answer/Open jumps to the session's tab, and Save & End / Kill go
   // through the daemon's /relay page (t-3c9a), never a token here.
   box.innerHTML='<div class="ad-table-wrap"><table class="ad-table"><thead><tr>'+
-    '<th>State</th><th>Session</th><th>Reaper</th><th></th></tr></thead><tbody>'+
+    '<th>State</th><th>Session</th><th></th></tr></thead><tbody>'+
     views.map((v,i)=>{
       const title=ticketTitle(v.pid,v.ticket);
       const dur=sessionTime(v).dur, inSession=dur ? ' \u00b7 '+dur+' in session' : '';
@@ -33,9 +33,8 @@ export function renderAdminSessions(views){
       `<td title="${escAttr(v.label+(v.signal?' \u00b7 state from: '+v.signal:''))}"><span class="stcell"><span class="sdot"></span>${esc(v.short+since)}</span></td>`+
       `<td class="sess"><div class="s1" title="${escAttr(title)}">${v.ticket?`<span class="ag-id">${esc(v.ticket)}</span>${esc(title)}`:(v.scratch?`${scratchIcon(v.agent)}${esc(v.scrTitle||'Scratch session')}`:'no ticket')}</div>`+
       `<div class="s2" title="${escAttr(v.proot+' \u00b7 '+v.agent+' \u00b7 '+v.cwd+inSession)}">${esc((v.projName||v.name)+' \u00b7 '+v.agent+' \u00b7 '+dir+inSession)}</div></td>`+
-      `<td class="reap">${esc(v.reaper||'\u2014')}</td>`+
       `<td><div class="acts"><button class="ad-open b-accent${v.state==='needs-you'?' answer':''}" data-i="${i}">${v.state==='needs-you'?'Answer':'Open'}</button>`+
-      (canReap(v)?`<button class="ad-end b-danger" data-end="reap" data-i="${i}" title="Do now what the idle reaper would do">Reap now</button>`:'')+
+      (canReap(v)?`<button class="ad-end b-danger" data-end="reap" data-i="${i}" title="Ask it to save its state, then end it">Save &amp; End</button>`:'')+
       (canKill(v)?`<button class="ad-end kill b-danger" data-end="kill" data-i="${i}" title="End now, without saving">Kill</button>`:'')+`</div></td></tr>`;
     }).join('')+
     interrupted.map(e=>{
@@ -97,10 +96,6 @@ export async function loadAdmin(){
   const { rows: sessions } = await fetchSessions();
   setLastSessions(sessions);
   renderSessionSurfaces();
-  // Reaper settings, read-only (a daemon older than t-824e doesn't report them).
-  const rb=ck.running_build||{}, rp=document.getElementById('ad-reaper');
-  rp.hidden=!(rb.idle_timeout_secs>0 && rb.idle_timeout_main_secs>0);
-  rp.textContent=rp.hidden?'':('Idle sessions save & end after '+fmtUptime(rb.idle_timeout_secs)+' (worktree) or '+fmtUptime(rb.idle_timeout_main_secs)+' (main checkout). Activity resets the timer.');   // t-864c (user): tighter
   // t-ade9: a per-state hint under the daemon panel \u2014 "Running" alone doesn't
   // say whether any agent is actually running, which reads as a contradiction
   // once you know the daemon spawns lazily on first Start/Resume.

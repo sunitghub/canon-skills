@@ -108,15 +108,11 @@ export function setActiveTab(id) {
   else document.getElementById('ck-scratch-promoted').hidden = true;
 }
 
-// t-824e: the active tab's state chip + reaper line. The chip shows only `needs you` (t-fe82): the Agents sidebar and
+// t-824e: the active tab's state chip. The chip shows only `needs you` (t-fe82): the Agents sidebar and
 // the tab pills already carry working / idle / done, so the top bar keeps its room for the alert. The live status stream says
 // needs-you the instant the hook fires; the daemon's /sessions row (refreshed
-// by the shared cockpit poll) adds working / idle / done and the reaper clock.
+// by the shared cockpit poll) adds working / idle / done. t-deff: no idle timer, so no auto-save clock.
 // A daemon older than t-824e sends no "state": fall back to needs-you / running (ckRowState).
-function fmtWait(secs) {
-  const m = Math.floor(secs / 60);
-  return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m > 0 ? m + 'm' : 'under a minute';
-}
 // t-5ef8: the one "this tab's session waits on you" rule, read by the state chip and the Sprint progress card.
 export function sessionNeedsYou() {
   if (!cockpitState || !sessionIsLive() || state.scratch.get(cockpitState.id)?.term === true) return false;
@@ -124,11 +120,10 @@ export function sessionNeedsYou() {
   return cockpitState.status === 'needs-you' || (row ? ckRowState(row) : 'running') === 'needs-you';
 }
 export function renderSessionStateChip() {
-  const chip = document.getElementById('ck-state-chip'), reaper = document.getElementById('ck-reaper');
-  // A Terminal is not an agent: no working state and no auto-save countdown.
-  if (!sessionIsLive() || state.scratch.get(cockpitState.id)?.term === true) { chip.hidden = true; reaper.hidden = true; postPaneInfo(null, ''); return; }
+  const chip = document.getElementById('ck-state-chip');
+  // A Terminal is not an agent: no working state.
+  if (!sessionIsLive() || state.scratch.get(cockpitState.id)?.term === true) { chip.hidden = true; postPaneInfo(null, ''); return; }
   const row = cockpitState.daemonRow || null;
-  const num = v => (typeof v === 'number' && isFinite(v) && v >= 0) ? v : null;
   let st = row ? ckRowState(row) : 'running';
   if (sessionNeedsYou()) st = 'needs-you';
   chip.className = 'ck-state-chip st-' + st;
@@ -136,15 +131,6 @@ export function renderSessionStateChip() {
   const signal = row && CK_SIGNAL_LABEL[row.signal];
   chip.title = signal ? 'State from: ' + signal : 'State from the session\u2019s status';
   chip.hidden = st !== 'needs-you';
-  const idle = row && num(row.idle_secs), limit = row && num(row.idle_limit_secs);
-  // t-91c5: the Agents sidebar already shows the countdown ("reaps in 29m"), so the top bar says only "Auto save" and
-  // keeps the full sentence as the tooltip.
-  let reaperText = '', reaperTip = '';
-  if (st === 'needs-you') { reaperText = 'Auto save paused'; reaperTip = 'Auto-save paused \u00b7 waiting on you'; }
-  else if (idle !== null && limit !== null) { reaperText = 'Auto save'; reaperTip = 'Auto-save & end in ' + fmtWait(Math.max(0, limit - idle)) + ' \u00b7 resets on activity'; }
-  reaper.textContent = reaperText;
-  if (reaperTip) reaper.title = reaperTip; else reaper.removeAttribute('title');
-  reaper.hidden = !reaperText;
   // t-d00c, t-1917: the ambient meter and its folder show in the pane's own header (two rows). The board owns the daemon row, so it sends
   // the fields in, each on its own; the page labels them. t-3df9: no model or stage (the harness shows its model, the card the stage).
   const mt = row && row.meter && typeof row.meter === 'object' ? row.meter : null;
@@ -872,7 +858,7 @@ export function initCockpit() {
       if (s) { s.focus(); s.select(); }
       return;
     }
-    if (d.type === 'close-scratch') {                      // t-3c9a (user): Kill / Reap now ended this scratch session from the shell; close its chip. closeTab never ends or contacts the daemon
+    if (d.type === 'close-scratch') {                      // t-3c9a (user): Kill / Save & End ended this scratch session from the shell; close its chip. closeTab never ends or contacts the daemon
       if (typeof d.id === 'string' && SCRATCH_ID.test(d.id) && cockpitTabs[d.id]) closeTab(d.id);
       return;
     }

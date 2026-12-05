@@ -1,10 +1,10 @@
-// t-3c9a: Reap now / Kill a session from the shell (the Agents row menu and Admin). The shell holds no daemon token
+// t-3c9a: Save & End (mode reap) / Kill a session from the shell (the Agents row menu and Admin). The shell holds no daemon token
 // (t-ddc8): it frames the daemon's /relay page hidden and asks it, by postMessage, to call /end-session. The daemon
 // re-checks everything; the shell re-checks the session after the confirm so an answer about one state can't act on another.
 import { cockpitConfirm, toast } from './cockpit-core.js';
 import { fetchSessions } from './sessions-api.js';
 import { openMenu, openSessionInTab } from './cockpit-tabs.js';
-import { _projKey, fmtDur, pollSessions, sessionView, ticketTitle } from './cockpit-sessions.js';
+import { _projKey, pollSessions, sessionView, ticketTitle } from './cockpit-sessions.js';
 import { getProjects } from './cockpit-projects.js';
 
 let relay=null;          // {frame, origin, ready: Promise}
@@ -55,7 +55,7 @@ async function sendEnd(v,mode){
   }
 }
 
-// A scratch session can't be resumed, so once Kill or Reap now has ended it its chip in the project's board closes too
+// A scratch session can't be resumed, so once Kill or Save & End has ended it its chip in the project's board closes too
 // (user, t-3c9a). The project tab and any ticket cockpit stay open.
 function closeScratchChip(v){
   const proj=getProjects().find(p=>_projKey(p.path)===_projKey(v.proot)); if(!proj) return;
@@ -63,8 +63,8 @@ function closeScratchChip(v){
   if(f){ try{ f.contentWindow.postMessage({source:'canon-cockpit-shell', type:'close-scratch', id:v.scratch}, location.origin); }catch(e){} }
 }
 
-// What the idle reaper would act on: a live session at its prompt. Never needs-you or working (the daemon says why).
-export function canReap(v){ return !!v.sid && v.agent!=='term' && (v.state==='idle'||v.state==='done'); }   // a Terminal has nothing to save, so Reap now would only be Kill
+// What Save & End (mode reap) acts on: a live session at its prompt. Never needs-you or working (the daemon says why).
+export function canReap(v){ return !!v.sid && v.agent!=='term' && (v.state==='idle'||v.state==='done'); }   // a Terminal has nothing to save, so Save & End would only be Kill
 export function canKill(v){ return !!v.sid; }
 function reapWhyNot(v){
   if(!v.sid) return 'Not started yet';
@@ -89,21 +89,21 @@ export async function confirmEnd(v,mode){
     if(!answered){ msg='Couldn\u2019t check \u201c'+name+'\u201d with the Cockpit daemon; nothing was ended.'; return; }
     const now=rows.map(sessionView).find(x=>x.sid===v.sid);
     if(!now){ msg='\u201c'+name+'\u201d has already ended.'; return; }
-    if(mode==='reap'&&!canReap(now)){ msg='Can\u2019t reap \u201c'+name+'\u201d now: '+reapWhyNot(now).toLowerCase()+'.'; return; }
+    if(mode==='reap'&&!canReap(now)){ msg='Can\u2019t save & end \u201c'+name+'\u201d now: '+reapWhyNot(now).toLowerCase()+'.'; return; }
     const r=await sendEnd(now,mode);
     if(r.status===200||r.status===202){
       let note='';
       try{ note=JSON.parse(r.text).note_error||''; }catch(e){}
-      msg=mode==='kill' ? 'Killed \u201c'+name+'\u201d.'+(note?' '+note:'') : 'Reaping \u201c'+name+'\u201d: saving, then ending.';
+      msg=mode==='kill' ? 'Killed \u201c'+name+'\u201d.'+(note?' '+note:'') : 'Saving \u201c'+name+'\u201d, then ending it.';
       if(now.scratch) closeScratchChip(now);
-    } else msg=r.status===0 ? r.text : 'Didn\u2019t '+(mode==='kill'?'kill':'reap')+' \u201c'+name+'\u201d: '+(r.text.trim()||('error '+r.status));
+    } else msg=r.status===0 ? r.text : 'Didn\u2019t '+(mode==='kill'?'kill':'save & end')+' \u201c'+name+'\u201d: '+(r.text.trim()||('error '+r.status));
   };
   const ok=mode==='kill'
     ? await cockpitConfirm({title:'Kill \u201c'+name+'\u201d?', okLabel:'Kill', danger:true, focusCancel:true, busyLabel:'Killing\u2026', action,
         body:'Ends '+where+' now, without saving.'+(v.scratch?scratchNote:' Anything the agent hasn\u2019t written down is lost.')})
-    : await cockpitConfirm({title:'Reap \u201c'+name+'\u201d now?', okLabel:'Reap now', busyLabel:'Reaping\u2026', action,
-        body:v.scratch ? 'Ends '+where+' now, as the idle reaper would.'+scratchNote
-          : 'Asks '+where+' to save its state, then ends it \u2014 what the idle reaper would do'+(v.reapIn!==null?' in '+fmtDur(v.reapIn):'')+'.'});
+    : await cockpitConfirm({title:'Save & End \u201c'+name+'\u201d?', okLabel:'Save & End', busyLabel:'Ending\u2026', action,
+        body:v.scratch ? 'Ends '+where+' now.'+scratchNote
+          : 'Asks '+where+' to save its state, then ends it.'});
   if(!ok) return;
   if(msg) toast(msg);
   pollSessions();
@@ -118,7 +118,7 @@ export function openSessionMenu(v,x,y){
     {head, sub:[v.projName||v.name, v.agent, v.short].filter(Boolean).join(' \u00b7 ')},
     {sep:true},
     {label:'Open', fn:()=>openSessionInTab(v)},
-    {label:'Reap now', hint:'save & end', disabled:!canReap(v), title:why||'Do now what the idle reaper would do', fn:()=>confirmEnd(v,'reap')},
+    {label:'Save & End', disabled:!canReap(v), title:why||'Ask it to save its state, then end it', fn:()=>confirmEnd(v,'reap')},
     {sep:true},
     {label:'Kill\u2026', hint:'no save', danger:true, disabled:!canKill(v), title:canKill(v)?'End now, without saving':'Not started yet', fn:()=>confirmEnd(v,'kill')},
   ],x,y);
