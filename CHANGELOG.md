@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.52] - 2026-12-06
+
+- Changed: a scratch leaf in the desktop sidebar reads "Scratch s-xxxx" with the Agents list's icon (t-4bbd)
+- Changed: "+n on the board" lines up with the Logbook leaf under its project (t-4bbd)
+
 ## [0.91.51] - 2026-12-06
 
 - Changed: New task's Tags opens the same tag checklist as the board's New Ticket (pick from the project's tags, or add one); the desktop sidebar's numbers are larger (t-4bbd)
