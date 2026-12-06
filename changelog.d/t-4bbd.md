@@ -5,3 +5,4 @@
 - Changed: the desktop app's Stop canon shows "Stopping canon…" in the window and the tray while it runs (needs the new canon-desktop app) (t-4bbd)
 - Changed: in the desktop sidebar every running Terminal and scratch session is a leaf under its project with its icon, and Logbook is each project's last leaf with its own icon (t-4bbd)
 - Added: split view in the desktop window: a project's ⋯ menu opens it beside or below the project on screen (Close split in the title bar), and Terminal beside / below opens a Terminal pane next to what the project shows; right-clicking a running leaf opens its menu (Open, Save & End, Kill) (t-4bbd)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4bbd)
