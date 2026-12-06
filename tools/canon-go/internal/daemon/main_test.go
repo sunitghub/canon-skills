@@ -10211,6 +10211,67 @@ func TestCockpitPageStartedPoll(t *testing.T) {
 	}
 }
 
+// t-4bbd: the desktop's Scratch request reaches a scratch agent only through the user's click on Send to agent: any
+// loopback page may frame the cockpit and post to it, so the offer-prompt handler may show the text, never send it.
+func TestCockpitPageOfferPrompt(t *testing.T) {
+	b, err := webFS.ReadFile("web/cockpit.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(b)
+	i := strings.Index(page, `} else if(d.type === "offer-prompt"){`)
+	if i < 0 {
+		t.Fatal("offer-prompt handler missing")
+	}
+	h := page[i+1:]
+	h = h[:strings.Index(h, "} else if(")]
+	if !strings.Contains(h, `if(!SCRATCH || MODE === "term" || typeof d.text !== "string") return;`) {
+		t.Error("offer-prompt must be ignored outside a scratch agent page")
+	}
+	if !strings.Contains(h, `.textContent = offer;`) || strings.Contains(h, "innerHTML") {
+		t.Error("the offered text must be set with textContent")
+	}
+	for _, bad := range []string{"sendPrompt(", "sendInput(", "typeWhenReady(", "fetch(", "/input", ".click("} {
+		if strings.Contains(h, bad) {
+			t.Errorf("offer-prompt handler must not send to the agent itself (found %q)", bad)
+		}
+	}
+	j := strings.Index(page, `document.getElementById("offerSend").addEventListener("click", function(){`)
+	if j < 0 {
+		t.Fatal("Send to agent click handler missing")
+	}
+	c := page[j:]
+	c = c[:strings.Index(c, "});")]
+	if !strings.Contains(c, "if(!offerText || !offerSid || offerSid !== session) return;") || !strings.Contains(c, "sendPrompt(offerText);") {
+		t.Error("Send to agent must send via sendPrompt only for the live, started session")
+	}
+	if strings.Count(page, "sendPrompt(offerText)") != 1 {
+		t.Error("the offered text must be sent from the click handler only")
+	}
+
+	// The sanitiser's character class, run here: every control character but newline goes, the rest stays.
+	k := strings.Index(page, "function cleanOffer(s){")
+	if k < 0 {
+		t.Fatal("cleanOffer missing")
+	}
+	fn := page[k:]
+	fn = fn[:strings.Index(fn, "\n  }\n")]
+	m := regexp.MustCompile(`s\.replace\(/(\[[^\]]+\])/g, ""\)`).FindStringSubmatch(fn)
+	if m == nil {
+		t.Fatal("cleanOffer's control-character class not found")
+	}
+	re := regexp.MustCompile(m[1])
+	in := "fix\x1b[201~ it\r\x00\x07\t\x7f\u009b\u0085 now\n\nthen ✓"
+	if got := re.ReplaceAllString(in, ""); got != "fix[201~ it now\n\nthen ✓" {
+		t.Errorf("control characters not stripped: %q", got)
+	}
+	for _, want := range []string{`.join(" ")`, "s.slice(0, 4000)"} {
+		if !strings.Contains(fn, want) {
+			t.Errorf("cleanOffer lacks %q", want)
+		}
+	}
+}
+
 // t-f477: the page reads the ticket's own project (?cwd=): its last agent (a Copilot run in another project showed Claude Code),
 // and a closed or cancelled ticket is read-only; the daemon refuses a new session for it.
 func TestCockpitPageClosedReadOnly(t *testing.T) {

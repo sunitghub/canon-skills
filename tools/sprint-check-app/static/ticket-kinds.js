@@ -26,3 +26,17 @@ export const MANUAL_LABEL = 'Manual';
 export const FULL_LABEL = 'Full check';
 export const FULL_TIP = 'Run every check at the close, even for a small change that is easy to undo.';
 export const MANUAL_TIP = 'Manual close — you test by hand: the reviewer, mutation sweep and full-suite stamp are skipped, the evaluator only audits your recorded testing (read-only), and your yes at the close is the sign-off. Not for high-risk or gate-file work.';
+
+// t-b0c9: the intent skeleton a new ticket starts with. The same text lives in tools/tkt (ticket_skeleton) and
+// sprint-check-go; tests/ticket-skeleton.sh keeps the three identical. Hints are HTML comments, which the board does not render.
+const SKELETON_REST = `## Outcome\n<!-- What is true when this is done? -->\n\n## Constraints\n<!-- Limits the solution must respect. -->\n\n## Open questions\n<!-- Anything to decide before planning. The plan answers or carries forward each one. -->\n`;
+const SKELETON = `## Problem\n<!-- What is wrong or missing, and for whom? -->\n\n` + SKELETON_REST;
+const BUG_SKELETON = `## Problem\n<!-- What is broken, and for whom? -->\n\n## Expected\n<!-- What should happen. -->\n\n## Actual\n<!-- What happens instead, and the steps to see it. -->\n\n` + SKELETON_REST;
+
+export const TYPE_TEMPLATES = {
+  feature: SKELETON,
+  task:    SKELETON,
+  bug:     BUG_SKELETON,
+  chore:   SKELETON,
+  epic:    SKELETON,
+};

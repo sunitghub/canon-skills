@@ -52,7 +52,7 @@ export function openSessionInTab(v){
   openProject(proj.id,proj.name,{nudge:true,quiet:true});   // t-5a4b: Scratch / Continue / rail rows nudge too
   let msg=null;
   if(typeof v.ticket==='string'&&TICKET_ID_RE.test(v.ticket)) msg={source:'canon-cockpit-shell',type:v.show===true?'show-ticket':'open-ticket',ticket:v.ticket};   // t-4456: a Cloud row shows the card on the board; a local row opens the session
-  else if(typeof v.scratch==='string'&&SCRATCH_ID_RE.test(v.scratch)) msg={source:'canon-cockpit-shell',type:'open-scratch',id:v.scratch};
+  else if(typeof v.scratch==='string'&&SCRATCH_ID_RE.test(v.scratch)) msg={source:'canon-cockpit-shell',type:'open-scratch',id:v.scratch,...(typeof v.offer==='string'&&v.offer?{offer:v.offer}:{})};   // t-4bbd: offer = the desktop composer's text
   if(!msg) return;
   postToBoard(proj.id,msg);
 }

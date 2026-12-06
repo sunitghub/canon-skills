@@ -1,15 +1,19 @@
 // t-4bbd: the desktop window's "+ New task" composer (mockup tab 22, Quick Flow): Ticket | Scratch, the project chip, one text box.
 // Ticket: Details (type, priority, tags; type inferred from the text until picked), Pipeline (the New Ticket dialog's close options),
-// Models (Admin's preset, shown, not picked here), Save ticket and Start (the same POST /api/tickets as the board's New Ticket;
+// Models (Admin's preset; its menu applies a preset to Admin's picks, as Settings › Model tiers does), Save ticket and Start (the same POST /api/tickets as the board's New Ticket;
 // Start then opens the ticket's page, where the agent is picked and the sprint runs, as the mockup's Start says).
-// Scratch: today's scratch session. Only desktop-shell.js calls this, and only on /desktop.
+// Scratch: today's scratch session; its text goes to the session page, which shows it with a Send button (never sent by itself).
+// Only desktop-shell.js calls this, and only on /desktop.
 import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';
-import { presetMatches } from './cockpit-admin.js';
-import { TICKET_TYPES, detectTicketType, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
+import { applyPresetPicks, presetMatches } from './cockpit-admin.js';
+import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
 
-const PLACEHOLDER = 'Describe the task in a line, or fill in:\n## Problem: what is wrong or missing, and for whom?\n## Outcome: what is true when this is done?\n'
-  + '## Constraints: limits the solution must respect\n## Open questions: anything to decide before planning\nA pasted list becomes the criteria. Start runs it; Save ticket files it for later.';
+// Ticket: a title line, then the box holds the ticket skeleton (ticket-kinds' New ticket text): each heading with its hint as a
+// comment and an empty line to write under (user, VM walk). An empty title refuses Save and Start; a title-less text still gives one
+// from its first written line (a pasted note).
+const skeleton = type => TYPE_TEMPLATES[type] || TYPE_TEMPLATES.task;
+const TITLE_PLACEHOLDER = 'The task in a line: the ticket title (a line like "fix …" makes it a Bug)';
 const SCRATCH_PLACEHOLDER = 'Ask or try anything. No ticket and no gates; promote it to a ticket when it turns into work.';
 // The close options a ticket can carry at create time (the board's New Ticket flags: demo, manual, full_check, ci)
 const PIPES = [
@@ -22,26 +26,47 @@ const PIPES = [
 const TAGS_MAX = 8;
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
-let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid), refresh(), selectedPid(), openTiers()}
+let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
 let st = null;        // the composer's state while it is open
 
-function fresh(pid) { return { pid, scratch: false, text: '', type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', tagOpen: false, err: '', saved: null, busy: false }; }
+function fresh(pid) { return { pid, scratch: false, title: '', text: skeleton('task'), type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', tagOpen: false, err: '', saved: null, busy: false }; }
 const box = () => document.getElementById('dk-compose');
 const project = () => getProjects().find(p => p.id === st.pid) || null;
-const titleOf = text => (text.split('\n').find(l => l.trim()) || '').replace(/^#+\s*/, '').trim();
-const bodyOf = text => { const lines = text.split('\n'), i = lines.findIndex(l => l.trim()); return i < 0 ? '' : lines.slice(i + 1).join('\n').trim(); };
-const typeNow = () => st.type || detectTicketType(titleOf(st.text)).type;
+// The title is the first line that is not blank, a heading or a <!-- hint -->. Above the first heading it leaves the body; under one
+// (the user wrote straight into Problem) it stays there too.
+const isSkel = l => !l.trim() || /^#{1,6}\s/.test(l) || /^\s*<!--.*-->\s*$/.test(l);
+const titleOf = text => (text.split('\n').find(l => !isSkel(l)) || '').replace(/^#+\s*/, '').trim();
+const bodyOf = text => {
+  const lines = text.split('\n'), i = lines.findIndex(l => !isSkel(l)); if (i < 0) return text.trim();
+  return (lines.slice(0, i).some(l => /^#{1,6}\s/.test(l)) ? lines : lines.filter((_, j) => j !== i)).join('\n').trim();
+};
+const titleNow = () => st.title.trim() || titleOf(st.text);
+const typeNow = () => st.type || detectTicketType(titleNow()).type;
+const untouched = () => Object.values(TYPE_TEMPLATES).includes(st.text) || !st.text.trim();
 
-// Admin's preset by Admin's own rule: the first preset whose picks the saved defaults hold, else Custom
-async function presetName() {
+let tiers = null;      // {t: GET model-tiers, o: its options}: Admin's saved picks and its presets
+async function loadTiers() {
   try {
     const [t, o] = await Promise.all(['/api/admin/model-tiers', '/api/admin/model-tiers/options'].map(u => fetch(u).then(r => (r.ok ? r.json() : null))));
-    if (!t || !o) return '';
-    const agents = (o.agents || []).map(a => a.id), hit = (o.presets || []).find(p => presetMatches(p, t.defaults || {}, agents));
-    return hit ? hit.name : 'Custom';
-  } catch (e) { return ''; }
+    tiers = t && o ? { t, o } : null;
+  } catch (e) { tiers = null; }
 }
-let preset = '';
+const agentsOf = () => ((tiers && tiers.o.agents) || []).map(a => a.id);
+const presets = () => (tiers && tiers.o.presets) || [];
+// Admin's preset by Admin's own rule: the first preset whose picks the saved defaults hold, else Custom
+const presetNow = () => (tiers ? presets().find(p => presetMatches(p, tiers.t.defaults || {}, agentsOf())) || null : null);
+const presetLabel = () => (!tiers ? 'Admin' : (presetNow() || { name: 'Custom' }).name);
+// The menu's pick is Admin's preset for every sprint (no per-ticket model): saved through Admin's own route and validator
+async function applyPreset(id) {
+  const p = presets().find(x => x.id === id); if (!p || !tiers) return;
+  const data = JSON.parse(JSON.stringify(tiers.t));
+  applyPresetPicks(data.defaults = data.defaults || {}, p.picks, agentsOf());
+  let res = null;
+  try { const r = await fetch('/api/admin/model-tiers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); res = await r.json().catch(() => null); } catch (e) { res = null; }
+  if (!res || !res.ok) { if (st) { st.err = "Couldn't change the preset: " + ((res && res.error) || "the board server didn't answer") + '.'; render(); } return; }
+  await loadTiers(); ctx.note('Model preset: ' + p.name + ' (Settings › Model tiers)');
+  if (st) render();
+}
 
 function render() {
   const el = box(); if (!el || !st) return;
@@ -64,18 +89,26 @@ function render() {
       <p class="hint">Collapsed, type and priority are inferred from the text ("fix …" is a Bug; P2 by default).</p></div>`;
   let menu = '';
   if (st.menu === 'proj') menu = `<div class="dk-menu" role="menu"><h6>Project</h6>${getProjects().map(x => `<button type="button" data-cxproj="${escAttr(x.id)}"><span class="tk">${x.id === st.pid ? '✓' : ''}</span><span><b>${esc(x.name)}</b></span></button>`).join('')}</div>`;
+  if (st.menu === 'mod') {
+    const cur = presetNow();
+    menu = `<div class="dk-menu" role="menu"><h6>Model preset · Admin › Model tiers</h6>${presets().map(x => `<button type="button" data-cxpreset="${escAttr(x.id)}"><span class="tk">${cur && cur.id === x.id ? '✓' : ''}</span><span><b>${esc(x.name)}</b>${x.desc ? `<small>${esc(x.desc)}</small>` : ''}</span></button>`).join('')}
+      <p class="dk-mnote">Admin's preset for every sprint, not only this task. <button type="button" class="dk-lnk" id="cx-tiers">Model tiers…</button></p></div>`;
+  }
   if (st.menu === 'pipe') menu = `<div class="dk-menu" role="menu"><h6>This task's close</h6>${PIPES.map(x => `<button type="button" data-cxpipe="${x.id}"><span class="tk">${x.id === st.pipe ? '✓' : ''}</span><span><b>${esc(x.label)}</b><small>${esc(x.tip)}</small></span></button>`).join('')}</div>`;
   el.innerHTML = `<div class="dk-sys">${sys}</div>
-    <div class="dk-comp"><textarea id="cx-text" aria-label="Task" rows="6" placeholder="${escAttr(st.scratch ? SCRATCH_PLACEHOLDER : PLACEHOLDER)}"></textarea>
+    <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off">`}
+      <textarea id="cx-text" aria-label="${st.scratch ? 'Request' : 'Description'}" rows="${st.scratch ? 6 : 13}" spellcheck="true"${st.scratch ? ` placeholder="${escAttr(SCRATCH_PLACEHOLDER)}"` : ''}></textarea>
       <div class="row"><span class="dk-seg" role="group" aria-label="Kind"><button type="button" data-cxkind="ticket" aria-pressed="${!st.scratch}">Ticket</button><button type="button" data-cxkind="scratch" aria-pressed="${st.scratch}">Scratch, no ticket</button></span>
         ${st.scratch ? '' : `<button type="button" class="dk-chip dk-chipb" id="cx-det" aria-expanded="${st.det}">Details: ${esc(label(typeNow()))} · P${st.pri} ▾</button>
         <button type="button" class="dk-chip dk-chipb" id="cx-pipe" aria-expanded="${st.menu === 'pipe'}" title="${escAttr(pipe.tip)}">Pipeline: ${esc(pipe.label)} ▾</button>
-        <button type="button" class="dk-chip dk-chipb" id="cx-mod" title="Admin's model preset (Settings › Model tiers); it applies when the sprint starts">Models: ${esc(preset || 'Admin')} ▸</button>`}
+        <button type="button" class="dk-chip dk-chipb" id="cx-mod" aria-haspopup="menu" aria-expanded="${st.menu === 'mod'}" title="Admin's model preset (Settings › Model tiers); it applies when the sprint starts">Models: ${esc(presetLabel())} ▾</button>`}
         <span class="send">${st.scratch ? '' : `<button type="button" class="dk-b" id="cx-save"${st.busy ? ' disabled' : ''} title="Create the ticket without starting it">Save ticket</button>`}<button type="button" class="dk-b p" id="cx-start"${st.busy ? ' disabled' : ''} title="${st.scratch ? 'Start a scratch session in this project' : 'Create the ticket and open it; pick the agent and run the sprint there'}">Start</button></span></div>
       ${det}${menu}${st.err ? `<p class="dk-cxerr" role="alert">${esc(st.err)}</p>` : ''}</div>`;
   const ta = document.getElementById('cx-text');
   ta.value = st.text;
   ta.addEventListener('input', () => { st.text = ta.value; if (!st.type) redrawDetails(); });
+  const ti = document.getElementById('cx-title');
+  if (ti) { ti.value = st.title; ti.addEventListener('input', () => { st.title = ti.value; if (!st.type) redrawDetails(); }); }
 }
 // typing re-infers the type: update the two places that show it without redrawing the text box (focus and caret stay)
 function redrawDetails() {
@@ -85,11 +118,11 @@ function redrawDetails() {
 }
 
 async function create(start) {
-  const title = titleOf(st.text);
-  if (!title) { st.err = 'Write the task first: its first line is the ticket title.'; render(); return; }
+  const title = titleNow();
+  if (!title) { st.err = 'Write the task first: the title line is the ticket title.'; render(); return; }
   const p = project(); if (!p) { st.err = 'Add a project first.'; render(); return; }
   st.busy = true; st.err = ''; render();
-  const body = { title, type: typeNow(), status: 'open', priority: st.pri, body: bodyOf(st.text), tags: st.tags,
+  const body = { title, type: typeNow(), status: 'open', priority: st.pri, body: st.title.trim() ? st.text.trim() : bodyOf(st.text), tags: st.tags,
     ci: st.pipe === 'ci', gate: 'full', demo: st.pipe === 'demo', manual: st.pipe === 'manual', full_check: st.pipe === 'full_check' };
   let r, d = {};
   try {
@@ -107,30 +140,34 @@ async function create(start) {
 function onClick(ev) {
   const b = ev.target.closest('button'); if (!b || !st) return;
   const p = project();
-  if (b.dataset.cxkind) { st.scratch = b.dataset.cxkind === 'scratch'; st.menu = ''; st.err = ''; render(); return; }
+  if (b.dataset.cxkind) {
+    const scratch = b.dataset.cxkind === 'scratch';
+    if (scratch !== st.scratch && untouched()) st.text = scratch ? st.title.trim() : skeleton(typeNow());   // the skeleton is the Ticket box's; a typed title carries over to Scratch
+    st.scratch = scratch; st.menu = ''; st.err = ''; render(); return;
+  }
   if (b.id === 'cx-proj') { st.menu = st.menu === 'proj' ? '' : 'proj'; render(); return; }
   if (b.id === 'cx-pipe') { st.menu = st.menu === 'pipe' ? '' : 'pipe'; render(); return; }
   if (b.id === 'cx-det') { st.det = !st.det; st.menu = ''; render(); return; }
-  if (b.id === 'cx-mod') { ctx.openTiers(); return; }
+  if (b.id === 'cx-mod') { st.menu = st.menu === 'mod' ? '' : 'mod'; render(); return; }
+  if (b.id === 'cx-tiers') { ctx.openTiers(); return; }
+  if (b.dataset.cxpreset) { st.menu = ''; applyPreset(b.dataset.cxpreset); return; }
   if (b.id === 'cx-tagb') { st.tagOpen = !st.tagOpen; render(); if (st.tagOpen) document.getElementById('cx-tagin')?.focus(); return; }
   if (b.dataset.cxproj) { st.pid = b.dataset.cxproj; st.menu = ''; render(); return; }
   if (b.dataset.cxpipe) { st.pipe = b.dataset.cxpipe; st.menu = ''; render(); return; }
-  if (b.dataset.cxtype) { st.type = b.dataset.cxtype; render(); return; }
+  if (b.dataset.cxtype) { if (untouched()) st.text = skeleton(b.dataset.cxtype); st.type = b.dataset.cxtype; render(); return; }   // a bug's skeleton has Expected and Actual
   if (b.dataset.cxpri) { st.pri = Number(b.dataset.cxpri); render(); return; }
   if (b.id === 'cx-save') { create(false); return; }
   if (b.id === 'cx-start') {
     if (!st.scratch) { create(true); return; }
     if (!p) { st.err = 'Add a project first.'; render(); return; }
     const text = st.text.trim();
-    ctx.startScratch(p.id);
-    // a session takes its first input from the terminal; no route sends it text, so the text goes to the clipboard to paste
-    if (text && navigator.clipboard) navigator.clipboard.writeText(text).then(() => ctx.note('Your text is on the clipboard: paste it into the session.'), () => {});
     st = null;
+    ctx.startScratch(p.id, text);   // the session page shows the text with its own Send to agent button
     return;
   }
   if (b.dataset.cx === 'open' && st.saved) { const pid = st.pid, id = st.saved.id; st = null; ctx.openTicket(pid, id); return; }
   if (b.dataset.cx === 'deep' && st.saved) { const pid = st.pid; st = null; ctx.openBoard(pid); return; }
-  if (b.dataset.cx === 'again') { st = fresh(st.pid); render(); document.getElementById('cx-text')?.focus(); return; }
+  if (b.dataset.cx === 'again') { st = fresh(st.pid); render(); focusTitle(); return; }
 }
 function onKey(ev) {
   if (ev.target.id !== 'cx-tagin' || ev.key !== 'Enter' || !st) return;
@@ -143,8 +180,11 @@ function onKey(ev) {
 
 // ── entry points for desktop-shell.js ────────────────────────────────────────
 export function initCompose(el, context) { ctx = context; el.addEventListener('click', onClick); el.addEventListener('keydown', onKey); }
-export function openCompose() {
-  st = fresh(ctx.selectedPid());
-  render(); document.getElementById('cx-text')?.focus();
-  presetName().then(n => { preset = n; if (st && !st.scratch && !st.saved) { const c = document.getElementById('cx-mod'); if (c) c.textContent = `Models: ${preset || 'Admin'} ▸`; } });
+export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
+  st = fresh(opts.pid || ctx.selectedPid());
+  if (opts.scratch) { st.scratch = true; st.text = ''; }
+  render(); focusTitle();
+  loadTiers().then(() => { if (st && !st.scratch && !st.saved) { const c = document.getElementById('cx-mod'); if (c) c.textContent = `Models: ${presetLabel()} ▾`; } });
 }
+// Ticket: the title line; Scratch: the request box
+function focusTitle() { document.getElementById(st && !st.scratch ? 'cx-title' : 'cx-text')?.focus(); }

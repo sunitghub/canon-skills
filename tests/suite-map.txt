@@ -19,6 +19,7 @@ VERSION                                   @named                         # the r
 README.md                                 @named
 tools/sprint-check-app/static/*           @named tools/canon-go/internal/board   # the board's Go suite serves these
 tools/canon-go/internal/daemon/*_test.go  tools/canon-go/internal/daemon         # a Go test file: only its own package suite
+tools/canon-go/internal/daemon/web/*       @named tools/canon-go/internal/daemon   # t-4bbd: the daemon's own pages (embedded; its Go tests read them)
 desktop/*                                 desktop                        # t-2453: the desktop app's own module
 tools/canon-go/internal/board/*_test.go   tools/canon-go/internal/board
 tests/sprint-check-app.spec.js            @named                         # t-749b: the board spec itself; the full board spec is its gate, test.sh only greps it

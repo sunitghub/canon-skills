@@ -3,7 +3,7 @@
 // (Admin's Model tiers, Logging, Integrity; Factory's GitHub, Pipeline, Agentic factory): one copy in the DOM, their own modules still
 // render and wire them, so the browser Cockpit and the desktop share them. Only desktop-shell.js calls this, and only on /desktop.
 import { esc, escAttr } from './cockpit-core.js';
-import { getProjects, refreshSkills, dereg } from './cockpit-projects.js';
+import { getProjects, refreshSkills, dereg, registerSkill } from './cockpit-projects.js';
 import { showAdminPanel, loadAdmin, fmtUptime } from './cockpit-admin.js';
 import { facTab, ghPickProject } from './cockpit-factory.js';
 import { sessionView, ageShort } from './cockpit-sessions.js';
@@ -54,6 +54,7 @@ function build(box) {
     if (b.dataset.sttab) { tab = b.dataset.sttab; draw(); return; }
     if (b.dataset.stpage) { page[tab] = b.dataset.stpage; draw(); return; }
     if (b.id === 'st-padd' || b.id === 'st-noproj-add') { ctx.addProject(); return; }
+    if (b.id === 'st-skreg') { const p = project(); if (p) registerSkill(p.id, p.name, p.path, 'sprint', b).then(loadSkills); return; }
     if (b.id === 'st-skrefresh') { const p = project(); if (p) refreshSkills(p.id, p.name, p.path, b).then(loadSkills); return; }
     if (b.id === 'st-dereg') { const p = project(); if (p) dereg(p.id, p.name); return; }
   });
@@ -129,8 +130,10 @@ async function loadSkills() {
     return `<div class="st-skill${bad ? ' bad' : ''}"><b>${esc(s.name)}</b><span>${bad ? '⚠ ' + esc(s.problems.join(', ')) : 'ok'}</span></div>`;
   }).join('') || '<div class="cv-none">No skills installed in this project.</div>'
     : `<div class="cv-none">⚠ ${esc((h && h.error) || 'could not check')}</div>`;
+  // the sprint skill is the one canon needs (the session page's "Register sprint" nudge): offer it here too, through the same flow
+  const noSprint = h && h.ok && !(h.skills || []).some(s => s.name === 'sprint');
   sec.innerHTML = `<h3>Skills</h3><p class="st-src">The canon skills installed in <b>${esc(p.name)}</b>, and any problem Refresh can fix.</p>
-    <div class="cv-sess st-skills">${list}</div><div class="cv-acts"><button type="button" class="dk-b" id="st-skrefresh">Refresh skills</button></div>`;
+    <div class="cv-sess st-skills">${list}</div><div class="cv-acts">${noSprint ? '<button type="button" class="dk-b p" id="st-skreg" title="Add canon\'s sprint skill to this project (skills.sh add sprint)">Register sprint</button>' : ''}<button type="button" class="dk-b" id="st-skrefresh">Refresh skills</button></div>`;
 }
 function renderDereg() {
   const sec = document.querySelector('.st-page[data-stsec="dereg"]'), p = project(); if (!sec || !p) return;
@@ -140,8 +143,10 @@ function renderDereg() {
 
 // ── entry points for desktop-shell.js ────────────────────────────────────────
 export function initSettings(box, context) { ctx = context; build(box); }
-export function openSettings(to) {
+export function openSettings(to, pid) {   // pid: a project's ⋯ › Project settings opens on that project
   if (to) { const p = PAGES.find(x => x.id === to); if (p) { tab = p.tab; page[tab] = p.id; } }
   draw();
+  const sel = $('fac-gh-project');
+  if (pid && sel && sel.value !== pid && [...sel.options].some(o => o.value === pid)) { sel.value = pid; sel.dispatchEvent(new Event('change')); }   // Factory's own listener follows it
 }
 export function projectsChanged() { if ($('st-list') && $('dk-settings')?.offsetParent !== null) draw(); }

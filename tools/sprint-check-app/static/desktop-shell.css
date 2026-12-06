@@ -16,15 +16,31 @@ html.desktop .below>.side-resize{display:block;left:calc(var(--sbw) - 4px);right
 html.desktop .main{min-width:0;display:flex;flex-direction:column}
 html.desktop #views{flex:1;min-height:0}
 html.desktop:is(.dk-settings-on,.dk-add-on,.dk-compose-on) #views{display:none}
-html.desktop :is(.dk-settings,.dk-addproj,.dk-compose){display:none;flex:1;overflow:auto;padding:14px 18px}
+/* The main area's pages share one frame (user, VM walk: "intelligent padding", DRY): the gutter is the frame's and grows with
+   the main pane, not the window (container units: an open sidebar narrows it); each page names only its reading width. Content starts at the gutter,
+   beside the sidebar: centred, a wide window left a hole between the sidebar and the page (user: "This looks bad") */
+html.desktop .main{container-type:inline-size;--dk-gutter-x:clamp(18px,3.6cqi,72px);--dk-gutter-y:clamp(14px,2.4cqi,32px)}
+html.desktop :is(.dk-settings,.dk-addproj,.dk-compose){display:none;flex:1;overflow:auto;padding:var(--dk-gutter-y) var(--dk-gutter-x)}
+html.desktop :is(.dk-settings,.dk-addproj,.dk-compose)>*{max-width:var(--dk-read)}
+.dk-settings{--dk-read:none}   /* grids and side columns reflow into the width: the whole frame */
+/* What may stretch in that width (user, VM walk: "the dropdowns are all stretched"): containers reflow, controls and prose do not.
+   Card grids take as many columns as fit; a picker, select or text field stops at a working width; a paragraph at a reading line. */
+/* Model tiers: the step cards (a subgrid per card, cockpit-admin.css, keeps their rows lined up) take as many columns of at least
+   380 px as fit, never wider than the page (min(): a 900 px window leaves about 360), and share the row; the picker fills its card.
+   Not a fixed max (520px): auto-fill counts columns by the max when it is a length, so 1600 px gave one column */
+html.desktop .dk-settings .mt-defaults{grid-template-columns:repeat(auto-fill,minmax(min(380px,100%),1fr))}
+html.desktop .dk-settings :is(select,input:not([type=checkbox]):not([type=radio]),textarea){max-width:440px}
+html.desktop .dk-settings .mt-picker select{max-width:none}   /* inside its card's picker: fills it */
+html.desktop .dk-settings .st-body :is(p,.setting-d){max-width:72ch}
+.dk-addproj,.dk-compose{--dk-read:1100px}   /* a text box and a form: a readable line (about 110 characters), not the window's */
 html.desktop.dk-settings-on .dk-settings,html.desktop.dk-add-on .dk-addproj,html.desktop.dk-compose-on .dk-compose{display:block}
 
 /* title bar (elements.md 2.2) */
 .dk-tb{display:flex;align-items:center;gap:10px;padding:0 12px 0 0;min-height:42px;border-bottom:1px solid var(--border);background:var(--surface-raised)}
 .dk-brand{display:flex;align-items:center;gap:7px;width:var(--sbw);padding:8px 10px 8px 12px;border-right:1px solid var(--border);align-self:stretch}
 html.dk-side-off .dk-brand{width:auto}
-.dk-logo{width:20px;height:20px;color:var(--accent);transform:scaleX(-1)}
-.dk-app{font-weight:700;color:var(--text)}
+.dk-logo{width:26px;height:26px;color:var(--accent);transform:scaleX(-1)}
+.dk-app{font-weight:700;font-size:16px;color:var(--text)}   /* the brand a size up, as the Cockpit's (user, VM walk) */
 .dk-ver{font:10.5px var(--mono);color:var(--text-muted)}
 .dk-coll{margin-left:auto;width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
 .dk-coll:hover{color:var(--accent);border-color:var(--accent)}
@@ -61,7 +77,16 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-needrow{color:var(--text)}
 .dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
-.dk-more,.dk-log{margin-left:10px;width:calc(100% - 10px)}
+.dk-more{margin-left:10px;width:calc(100% - 10px)}
+.dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+/* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
+.dk-pmore{margin-left:auto;border:0;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:5px;padding:0 6px;font-size:14px;line-height:18px;opacity:0}
+.dk-proj:hover .dk-pmore,.dk-pmore:focus-visible,.dk-pmore[aria-expanded="true"]{opacity:1}
+.dk-pmore:hover,.dk-pmore[aria-expanded="true"]{background:var(--surface-hover);color:var(--text)}
+.dk-pmenu{position:absolute;z-index:6;width:calc(var(--sbw) - 34px);margin:2px 0 0 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);padding:5px;display:flex;flex-direction:column;box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent)}
+.dk-pmenu button{border:0;background:transparent;color:var(--text-body);text-align:left;font:inherit;font-size:12.5px;padding:6px 9px;border-radius:6px;cursor:pointer}
+.dk-pmenu button:hover,.dk-pmenu button:focus-visible{background:var(--surface-hover);color:var(--text)}
+.dk-pmenu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
 .dk-agi{width:16px;height:16px;display:inline-grid;place-items:center;flex:none}
 .dk-agi svg,.dk-agi .ag-mark{width:16px;height:16px}
 .dk-st{min-width:12px;display:inline-grid;place-items:center}
@@ -98,7 +123,9 @@ html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the si
 .dk-wk:not([hidden])+.core{margin-left:12px}
 
 /* Settings › Core process (elements.md 3) */
-.st-win{max-width:860px;border:1px solid var(--border-hover);border-radius:14px;background:var(--surface);display:flex;flex-direction:column;min-height:600px;overflow:hidden}
+/* fills the window (user, VM walk: "use more of the screen"); clip, not hidden: hidden makes the frame a scroll container and the
+   Pipeline page's sticky Sprint progress card (cockpit-factory.css .spc) would stick to a frame that never scrolls */
+.st-win{border:1px solid var(--border-hover);border-radius:14px;background:var(--surface);display:flex;flex-direction:column;min-height:600px;overflow:clip}
 .st-top{display:flex;align-items:flex-end;gap:12px;padding:10px 16px 0;border-bottom:1px solid var(--border)}
 .st-tabs{display:flex;gap:2px;flex:1}
 .st-tab{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--text-muted);padding:8px 12px 10px;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent}
@@ -185,7 +212,6 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 @media (prefers-reduced-motion:reduce){.st-orb i,.st-orb b,.st-orb u{animation:none}}
 
 /* Add a project (mockup): Choose folder… only */
-.dk-addproj{max-width:860px}
 .ap-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}
 .ap-head h2{font-size:15px;color:var(--text);margin:0}
 .ap-tag{margin-left:auto;font:10.5px var(--mono);color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
@@ -195,13 +221,14 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .ap-seg button{font-size:12px;padding:4px 12px;border:0;background:var(--accent);color:var(--th-on-accent,var(--on-accent));cursor:default}
 .ap-pick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ap-note{font-size:12px;color:var(--text-muted)}
-.ap-also{font-size:12px;color:var(--text-muted);margin:14px 0 0;max-width:640px}
+.ap-also{font-size:12px;color:var(--text-muted);margin-top:14px;margin-bottom:0}
 
 /* + New task composer (mockup tab 22, Quick Flow; mockup tokens mapped as at the top of this file) */
-.dk-compose{max-width:860px}
 .dk-sys{font-size:12px;color:var(--text-muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .dk-comp{border:1px solid var(--border-hover);border-radius:12px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-.dk-comp textarea{font:inherit;font-size:13px;color:var(--text);background:transparent;border:0;resize:vertical;min-height:52px;outline:none}
+.dk-ttl{font:inherit;font-size:15px;font-weight:600;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--border);padding:2px 0 8px;outline:none}
+.dk-ttl:focus{border-bottom-color:var(--accent)}
+.dk-comp textarea{font:inherit;font-size:13px;line-height:1.55;color:var(--text);background:transparent;border:0;resize:vertical;min-height:52px;outline:none}
 .dk-comp .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)}
 .dk-comp .send{margin-left:auto;display:inline-flex;gap:6px}
 .dk-chip{border:1px solid var(--border);border-radius:999px;padding:1px 9px;white-space:nowrap}
@@ -228,3 +255,5 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .dk-cxerr{margin:0;font-size:12px;color:var(--amber)}
 .dk-saved>b{color:var(--text);font-size:13px}
 .dk-saved>span{font-size:12px;color:var(--text-muted)}
+.dk-mnote{font-size:11px;color:var(--text-muted);margin:4px 8px 2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dk-lnk{white-space:nowrap;border:0;background:transparent;color:var(--accent);font:inherit;cursor:pointer;padding:0;text-decoration:underline}

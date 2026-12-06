@@ -537,12 +537,12 @@ function newScratchId(){
   crypto.getRandomValues(b);
   return 's-'+[...b].map(x=>a[x%36]).join('');
 }
-export function startScratch(projectId){
+export function startScratch(projectId, offer){
   const proj=getProjects().find(p=>p.id===projectId);
   if(!proj) return;
   // t-e162: always a new session — several per project, each extra one in its own worktree;
   // reopening an existing scratch is the Agents row's job.
-  openSessionInTab({proot:proj.path, scratch:newScratchId()});
+  openSessionInTab({proot:proj.path, scratch:newScratchId(), offer});
 }
 export const _projKey=p=>String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
 // t-565f: sessions's load-time code, run once at the end (the module version keeps it in initSessions()).

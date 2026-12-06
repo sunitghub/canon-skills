@@ -82,19 +82,7 @@ function debugLog(...args) {
 
 export { TICKET_TYPES } from './ticket-kinds.js';
 
-// t-b0c9: the intent skeleton a new ticket starts with. The same text lives in tools/tkt (ticket_skeleton) and
-// sprint-check-go; tests/ticket-skeleton.sh keeps the three identical. Hints are HTML comments, which the board does not render.
-const SKELETON_REST = `## Outcome\n<!-- What is true when this is done? -->\n\n## Constraints\n<!-- Limits the solution must respect. -->\n\n## Open questions\n<!-- Anything to decide before planning. The plan answers or carries forward each one. -->\n`;
-const SKELETON = `## Problem\n<!-- What is wrong or missing, and for whom? -->\n\n` + SKELETON_REST;
-const BUG_SKELETON = `## Problem\n<!-- What is broken, and for whom? -->\n\n## Expected\n<!-- What should happen. -->\n\n## Actual\n<!-- What happens instead, and the steps to see it. -->\n\n` + SKELETON_REST;
-
-export const TYPE_TEMPLATES = {
-  feature: SKELETON,
-  task:    SKELETON,
-  bug:     BUG_SKELETON,
-  chore:   SKELETON,
-  epic:    SKELETON,
-};
+export { TYPE_TEMPLATES } from './ticket-kinds.js';   // t-4bbd: moved there with the skeleton (the desktop composer prefills it)
 
 export { detectTicketType } from './ticket-kinds.js';
 

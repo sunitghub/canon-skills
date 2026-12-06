@@ -263,6 +263,10 @@ const mtModelName=(step,agent,id)=>id===''?'Off':((((mtOpts.options||{})[step]||
 export function presetMatches(p,defaults,agents){
   return agents.every(ag=>Object.entries(p.picks||{}).every(([st,per])=>!(ag in per)||(((defaults[st]||{})[ag])||'')===per[ag]));
 }
+// t-4bbd: the one rule for applying preset picks to the saved defaults (Admin's Apply and the desktop composer's Models menu)
+export function applyPresetPicks(defaults,picks,agents){
+  for(const [st,per] of Object.entries(picks||{})) for(const ag of agents) if(ag in per){ defaults[st]=defaults[st]||{}; defaults[st][ag]=per[ag]; }
+}
 function mtPresetMatches(p){ return presetMatches(p,mtData.defaults,mtAgentsListed()); }
 // t-3a9c: the pickers that change from one set of picks to another, for the listed agents: [label, from model, to model]
 function mtPickChanges(fromPicks,toPicks){
@@ -340,7 +344,7 @@ function mtRenderPresets(){
   const nx=el.querySelector('#mt-preset-name-x'); if(nx) nx.onclick=()=>{ mtPresetSaving=false; mtRender(); };
   const c=el.querySelector('#mt-preset-cancel'); if(c) c.onclick=()=>{ mtPresetPend=''; mtRender(); };
   const a=el.querySelector('#mt-preset-apply'); if(a) a.onclick=async()=>{
-    for(const [st,per] of Object.entries(pend.picks||{})) for(const ag of mtAgentsListed()) if(ag in per){ mtData.defaults[st]=mtData.defaults[st]||{}; mtData.defaults[st][ag]=per[ag]; }
+    applyPresetPicks(mtData.defaults,pend.picks,mtAgentsListed());
     mtPresetPend=''; mtPresetLast=pend.id;
     if(await withBusy(a,'Applying\u2026',()=>mtSave())) toast('Applied '+pend.name);
     mtRender();   // a refused save: mtSave already reloaded the saved picks

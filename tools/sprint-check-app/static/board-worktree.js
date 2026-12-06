@@ -771,6 +771,8 @@ export async function mountCockpitTerminal(t, cwd) {
     try { iframe.contentWindow.postMessage({ source: 'canon-cockpit', type: 'daemon-build', info: bi }, 'http://' + addr); } catch (e) {}
     if (t.term) { try { iframe.contentWindow.postMessage({ source: 'canon-cockpit', type: 'start-terminal' }, 'http://' + addr); } catch (e) {} }   // one click: the restricted prompt opens itself
     // t-0aa7: To Claude Cloud: the page types this one line at the prompt when it is up and never presses Enter (it accepts only that line).
+    // t-4bbd: the desktop composer's Scratch text: the page shows it with its own Send button and sends nothing by itself.
+    if (!t.term && t.offer) { try { iframe.contentWindow.postMessage({ source: 'canon-cockpit', type: 'offer-prompt', text: t.offer }, 'http://' + addr); } catch (e) {} t.offer = null; }
     if (t.term && t.typeLine) { try { iframe.contentWindow.postMessage({ source: 'canon-cockpit', type: 'type-command', text: t.typeLine }, 'http://' + addr); } catch (e) {} t.typeLine = null; }
   };
   iframe.src = url;

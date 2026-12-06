@@ -1,6 +1,6 @@
 // t-ac13: the desktop app's window (mockup tab 22). /desktop serves cockpit.html; on that path this module turns the
 // Cockpit shell into the mockup's layout: title bar (canon, version, ‹, Quick | Deep), the sidebar (New task, Needs you,
-// Projects with their tickets, Logbook, the footer buttons), the main area (a project's board: Quick opens a ticket's
+// Projects with their tickets and scratch sessions, each project's ⋯ menu, the footer buttons), the main area (a project's board: Quick opens a ticket's
 // page, Deep shows the board), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
@@ -8,7 +8,7 @@ import { openProject, openSessionInTab, postToBoard, activeTab } from './cockpit
 import { agentMark, agentName, ageShort, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
-import { getProjects, openAdd } from './cockpit-projects.js';
+import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
 import { initCompose, openCompose } from './desktop-compose.js';
 
@@ -18,7 +18,8 @@ const MODE_KEY = 'canon-desktop-mode';
 const FOLD_KEY = 'canon-desktop-folded';
 
 let mode = 'quick';            // 'quick' | 'deep'
-let selected = null;           // {pid, id}
+let selected = null;           // {pid, id} (a ticket) or {pid, scratch} (a scratch session)
+let pmenu = '';                // the project whose ⋯ menu is open
 let mainPage = null;           // what the main area shows over the board: null | 'settings' | 'add' | 'compose'
 let sessions = [];
 const tickets = new Map();     // pid -> [v1 ticket]
@@ -79,7 +80,7 @@ export function rowsFor(pid, list, live, seenSet, nowMs) {
   const more = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id)).length;
   return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more };
 }
-function stateSlot(t, s, pid) {
+function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
     const st = sessionView(s).state;
     if (st === 'needs-you') return '<b class="dk-need">Needs you</b>';
@@ -120,7 +121,9 @@ function renderSidebar() {
     const f = folded.has(p.id);
     h += `<div class="dk-proj${f ? ' fold' : ''}" data-pid="${escAttr(p.id)}"><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">▾</button>`
       + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="Open the ${escAttr(p.name)} board">${esc(p.name)}</button>`
-      + (f ? `<span class="pcnt">${rows.length + more} tasks</span>` : '') + '</div>';
+      + (f ? `<span class="pcnt">${rows.length + more} tasks</span>` : '')
+      + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
+    if (pmenu === p.id) h += projectMenu(p);
     if (f) continue;
     for (const { t, s } of rows) {
       const on = selected && selected.pid === p.id && selected.id === t.id;
@@ -129,10 +132,34 @@ function renderSidebar() {
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
     }
+    // scratch sessions (s-xxxx): no ticket, so rowsFor never lists them; the mockup's Agents list shows every running agent
+    for (const s of liveFor(p.id)) {
+      const v = sessionView(s); if (!v.scratch || v.agent === 'term') continue;
+      const on = selected && selected.pid === p.id && selected.scratch === v.scratch;
+      h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
+        + `<span class="dk-agi" title="${escAttr(agentName(v.agent) || v.agent)}">${agentMark(v.agent || 'claude')}</span>${esc(v.scrTitle || v.scratch)}`
+        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
+    }
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;
-    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}">≡ Logbook</button>`;
   }
   setHTML(side.querySelector('.dk-sidelist'), h);
+}
+
+// The project ⋯ menu (mockup): the board header's buttons, which the desktop hides (board-cockpit.css), and the project's pages
+function projectMenu(p) {
+  const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+    + `${it('terminal', 'Terminal')}${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
+}
+function projectAction(act, pid) {
+  const proj = getProjects().find(p => p.id === pid); if (!proj) return;
+  pmenu = ''; renderSidebar();
+  if (act === 'board') openBoard(pid);
+  else if (act === 'task' || act === 'scratch') { showPage('compose'); openCompose({ pid, scratch: act === 'scratch' }); }
+  else if (act === 'log') { if (mainPage) showPage(null); openLogbookFor(pid); }   // a dialog on the board: the board must be showing
+  else if (act === 'settings') showSettings(true, 'github', pid);
+  else if (act === 'dereg') dereg(pid, proj.name);
+  else { openBoard(pid); post(pid, { type: 'board-action', action: act }); }   // terminal, gh-sync, ci: the board's own buttons
 }
 
 // ── render: title bar, status bar ────────────────────────────────────────────
@@ -175,9 +202,9 @@ function showPage(name) {
   for (const n of ['settings', 'add', 'compose']) document.documentElement.classList.toggle('dk-' + n + '-on', n === name);
   $('dk-gear')?.classList.toggle('on', name === 'settings');
 }
-function showSettings(on, to) {
+function showSettings(on, to, pid) {
   if (!on) { if (mainPage === 'settings') showPage(null); return; }
-  showPage('settings'); openSettings(to); loadCore();
+  showPage('settings'); openSettings(to, pid); loadCore();
 }
 // "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built
 function showAddProject() {
@@ -196,6 +223,14 @@ function openTicket(pid, id) {
   openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' });
   renderSidebar();
 }
+function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
+  const proj = getProjects().find(p => p.id === pid); if (!proj) return;
+  if (mainPage) showPage(null);
+  selected = { pid, scratch: id };
+  if (mode !== 'quick') { mode = 'quick'; save(MODE_KEY, mode); renderTitle(); }   // not setMode: that reopens the selection
+  openSessionInTab({ proot: proj.path, scratch: id });
+  renderSidebar();
+}
 function openBoard(pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
@@ -211,6 +246,7 @@ function setMode(m) {
   const pid = selected ? selected.pid : activeTab;
   if (!getProjects().some(p => p.id === pid)) return;
   if (m === 'deep') post(pid, { type: 'show-board' });
+  else if (selected && selected.scratch) openScratchRow(selected.pid, selected.scratch);
   else if (selected) openTicket(selected.pid, selected.id);
 }
 function selectedProject() {
@@ -250,7 +286,7 @@ function build() {
   initCompose(compose, {
     openTicket: (pid, id) => { setMode('quick'); loadTickets().then(() => openTicket(pid, id)); },
     openBoard, refresh: () => loadTickets(),
-    startScratch: pid => { showPage(null); setMode('quick'); startScratch(pid); },
+    startScratch: (pid, text) => { showPage(null); setMode('quick'); startScratch(pid, text); },
     selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
   });
   initSettings(settings, {
@@ -291,9 +327,16 @@ function wire() {
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
+    if (t.dataset.pmenu) { pmenu = pmenu === t.dataset.pmenu ? '' : t.dataset.pmenu; renderSidebar(); return; }
+    if (t.dataset.pact) { projectAction(t.dataset.pact, t.dataset.pid); return; }
+    if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
+  document.addEventListener('click', ev => {   // a click outside the open ⋯ menu closes it
+    if (pmenu && !ev.target.closest('.dk-pmenu, [data-pmenu]')) { pmenu = ''; renderSidebar(); }
+  });
   document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && pmenu) { pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector('[data-pmenu]')?.focus(); }
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
     // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app
     if (ev.key === 'F5' || (/^r$/i.test(ev.key) && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); location.reload(); }

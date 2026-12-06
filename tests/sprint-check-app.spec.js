@@ -24185,9 +24185,9 @@ test.describe('desktop shell (t-ac13)', () => {
     return shellHits;
   }
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
-  const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id));
+  const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"][data-id]').evaluateAll(els => els.map(e => e.dataset.id));
 
-  test('the sidebar lists five rows per project in order, with their states, + N on the board and Logbook; Search and Plugins are not shown', async ({ page }) => {
+  test('the sidebar lists five rows per project in order, with their states and + N on the board; Logbook is in the ⋯ menu; Search and Plugins are not shown', async ({ page }) => {
     const shellHits = await openDesktop(page);
     // live first, then closed-and-unseen, then paused, then open + now: five rows
     await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-dn03', 't-ps04', 't-ps05']);
@@ -24202,7 +24202,7 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-wk01').locator('.ag-mk-claude')).toHaveCount(1);
     // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count)
     await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 on the board');
-    await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('≡ Logbook');
+    await expect(page.locator('.dk-log')).toHaveCount(0);   // t-4bbd (user, VM walk): the row went; Logbook is in the project ⋯ menu
     await expect(page.locator('#dk-needsh')).toHaveText('Needs you');
     await expect(page.locator('.dk-needrow')).toHaveCount(1);
     await expect(page.locator('#dk-projh')).toContainText('Projects');
@@ -24489,7 +24489,8 @@ test.describe('desktop shell (t-ac13)', () => {
         : (posts.push({ url: r.request().url(), body: r.request().postDataJSON() }), r.fulfill({ json: { id: 't-cx01', title: 'x', status: 'open' } })));
       await page.locator('#dk-new').click();
       await expect(page.locator('.dk-sys')).toContainText('Quick Flow');
-      await expect(page.locator('#cx-text')).toHaveAttribute('placeholder', /^Describe the task in a line, or fill in:\n## Problem/);
+      await expect(page.locator('#cx-title')).toBeFocused();
+      await expect(page.locator('#cx-text')).toHaveValue(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);   // the skeleton, to write under
       await expect(page.locator('[data-cxkind="ticket"]')).toHaveAttribute('aria-pressed', 'true');
       await page.locator('#cx-text').fill('Fix the login crash\n## Problem: users cannot sign in');
       await expect(page.locator('#cx-det')).toHaveText('Details: Bug · P2 ▾');   // inferred while typing
@@ -24516,7 +24517,7 @@ test.describe('desktop shell (t-ac13)', () => {
         : (posts.push(1), fail ? r.fulfill({ status: 500, json: { ok: false, error: 'disk full' } }) : r.fulfill({ json: { id: 't-wk01', title: 'Title t-wk01', status: 'open' } })));
       await page.locator('#dk-new').click();
       await page.locator('#cx-start').click();
-      await expect(page.locator('.dk-cxerr')).toContainText('first line is the ticket title');
+      await expect(page.locator('.dk-cxerr')).toContainText('the title line is the ticket title');
       expect(posts).toHaveLength(0);
       await page.locator('#cx-text').fill('Add dark mode');
       await page.locator('#cx-start').click();
@@ -24537,6 +24538,165 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-text')).toHaveAttribute('placeholder', 'Ask or try anything. No ticket and no gates; promote it to a ticket when it turns into work.');
       await expect(page.locator('#cx-det, #cx-pipe, #cx-mod, #cx-save, .dk-det')).toHaveCount(0);
       await expect(page.locator('#cx-start')).toBeVisible();
+    });
+
+    // ── VM walk 2026-12-06 (user's findings on v0.91.44) ──
+    const pmenu = async (page, pid) => { await page.locator(`.dk-proj[data-pid="${pid}"]`).hover(); await page.locator(`[data-pmenu="${pid}"]`).click(); return page.locator('.dk-pmenu'); };
+    test('the project ⋯ menu offers the board header\'s actions and the project pages; Escape and an outside click close it', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const m = await pmenu(page, 'proj-a');
+      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'New task here', 'Scratch here, no ticket', 'Terminal', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.dk-pmenu')).toHaveCount(0);
+      await pmenu(page, 'proj-a');
+      await page.locator('.dk-sbar').click();
+      await expect(page.locator('.dk-pmenu')).toHaveCount(0);
+      // New task here / Scratch here: the composer on that project
+      await (await pmenu(page, 'proj-b')).locator('[data-pact="scratch"]').click();
+      await expect(page.locator('.dk-sys')).toHaveText('Scratch · proj-b · no ticket, no gates');
+      // Project settings: Settings › Project on that project
+      await (await pmenu(page, 'proj-b')).locator('[data-pact="settings"]').click();
+      await expect(page.locator('#dk-settings')).toBeVisible();
+      await expect(page.locator('#fac-gh-project')).toHaveValue('proj-b');
+      await expect(page.locator('#st-pchip')).toHaveText('proj-b');
+      // Logbook: the Logbook for that project
+      await (await pmenu(page, 'proj-a')).locator('[data-pact="log"]').click();
+      await expect(page.locator('#dk-settings')).toBeHidden();   // the Logbook is the board's dialog: the board shows
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#logbook-modal')).toBeVisible();
+    });
+
+    test('the desktop board hides its header buttons and the ⋯ menu clicks them (Terminal, GitHub Sync, CI)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
+      await expect.poll(() => frame.evaluate(() => !!document.getElementById('btn-ci-setup'))).toBe(true);
+      expect(await frame.evaluate(() => ['btn-create', 'btn-logbook', 'btn-gh-sync', 'btn-scratch', 'btn-terminal', 'btn-ci-setup'].map(id => getComputedStyle(document.getElementById(id)).display))).toEqual(Array(6).fill('none'));
+      // a capture listener records the click and stops the board's own action (no terminal, no sync, no workflow write)
+      // a greyed-out button (GitHub Sync before its checks pass) is not a dead click: the board says why, in the button's own words
+      await frame.evaluate(() => { const b = document.getElementById('btn-gh-sync'); b.disabled = true; b.title = 'Set up GitHub first: probe'; });
+      await (await pmenu(page, 'proj-a')).locator('[data-pact="gh-sync"]').click();
+      await expect.poll(() => frame.evaluate(() => document.getElementById('drop-toast').textContent)).toContain('Set up GitHub first: probe');
+      await frame.evaluate(() => { window.__clicked = []; for (const id of ['btn-terminal', 'btn-gh-sync', 'btn-ci-setup']) { const b = document.getElementById(id); b.disabled = false; b.addEventListener('click', e => { window.__clicked.push(id); e.stopImmediatePropagation(); }, true); } });
+      for (const act of ['terminal', 'gh-sync', 'ci']) await (await pmenu(page, 'proj-a')).locator(`[data-pact="${act}"]`).click();
+      await expect.poll(() => frame.evaluate(() => window.__clicked)).toEqual(['btn-terminal', 'btn-gh-sync', 'btn-ci-setup']);
+    });
+
+    test('a running scratch session is a sidebar row under its project, and the row reopens it', async ({ page }) => {
+      const scr = { session: 's9', ticket: 's-ab12', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 120, title: 'Try the export' };
+      await openDesktop(page, { sessions: [...SESS, scr], realBoardTickets: false });
+      const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
+      await expect(row).toContainText('Try the export');
+      await expect(row.locator('small')).toHaveText('2m');
+      await expect(row.locator('.ag-mk-claude')).toHaveCount(1);
+      await expect(row.locator('.dk-spin')).toHaveCount(1);
+      await row.click();
+      await expect(row).toHaveClass(/\bon\b/);
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
+    });
+
+    test('New task, Ticket: a title line over the skeleton; the skeleton stays the body; Bug swaps in its skeleton; no title takes the first written line', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const posts = [];
+      await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
+        : (posts.push(r.request().postDataJSON()), r.fulfill({ json: { id: 't-cx02', title: 'x', status: 'open' } })));
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxtype="bug"]').click();
+      await expect(page.locator('#cx-text')).toHaveValue(/## Expected[\s\S]*## Actual/);
+      await page.locator('[data-cxtype="task"]').click();
+      await expect(page.locator('#cx-text')).not.toHaveValue(/## Expected/);
+      await page.locator('#cx-title').fill('Add CSV export');
+      await page.locator('#cx-save').click();
+      await expect(page.locator('.dk-saved')).toBeVisible();
+      expect(posts[0].title).toBe('Add CSV export');
+      expect(posts[0].body).toMatch(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);
+      // written under a heading with no title line: that line is the title, and stays in the body
+      await page.locator('[data-cx="again"]').click();
+      await page.locator('#cx-text').fill('## Problem\nExports fail on big files\n');
+      await page.locator('#cx-save').click();
+      await expect.poll(() => posts.length).toBe(2);
+      expect(posts[1]).toMatchObject({ title: 'Exports fail on big files', body: '## Problem\nExports fail on big files' });
+    });
+
+    test('New task: the Models menu lists Admin\'s presets and a pick saves it through Admin\'s route', async ({ page }) => {
+      const tiers = { defaults: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } }, models: {}, my_presets: [] };
+      const presets = [{ id: 'balanced', name: 'Balanced', desc: 'Sonnet builds.', source: 'canon', picks: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } } },
+        { id: 'max', name: 'Max quality', desc: 'Opus everywhere.', source: 'canon', picks: { build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } } }];
+      const saved = [];
+      await page.route('**/api/admin/model-tiers/options', r => r.fulfill({ json: { agents: [{ id: 'claude' }], presets } }));
+      await page.route('**/api/admin/model-tiers', r => {
+        if (r.request().method() === 'POST') { const b = r.request().postDataJSON(); saved.push(b); Object.assign(tiers, b); return r.fulfill({ json: { ok: true } }); }
+        return r.fulfill({ json: tiers });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#cx-mod')).toHaveText('Models: Balanced ▾');
+      await page.locator('#cx-mod').click();
+      await expect(page.locator('[data-cxpreset] b')).toHaveText(['Balanced', 'Max quality']);
+      await expect(page.locator('[data-cxpreset="balanced"] .tk')).toHaveText('✓');
+      await expect(page.locator('.dk-mnote')).toContainText('not only this task');
+      await page.locator('[data-cxpreset="max"]').click();
+      await expect(page.locator('#cx-mod')).toHaveText('Models: Max quality ▾');
+      expect(saved).toHaveLength(1);
+      expect(saved[0].defaults).toEqual({ build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } });
+    });
+
+    test('New task, Scratch: the text goes to the session page as an offer, never as input', async ({ page }) => {
+      await page.route(`http://${FAKE_DAEMON_ADDR}/**`, r => r.request().resourceType() !== 'document' ? r.fallback()
+        : r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><script>window.__msgs=[];addEventListener("message",e=>window.__msgs.push(e.data))</script>' }));
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="scratch"]').click();
+      await expect(page.locator('#cx-text')).toHaveValue('');   // the ticket skeleton is not Scratch's
+      await page.locator('#cx-text').fill('What skills does this project have?');
+      await page.locator('#cx-start').click();
+      const daemon = () => page.frames().find(f => f.url().startsWith(`http://${FAKE_DAEMON_ADDR}/`));
+      await expect.poll(() => !!daemon()).toBe(true);
+      await expect.poll(() => daemon().evaluate(() => window.__msgs.filter(m => m && m.type === 'offer-prompt'))).toEqual([{ source: 'canon-cockpit', type: 'offer-prompt', text: 'What skills does this project have?' }]);
+    });
+
+    test('Settings › Project › Skills offers Register sprint when the project lacks it', async ({ page }) => {
+      let skills = [{ name: 'capture', problems: [] }];
+      await page.route(/\/api\/skills-health\?project=/, r => r.fulfill({ json: { ok: true, skills, issues: 0 } }));
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await page.locator('.st-ni[data-stpage="skills"]').click();
+      await expect(page.locator('#st-skreg')).toHaveText('Register sprint');
+      await page.locator('#st-skreg').click();
+      await expect(page.locator('#cc-title')).toContainText('Register the “sprint” skill');
+      await page.locator('#cc-cancel').click();
+      skills = [{ name: 'sprint', problems: [] }];
+      await page.locator('.st-ni[data-stpage="dereg"]').click(); await page.locator('.st-ni[data-stpage="skills"]').click();
+      await expect(page.locator('.st-skill b')).toHaveText(['sprint']);
+      await expect(page.locator('#st-skreg')).toHaveCount(0);
+    });
+
+    test('Settings › Project › Pipeline: the Sprint progress card stays in view while the page scrolls @webkit', async ({ page }) => {
+      await page.setViewportSize({ width: 1600, height: 900 });
+      // canon's 18 nodes, each row as tall as a real one (a reason of several lines): the list is well taller than the card that names them
+      const nodes = Array.from({ length: 18 }, (_, i) => ({ id: 'n' + i, kind: i % 3 ? 'gate' : 'step', order: i * 10, on: true, locked: true, group: '', when: '', prompt: '', reason: `row ${i}: ` + 'Always runs: this is the reason a row carries, as long as a real one. '.repeat(6) }));
+      await page.route('**/api/pipeline**', r => r.fulfill({ json: { ok: true, file: 'canon-config/pipeline.yaml', exists: false, text: '', can_reset: false, changed: false, nodes, templates: [], template: '', light: 'off', committed: true } }));
+      await page.addInitScript(() => { try { localStorage.setItem('canon-pipeline-steps-open', '1'); } catch {} });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await page.locator('.st-ni[data-stpage="pipeline"]').click();
+      const card = page.locator('#dk-settings .spc');
+      await expect(card).toBeVisible({ timeout: 15000 });
+      // scroll the list's top 200 px, then 400 px, above the page's: the card holds still near the page's top (12 px under the scroller's
+      // padding, cockpit-factory.css .spc) while the list goes on under it (VM: the frame's overflow:hidden made the frame the card's
+      // scroller, so the card left with the list)
+      const at = by => page.evaluate(d => {
+        const sc = document.getElementById('dk-settings'), split = sc.querySelector('.pl-split'), card = sc.querySelector('.spc');
+        sc.scrollTop += split.getBoundingClientRect().top - sc.getBoundingClientRect().top + d;
+        const s = sc.getBoundingClientRect(), c = card.getBoundingClientRect(), l = split.getBoundingClientRect();
+        return { cardTop: c.top - s.top, listTop: l.top - s.top, listBottom: l.bottom - s.top, cardH: c.height };
+      }, by);
+      const a = await at(200), b = await at(400);
+      expect(b.listTop).toBeLessThan(a.listTop - 150);              // the list scrolled on under the card
+      expect(b.listBottom).toBeGreaterThan(b.cardTop + b.cardH);    // with room left: a card that sticks stays put
+      expect(Math.abs(b.cardTop - a.cardTop)).toBeLessThanOrEqual(1);
+      expect(b.cardTop).toBeGreaterThanOrEqual(0); expect(b.cardTop).toBeLessThan(60);
     });
 
     test('the Settings button is a cog, in the accent colour while Settings is open', async ({ page }) => {
@@ -24563,11 +24723,14 @@ test.describe('desktop shell (t-ac13)', () => {
       });
     }
 
-    test('Settings: one frame at most 860 px wide, the canon and Project page lists, the hidden pages absent @webkit', async ({ page }) => {
+    test('Settings: one frame as wide as the main area, the canon and Project page lists, the hidden pages absent @webkit', async ({ page }) => {
+      await page.setViewportSize({ width: 1600, height: 800 });
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
       const s = page.locator('#dk-settings');
-      expect(await s.locator('.st-win').evaluate(e => e.getBoundingClientRect().width)).toBeLessThanOrEqual(860);
+      // user, VM walk: "use more of the screen" (the 860 px cap is gone): the frame fills the page's content box
+      const w = await s.evaluate(e => { const cs = getComputedStyle(e); return { frame: e.querySelector('.st-win').getBoundingClientRect().width, box: e.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) }; });
+      expect(w.frame).toBeGreaterThan(1200); expect(Math.abs(w.frame - w.box)).toBeLessThanOrEqual(2);
       await expect(s.locator('.st-ni')).toHaveText(['Core process', 'Model tiers', 'Logging', 'Integrity']);
       await expect(s.locator('#st-list .st-sep')).toHaveCount(1);
       await s.locator('[data-sttab="project"]').click();

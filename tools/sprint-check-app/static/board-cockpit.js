@@ -892,7 +892,14 @@ export function initCockpit() {
       return;
     }
     if (d.type === 'open-scratch') {                       // t-47f1: shell's "+ Scratch", or a scratch row reopened
-      if (typeof d.id === 'string' && SCRATCH_ID.test(d.id)) openScratch(d.id);
+      if (typeof d.id === 'string' && SCRATCH_ID.test(d.id)) openScratch(d.id, typeof d.offer === 'string' && d.offer.trim() ? { offer: d.offer.slice(0, 4000) } : {});
+      return;
+    }
+    if (d.type === 'board-action') {                       // t-4bbd: the desktop's project ⋯ menu runs the header buttons the desktop hides
+      const id = { terminal: 'btn-terminal', 'gh-sync': 'btn-gh-sync', ci: 'btn-ci-setup' }[d.action];
+      const b = id && document.getElementById(id);
+      if (b && b.disabled) showToast(b.title || 'Not available here yet', 'warn');   // greyed out (GitHub Sync before its checks pass): say why
+      else if (b) b.click();
       return;
     }
     if (d.type !== 'save-and-end' && d.type !== 'end') return;

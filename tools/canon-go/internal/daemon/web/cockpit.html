@@ -88,6 +88,13 @@
   .stale-banner button:disabled{opacity:.5;cursor:default}
   .stale-banner .sb-restart{background:var(--accent);color:#fff}
   .stale-banner .sb-force{background:var(--red);color:#fff}
+  /* t-4bbd: the request typed in the desktop's New task › Scratch box, waiting for the user's own Send. */
+  .offer-bar{display:flex;align-items:center;gap:10px;padding:7px 12px;background:var(--panel);
+    border-bottom:1px solid var(--border);color:var(--text);font-size:12px;font-family:var(--mono)}
+  .offer-bar[hidden]{display:none}
+  .offer-bar .ob-label{color:var(--dim);white-space:nowrap}
+  /* the whole request stays readable before Send: wrap and scroll, never truncate */
+  .offer-bar .ob-text{flex:1;min-width:0;max-height:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -120,6 +127,12 @@
   <div id="staleBanner" class="stale-banner" hidden>
     <span class="sb-msg" id="sbMsg"></span>
     <button class="sb-restart" id="sbRestart">Restart</button>
+  </div>
+  <div id="offerBar" class="offer-bar" hidden>
+    <span class="ob-label">Your request:</span>
+    <span class="ob-text" id="offerText"></span>
+    <button class="btn-start" id="offerSend" type="button" disabled title="Enabled once the agent is running">Send to agent</button>
+    <button class="btn-kill" id="offerDismiss" type="button" title="Dismiss" aria-label="Dismiss">✕</button>
   </div>
   <div id="term-wrap"><div id="terminal"></div></div>
 </div>
@@ -487,6 +500,17 @@ function canonPrefixKeys(emit) {
       // this page accepts nothing but that exact line, so a page that is not the board cannot type anything else here.
       if(MODE !== "term" || typeof d.text !== "string" || !/^tkt send-issue t-[a-z0-9]{4} --launch$/.test(d.text)) return;
       typeWhenReady(d.text);
+    } else if(d.type === "offer-prompt"){
+      // t-4bbd: the desktop's New task › Scratch request. Any local page may frame this one (frame-ancestors allows every
+      // http://127.0.0.1:*) and post here (any loopback origin), so, as with t-0aa7's type-command, this only SHOWS the text:
+      // nothing reaches the agent until the user clicks Send to agent inside this page (offerSend's click handler).
+      if(!SCRATCH || MODE === "term" || typeof d.text !== "string") return;
+      var offer = cleanOffer(d.text);
+      if(!offer) return;
+      offerText = offer;
+      document.getElementById("offerText").textContent = offer;
+      document.getElementById("offerBar").hidden = false;
+      offerSync();
     } else if(d.type === "daemon-build"){
       showStaleBanner(d.info);
     }
@@ -583,6 +607,29 @@ function canonPrefixKeys(emit) {
     }).catch(function(){});
   }
 
+  // t-4bbd: the offered request. Strip every control character but newline (ESC, \r, C0, DEL, C1: no terminal sequences,
+  // no early Enter), then join the lines with one space: the agent prompt is one line, as a newline would submit it early.
+  var offerText = "", offerSid = null, offerGen = 0;
+  function cleanOffer(s){
+    s = s.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "").replace(/\n+/g, "\n").trim();
+    s = s.split("\n").map(function(l){ return l.trim(); }).filter(Boolean).join(" ");
+    return s.slice(0, 4000).trim();
+  }
+  // Send to agent is live only once this session's agent has had a moment to draw its prompt; off again when it ends.
+  function offerSync(){ document.getElementById("offerSend").disabled = !(offerText && offerSid && offerSid === session); }
+  function offerReady(sid){
+    var gen = ++offerGen;
+    setTimeout(function(){ if(gen === offerGen && session === sid){ offerSid = sid; offerSync(); } }, 1500);
+  }
+  function offerOff(){ offerGen++; offerSid = null; offerSync(); }
+  function offerHide(){ offerText = ""; document.getElementById("offerText").textContent = ""; document.getElementById("offerBar").hidden = true; offerSync(); }
+  document.getElementById("offerSend").addEventListener("click", function(){
+    if(!offerText || !offerSid || offerSid !== session) return;
+    sendPrompt(offerText);
+    offerHide();
+  });
+  document.getElementById("offerDismiss").addEventListener("click", offerHide);
+
   async function start(){
     if(READONLY && !(liveAttach && !session)) return;   // t-f477: only a reattach to a session still running a closed ticket
     var ticket = document.getElementById("ticket").value.trim();
@@ -620,6 +667,7 @@ function canonPrefixKeys(emit) {
       // t-eed3: also relay the daemon-resolved `requested` cwd so the board can
       // compare like-for-like and suppress a symlink-only false mismatch.
       try{ toParent({ source: "canon-cockpit", type: "started", cwd: (j.cwd || ""), requested: (j.requested || "") }); }catch(e){}
+      offerReady(session);
       // A second Start while this one is live would spawn a parallel session
       // on the same ticket — no daemon-side guard against it (t-2zoa, live).
       document.getElementById("startBtn").disabled = true;
@@ -771,6 +819,7 @@ function canonPrefixKeys(emit) {
         }
         else if(ev==="exit"){
           dropTok(session);
+          offerOff();
           setStatus("done","finished");
           termEnded();
           resetTermModes(false);
@@ -828,6 +877,7 @@ function canonPrefixKeys(emit) {
     if(streamAbort) streamAbort.abort();
     termEnded();
     setStatus("","killed"); document.getElementById("killBtn").disabled = true; document.getElementById("startBtn").disabled = false; session=null; sessTok=null;
+    offerOff();
     resetTermModes(false);
     liveAttach = false;
     unlockStart();
