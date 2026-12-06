@@ -1,1 +1,0 @@
-- Changed: each project row in the desktop sidebar shows its ticket count, lined up with the Projects count, and its description when you hover the name (t-4bbd)

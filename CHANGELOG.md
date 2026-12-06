@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.55] - 2026-12-06
+
+- Changed: each project row in the desktop sidebar shows its ticket count, lined up with the Projects count, and its description when you hover the name (t-4bbd)
+
 ## [0.91.54] - 2026-12-06
 
 - Changed: the desktop Add a project page drops its "same as Projects › + Add Project" tag (t-4bbd)
