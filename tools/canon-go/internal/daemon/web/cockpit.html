@@ -129,9 +129,9 @@
     <button class="sb-restart" id="sbRestart">Restart</button>
   </div>
   <div id="offerBar" class="offer-bar" hidden>
-    <span class="ob-label">Your request:</span>
+    <span class="ob-label" id="offerLabel">Your request (▶ Run agent sends it):</span>
     <span class="ob-text" id="offerText"></span>
-    <button class="btn-start" id="offerSend" type="button" disabled title="Enabled once the agent is running">Send to agent</button>
+    <button class="btn-start" id="offerSend" type="button" disabled hidden title="Send this request to the running agent">Send to agent</button>
     <button class="btn-kill" id="offerDismiss" type="button" title="Dismiss" aria-label="Dismiss">✕</button>
   </div>
   <div id="term-wrap"><div id="terminal"></div></div>
@@ -609,19 +609,41 @@ function canonPrefixKeys(emit) {
 
   // t-4bbd: the offered request. Strip every control character but newline (ESC, \r, C0, DEL, C1: no terminal sequences,
   // no early Enter), then join the lines with one space: the agent prompt is one line, as a newline would submit it early.
-  var offerText = "", offerSid = null, offerGen = 0;
+  var offerText = "", offerSid = null, offerGen = 0, autoOffer = null, lastOut = 0;
   function cleanOffer(s){
     s = s.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, "").replace(/\n+/g, "\n").trim();
     s = s.split("\n").map(function(l){ return l.trim(); }).filter(Boolean).join(" ");
     return s.slice(0, 4000).trim();
   }
   // Send to agent is live only once this session's agent has had a moment to draw its prompt; off again when it ends.
-  function offerSync(){ document.getElementById("offerSend").disabled = !(offerText && offerSid && offerSid === session); }
+  // One button at a time (user: "2 btns" confused): before the agent runs, ▶ Run agent sends the request, so Send to agent is hidden;
+  // it shows only for a running agent the request has not gone to (one reattached to, or a request that came after the click).
+  function offerSync(){
+    var live = !!(offerText && offerSid && offerSid === session);
+    var s = document.getElementById("offerSend"); s.disabled = !live; s.hidden = !live || !!autoOffer;
+    document.getElementById("offerLabel").textContent = session ? "Your request:" : "Your request (\u25B6 Run agent sends it):";
+  }
+  // ▶ Run agent is a click (or Enter) inside this page too, so it sends the request that was on screen at that moment (user: "Shouldn't
+  // Run agent just take the prompt sent?"): start() keeps that text in autoOffer, and once the agent has drawn its prompt (output, then
+  // 1.2 s quiet) it goes, only if the bar still shows that same text. A request posted or changed after the click waits for Send.
   function offerReady(sid){
     var gen = ++offerGen;
-    setTimeout(function(){ if(gen === offerGen && session === sid){ offerSid = sid; offerSync(); } }, 1500);
+    setTimeout(function(){
+      if(gen !== offerGen || session !== sid) return;
+      offerSid = sid; offerSync();
+      if(!autoOffer) return;
+      var want = autoOffer, until = Date.now() + 20000;
+      (function poll(){
+        if(gen !== offerGen || session !== sid) return;
+        if(lastOut && Date.now() - lastOut >= 1200){
+          autoOffer = null;
+          if(offerText === want){ sendPrompt(want); offerHide(); }
+        } else if(Date.now() < until) setTimeout(poll, 200);
+        else { autoOffer = null; offerSync(); }   // the agent never went quiet: Send to agent shows for the user
+      })();
+    }, 1500);
   }
-  function offerOff(){ offerGen++; offerSid = null; offerSync(); }
+  function offerOff(){ offerGen++; offerSid = null; autoOffer = null; offerSync(); }
   function offerHide(){ offerText = ""; document.getElementById("offerText").textContent = ""; document.getElementById("offerBar").hidden = true; offerSync(); }
   document.getElementById("offerSend").addEventListener("click", function(){
     if(!offerText || !offerSid || offerSid !== session) return;
@@ -635,6 +657,7 @@ function canonPrefixKeys(emit) {
     var ticket = document.getElementById("ticket").value.trim();
     if(!/^[ts]-[a-z0-9]{4}$/.test(ticket)){ term.writeln("\r\n\x1b[31minvalid id (expected a ticket t-xxxx or a scratch session s-xxxx)\x1b[0m"); return; }
     document.getElementById("startBtn").classList.remove("pulse");
+    autoOffer = SCRATCH && MODE !== "term" && offerText ? offerText : null;   // the request on screen at this click goes with it (offerReady)
     setStatus("running","starting…");
     starting = true;
     try{
@@ -706,7 +729,7 @@ function canonPrefixKeys(emit) {
         }
         if(ev==="out" && data){
           var bytes = Uint8Array.from(atob(data), function(c){return c.charCodeAt(0);});
-          term.write(bytes);
+          term.write(bytes); lastOut = Date.now();
           if(promoteDeadline && Date.now() > promoteDeadline) promoteDeadline = 0;
           if(pendingMarker || previewDeadline || promoteDeadline){
             // Accumulate across frames — this frame may end mid-line (the

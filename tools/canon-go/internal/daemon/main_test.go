@@ -10262,6 +10262,24 @@ func TestCockpitPageOfferPrompt(t *testing.T) {
 	if strings.Count(page, "sendPrompt(offerText)") != 1 {
 		t.Error("the offered text must be sent from the click handler only")
 	}
+	// ▶ Run agent takes the request with it: armed only by start() (a click or Enter in this page), with the text on screen then,
+	// and sent only if the bar still shows that same text, so a request posted after the click never goes without Send.
+	st := strings.Index(page, "async function start(){")
+	if st < 0 {
+		t.Fatal("start() missing")
+	}
+	body := page[st:]
+	body = body[:strings.Index(body[1:], "\n  function ")+1]
+	arm := `autoOffer = SCRATCH && MODE !== "term" && offerText ? offerText : null;`
+	if !strings.Contains(body, arm) {
+		t.Error("Run agent must arm the on-screen request inside start()")
+	}
+	if strings.Count(page, "autoOffer = ") != strings.Count(page, "autoOffer = null")+1 || strings.Count(page, arm) != 1 {
+		t.Error("autoOffer may be set to a text only in start(); everywhere else it is cleared")
+	}
+	if !strings.Contains(page, "if(offerText === want){ sendPrompt(want); offerHide(); }") {
+		t.Error("the armed request must be sent only if the bar still shows the text it was armed with")
+	}
 
 	// The sanitiser's character class, run here: every control character but newline goes, the rest stays.
 	k := strings.Index(page, "function cleanOffer(s){")
