@@ -259,9 +259,11 @@ function mtRender(){
 let mtPresetPend='', mtPresetSaving=false, mtPresetLast='';   // Last: the preset last applied, named while the picks still match it
 const mtAgentsListed=()=>(mtOpts.agents||[]).map(a=>a.id);
 const mtModelName=(step,agent,id)=>id===''?'Off':((((mtOpts.options||{})[step]||{})[agent]||[]).find(o=>o.id===id)||{}).name||id;
-function mtPresetMatches(p){
-  return mtAgentsListed().every(ag=>Object.entries(p.picks||{}).every(([st,per])=>!(ag in per)||(((mtData.defaults[st]||{})[ag])||'')===per[ag]));
+// t-4bbd: the one rule for "these saved picks are preset p", shared with the desktop composer's Models chip
+export function presetMatches(p,defaults,agents){
+  return agents.every(ag=>Object.entries(p.picks||{}).every(([st,per])=>!(ag in per)||(((defaults[st]||{})[ag])||'')===per[ag]));
 }
+function mtPresetMatches(p){ return presetMatches(p,mtData.defaults,mtAgentsListed()); }
 // t-3a9c: the pickers that change from one set of picks to another, for the listed agents: [label, from model, to model]
 function mtPickChanges(fromPicks,toPicks){
   const rows=[];
@@ -671,7 +673,7 @@ async function daemonPost(what,n){
 // Restart, Stop ALWAYS confirms (not just when sessions are live) — it's
 // presented as a destructive action (red hover), so the confirm shouldn't
 // disappear just because the daemon happens to be idle right now.
-async function stopDaemon(){
+export async function stopDaemon(){
   const n=await _cockpitLiveSessionCount();
   const body=n>0 ? (n+' active agent session'+(n===1?'':'s')+' across all projects will be ended.') : 'The daemon will exit. It restarts automatically next time a cockpit tab is opened.';
   if(!(await cockpitConfirm({title:'Stop the Cockpit daemon?', body, okLabel:'Stop', danger:true, busyLabel:'Stopping\u2026', action:()=>daemonPost('stop',n)}))) return;
@@ -746,27 +748,28 @@ async function igLoad(refresh){
   }));
 }
 // t-565f: admin's load-time code, run once at the end (the module version keeps it in initAdmin()).
+// t-d40b: Admin's own tabs; t-4bbd: top level, so desktop Settings can show one panel at a time too.
+const AD_TABS=['tiers','logging','integrity'];
+export function showAdminPanel(name){   // t-4bbd: also desktop Settings' Model tiers, Logging, Integrity pages
+  document.querySelectorAll('.ad-tab').forEach(b=>{ const on=b.dataset.adtab===name; b.classList.toggle('active',on); b.setAttribute('aria-selected',String(on)); b.tabIndex=on?0:-1; });
+  AD_TABS.forEach(n=>{ const p=document.getElementById('ad-panel-'+n); if(p) p.hidden=n!==name; });
+  if(name==='integrity') igLoad(false);
+  if(name==='logging') lgLoad();
+}
 export function initAdmin(){
 
 // Restart/Stop both reuse the daemon's token-free /api/cockpit-restart|-stop
 // (busy-confirm + re-poll) — OS pid-kill only, never the daemon's own
 // token-gated shutdown route (t-ddc8).
 // t-d40b: Admin's own tabs. The daemon panel and the agent list above stay on every tab; Model tiers is the default.
-const AD_TABS=['tiers','logging','integrity'];
-function adminTab(name){
-  document.querySelectorAll('.ad-tab').forEach(b=>{ const on=b.dataset.adtab===name; b.classList.toggle('active',on); b.setAttribute('aria-selected',String(on)); b.tabIndex=on?0:-1; });
-  AD_TABS.forEach(n=>{ const p=document.getElementById('ad-panel-'+n); if(p) p.hidden=n!==name; });
-  if(name==='integrity') igLoad(false);
-  if(name==='logging') lgLoad();
-}
 function initAdminTabs(){
   const strip=document.querySelector('.ad-tabs'); if(!strip) return;
-  strip.addEventListener('click',e=>{ const b=e.target.closest('.ad-tab'); if(b) adminTab(b.dataset.adtab); });
+  strip.addEventListener('click',e=>{ const b=e.target.closest('.ad-tab'); if(b) showAdminPanel(b.dataset.adtab); });
   strip.addEventListener('keydown',e=>{   // the tablist keys: arrows step, Home and End jump
     const cur=AD_TABS.indexOf((strip.querySelector('.ad-tab.active')||{dataset:{}}).dataset.adtab); let n=cur;
     if(e.key==='ArrowRight') n=(cur+1)%AD_TABS.length; else if(e.key==='ArrowLeft') n=(cur-1+AD_TABS.length)%AD_TABS.length;
     else if(e.key==='Home') n=0; else if(e.key==='End') n=AD_TABS.length-1; else return;
-    e.preventDefault(); adminTab(AD_TABS[n]); document.getElementById('ad-tab-'+AD_TABS[n]).focus();
+    e.preventDefault(); showAdminPanel(AD_TABS[n]); document.getElementById('ad-tab-'+AD_TABS[n]).focus();
   });
 }
 document.addEventListener('DOMContentLoaded',()=>{

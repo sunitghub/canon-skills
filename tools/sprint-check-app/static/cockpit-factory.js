@@ -52,7 +52,8 @@ export function loadFactory(){   // opening the Factory page loads the tab that 
   const a=document.querySelector('[data-fac-tab][aria-selected="true"]'), w=a&&a.dataset.facTab;
   if(w==='pipe') loadPipeline(true); else if(w!=='line') ghLoad(false);
 }
-function ghPickProject(){
+export function ghPickProject(){   // t-4bbd: desktop Settings' Project picker is this select, moved
+
   const sel=document.getElementById('fac-gh-project'), projects=getProjects();
   const want=ghWant||sel.value||(isProjectTab(activeTab)?activeTab:'')||(projects[0]&&projects[0].id)||'';
   ghWant='';
@@ -143,7 +144,7 @@ async function intakeLoad(pid, gen){
 }
 
 // ── Tabs ─────────────────────────────────────────────────────────────────
-function facTab(which){
+export function facTab(which){
   document.querySelectorAll('[data-fac-tab]').forEach(t=>{
     const on=t.dataset.facTab===which;
     t.classList.toggle('active',on); t.setAttribute('aria-selected',String(on)); t.tabIndex=on?0:-1;

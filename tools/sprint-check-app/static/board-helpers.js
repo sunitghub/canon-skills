@@ -1,5 +1,6 @@
 import { docSlug, state } from './board-core.js';
 import { readiness } from './board-render.js';
+import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
 import { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, renderGherkinFence, md } from './markdown.js';
 
 export { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, md };
@@ -222,17 +223,6 @@ export function ciBadge(t) {
   return `<span class="ci-badge" title="CI-eligible — headless grading (tools/sprint-headless) can run against this ticket. Set with: tkt ci ${esc(t.id)} off">CI</span>`;
 }
 
-// t-be64: the badge, the switch, the New-ticket pill and the model hint name the reason (demo, docs, UX work), not the
-// effect. The ticket flag stays `demo: true` (CLI, route, docs); only this text is "Lite".
-export const LITE_LABEL = 'Lite';
-export const LITE_TIP = 'Lite close — for live demos or docs/research/UX-mockup work: sprint complete runs security-review + the binding evaluator only (on Admin\'s Light work pick), skipping the advisory reviewer + rest of wrapup. Never drops below the evaluator.';
-
-// t-51c6: Manual, Lite's sibling: the user tests by hand and signs off; the ticket flag is `manual: true`.
-export const MANUAL_LABEL = 'Manual';
-// t-6027: the light check's override up (full_check: true): every check runs at this ticket's close
-export const FULL_LABEL = 'Full check';
-export const FULL_TIP = 'Run every check at the close, even for a small change that is easy to undo.';
-export const MANUAL_TIP = 'Manual close — you test by hand: the reviewer, mutation sweep and full-suite stamp are skipped, the evaluator only audits your recorded testing (read-only), and your yes at the close is the sign-off. Not for high-risk or gate-file work.';
 
 export function manualBadge(t) {
   if (String(t.manual) !== 'true') return '';
@@ -308,3 +298,4 @@ export function hydrateFeatureRefs(container, ticketId) {
       });
   });
 }
+export { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP };

@@ -67,6 +67,8 @@ function boardKeyBlocked(e) {
 // t-2d2e: a freshly opened project tab's ticket list loads after its iframe does.
 export function openTicketWhenLoaded(ticket, tries) {
   if (findTicketById(ticket)) { openCockpit(ticket); return; }
+  // t-4bbd: a big project's first ticket load outlasts the 5 s of tries (canon's ~1,950: ~12 s), so wait for it before counting them
+  if (!state.ticketsLoaded) { setTimeout(() => openTicketWhenLoaded(ticket, tries), 250); return; }
   if (tries > 0) { setTimeout(() => openTicketWhenLoaded(ticket, tries - 1), 250); return; }
   showToast(`⚠ ${ticket} not found in this project`, 'warn');
 }

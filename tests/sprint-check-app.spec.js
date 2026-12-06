@@ -24157,10 +24157,10 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets, ticketsB = [] } = {}) {
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
-    await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA, PB]) }));
+    await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
     await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
     await page.route(/\/api\/v1\/tickets\?project=/, r => {
       const pid = new URL(r.request().url()).searchParams.get('project');
@@ -24174,12 +24174,14 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.route(/\/api\/(tickets|handoff|git|worktrees)(\?|$)/, async r => {
       const u = new URL(r.request().url());
       if (!['proj-a', 'proj-b'].includes(u.searchParams.get('project')) && u.pathname !== '/api/worktrees') return r.fallback();
+      // t-4bbd: a test that never opens a board ticket skips this repo's ~1,950 tickets (t-30ec), which starve parallel tests
+      if (!realBoardTickets && u.pathname === '/api/tickets') return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       const real = await page.request.get(BASE + u.pathname + (u.searchParams.get('all') ? '?all=1' : '') + (u.searchParams.get('ticket') ? '?ticket=' + u.searchParams.get('ticket') : ''));
       return r.fulfill({ status: real.status(), contentType: 'application/json', body: await real.text() });
     });
     await page.goto(BASE + '/desktop' + query);
     await expect(page.locator('html')).toHaveClass(/\bdesktop\b/);
-    await expect(page.locator('.dk-tk').first()).toBeVisible();
+    if (projects.length) await expect(page.locator('.dk-tk').first()).toBeVisible();
     return shellHits;
   }
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
@@ -24249,7 +24251,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator(`.dk-tk[data-id="${id}"]`)).toHaveClass(/\bon\b/);
       const board = page.frameLocator('#view-proj-a iframe');
       await expect(board.locator('html')).toHaveClass(/\bdesktop\b/);
-      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+      // the board in the iframe reads this repo's ~1,950 tickets (t-30ec: ~12 s cold, slower beside parallel tests) before it can open one
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/, { timeout: 45000 });
       await expect(board.locator('#ck-tc-id')).toHaveText(id);
       await expect(board.locator('#ck-tc-agent')).toHaveText(/^Agent\s*Claude Code\s*Build Opus 5\.5$/);
       await expect(board.locator('.ck-details-title')).toHaveText('Ticket details');
@@ -24275,9 +24278,10 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('#ck-tc-agent')).toBeHidden();
   });
 
+  const newScratch = async page => { await page.locator('#dk-new').click(); await page.locator('[data-cxkind="scratch"]').click(); await page.locator('#cx-start').click(); };
   test('New task starts a scratch session in the selected project', async ({ page }) => {
     await openDesktop(page);
-    await page.locator('#dk-new').click();
+    await newScratch(page);
     const board = page.frameLocator('#view-proj-a iframe');
     await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
     await expect(board.locator('#ck-scratch-kind')).toBeVisible();   // shown only in scratch mode: the markup always holds the word
@@ -24288,11 +24292,11 @@ test.describe('desktop shell (t-ac13)', () => {
     await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
     // no row selected, proj-b's board open: the criterion's fallback is the first project
     await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'proj-b'));
-    await page.locator('#dk-new').click();
+    await newScratch(page);
     await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
     // a proj-b row selected: New task starts there
     await page.locator('.dk-tk[data-pid="proj-b"][data-id="t-bb01"]').click();
-    await page.locator('#dk-new').click();
+    await newScratch(page);
     await expect(page.frameLocator('#view-proj-b iframe').locator('#ck-scratch-kind')).toBeVisible();
   });
 
@@ -24302,8 +24306,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.locator('#dk-gear').click();
     await expect(page.locator('#dk-gear')).toHaveClass(/\bon\b/);
     const s = page.locator('#dk-settings');
-    await expect(s.locator('.st-tab')).toHaveText(['canon']);
-    await expect(s.locator('.st-ni')).toHaveText(['Core process']);
+    await expect(s.locator('.st-tab')).toHaveText(['canon', 'Projectproj-a']);
+    await expect(s.locator('.st-ni')).toHaveText(['Core process', 'Model tiers', 'Logging', 'Integrity']);
     await expect(s.locator('h3')).toHaveText('Core process');
     await expect(s.locator('.st-src')).toHaveText('Started by the desktop app. The CLI and the browser Cockpit use this same core.');
     await expect(s.locator('.cv-h')).toHaveText(/canon core\s*Running/);
@@ -24316,7 +24320,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(s.locator('.cv-t')).toHaveText(['2Projects', '2Running agents']);
     await expect(s.locator('.cv-sess h4')).toHaveText(/Sessions · all projects/i);
     await expect(s.locator('.cv-srow code')).toHaveText(['t-wk01', 't-nd02']);
-    await expect(s.locator('.st-find, #dk-stop')).toHaveCount(0);
+    await expect(s.locator('.st-find')).toHaveCount(0);
+    await expect(s.locator('#dk-stop')).toHaveText('■ Stop core');
     await s.locator('#dk-diag').click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Desktop app: 0\.1\.4[\s\S]*Core: canon-go[\s\S]*t-wk01 · proj-a/);
     // two live sessions: Restart core asks first, as Admin's Restart Daemon does
@@ -24394,5 +24399,276 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.locator('#theme-pop [data-mode="dark"]').click();
     await expect.poll(bg).toBe(dark);
     expect(errors).toEqual([]);
+  });
+
+  // t-4bbd: the VM run's gaps against the mockup (tab 22). Protects the desktop window's page /desktop: the sidebar collapse, the
+  // reload keys, the divider, + / Add a project, the New task composer, the cog, the theme popover and Settings' frame and pages.
+  test.describe('desktop shell gaps (t-4bbd)', () => {
+    const inViewport = loc => loc.evaluate(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5; });
+
+    test('collapse keeps the title bar, the mode switch and the status bar in the window, and › brings the sidebar back @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-coll').click();
+      await expect(page.locator('.dk-side')).toBeHidden();
+      for (const sel of ['.dk-tb', '.dk-mode', '.dk-sbar', '#dk-coll']) expect(await inViewport(page.locator(sel)), sel).toBe(true);
+      const w = await page.evaluate(() => ({ html: document.documentElement.getBoundingClientRect().width, tb: document.querySelector('.dk-tb').getBoundingClientRect().width, vw: innerWidth }));
+      expect(w.html).toBe(w.vw); expect(w.tb).toBe(w.vw);   // the 22 px box once sized <html> itself
+      await expect(page.locator('html')).not.toHaveClass(/\bdk-coll\b/);
+      await page.locator('#dk-coll').click();
+      await expect(page.locator('.dk-side')).toBeVisible();
+      expect(await inViewport(page.locator('.dk-side'))).toBe(true);
+    });
+
+    for (const key of ['Control+r', 'Meta+r', 'F5']) {
+      test(`${key} reloads /desktop through the page's own handler`, async ({ page }) => {
+        await openDesktop(page, { realBoardTickets: false });
+        // a listener after the page's records whether the default was cancelled; sessionStorage outlives the reload
+        await page.evaluate(() => { window.__before = 1; document.addEventListener('keydown', e => { if (/^(r|F5)$/i.test(e.key)) sessionStorage.setItem('t4bbd-prevented', String(e.defaultPrevented)); }); });
+        await Promise.all([page.waitForEvent('load'), page.keyboard.press(key)]);   // the page loads again: a key press alone never reloads a Playwright page
+        expect(await page.evaluate(() => window.__before)).toBeUndefined();
+        expect(await page.evaluate(() => sessionStorage.getItem('t4bbd-prevented'))).toBe('true');
+      });
+    }
+
+    test('the divider: drag, keys and double-click set and reset the sidebar width, kept across a reload @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.evaluate(() => localStorage.removeItem('canon-cockpit-side-w'));
+      const grip = page.locator('.below > #side-resize');
+      await expect(grip).toHaveAttribute('title', 'Drag to resize · double-click to reset');
+      const width = () => page.locator('.dk-side').evaluate(e => Math.round(e.getBoundingClientRect().width));
+      const g = await grip.boundingBox();
+      await page.mouse.move(g.x + g.width / 2, g.y + 200); await page.mouse.down();
+      await page.mouse.move(310, g.y + 210, { steps: 5 }); await page.mouse.up();
+      await expect.poll(width).toBe(310);
+      await page.mouse.move(g.x + 80, g.y + 200); await page.mouse.down(); await page.mouse.move(900, g.y + 200, { steps: 5 }); await page.mouse.up();
+      await expect.poll(width).toBe(420);   // the shell's cap
+      await grip.focus(); await page.keyboard.press('ArrowLeft');
+      await expect.poll(width).toBe(410);
+      await page.reload(); await expect(page.locator('.dk-tk').first()).toBeVisible();
+      await expect.poll(width).toBe(410);
+      await page.locator('.below > #side-resize').dblclick();
+      await expect.poll(width).toBe(230);
+    });
+
+    test('+ beside Projects shows Add a project; Choose folder opens the Add Project dialog and an added project joins the sidebar', async ({ page }) => {
+      let projects = [PA, PB];
+      await openDesktop(page, { realBoardTickets: false });
+      await page.route('**/api/projects', r => r.request().method() === 'POST'
+        ? (projects = [...projects, { id: 'proj-c', path: '/tmp/proj-c', name: 'proj-c', description: '', added: '2026-12-06' }], r.fulfill({ json: { ok: true, project: { name: 'proj-c' } } }))
+        : r.fulfill({ json: projects }));
+      await page.locator('#dk-padd').click();
+      await expect(page.locator('#dk-addproj h2')).toHaveText('Add a project');
+      await expect(page.locator('#dk-addproj h3')).toHaveText('1 · Where is it?');
+      await expect(page.locator('#dk-addproj')).not.toContainText(/Recent repos|Clone from GitHub|Drop a folder/);
+      await expect(page.locator('#views')).toBeHidden();
+      await page.locator('#dk-choose').click();
+      await expect(page.locator('#addModal')).toHaveClass(/\bshow\b/);
+      await page.locator('#addPath').fill('/tmp/proj-c');
+      await page.locator('#add-submit').click();
+      await expect(page.locator('.dk-proj[data-pid="proj-c"]')).toBeVisible();
+      await expect(page.locator('#dk-projh small')).toHaveText('3');
+    });
+
+    test('no projects: the sidebar says so, + still opens Add a project, and Settings › Project offers it', async ({ page }) => {
+      await openDesktop(page, { projects: [], realBoardTickets: false });
+      await expect(page.locator('.dk-noproj')).toContainText('No projects yet');
+      await page.locator('#dk-padd').click();
+      await expect(page.locator('#dk-addproj h2')).toHaveText('Add a project');
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await expect(page.locator('#st-noproj h3')).toHaveText('No project registered');
+      await expect(page.locator('#st-list .st-ni')).toHaveCount(0);
+      await page.locator('#st-noproj-add').click();
+      await expect(page.locator('#dk-addproj')).toBeVisible();
+    });
+
+    test('New task, Ticket: type inferred until picked, priority, tags and the close option go to POST /api/tickets for the picked project', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const posts = [];
+      await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
+        : (posts.push({ url: r.request().url(), body: r.request().postDataJSON() }), r.fulfill({ json: { id: 't-cx01', title: 'x', status: 'open' } })));
+      await page.locator('#dk-new').click();
+      await expect(page.locator('.dk-sys')).toContainText('Quick Flow');
+      await expect(page.locator('#cx-text')).toHaveAttribute('placeholder', /^Describe the task in a line, or fill in:\n## Problem/);
+      await expect(page.locator('[data-cxkind="ticket"]')).toHaveAttribute('aria-pressed', 'true');
+      await page.locator('#cx-text').fill('Fix the login crash\n## Problem: users cannot sign in');
+      await expect(page.locator('#cx-det')).toHaveText('Details: Bug · P2 ▾');   // inferred while typing
+      await page.locator('[data-cxtype="feature"]').click();
+      await page.locator('[data-cxpri="1"]').click();
+      await expect(page.locator('#cx-det')).toHaveText('Details: Feature · P1 ▾');
+      await page.locator('#cx-tagb').click(); await page.locator('#cx-tagin').fill('ui'); await page.locator('#cx-tagin').press('Enter');
+      await expect(page.locator('.dk-tagc')).toHaveText(['ui']);
+      await page.locator('#cx-pipe').click(); await page.locator('[data-cxpipe="demo"]').click();
+      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Lite close');
+      await page.locator('#cx-proj').click(); await page.locator('[data-cxproj="proj-b"]').click();
+      await expect(page.locator('#cx-proj')).toHaveText('proj-b ▾');
+      await page.locator('#cx-save').click();
+      await expect(page.locator('.dk-saved')).toContainText('Saved to the backlog');
+      expect(posts).toHaveLength(1);
+      expect(new URL(posts[0].url).searchParams.get('project')).toBe('proj-b');
+      expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['ui'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
+    });
+
+    test('New task: an empty title is refused, a failed create keeps the text, and Start opens the new ticket', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      let fail = true; const posts = [];
+      await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
+        : (posts.push(1), fail ? r.fulfill({ status: 500, json: { ok: false, error: 'disk full' } }) : r.fulfill({ json: { id: 't-wk01', title: 'Title t-wk01', status: 'open' } })));
+      await page.locator('#dk-new').click();
+      await page.locator('#cx-start').click();
+      await expect(page.locator('.dk-cxerr')).toContainText('first line is the ticket title');
+      expect(posts).toHaveLength(0);
+      await page.locator('#cx-text').fill('Add dark mode');
+      await page.locator('#cx-start').click();
+      await expect(page.locator('.dk-cxerr')).toContainText('disk full');
+      await expect(page.locator('#cx-text')).toHaveValue('Add dark mode');
+      fail = false;
+      await page.locator('#cx-start').click();
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveClass(/\bon\b/);   // the created ticket is the selected row: its Quick page opens there
+      await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-tabs.js')).activeTab)).toBe('proj-a');   // (a real ticket's page: the Quick test above)
+    });
+
+    test('New task, Scratch: no Details, Pipeline, Models or Save; the line names the project', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="scratch"]').click();
+      await expect(page.locator('.dk-sys')).toHaveText('Scratch · proj-a · no ticket, no gates');
+      await expect(page.locator('#cx-text')).toHaveAttribute('placeholder', 'Ask or try anything. No ticket and no gates; promote it to a ticket when it turns into work.');
+      await expect(page.locator('#cx-det, #cx-pipe, #cx-mod, #cx-save, .dk-det')).toHaveCount(0);
+      await expect(page.locator('#cx-start')).toBeVisible();
+    });
+
+    test('the Settings button is a cog, in the accent colour while Settings is open', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await expect(page.locator('#dk-gear svg.dk-cog circle')).toHaveCount(3);
+      await page.locator('#dk-gear').click();
+      const c = await page.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; document.body.append(probe);
+        const want = getComputedStyle(probe).color; probe.remove(); return { got: getComputedStyle(document.getElementById('dk-gear')).color, want }; });
+      expect(c.got).toBe(c.want);
+    });
+
+    for (const width of [1100, 900]) {
+      test(`the theme popover opens inside the window with no scrollbar of its own at ${width} px @webkit`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 760 });
+        await openDesktop(page, { realBoardTickets: false });
+        await page.locator('#theme-btn').click();
+        const pop = page.locator('#theme-pop');
+        await expect(pop).toBeVisible();
+        expect(await inViewport(pop)).toBe(true);
+        expect(await pop.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+        // not clipped: the popover's own right and left edges are what is drawn there (VM: the sidebar cut it and scrolled sideways)
+        expect(await pop.evaluate(e => { const r = e.getBoundingClientRect(), y = r.top + 30; return [r.left + 6, r.right - 6].every(x => e.contains(document.elementFromPoint(x, y))); })).toBe(true);
+        expect(await page.locator('.dk-side').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+      });
+    }
+
+    test('Settings: one frame at most 860 px wide, the canon and Project page lists, the hidden pages absent @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      const s = page.locator('#dk-settings');
+      expect(await s.locator('.st-win').evaluate(e => e.getBoundingClientRect().width)).toBeLessThanOrEqual(860);
+      await expect(s.locator('.st-ni')).toHaveText(['Core process', 'Model tiers', 'Logging', 'Integrity']);
+      await expect(s.locator('#st-list .st-sep')).toHaveCount(1);
+      await s.locator('[data-sttab="project"]').click();
+      await expect(s.locator('.st-plabel')).toHaveText(/project/i);
+      await expect(s.locator('#st-prow #fac-gh-project')).toHaveCount(1);   // Factory's own picker, moved
+      await expect(s.locator('#st-padd')).toBeVisible();
+      await expect(s.locator('.st-ni')).toHaveText(['GitHub', 'Pipeline', 'Agentic factory', 'Skills', 'Deregister or remove']);
+      await expect(s.locator('.st-ni.danger')).toHaveText('Deregister or remove');
+      await expect(s).not.toContainText(/Find a setting|Plugins|General|Updates|Notifications|CI gate|Open core log/);
+      await expect(s.locator('.st-ni', { hasText: 'Agents' })).toHaveCount(0);
+    });
+
+    test('Core process: Stop and Restart split the row, the tiles lead with a large numeral, Stop core asks first @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      const row = await page.locator('.cv-btns').evaluate(e => {
+        const w = e.getBoundingClientRect().width;
+        return [...e.querySelectorAll('button')].map(b => ({ share: b.getBoundingClientRect().width / w, text: b.textContent }));
+      });
+      expect(row.map(b => b.text)).toEqual(['■ Stop core', '↻ Restart core']);
+      for (const b of row) expect(Math.abs(b.share - 0.5)).toBeLessThanOrEqual(4 / 300 + 0.01);
+      for (const t of await page.locator('.cv-t').all()) {
+        const f = await t.evaluate(e => ({ n: parseFloat(getComputedStyle(e.querySelector('b')).fontSize), l: parseFloat(getComputedStyle(e).fontSize) }));
+        expect(f.n).toBeGreaterThanOrEqual(20); expect(f.n).toBeGreaterThan(f.l);
+      }
+      await page.locator('#dk-stop').click();
+      await expect(page.locator('#cc-title')).toHaveText('Stop the Cockpit daemon?');
+      await page.locator('#cc-cancel').click();
+    });
+
+    test('Settings pages are the Cockpit panels moved in once, each showing and working @webkit', async ({ page }) => {
+      await page.route('**/api/github/doctor**', r => r.fulfill({ json: { ok: true, exit_code: 0, output: '', doctor: { checks: [{ id: 'gh', status: 'ok', title: 'gh signed in', detail: '' }], cloud: { domains: [], setup_script: '' } } } }));
+      await page.route('**/api/integrity**', r => r.fulfill({ json: { state: 'verified', tag: 'v1.2.3', source: 'online', match: 1, total: 1, blocking: false, flagged: false, scripts_listed: true, files: [{ path: 'tools/sprint', group: 'tools', gate: true, status: 'match' }] } }));
+      let health = { ok: true, skills: [{ name: 'sprint', problems: ['stale link'] }], issues: 1 };
+      const refreshes = [];
+      await page.route('**/api/skills-health**', r => r.fulfill({ json: health }));
+      await page.route('**/api/skills-refresh**', r => { refreshes.push(1); health = { ok: true, skills: [{ name: 'sprint', problems: [] }], issues: 0 }; return r.fulfill({ json: { ok: true } }); });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      const s = page.locator('#dk-settings');
+      const page_ = id => s.locator(`.st-page[data-stsec="${id}"]`);
+      await s.locator('.st-ni[data-stpage="tiers"]').click();
+      await expect(page_('tiers').locator('#ad-panel-tiers')).toBeVisible();
+      await expect(page.locator('#ad-panel-tiers')).toHaveCount(1);   // moved, not copied
+      await expect(page_('tiers').locator('#mt-preset')).toBeVisible();
+      await s.locator('.st-ni[data-stpage="logging"]').click();
+      await expect(page_('logging').locator('#ad-panel-logging')).toBeVisible();
+      await expect(page_('tiers')).toBeHidden();
+      await s.locator('.st-ni[data-stpage="integrity"]').click();
+      await expect(page_('integrity').locator('#ad-panel-integrity')).toBeVisible();
+      await expect(page_('integrity')).toContainText('Verified');
+      await s.locator('[data-sttab="project"]').click();
+      await expect(page_('github').locator('#fac-gh')).toBeVisible();
+      await expect(page_('github').locator('#fac-gh-checks')).toContainText('gh signed in');
+      await s.locator('.st-ni[data-stpage="pipeline"]').click();
+      await expect(page_('pipeline').locator('#fac-pipe')).toBeVisible();
+      await expect(page_('pipeline').locator('#fac-pipe-project')).toBeHidden();   // the nav's picker stands for it
+      await s.locator('.st-ni[data-stpage="factory"]').click();
+      await expect(page_('factory').locator('#fac-line')).toContainText('Planned');
+      await s.locator('.st-ni[data-stpage="skills"]').click();
+      await expect(page_('skills').locator('.st-skill')).toHaveText([/sprint\s*⚠ stale link/]);
+      await page.locator('#st-skrefresh').click();
+      await expect(page_('skills').locator('.st-skill')).toHaveText([/sprint\s*ok/]);   // re-read after Refresh
+      expect(refreshes).toHaveLength(1);
+      await s.locator('.st-ni[data-stpage="dereg"]').click();
+      await expect(page_('dereg')).toContainText('proj-a');
+      await page.locator('#st-dereg').click();
+      await expect(page.locator('#cc-title')).toHaveText(/Deregister “proj-a”\?/);
+      await page.locator('#cc-cancel').click();
+      // the browser Cockpit never moves anything: /cockpit keeps the panels in Admin and Factory
+      await page.goto(BASE + '/cockpit');
+      await expect(page.locator('#view-admin #ad-panel-tiers')).toHaveCount(1);
+      await expect(page.locator('#view-factory #fac-gh-project')).toHaveCount(1);
+    });
+
+    test('Settings, Add a project and the composer render in light and dark with no console errors', async ({ page }) => {
+      const errors = [];
+      page.on('pageerror', e => errors.push(String(e)));
+      page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });   // the stub projects' own panels 404, as in t-ac13's test
+      await page.route('**/api/github/doctor**', r => r.fulfill({ json: { ok: true, exit_code: 0, output: '', doctor: { checks: [], cloud: { domains: [], setup_script: '' } } } }));
+      await openDesktop(page, { realBoardTickets: false });
+      const seen = {};
+      for (const mode of ['light', 'dark']) {
+        // through the sidebar footer's ◐ picker, the app's real path
+        await page.locator('#dk-fbtns #theme-btn').click();
+        await page.locator(`#theme-pop [data-mode="${mode}"]`).click();
+        await page.locator('#dk-fbtns #theme-btn').click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', new RegExp(mode));
+        await page.locator('#dk-gear').click();
+        await expect(page.locator('#dk-settings')).toBeVisible();
+        for (const id of ['core', 'tiers', 'logging', 'integrity']) await page.locator(`.st-ni[data-stpage="${id}"]`).click();
+        await page.locator('[data-sttab="project"]').click();
+        for (const id of ['github', 'pipeline', 'factory', 'skills', 'dereg']) await page.locator(`.st-ni[data-stpage="${id}"]`).click();
+        await page.locator('[data-sttab="canon"]').click();
+        await page.locator('#dk-padd').click();
+        await expect(page.locator('#dk-addproj')).toBeVisible();
+        await page.locator('#dk-new').click(); await page.locator('#cx-text').fill('Add a thing');
+        seen[mode] = await page.locator('.dk-comp').evaluate(e => getComputedStyle(e).backgroundColor);
+      }
+      expect(seen.light).not.toBe(seen.dark);   // the composer follows the theme's tokens
+      expect(errors).toEqual([]);
+    });
   });
 });

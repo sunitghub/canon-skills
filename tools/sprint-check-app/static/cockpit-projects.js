@@ -218,7 +218,7 @@ function setOpenBlocked(id,blocked){
 // t-6541: Refresh runs skills.sh refresh in that project from the board (POST /api/skills-refresh: a fixed command, the board's
 // non-interactive defaults), busy like the Project tab's add, then the card re-reads.
 const _refreshBusy=new Set();
-async function refreshSkills(id,name,path,btn){
+export async function refreshSkills(id,name,path,btn){
   if(_refreshBusy.has(id)) return;
   _refreshBusy.add(id);
   try{
@@ -359,7 +359,7 @@ export async function ensureGit(id,name,why){
   return 'on';
 }
 
-function openAdd(){document.getElementById('addErr').textContent='';document.getElementById('addPath').value='';document.getElementById('addDesc').value='';hideBrowse();document.getElementById('addModal').classList.add('show');document.getElementById('addPath').focus();}
+export function openAdd(){document.getElementById('addErr').textContent='';document.getElementById('addPath').value='';document.getElementById('addDesc').value='';hideBrowse();document.getElementById('addModal').classList.add('show');document.getElementById('addPath').focus();}
 function closeAdd(){document.getElementById('addModal').classList.remove('show');hideBrowse();}
 
 // ── Add-Project folder browser (t-1b88) ────────────────────────────────────
@@ -414,7 +414,7 @@ async function submitAdd(){
   }catch(e){err.textContent='Request failed.';}
 }
 
-async function dereg(id,name){
+export async function dereg(id,name){
   let failed=false;
   if(!(await cockpitConfirm({title:'Deregister “'+name+'”?', body:'This removes it from the Cockpit list only — your project files are not touched.', okLabel:'Deregister', danger:true, busyLabel:'Deregistering\u2026',
     action:async()=>{ try{ await fetch('/api/projects/'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){ failed=true; } }}))) return;

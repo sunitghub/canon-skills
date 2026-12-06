@@ -80,7 +80,7 @@ function debugLog(...args) {
 
 // ── Ticket creation ───────────────────────────────────────────────────────
 
-export const TICKET_TYPES = ['feature', 'task', 'bug', 'chore', 'epic'];
+export { TICKET_TYPES } from './ticket-kinds.js';
 
 // t-b0c9: the intent skeleton a new ticket starts with. The same text lives in tools/tkt (ticket_skeleton) and
 // sprint-check-go; tests/ticket-skeleton.sh keeps the three identical. Hints are HTML comments, which the board does not render.
@@ -96,18 +96,7 @@ export const TYPE_TEMPLATES = {
   epic:    SKELETON,
 };
 
-export function detectTicketType(title) {
-  const t = title.toLowerCase();
-  if (/\b(fix|bug|error|crash|broken|regression|failing|cannot|can'?t)\b/.test(t))
-    return { type: 'bug',     reason: 'looks like a bug fix' };
-  if (/\b(epic|initiative|milestone|programme|program)\b/.test(t))
-    return { type: 'epic',    reason: 'looks like an epic' };
-  if (/\b(chore|cleanup|clean up|remove|delete|deprecat|upgrade|bump|renovate)\b/.test(t))
-    return { type: 'chore',   reason: 'looks like maintenance' };
-  if (/\b(add|build|implement|create|introduce|new|design|support)\b/.test(t))
-    return { type: 'feature', reason: 'looks like a new feature' };
-  return   { type: 'task',    reason: 'general task' };
-}
+export { detectTicketType } from './ticket-kinds.js';
 
 export const DOC_TYPES = [
   {
@@ -224,6 +213,7 @@ export const state = {
   tickets:[], handoff:null, git:null, selectedId:null, expandedCols: new Set(),
   hiddenLanes: null, hiddenLanesKey: '',        // t-0447: lanes folded to a strip, read from localStorage on first use (per project root, t-71c8)
   boardFirstRender: true, query: '', queryMode: 'search', why: null,
+  ticketsLoaded: false,                         // t-4bbd: the first /api/tickets answer (or the mock fallback) is in
   cockpitRows: new Map(), cockpitRowsKey: '',   // t-28ec: this project's live sessions by ticket id
   shellSessions: null,                          // t-90f5: the Cockpit shell's last /api/v1/sessions rows {rows, at}
   scratch: new Map(),                           // t-47f1: open scratch sessions (s-xxxx) — no ticket behind them
@@ -308,6 +298,7 @@ export async function loadData(opts) {
     ]);
     if (!tr.ok) throw new Error();
     if (!tr.same) state.tickets = tr.data;
+    state.ticketsLoaded = true;
     if (!hr.same) state.handoff = hr.data;
     if (!gr.same) state.git     = gr.data;
     setDot('live');
@@ -315,6 +306,7 @@ export async function loadData(opts) {
   } catch {
     for (const url in pollTags) delete pollTags[url];   // mock data on screen: the next poll must fetch the real replies
     state.tickets = MOCK.tickets;
+    state.ticketsLoaded = true;
     state.handoff = MOCK.handoff;
     state.git     = MOCK.git;
     setDot('mock');

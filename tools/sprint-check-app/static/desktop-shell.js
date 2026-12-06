@@ -3,12 +3,14 @@
 // Projects with their tickets, Logbook, the footer buttons), the main area (a project's board: Quick opens a ticket's
 // page, Deep shows the board), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
-import { esc, escAttr, IS_DESKTOP } from './cockpit-core.js';
-import { getProjects } from './cockpit-projects.js';
+import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { openProject, openSessionInTab, postToBoard, activeTab } from './cockpit-tabs.js';
 import { agentMark, agentName, ageShort, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
-import { restartDaemon, fmtUptime } from './cockpit-admin.js';
+import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
+import { getProjects, openAdd } from './cockpit-projects.js';
+import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
+import { initCompose, openCompose } from './desktop-compose.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
@@ -17,7 +19,7 @@ const FOLD_KEY = 'canon-desktop-folded';
 
 let mode = 'quick';            // 'quick' | 'deep'
 let selected = null;           // {pid, id}
-let settingsOpen = false;
+let mainPage = null;           // what the main area shows over the board: null | 'settings' | 'add' | 'compose'
 let sessions = [];
 const tickets = new Map();     // pid -> [v1 ticket]
 let seen = new Set(), folded = new Set();
@@ -51,7 +53,7 @@ async function loadTickets() {
 async function loadCore() {
   try { coreInfo.hello = await getJSON('/api/v1/hello'); } catch (e) { coreInfo.hello = null; }
   try { coreInfo.cockpit = await getJSON('/api/cockpit'); } catch (e) { coreInfo.cockpit = null; }
-  renderTitle(); renderStatus(); if (settingsOpen) renderSettings();
+  renderTitle(); renderStatus(); if (mainPage === 'settings') renderCore();
 }
 async function loadWeek() {
   try { const w = await getJSON('/api/v1/week'); weekLine(w); } catch (e) { weekLine(null); }
@@ -109,7 +111,9 @@ function renderSidebar() {
   }
   h += `<div class="dk-sec2"><button type="button" class="dk-sech2${projectsFolded ? ' fold' : ''}" id="dk-projh" aria-expanded="${!projectsFolded}">`
     + '<span class="st-ic"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></svg></span>'
-    + `Projects <small>${projects.length}</small><i>▾</i></button></div>`;
+    + `Projects <small>${projects.length}</small><i>▾</i></button>`
+    + '<button type="button" class="dk-padd" id="dk-padd" title="Add a project" aria-label="Add a project">+</button></div>';
+  if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
   if (!projectsFolded) for (const p of projects) {
     const list = tickets.get(p.id) || [];
     const { rows, more } = rowsFor(p.id, list, liveFor(p.id), seen, now);
@@ -155,44 +159,6 @@ function weekLine(w) {
   el.innerHTML = `This week: <b>${w.closed}</b> closed` + (pct === null ? '' : ` · <b>${pct}%</b> verified first try`);
 }
 
-// ── render: Settings › Core process ──────────────────────────────────────────
-function renderSettings() {
-  const box = $('dk-settings'); if (!box) return;
-  const hello = coreInfo.hello || {}, ck = coreInfo.cockpit || {};
-  const n = sessions.length;   // the sessions list holds live sessions only
-  const addr = location.host;
-  const rows = sessions.map(s => {
-    const v = sessionView(s);
-    let st = '';
-    if (v.state === 'working' || v.state === 'running') st = 'run';
-    else if (v.state === 'needs-you') st = 'ask';
-    return `<div class="cv-srow"><span class="dk-dot ${st}"></span><code>${esc(v.ticket || v.scratch || '')}</code><span>${esc(v.projName || v.name)}</span><span class="mut">${esc(v.label || '')}</span><small>${esc(typeof v.since === 'number' ? ageShort(v.since) : '')}</small></div>`;
-  }).join('') || '<div class="cv-none">No active sessions.</div>';
-  setHTML(box, `<div class="st-win">
-    <div class="st-top"><div class="st-tabs" role="tablist"><button type="button" class="st-tab on" role="tab" aria-selected="true" title="This computer and every project: core, updates, alerts, models, logs"><svg viewBox="0 0 16 16"><path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/></svg>canon</button></div></div>
-    <div class="st-main">
-      <nav class="st-nav"><button type="button" class="st-ni" aria-current="true"><span class="st-ic"><svg viewBox="0 0 16 16"><path d="M3 3.5h10v4H3zM3 9.5h10v3H3zM5 5.5h.01M5 11h.01"/></svg></span>Core process</button></nav>
-      <div class="st-body">
-        <h3>Core process</h3>
-        <p class="st-src">Started by the desktop app. The CLI and the browser Cockpit use this same core.</p>
-        <div class="cv-card">
-          <span class="st-orb cv-orb" aria-hidden="true"><i class="o1"></i><i class="o2"></i><b></b><u></u></span>
-          <div class="cv-main">
-            <div class="cv-h"><b>canon core</b><span class="cv-st">Running</span></div>
-            <div class="cv-r"><span>Desktop app</span><b id="dk-app-ver">${esc(appVersion() || '—')}</b></div>
-            <div class="cv-r"><span>Core</span><b>canon-go ${esc(hello.version || '—')} <span class="cv-hash" title="Build of core and its board; also in Copy diagnostics">(${esc(hello.commit || '—')})</span></b></div>
-            <div class="cv-r"><span>Address</span><b><code>${esc(addr)}</code> · ${onWindows() ? 'this PC only' : 'this Mac only'}</b></div>
-            <div class="cv-r"><span>Uptime</span><b>${esc(fmtUptime(ck.shell_uptime_secs))}</b></div>
-            <div class="cv-note">${n} agent${n === 1 ? '' : 's'} running. Closing the window keeps them going.</div>
-            <div class="cv-btns"><button type="button" class="dk-b p" id="dk-restart">↻ Restart core</button></div>
-          </div>
-        </div>
-        <div class="cv-tiles"><div class="cv-t acc"><b>${getProjects().length}</b>Projects</div><div class="cv-t ok"><b>${n}</b>Running agents</div></div>
-        <div class="cv-sess"><h4>Sessions · all projects</h4>${rows}</div>
-        <div class="cv-acts"><button type="button" class="dk-b" id="dk-diag" title="Versions and build, address, uptime and the session list">Copy diagnostics</button></div>
-      </div>
-    </div></div>`);
-}
 export function diagnostics() {
   const hello = coreInfo.hello || {}, ck = coreInfo.cockpit || {};
   const lines = ['canon desktop diagnostics', 'Desktop app: ' + (appVersion() || '—'), 'Core: canon-go ' + (hello.version || '—') + ' (' + (hello.commit || '—') + ')',
@@ -204,15 +170,27 @@ export function diagnostics() {
 
 // ── modes and navigation ─────────────────────────────────────────────────────
 const post = (pid, msg) => postToBoard(pid, Object.assign({ source: 'canon-cockpit-shell' }, msg));
-function showSettings(on) {
-  settingsOpen = on;
-  document.documentElement.classList.toggle('dk-settings-on', on);
-  $('dk-gear')?.classList.toggle('on', on);
-  if (on) { renderSettings(); loadCore(); }
+function showPage(name) {
+  mainPage = name;
+  for (const n of ['settings', 'add', 'compose']) document.documentElement.classList.toggle('dk-' + n + '-on', n === name);
+  $('dk-gear')?.classList.toggle('on', name === 'settings');
+}
+function showSettings(on, to) {
+  if (!on) { if (mainPage === 'settings') showPage(null); return; }
+  showPage('settings'); openSettings(to); loadCore();
+}
+// "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built
+function showAddProject() {
+  showPage('add');
+  setHTML($('dk-addproj'), `<div class="ap-head"><h2>Add a project</h2><span class="ap-tag">same as Projects › + Add Project</span></div>
+    <div class="ap-card"><h3>1 · Where is it?</h3>
+      <div class="ap-seg" role="group" aria-label="Source"><button type="button" aria-pressed="true" tabindex="-1">Choose folder…</button></div>
+      <div class="ap-pick"><button type="button" class="dk-b" id="dk-choose">Choose folder…</button><span class="ap-note">Opens canon's folder browser. canon registers the folder; your files are not changed.</span></div></div>
+    <p class="ap-also">Also: <code>canon</code> in a terminal in the project folder. Both write the same project list in core, so the app, the Cockpit and the CLI see the same projects.</p>`);
 }
 function openTicket(pid, id) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
-  showSettings(false);
+  if (mainPage) showPage(null);
   selected = { pid, id };
   seen.add(tkey(pid, id)); save(SEEN_KEY, [...seen]);
   openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' });
@@ -220,7 +198,7 @@ function openTicket(pid, id) {
 }
 function openBoard(pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
-  showSettings(false);
+  if (mainPage) showPage(null);
   setMode('deep');
   openProject(proj.id, proj.name, { quiet: true });
   post(pid, { type: 'show-board' });
@@ -229,7 +207,7 @@ function setMode(m) {
   if (m === mode) { renderTitle(); return; }
   mode = m; save(MODE_KEY, m);
   renderTitle();
-  if (settingsOpen) return;
+  if (mainPage) return;
   const pid = selected ? selected.pid : activeTab;
   if (!getProjects().some(p => p.id === pid)) return;
   if (m === 'deep') post(pid, { type: 'show-board' });
@@ -254,31 +232,49 @@ function build() {
   const side = document.createElement('nav');
   side.className = 'dk-side'; side.id = 'dk-side'; side.setAttribute('aria-label', 'Projects and tasks');
   side.innerHTML = '<div class="dk-sidelist"></div><div class="dk-sfoot"><div class="dk-fbtns" id="dk-fbtns">'
-    + '<button type="button" id="dk-gear" aria-label="Settings" title="Settings (Cmd+, or Ctrl+,)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/></svg></button>'
+    + '<button type="button" id="dk-gear" aria-label="Settings" title="Settings (Cmd+, or Ctrl+,)"><svg class="dk-cog" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6" stroke-width="2.4" stroke-dasharray="2.2 2.2"/><circle cx="8" cy="8" r="4"/><circle cx="8" cy="8" r="1.6"/></svg></button>'
     + '</div></div>';
   const sbar = document.createElement('footer');
   sbar.className = 'dk-sbar'; sbar.setAttribute('role', 'status'); sbar.setAttribute('aria-label', 'Agent usage and core status');
   sbar.innerHTML = '<span class="dk-sbar-agents" id="dk-sbar-agents"></span><button type="button" class="dk-wk" id="dk-week" hidden title="From the activity log, all projects, last 7 days: tickets closed, and how many passed the binding evaluator on its first verdict"></button><span class="core" id="dk-core"></span>';
   const settings = document.createElement('section');
   settings.className = 'dk-settings'; settings.id = 'dk-settings';
+  const addproj = document.createElement('section');
+  addproj.className = 'dk-addproj'; addproj.id = 'dk-addproj';
+  const compose = document.createElement('section');
+  compose.className = 'dk-compose'; compose.id = 'dk-compose';
   document.querySelector('.below').prepend(side);   // in the shell's grid, in place of its sidebar (hidden by desktop-shell.css)
+  const grip = $('side-resize'); if (grip) document.querySelector('.below').append(grip);   // the shell's own divider: its handlers and stored width come along
   app.prepend(tb); app.append(sbar);
-  document.querySelector('.main').append(settings);
+  document.querySelector('.main').append(settings, addproj, compose);
+  initCompose(compose, {
+    openTicket: (pid, id) => { setMode('quick'); loadTickets().then(() => openTicket(pid, id)); },
+    openBoard, refresh: () => loadTickets(),
+    startScratch: pid => { showPage(null); setMode('quick'); startScratch(pid); },
+    selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
+  });
+  initSettings(settings, {
+    core: () => ({ hello: coreInfo.hello || {}, cockpit: coreInfo.cockpit || {}, sessions, appVersion: appVersion(), windows: onWindows() }),
+    setHTML, addProject: showAddProject,
+  });
   // the shell's footer buttons move into the icon grid: Theme ◐, Keyboard, Help (the shell modules find them by id)
   const grid = $('dk-fbtns');
   const theme = $('theme-btn'), keys = $('keys-btn'), help = $('help-btn'), pop = $('theme-pop');
   if (theme) { theme.textContent = '◐'; theme.title = 'Theme: mode and colours'; theme.setAttribute('aria-label', 'Theme'); grid.append(theme); }
-  if (pop) side.querySelector('.dk-sfoot').append(pop);
+  if (pop) document.querySelector('.below').append(pop);   // not inside the sidebar: its overflow:auto clipped the 300 px popover
   if (keys) grid.append(keys);
   if (help) { help.textContent = '?'; help.title = 'Help'; help.setAttribute('aria-label', 'Help'); grid.append(help); }
 }
 function wire() {
   document.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
-    if (t.id === 'dk-new') { const p = selectedProject(); if (p) { showSettings(false); setMode('quick'); startScratch(p.id); } return; }
-    if (t.id === 'dk-gear') { showSettings(!settingsOpen); return; }
+    if (t.id === 'dk-new') { showPage('compose'); openCompose(); return; }
+    if (t.id === 'dk-gear') { showSettings(mainPage !== 'settings'); return; }
+    if (t.id === 'dk-padd') { showAddProject(); return; }
+    if (t.id === 'dk-choose') { openAdd(); return; }
+    if (t.id === 'dk-stop') { stopDaemon(); return; }
     if (t.id === 'dk-coll') {
-      const c = document.documentElement.classList.toggle('dk-coll');
+      const c = document.documentElement.classList.toggle('dk-side-off');   // its own name: .dk-coll is the button's class, and its 22 px box once sized <html> itself
       t.textContent = c ? '›' : '‹'; t.title = c ? 'Expand sidebar' : 'Collapse sidebar'; t.setAttribute('aria-label', t.title); return;
     }
     if (t.id === 'dk-projh') { projectsFolded = !projectsFolded; renderSidebar(); return; }
@@ -290,21 +286,23 @@ function wire() {
       return;
     }
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
-    if (t.dataset.mode && t.closest('.dk-mode')) { showSettings(false); setMode(t.dataset.mode); return; }   // the theme picker's Mode buttons carry data-mode too
+    if (t.dataset.mode && t.closest('.dk-mode')) { showPage(null); setMode(t.dataset.mode); return; }   // the theme picker's Mode buttons carry data-mode too
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
-    if (t.dataset.sbag) { showSettings(true); return; }
+    if (t.dataset.sbag) { showSettings(true, 'core'); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
   document.addEventListener('keydown', ev => {
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
+    // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app
+    if (ev.key === 'F5' || (/^r$/i.test(ev.key) && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); location.reload(); }
   });
   document.addEventListener('canon-sessions', ev => {
     sessions = (ev.detail && ev.detail.rows) || [];
-    renderSidebar(); renderStatus(); if (settingsOpen) renderSettings();
+    renderSidebar(); renderStatus(); if (mainPage === 'settings') renderCore();
   });
-  document.addEventListener('canon-projects', () => loadTickets());
+  document.addEventListener('canon-projects', () => { loadTickets(); projectsChanged(); });
 }
 
 export function initDesktop() {

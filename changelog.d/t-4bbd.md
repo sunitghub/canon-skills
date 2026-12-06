@@ -1,0 +1,3 @@
+- Fixed: in the desktop window, `‹` (collapse sidebar) no longer blanks the whole window; Ctrl+R, Cmd+R and F5 reload it (t-4bbd)
+- Added: the desktop window's `+ New task` opens a composer (Ticket with type, priority, tags and close option, Save ticket or Start; or Scratch), `+` beside Projects opens Add a project, the sidebar has its resize divider, and Settings gains the Project tab (GitHub, Pipeline, Agentic factory, Skills, Deregister) and Model tiers, Logging and Integrity, the Cockpit's own panels moved in; Stop core is back (t-4bbd)
+- Fixed: a board opened on a ticket no longer says "not found" when its first ticket load takes longer than 5 s (a large project's board) (t-4bbd)
