@@ -24866,6 +24866,16 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await size('#fac-gh-recheck')).toBe(await size('#gh-flow-next'));
     });
 
+    test('a project row shows its ticket count in the Projects caret column, and its description on hover @webkit', async ({ page }) => {
+      await openDesktop(page, { projects: [{ ...PA, description: 'The todo app' }, PB], realBoardTickets: false });
+      const box = sel => page.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+      const cnt = page.locator('.dk-proj[data-pid="proj-a"] .pcnt');
+      await expect(cnt).toHaveText(/^\d+$/);
+      expect(await box('.dk-proj[data-pid="proj-a"] .pcnt')).toEqual(await box('.dk-sech2 .dk-caret'));   // the count's column is the caret's
+      expect(await box('.dk-proj[data-pid="proj-a"] .dk-pmore')).toEqual(await box('#dk-padd'));          // and ⋯ sits in the + button's
+      await expect(page.locator('.dk-pname[data-board="proj-a"]')).toHaveAttribute('title', /^The todo app\n/);
+    });
+
     test('the sidebar numbers (a row age, the project count) are 12 px, not the 10 px the VM walk found tiny', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       for (const sel of ['.dk-th small', '.dk-sech2 small']) expect(await page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize), sel).toBe('12px');

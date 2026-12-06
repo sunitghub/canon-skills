@@ -81,7 +81,7 @@ html.dk-side-off .dk-brand{width:auto}
 :is(.dk-sech2,.dk-pc):hover .dk-caret{color:var(--text);background:var(--surface-hover)}
 :is(.dk-sech2.fold,.dk-proj.fold .dk-pc) .dk-caret svg{transform:rotate(-90deg)}
 .dk-pname{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
-.dk-proj .pcnt{margin-left:auto;font:10.5px var(--mono);color:var(--text-muted);font-weight:400}
+.dk-proj .pcnt{margin-left:auto;width:22px;flex:none;text-align:center;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}   /* the caret's 22 px box, so the two line up */
 .dk-th{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:6px;padding:4px 6px;color:var(--text-muted);font-size:12px}
 .dk-th:hover{background:var(--surface-hover);color:var(--text)}
 .dk-th small{margin-left:auto;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}
@@ -93,7 +93,10 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-agi .scr-id{display:inline-grid;place-items:center}
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
-.dk-pmore{margin-left:auto;border:0;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:5px;padding:0 6px;font-size:14px;line-height:18px;opacity:0}
+.dk-pmore{width:22px;flex:none;border:0;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:5px;padding:0;text-align:center;font-size:14px;line-height:18px;opacity:0}
+/* the row's right end mirrors the Projects header: ⋯ in the + button's 22 px column, the count in the caret's, the same 8 px between */
+.dk-proj{padding-right:0}
+.dk-proj .pcnt{margin-right:2px}
 .dk-proj:hover .dk-pmore,.dk-pmore:focus-visible,.dk-pmore[aria-expanded="true"]{opacity:1}
 .dk-pmore:hover,.dk-pmore[aria-expanded="true"]{background:var(--surface-hover);color:var(--text)}
 .dk-pmenu{position:absolute;z-index:6;width:calc(var(--sbw) - 34px);margin:2px 0 0 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);padding:5px;display:flex;flex-direction:column;box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent)}

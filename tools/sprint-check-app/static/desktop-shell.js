@@ -126,8 +126,10 @@ function renderSidebar() {
     const { rows, more, moreOpen, moreProg } = rowsFor(p.id, list, liveFor(p.id), seen, now);
     const f = folded.has(p.id);
     h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
-      + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="Open the ${escAttr(p.name)} board">${esc(p.name)}</button>`
-      + (f ? `<span class="pcnt">${rows.length + more} tasks</span>` : '')
+      // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the
+      // row's right, in the column of the Projects header's count caret (user, VM walk)
+      + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
+      + `<span class="pcnt" title="${list.length} ticket${list.length === 1 ? '' : 's'}">${list.length}</span>`
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
     if (pmenu === p.id) h += projectMenu(p);
     if (f) continue;
