@@ -24228,11 +24228,20 @@ test.describe('desktop shell (t-ac13)', () => {
   test('title bar: canon, version, collapse, and the Quick | Deep switch', async ({ page }) => {
     await openDesktop(page);
     await expect(page.locator('.dk-app')).toHaveText('canon');
+    await expect(page.locator('.dk-mode')).toBeHidden();   // nothing on screen to switch: no ticket open (VM walk)
+    await page.locator('.dk-side .dk-tk[data-id]').first().click();
+    await expect(page.locator('.dk-mode')).toBeVisible();
     await expect(page.locator('.dk-mode button')).toHaveText(['Quick', 'Deep']);
     await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('.dk-mode button[data-mode="deep"]').click();
     await expect(page.locator('.dk-mode button[data-mode="deep"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'false');
+    await page.locator('#dk-gear').click();
+    await expect(page.locator('.dk-mode')).toBeHidden();   // a page (Settings) is on screen, not the ticket
+    await page.locator('#dk-back').click();
+    await expect(page.locator('.dk-mode')).toBeVisible();
+    await page.locator('.dk-pname').first().click();
+    await expect(page.locator('.dk-mode')).toBeHidden();   // the project board alone
     await page.locator('#dk-coll').click();
     await expect(page.locator('.dk-side')).toBeHidden();
     await expect(page.locator('#dk-coll')).toHaveText('›');
@@ -24410,6 +24419,7 @@ test.describe('desktop shell (t-ac13)', () => {
 
     test('collapse keeps the title bar, the mode switch and the status bar in the window, and › brings the sidebar back @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-side .dk-tk[data-id]').first().click();   // a ticket on screen, so the mode switch shows
       await page.locator('#dk-coll').click();
       await expect(page.locator('.dk-side')).toBeHidden();
       for (const sel of ['.dk-tb', '.dk-mode', '.dk-sbar', '#dk-coll']) expect(await inViewport(page.locator(sel)), sel).toBe(true);
@@ -24782,6 +24792,25 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect.poll(() => frame.evaluate(() => document.documentElement.classList.contains('desktop'))).toBe(true);
       expect(await shown(frame, 'body')).toBe(false);
       expect(await shown(frame, 'input')).toBe(true);
+    });
+
+    test('a project board rail opens with the Cockpit card Project section (description, Added, Updated, Skills); Stop core turns red on hover', async ({ page }) => {
+      await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: ['sprint'] }) }));
+      await openDesktop(page, { projects: [{ ...PA, description: 'The todo app' }, PB], realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const f = page.frameLocator('#view-proj-a iframe');
+      await expect(f.locator('#s-proj')).not.toHaveAttribute('hidden', '');
+      await expect(f.locator('#s-proj-desc')).toHaveText('The todo app');
+      await expect(f.locator('#s-proj-added')).toHaveText('2026-09-26');
+      await expect(f.locator('#s-proj-updated')).toHaveText('5m ago');
+      await expect(f.locator('#s-proj-skills')).toHaveText('sprint');
+      await page.locator('#dk-gear').click();
+      const stop = page.locator('#dk-stop');
+      const before = await stop.evaluate(e => getComputedStyle(e).borderColor);
+      await stop.hover();
+      await expect.poll(() => stop.evaluate(e => getComputedStyle(e).borderColor)).not.toBe(before);
+      const red = await page.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--col-discarded)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+      expect(await stop.evaluate(e => getComputedStyle(e).color)).toBe(red);
     });
 
     test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {

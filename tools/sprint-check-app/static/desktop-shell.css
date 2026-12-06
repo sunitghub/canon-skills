@@ -172,6 +172,7 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .st-noproj{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .dk-b.danger{border-color:var(--col-discarded);color:var(--col-discarded)}
 .dk-b.danger:hover{background:var(--col-discarded);color:var(--th-on-accent,var(--on-accent))}
+#dk-stop:hover,#dk-stop:focus-visible{border-color:var(--col-discarded);color:var(--col-discarded);background:color-mix(in srgb,var(--col-discarded) 12%,var(--surface))}   /* Stop ends every session: red on hover (VM walk) */
 .st-main{display:grid;grid-template-columns:212px minmax(0,1fr);flex:1}
 /* a narrow main pane (a small window, or the sidebar open on a laptop): the page list goes above the page as a wrapping row, so
    the page keeps the width (VM walk: beside a 212 px list, Logging wrapped one word per line). .main is the container (gutter rule). */
@@ -299,3 +300,4 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 html.desktop .panebar{display:none!important}
 html.desktop .views.split-h .view.pane2{top:0}
 html.desktop .views.split-v .view.pane2{height:calc((1 - var(--r))*100% - 3px)}
+.dk-mode[hidden]{display:none}

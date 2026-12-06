@@ -170,6 +170,11 @@
       background: var(--th-warn-soft, rgba(251,146,60,.15)); color: var(--th-warn, #fb923c);
       border-radius: 10px; margin-left: auto;
     }
+    /* the Project section: the Cockpit card's key/value rows (Added, Updated, Skills) */
+    .proj-meta { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; font-size: 12.5px; }
+    .proj-meta dt { color: var(--text-muted); }
+    .proj-meta dd { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+    #s-proj[hidden], #s-proj-desc[hidden] { display: none; }
     .focus-text { font-size: 13px; color: var(--text); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .commit-list { display: flex; flex-direction: column; gap: 7px; }
     .commit-item {

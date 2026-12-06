@@ -199,6 +199,7 @@ export function renderSidebar() {
   }
 
   setText('s-focus', handoff?.focus || 'No HANDOFF.md Current Focus found.');
+  fillProjectInfo();
   document.getElementById('s-focus').title = handoff?.focus || '';
 
   const commitsTotalEl = document.getElementById('s-commits-total');
@@ -987,4 +988,24 @@ export function initRender() {
       fn();
     }
   });
+}
+
+// The project's own card (the Cockpit's Projects page: description, Added, Updated, Skills) as the rail's first section, for a board
+// in a project tab (user, VM walk: the desktop has no Projects page). The ticket total is the Tickets section's. A standalone board
+// has no registry, so the section stays hidden; a failed read keeps what is shown.
+async function fillProjectInfo() {
+  const pid = new URLSearchParams(location.search).get('project'); if (!pid) return;
+  try {
+    const [list, st] = await Promise.all([fetch('/api/projects').then(r => r.ok ? r.json() : null),
+      fetch('/api/project-stats?project=' + encodeURIComponent(pid)).then(r => r.ok ? r.json() : null)]);
+    const p = (Array.isArray(list) ? list : (list && list.projects) || []).find(x => x.id === pid);
+    if (!p && !st) return;
+    const desc = document.getElementById('s-proj-desc');
+    desc.textContent = (p && p.description) || ''; desc.hidden = !desc.textContent;
+    setText('s-proj-added', (p && p.added) || '—');
+    setText('s-proj-updated', (st && st.updated) || '—');
+    const skills = st && Array.isArray(st.skills) ? st.skills : [];
+    setText('s-proj-skills', skills.length ? skills.join(', ') : '—');   // as the card shows them
+    document.getElementById('s-proj').hidden = false;
+  } catch (e) { /* keep what is shown */ }
 }

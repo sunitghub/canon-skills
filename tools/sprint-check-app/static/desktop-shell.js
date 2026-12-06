@@ -180,6 +180,9 @@ function projectAction(act, pid) {
 function renderTitle() {
   const v = $('dk-ver'); if (v) v.textContent = coreInfo.hello && coreInfo.hello.version ? 'v' + coreInfo.hello.version : '';
   const u = $('dk-unsplit'); if (u) u.hidden = !split;   // the Cockpit's "Close split" lives on its tab strip, which the desktop hides
+  // Quick (the ticket's own page) / Deep (the ticket on its board) switches how a ticket or session shows: offered only while one is
+  // on screen (user, VM walk: on a board or a page it did nothing)
+  const mg = document.querySelector('.dk-mode'); if (mg) mg.hidden = !!mainPage || !selected;
   for (const b of document.querySelectorAll('.dk-mode button')) {
     const on = b.dataset.mode === mode;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
@@ -219,7 +222,7 @@ let backTo = null;
 function showPage(name) {
   backTo = name && name !== mainPage ? mainPage : name ? backTo : null;
   mainPage = name;
-  renderCrumb(); renderSidebar();
+  renderCrumb(); renderSidebar(); renderTitle();
   for (const n of ['settings', 'add', 'compose']) document.documentElement.classList.toggle('dk-' + n + '-on', n === name);
   $('dk-gear')?.classList.toggle('on', name === 'settings');
 }
@@ -248,7 +251,7 @@ function openTicket(pid, id) {
   selected = { pid, id };
   seen.add(tkey(pid, id)); save(SEEN_KEY, [...seen]);
   openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' });
-  renderSidebar();
+  renderSidebar(); renderTitle();
 }
 function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
@@ -256,15 +259,16 @@ function openScratchRow(pid, id) {   // a running scratch session: its own sessi
   selected = { pid, scratch: id };
   if (mode !== 'quick') { mode = 'quick'; save(MODE_KEY, mode); renderTitle(); }   // not setMode: that reopens the selection
   openSessionInTab({ proot: proj.path, scratch: id });
-  renderSidebar();
+  renderSidebar(); renderTitle();
 }
 function openBoard(pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
   setMode('deep');
+  selected = null;   // the board alone: no ticket on screen, so Quick / Deep has nothing to switch
   openProject(proj.id, proj.name, { quiet: true });
   post(pid, { type: 'show-board' });
-  renderSidebar();
+  renderSidebar(); renderTitle();
 }
 function setMode(m) {
   if (m === mode) { renderTitle(); return; }

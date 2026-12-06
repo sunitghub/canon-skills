@@ -25,6 +25,7 @@ const UNSCOPED = {
   '/api/ticket/X/headless-run': 'headless run state lives with the daemon, not a project root',
   '/api/ticket-image': 'only an <img src>; resolveMockupSrc scopes it itself (t-7d83)',
   '/api/themes': 'install-wide user themes folder, $CANON_HOME/themes (t-f889)',
+  '/api/projects': 'the install-wide project registry; the rail picks its own entry by id (t-4bbd)',
 };
 
 let fails = 0;
