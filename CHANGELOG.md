@@ -6,6 +6,17 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.46] - 2026-12-06
+
+- Changed: the desktop's Settings pages read at a desktop size (the Cockpit's panels scaled up in proportion); a page of rows (Core process, Logging, Integrity, Skills, Deregister) stops at a reading width while grid pages (Model tiers, Pipeline, GitHub) use the frame; in a narrow window the page list moves above the page; Agentic factory uses the Factory icon (t-4bbd)
+- Changed: Model tiers no longer lists the Anthropic and OpenAI models APIs as sources (they need API keys canon does not use); a list saved before keeps them until you remove them with ✕ (t-4bbd)
+- Fixed: the desktop app's Stop canon ends running sessions after it asks, instead of failing with "run canon stop --force" (needs the new canon-desktop app) (t-4bbd)
+- Changed: the desktop window's title bar shows where you are (Board › New task › Settings) and goes back with one click, keeping the task you were writing; the sidebar marks the project on screen, its fold carets are larger, Logbook is back under each project's rows, Settings sits apart from Theme, Keyboard and Help in the footer, and the brand is the Cockpit's logo (t-4bbd)
+- Changed: the desktop app's Stop canon shows "Stopping canon…" in the window and the tray while it runs (needs the new canon-desktop app) (t-4bbd)
+- Changed: in the desktop sidebar every running Terminal and scratch session is a leaf under its project with its icon, and Logbook is each project's last leaf with its own icon (t-4bbd)
+- Added: split view in the desktop window: a project's ⋯ menu opens it beside or below the project on screen (Close split in the title bar), and Terminal beside / below opens a Terminal pane next to what the project shows; right-clicking a running leaf opens its menu (Open, Save & End, Kill) (t-4bbd)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4bbd)
+
 ## [0.91.45] - 2026-12-06
 
 - Changed: in the desktop window each project has a ⋯ menu (Project board, New task here, Scratch here, Terminal, GitHub Sync, Set up CI gate, Logbook, Project settings, Deregister); the board's header buttons and the sidebar's Logbook row moved into it (t-4bbd)
