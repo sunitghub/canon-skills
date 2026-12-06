@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.51] - 2026-12-06
+
+- Changed: New task's Tags opens the same tag checklist as the board's New Ticket (pick from the project's tags, or add one); the desktop sidebar's numbers are larger (t-4bbd)
+- Changed: the desktop ticket card shows only the ticket (the Agent / Build lines are gone: Sprint progress names each step's model); New task asks for the title line instead of taking text written under a heading as the title (t-4bbd)
+- Changed: the desktop app zooms with Ctrl +/- and Ctrl+0 on Windows, as a browser does (needs the new canon-desktop app) (t-4bbd)
+
 ## [0.91.50] - 2026-12-06
 
 - Changed: the desktop project menu is shorter: Terminal beside / below replace Terminal (they open the board first when needed), Open beside / below show only when another project is on screen, and dividers group Terminals, GitHub Sync / CI and Logbook; buttons in the desktop window share one size (t-4bbd)
