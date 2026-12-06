@@ -25,6 +25,9 @@ import (
 // excused: bulk-read's own dispatch reads the file whole. A read of Claude Code's own spill file (an oversized tool output it saved under
 // <config>/projects/.../tool-results/) is counted apart, not as a deviation: its fix is a narrower command. --record (sprint complete's call) writes one rule.deviation event per miss and
 // prints `rule-audit: <N> <tokens>`; nothing of the transcript is kept.
+// t-8b11: a second source, bulk-read-bash: a Bash call whose first simple command is a file reader (cat, head, tail, sed, awk, nl, less,
+// more) of exactly one file, and whose tool_result content (what entered context; a persisted output's preview only) has threshold+ lines.
+// Same window, edit and haiku excuses; a spill file is never a Bash read.
 
 const raUsage = "Usage: canon-go rule-audit --project <root> [--worktree <path>]... (--ticket <id> | --last N) [--record] [--skill <file>]"
 
@@ -52,12 +55,15 @@ type raWin struct {
 	seen                        bool // a tool call of the project's transcripts fell in it
 	reads, bigReads, bigWhole   int
 	bigWholeTk, spillTk         int64
+	bashBig                     int
+	bashBigTk                   int64
 	spill                       int
 	devs                        []*raRead
 }
 
 type raRead struct {
 	id, file, ts, cwd string
+	bash              bool // a Bash read (bulk-read-bash), not a Read
 	whole, light      bool
 	got               bool // its result was read
 	lines             int
@@ -167,8 +173,12 @@ func ruleAuditCLI(args []string, stdout, stderr io.Writer) int {
 				if recorded[d.id] {
 					continue
 				}
+				rule := "bulk-read"
+				if d.bash {
+					rule = "bulk-read-bash"
+				}
 				events.EmitActor(home, "rule.deviation", "sprint", actor, root, map[string]string{
-					"ticket": w.ticket, "rule": "bulk-read", "file": d.file, "lines": strconv.Itoa(d.lines), "tool_use": d.id})
+					"ticket": w.ticket, "rule": rule, "file": d.file, "lines": strconv.Itoa(d.lines), "tool_use": d.id})
 			}
 		}
 		fmt.Fprintf(stdout, "rule-audit: %d %d\n", n, tk)
@@ -237,6 +247,121 @@ type raBlock struct {
 	Name      string                     `json:"name"`
 	Input     map[string]json.RawMessage `json:"input"`
 	ToolUseID string                     `json:"tool_use_id"`
+	Content   json.RawMessage            `json:"content"`
+}
+
+// raText is a tool_result's content as the model saw it: a string, or an array of text blocks.
+func raText(c json.RawMessage) string {
+	var s string
+	if json.Unmarshal(c, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type, Text string
+	}
+	json.Unmarshal(c, &parts)
+	var b strings.Builder
+	for _, p := range parts {
+		if p.Type == "text" {
+			b.WriteString(p.Text)
+		}
+	}
+	return b.String()
+}
+
+// raLines counts lines as wc -l would of the text plus a final newline: a final newline adds none.
+func raLines(s string) int {
+	n := strings.Count(s, "\n")
+	if s != "" && !strings.HasSuffix(s, "\n") {
+		n++
+	}
+	return n
+}
+
+// raBashFile is the one file a Bash command's first simple command reads, or "" when it is not a classified read: a reader name, quotes
+// respected (a backslash outside single quotes leaves it unclassified), options skipped (head/tail's -n/-c take a value; sed/awk's first non-option word is the script unless -e/-f gave it), no
+// word with $, *, ?, a backtick, < or >, and exactly one operand left. A relative operand is joined to cwd.
+func raBashFile(cmd, cwd string) string {
+	var words []string
+	var w strings.Builder
+	in, q := false, byte(0) // in a word; the open quote
+	end := func() {
+		if in {
+			words = append(words, w.String())
+		}
+		w.Reset()
+		in = false
+	}
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		if q != 0 {
+			if c == q {
+				q = 0
+			} else if c == '\\' && q == '"' {
+				return "" // an escape: not worth a shell's rules
+			} else {
+				w.WriteByte(c)
+			}
+			continue
+		}
+		switch c {
+		case '\'', '"':
+			q, in = c, true
+		case '\\':
+			return ""
+		case ' ', '\t':
+			end()
+		case '|', ';', '&', '\n': // the first simple command ends at |, ||, ;, &&
+			i = len(cmd)
+		default:
+			in = true
+			w.WriteByte(c)
+		}
+	}
+	if q != 0 {
+		return ""
+	}
+	end()
+	if len(words) == 0 {
+		return ""
+	}
+	name := words[0]
+	switch name {
+	case "cat", "head", "tail", "sed", "awk", "nl", "less", "more":
+	default:
+		return ""
+	}
+	script := name != "sed" && name != "awk" // a script still to come
+	var ops []string
+	value := false // the next word is an option's value
+	for _, a := range words[1:] {
+		if strings.ContainsAny(a, "$*?`<>") {
+			return ""
+		}
+		switch {
+		case value:
+			value = false
+		case strings.HasPrefix(a, "-"):
+			if (name == "head" || name == "tail") && (a == "-n" || a == "-c") {
+				value = true
+			}
+			if (name == "sed" || name == "awk") && (a == "-e" || a == "-f") {
+				value, script = true, true
+			}
+		case !script:
+			script = true
+		default:
+			ops = append(ops, a)
+		}
+	}
+	if len(ops) != 1 {
+		return ""
+	}
+	f := ops[0]
+	if !filepath.IsAbs(f) {
+		f = filepath.Join(cwd, f)
+	}
+	return filepath.Clean(f)
 }
 
 type raResult struct {
@@ -328,6 +453,14 @@ func raScan(paths []string, wins []*raWin, thr int, from string) {
 						r.whole = !off && !lim
 						reads = append(reads, r)
 						byID[r.id] = r
+					case "Bash":
+						var c string
+						json.Unmarshal(b.Input["command"], &c)
+						if fp := raBashFile(c, l.CWD); fp != "" {
+							r := &raRead{id: b.ID, file: fp, ts: l.TS, cwd: l.CWD, light: light, bash: true}
+							reads = append(reads, r)
+							byID[r.id] = r
+						}
 					case "Edit", "Write", "MultiEdit":
 						edits = append(edits, raEdit{raPath(b.Input, "file_path"), l.TS, l.CWD})
 					case "NotebookEdit":
@@ -335,13 +468,18 @@ func raScan(paths []string, wins []*raWin, thr int, from string) {
 					}
 				}
 			case "user":
-				var res raResult
-				if len(l.ToolUseResult) == 0 || json.Unmarshal(l.ToolUseResult, &res) != nil || res.File == nil {
-					return
-				}
 				for _, b := range blocks {
 					r := byID[b.ToolUseID]
 					if b.Type != "tool_result" || r == nil || r.got {
+						continue
+					}
+					if r.bash { // what entered context: a persisted output's preview, not its whole stdout
+						c := raText(b.Content)
+						r.got, r.lines, r.tokens = true, raLines(c), int64(utf8.RuneCountInString(c)/4)
+						continue
+					}
+					var res raResult
+					if len(l.ToolUseResult) == 0 || json.Unmarshal(l.ToolUseResult, &res) != nil || res.File == nil {
 						continue
 					}
 					r.got = true
@@ -356,9 +494,33 @@ func raScan(paths []string, wins []*raWin, thr int, from string) {
 			}
 		})
 	}
+	// excused: a haiku run, no file, or the file edited later in the same window
+	excused := func(r *raRead, w *raWin) bool {
+		if r.light || r.file == "" {
+			return true
+		}
+		for _, e := range edits {
+			if e.file == r.file && e.ts > r.ts && winOf(e.cwd, e.ts) == w {
+				return true
+			}
+		}
+		return false
+	}
 	for _, r := range reads {
 		w := winOf(r.cwd, r.ts)
 		if w == nil {
+			continue
+		}
+		spill := strings.HasPrefix(r.file, spillDir) && strings.Contains(filepath.ToSlash(r.file), "/tool-results/")
+		if r.bash {
+			if spill || r.lines < thr { // no result: 0 lines
+				continue
+			}
+			w.bashBig++
+			w.bashBigTk += r.tokens
+			if !excused(r, w) {
+				w.devs = append(w.devs, r)
+			}
 			continue
 		}
 		w.reads++
@@ -371,22 +533,12 @@ func raScan(paths []string, wins []*raWin, thr int, from string) {
 		}
 		w.bigWhole++
 		w.bigWholeTk += r.tokens
-		if strings.HasPrefix(r.file, spillDir) && strings.Contains(filepath.ToSlash(r.file), "/tool-results/") {
+		if spill {
 			w.spill++
 			w.spillTk += r.tokens
 			continue
 		}
-		if r.light || r.file == "" {
-			continue
-		}
-		edited := false
-		for _, e := range edits {
-			if e.file == r.file && e.ts > r.ts && winOf(e.cwd, e.ts) == w {
-				edited = true
-				break
-			}
-		}
-		if !edited {
+		if !excused(r, w) {
 			w.devs = append(w.devs, r)
 		}
 	}
@@ -412,9 +564,9 @@ func raPrint(out io.Writer, sel []*raWin, thr int, skill, only string) {
 		}
 		return
 	}
-	fmt.Fprintf(out, "Rule audit: bulk-read (whole-file Read of %d+ lines, never edited in the sprint; threshold from %s)\n", thr, skill)
-	fmt.Fprintf(out, "Tokens are estimates (result characters / 4). spill: whole reads of Claude Code's saved oversized tool outputs (not deviations).\n\n")
-	fmt.Fprintf(out, "%-10s %6s %10s %10s %9s %7s %9s %10s %9s\n", "ticket", "reads", "big reads", "big whole", "~tokens", "spill", "~tokens", "deviations", "~tokens")
+	fmt.Fprintf(out, "Rule audit: bulk-read (whole-file Read, or a Bash cat/head/tail/sed/awk/nl/less/more of one file, of %d+ lines, never edited in the sprint; threshold from %s)\n", thr, skill)
+	fmt.Fprintf(out, "Tokens are estimates (result characters / 4). spill: whole reads of Claude Code's saved oversized tool outputs (not deviations). bash big: Bash reads with %d+ output lines.\n\n", thr)
+	fmt.Fprintf(out, "%-10s %6s %10s %10s %9s %7s %9s %8s %9s %10s %9s\n", "ticket", "reads", "big reads", "big whole", "~tokens", "spill", "~tokens", "bash big", "~tokens", "deviations", "~tokens")
 	var all []string
 	for _, w := range sel {
 		if !w.seen {
@@ -424,9 +576,13 @@ func raPrint(out io.Writer, sel []*raWin, thr int, skill, only string) {
 		var dtk int64
 		for _, d := range w.devs {
 			dtk += d.tokens
-			all = append(all, fmt.Sprintf("  %s  %s  %d lines  ~%s tokens", tsClean(w.ticket), tsClean(d.file), d.lines, tsH(d.tokens)))
+			rule := "read"
+			if d.bash {
+				rule = "bash"
+			}
+			all = append(all, fmt.Sprintf("  %s  %s  %s  %d lines  ~%s tokens", tsClean(w.ticket), rule, tsClean(d.file), d.lines, tsH(d.tokens)))
 		}
-		fmt.Fprintf(out, "%-10s %6d %10d %10d %9s %7d %9s %10d %9s\n", tsClean(w.ticket), w.reads, w.bigReads, w.bigWhole, tsH(w.bigWholeTk), w.spill, tsH(w.spillTk), len(w.devs), tsH(dtk))
+		fmt.Fprintf(out, "%-10s %6d %10d %10d %9s %7d %9s %8d %9s %10d %9s\n", tsClean(w.ticket), w.reads, w.bigReads, w.bigWhole, tsH(w.bigWholeTk), w.spill, tsH(w.spillTk), w.bashBig, tsH(w.bashBigTk), len(w.devs), tsH(dtk))
 	}
 	if len(all) > 0 {
 		fmt.Fprintln(out, "\nDeviations:")
