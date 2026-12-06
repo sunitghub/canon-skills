@@ -24772,6 +24772,18 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect.poll(() => frame.evaluate(() => window.__req)).toEqual(['beside']);
     });
 
+    test('the webview menu (Back, Refresh, Print, Inspect) is kept only for text: fields and selections, in the shell and its boards @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const shown = (fr, sel) => fr.evaluate(s => { const el = document.querySelector(s); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented; }, sel);
+      expect(await shown(page, '.dk-sfoot')).toBe(false);
+      expect(await shown(page, '#cx-text, input, textarea')).toBe(true);
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
+      await expect.poll(() => frame.evaluate(() => document.documentElement.classList.contains('desktop'))).toBe(true);
+      expect(await shown(frame, 'body')).toBe(false);
+      expect(await shown(frame, 'input')).toBe(true);
+    });
+
     test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {
       const term = { session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30 };
       await openDesktop(page, { sessions: [...SESS, term], realBoardTickets: false });

@@ -73,7 +73,14 @@ export const DEBUG = new URLSearchParams(location.search).has('debug');
 export const SHELL_TAB = new URLSearchParams(location.search).get('tab') || '';
 // t-ac13: a board inside the desktop window (/desktop) lays its ticket cockpit out as the mockup's Quick page (board-cockpit.css, html.desktop).
 export const DESKTOP = new URLSearchParams(location.search).has('desktop');
-if (DESKTOP) document.documentElement.classList.add('desktop');
+// The webview's own menu (Back, Refresh, Save as, Print, Inspect) is a browser's, not the app's (user, VM walk): kept only where it
+// edits text (a field, or over a selection) so Copy and Paste stay. A menu of ours calls preventDefault first and wins either way.
+function keepEditMenu(e) {
+  const t = e.target, sel = String(getSelection() || '');
+  if (e.defaultPrevented || sel || (t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'))) return;
+  e.preventDefault();
+}
+if (DESKTOP) { document.documentElement.classList.add('desktop'); addEventListener('contextmenu', keepEditMenu); }
 function debugLog(...args) {
   if (DEBUG) console.log('[sprint-check]', ...args);
 }

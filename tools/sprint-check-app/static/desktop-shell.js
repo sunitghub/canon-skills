@@ -388,8 +388,15 @@ function wire() {
   document.addEventListener('canon-projects', () => { loadTickets(); projectsChanged(); });
 }
 
+// The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
+function keepEditMenu(e) {
+  const t = e.target, sel = String(getSelection() || '');
+  if (e.defaultPrevented || sel || (t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'))) return;
+  e.preventDefault();
+}
 export function initDesktop() {
   if (!IS_DESKTOP) return;
+  addEventListener('contextmenu', keepEditMenu);   // on window: after the document's own menus (a leaf's), which win
   seen = new Set(load(SEEN_KEY, [])); folded = new Set(load(FOLD_KEY, []));
   mode = load(MODE_KEY, 'quick') === 'deep' ? 'deep' : 'quick';
   build(); wire();
