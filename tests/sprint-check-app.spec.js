@@ -24547,7 +24547,7 @@ test.describe('desktop shell (t-ac13)', () => {
     test('the project ⋯ menu offers the board header\'s actions and the project pages; Escape and an outside click close it', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const m = await pmenu(page, 'proj-a');
-      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'New task here', 'Scratch here, no ticket', 'Terminal', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
+      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'Open beside', 'Open below', 'New task here', 'Scratch here, no ticket', 'Terminal', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
       await page.keyboard.press('Escape');
       await expect(page.locator('.dk-pmenu')).toHaveCount(0);
       await pmenu(page, 'proj-a');
@@ -24745,6 +24745,42 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-title')).toHaveValue('Keep this title');
       await page.locator('#dk-back').click();   // New task's own crumb: back to the board
       await expect(page.locator('#dk-crumb')).toBeHidden();
+    });
+
+    test('split view from the ⋯ menu: Open beside / below puts two projects on screen, Close split shows one again; Terminal beside asks the board @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      let m = await pmenu(page, 'proj-a');
+      await expect(m.locator('[data-pact="beside"]')).toBeDisabled();   // the project on screen cannot go beside itself
+      await expect(m.locator('[data-pact="tbeside"]')).toBeEnabled();
+      await page.keyboard.press('Escape');
+      await (await pmenu(page, 'proj-b')).locator('[data-pact="beside"]').click();
+      await expect(page.locator('#dk-unsplit')).toBeVisible();
+      const panes = () => page.evaluate(() => [...document.querySelectorAll('.view.pane1, .view.pane2')].map(v => { const r = v.getBoundingClientRect(); return { top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width) }; }));
+      await expect.poll(async () => (await panes()).length).toBe(2);
+      const [a, b] = await panes();
+      expect(a.top).toBe(b.top); expect(b.left).toBeGreaterThan(a.left + a.w - 10);   // side by side, both from the top (no empty pane bar)
+      await page.locator('#dk-unsplit').click();
+      await expect(page.locator('#dk-unsplit')).toBeHidden();
+      await expect.poll(async () => (await panes()).length).toBe(0);
+      // Terminal beside: the board on screen gets the Cockpit's own request (prefix M)
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
+      await expect.poll(() => frame.evaluate(() => document.documentElement.classList.contains('desktop'))).toBe(true);
+      await frame.evaluate(() => { window.__req = []; addEventListener('message', e => { if (e.data && e.data.type === 'open-terminal-request') window.__req.push(e.data.placement); }); });
+      await (await pmenu(page, 'proj-a')).locator('[data-pact="tbeside"]').click();
+      await expect.poll(() => frame.evaluate(() => window.__req)).toEqual(['beside']);
+    });
+
+    test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {
+      const term = { session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30 };
+      await openDesktop(page, { sessions: [...SESS, term], realBoardTickets: false });
+      await page.locator('.dk-scr[data-scr="s-tm01"]').click({ button: 'right' });
+      await expect(page.locator('#tabmenu')).toBeVisible();
+      await expect(page.locator('#tabmenu')).toContainText('s-tm01');
+      await expect(page.locator('#tabmenu')).toContainText('Open');
+      await expect(page.locator('#tabmenu')).toContainText('Save & End');
+      await expect(page.locator('#tabmenu')).toContainText('Kill');
     });
 
     test('the project on screen is marked in the sidebar, and the mark follows the board that opens', async ({ page }) => {

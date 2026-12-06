@@ -4,7 +4,8 @@
 // page, Deep shows the board), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
-import { openProject, openSessionInTab, postToBoard, activeTab } from './cockpit-tabs.js';
+import { closeSplit, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
+import { openSessionMenu } from './cockpit-end.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -152,10 +153,15 @@ function renderSidebar() {
 }
 
 // The project ⋯ menu (mockup): the board header's buttons, which the desktop hides (board-cockpit.css), and the project's pages
+// Split view (user, VM walk: "projects and children both", as the Cockpit): Open beside / below puts this project next to the one on
+// screen (the shell's openSplit, its project tabs); Terminal beside / below opens a Terminal pane next to what this project's
+// page shows (the board's own m / M). Each is offered only where it can act.
 function projectMenu(p) {
-  const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
-  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
-    + `${it('terminal', 'Terminal')}${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
+  const it = (act, text, off, why) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}"${off ? ` disabled title="${escAttr(why)}"` : ''}>${esc(text)}</button>`;
+  const other = mainPage || !activeTab || activeTab === p.id, here = !mainPage && activeTab === p.id;
+  const noOther = 'Open another project first: this one goes beside or below it', notHere = 'Open this project first: the Terminal goes next to what it shows';
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}${it('beside', 'Open beside', other, noOther)}${it('below', 'Open below', other, noOther)}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+    + `${it('terminal', 'Terminal')}${it('tbeside', 'Terminal beside', !here, notHere)}${it('tbelow', 'Terminal below', !here, notHere)}${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
 }
 function projectAction(act, pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
@@ -165,12 +171,15 @@ function projectAction(act, pid) {
   else if (act === 'log') { if (mainPage) showPage(null); openLogbookFor(pid); }   // a dialog on the board: the board must be showing
   else if (act === 'settings') showSettings(true, 'github', pid);
   else if (act === 'dereg') dereg(pid, proj.name);
+  else if (act === 'beside' || act === 'below') { const a = activeTab; openProject(pid, proj.name, { quiet: true }); if (openSplit(a, pid, act === 'beside' ? 'h' : 'v')) renderTitle(); }
+  else if (act === 'tbeside' || act === 'tbelow') post(pid, { type: 'open-terminal-request', placement: act === 'tbeside' ? 'beside' : 'below' });
   else { openBoard(pid); post(pid, { type: 'board-action', action: act }); }   // terminal, gh-sync, ci: the board's own buttons
 }
 
 // ── render: title bar, status bar ────────────────────────────────────────────
 function renderTitle() {
   const v = $('dk-ver'); if (v) v.textContent = coreInfo.hello && coreInfo.hello.version ? 'v' + coreInfo.hello.version : '';
+  const u = $('dk-unsplit'); if (u) u.hidden = !split;   // the Cockpit's "Close split" lives on its tab strip, which the desktop hides
   for (const b of document.querySelectorAll('.dk-mode button')) {
     const on = b.dataset.mode === mode;
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
@@ -284,7 +293,8 @@ function build() {
     + '<span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span>'
     + '<button type="button" class="dk-coll" id="dk-coll" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button></div>'
     + '<div class="dk-mode" role="group" aria-label="Flow"><button type="button" data-mode="quick">Quick</button><button type="button" data-mode="deep">Deep</button></div>'
-    + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>';
+    + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>'
+    + '<button type="button" class="dk-b dk-unsplit" id="dk-unsplit" hidden title="Show one project again">× Close split</button>';
   const logo = document.querySelector('.side .brand .logo');   // the Cockpit's logo, moved (user, VM walk: as the Cockpit's, saying canon)
   if (logo) tb.querySelector('.dk-brand').prepend(logo);
   const side = document.createElement('nav');
@@ -328,6 +338,7 @@ function wire() {
     const t = ev.target.closest('button'); if (!t) return;
     if (t.id === 'dk-new') { showPage('compose'); openCompose(); return; }
     if (t.id === 'dk-back') { goBack(); return; }
+    if (t.id === 'dk-unsplit') { closeSplit(); renderTitle(); return; }
     if (t.id === 'dk-gear') { showSettings(mainPage !== 'settings'); return; }
     if (t.id === 'dk-padd') { showAddProject(); return; }
     if (t.id === 'dk-choose') { openAdd(); return; }
@@ -354,6 +365,12 @@ function wire() {
     if (t.dataset.pact) { projectAction(t.dataset.pact, t.dataset.pid); return; }
     if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
+  });
+  document.addEventListener('contextmenu', ev => {   // a running leaf (ticket, scratch, Terminal): the Cockpit's session menu (Open, Save & End, Kill)
+    const b = ev.target.closest('.dk-side .dk-tk'); if (!b) return;
+    const key = b.dataset.scr || b.dataset.id;
+    const s = liveFor(b.dataset.pid).find(x => String(x.ticket || '') === key); if (!s) return;
+    ev.preventDefault(); openSessionMenu(sessionView(s), ev.clientX, ev.clientY);
   });
   document.addEventListener('click', ev => {   // a click outside the open ⋯ menu closes it
     if (pmenu && !ev.target.closest('.dk-pmenu, [data-pmenu]')) { pmenu = ''; renderSidebar(); }

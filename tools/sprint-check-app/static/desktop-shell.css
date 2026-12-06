@@ -291,3 +291,11 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 /* the project on screen (its board or one of its tickets): a tinted row and an accent caret */
 .dk-proj.cur{background:var(--accent-dim)}
 .dk-proj.cur .dk-caret{color:var(--accent)}
+.dk-unsplit{margin-left:auto;font-size:12px}
+.dk-unsplit[hidden]{display:none}
+.dk-pmenu button:disabled{opacity:.45;cursor:default}
+/* split view: pane 2's tab bar (the Cockpit's .panebar) is empty here (tabs are hidden; each pane's board names its folder): drop it
+   and its offset, so both panes start at the top */
+html.desktop .panebar{display:none!important}
+html.desktop .views.split-h .view.pane2{top:0}
+html.desktop .views.split-v .view.pane2{height:calc((1 - var(--r))*100% - 3px)}
