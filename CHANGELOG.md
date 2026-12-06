@@ -6,6 +6,13 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.45] - 2026-12-06
+
+- Changed: in the desktop window each project has a ⋯ menu (Project board, New task here, Scratch here, Terminal, GitHub Sync, Set up CI gate, Logbook, Project settings, Deregister); the board's header buttons and the sidebar's Logbook row moved into it (t-4bbd)
+- Added: the desktop sidebar lists running scratch sessions under their project; New task's Models menu switches Admin's model preset; the Ticket box starts as the ticket skeleton to write under; Settings › Project › Skills offers Register sprint (t-4bbd)
+- Added: text typed in New task › Scratch appears on the session page with a Send to agent button; nothing is sent until you click it. The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4bbd)
+- Changed: the desktop's Settings, Add a project and New task pages use the window's width with padding that grows with it; the Pipeline page's Sprint progress card stays in view while scrolling; the brand is a size larger (t-4bbd)
+
 ## [0.91.44] - 2026-12-06
 
 - Fixed: in the desktop window, `‹` (collapse sidebar) no longer blanks the whole window; Ctrl+R, Cmd+R and F5 reload it (t-4bbd)
