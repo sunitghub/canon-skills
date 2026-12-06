@@ -1,2 +1,3 @@
 - Changed: the desktop project menu is shorter: Terminal beside / below replace Terminal (they open the board first when needed), Open beside / below show only when another project is on screen, and dividers group Terminals, GitHub Sync / CI and Logbook; buttons in the desktop window share one size (t-4bbd)
 - Changed: in a scratch session started from New task, ▶ Run agent sends your request once the agent is ready; Send to agent shows only when the request has not gone yet (t-4bbd)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4bbd)
