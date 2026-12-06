@@ -24794,7 +24794,7 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await shown(frame, 'input')).toBe(true);
     });
 
-    test('a project board rail opens with the Cockpit card Project section (description, Added, Updated, Skills); Stop core turns red on hover', async ({ page }) => {
+    test('a project board rail opens with the Cockpit card Project section (description, Added, Updated, Total Tickets, Skills); Stop core turns red on hover', async ({ page }) => {
       await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: ['sprint'] }) }));
       await openDesktop(page, { projects: [{ ...PA, description: 'The todo app' }, PB], realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();
@@ -24803,6 +24803,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(f.locator('#s-proj-desc')).toHaveText('The todo app');
       await expect(f.locator('#s-proj-added')).toHaveText('2026-09-26');
       await expect(f.locator('#s-proj-updated')).toHaveText('5m ago');
+      await expect(f.locator('#s-proj-count')).toHaveText('3');
       await expect(f.locator('#s-proj-skills')).toHaveText('sprint');
       await page.locator('#dk-gear').click();
       const stop = page.locator('#dk-stop');

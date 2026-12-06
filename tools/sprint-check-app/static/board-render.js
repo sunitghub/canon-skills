@@ -990,8 +990,8 @@ export function initRender() {
   });
 }
 
-// The project's own card (the Cockpit's Projects page: description, Added, Updated, Skills) as the rail's first section, for a board
-// in a project tab (user, VM walk: the desktop has no Projects page). The ticket total is the Tickets section's. A standalone board
+// The project's own card (the Cockpit's Projects page: description, Added, Updated, Total Tickets, Skills) as the rail's first section,
+// for a board in a project tab (user, VM walk: the desktop has no Projects page). A standalone board
 // has no registry, so the section stays hidden; a failed read keeps what is shown.
 async function fillProjectInfo() {
   const pid = new URLSearchParams(location.search).get('project'); if (!pid) return;
@@ -1004,6 +1004,7 @@ async function fillProjectInfo() {
     desc.textContent = (p && p.description) || ''; desc.hidden = !desc.textContent;
     setText('s-proj-added', (p && p.added) || '—');
     setText('s-proj-updated', (st && st.updated) || '—');
+    setText('s-proj-count', st && st.ticket_count != null ? String(st.ticket_count) : '—');   // every ticket, as the card counts (the donut leaves out archived)
     const skills = st && Array.isArray(st.skills) ? st.skills : [];
     setText('s-proj-skills', skills.length ? skills.join(', ') : '—');   // as the card shows them
     document.getElementById('s-proj').hidden = false;
