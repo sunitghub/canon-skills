@@ -5,6 +5,7 @@ learnings-sweep last run: 12-05-2026 19:01
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-05 | [t-8b11](.tickets/t-8b11/learnings.md) | After a Go merge, `sprint rule-audit` ran the installed canon-go (06ce5b65, pre-merge) and printed a full table with no `bash big` column and no warning: check a merged Go change with a binary built from the merged source, since an old binary looks like a clean result | UNPROMOTED |
 | 2026-12-05 | [t-ac13](.tickets/t-ac13/learnings.md) | A shell region a poll redraws (here every 5 s) must skip the redraw when its markup is unchanged, or keyboard focus, a selection and a "Copied" label are wiped each poll; the reviewer caught it, all 12 specs had passed (desktop-shell.js setHTML) | UNPROMOTED |
 | 2026-12-05 | [t-deff](.tickets/t-deff/learnings.md) | A full board spec run from a worktree is not evidence until its copy holds the tickets the spec reads and the board can serve them in time: with one ticket, 8 base failures and a skipped serial group; with ~1,950 tickets, timeouts; and a --classify "passes on base" verdict was wrong against a clean-checkout run. | UNPROMOTED |
 | 2026-12-05 | [t-aa60](.tickets/t-aa60/learnings.md) | A markup default (`—`) hides a missing reset in a view that re-renders: the mutation sweep found both `—` writes untested because every test checked first load only; test the failed state after a good one | UNPROMOTED |
