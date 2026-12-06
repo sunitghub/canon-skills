@@ -120,17 +120,31 @@ func killAllSessions(s *server) {
 		se.markDone()
 		se.cleanup()
 	}
-	// t-183f: readLoop and waitExit still log into the ticket dir after the kill; wait for
-	// them so nothing writes while t.TempDir's cleanup is removing it.
 	for _, se := range sessions {
-		stopped := make(chan struct{})
-		go func() { se.bg.Wait(); close(stopped) }()
-		select {
-		case <-stopped:
-		case <-time.After(5 * time.Second):
-		}
+		waitSessionWriters(se)
 	}
 	s.recording.Wait() // t-5a4b: change recordings write into the ticket folder too
+}
+
+// waitSessionWriters — t-183f: readLoop and waitExit still log into the ticket dir after the kill; wait for
+// them (5 s at most) so nothing writes while t.TempDir's cleanup is removing it.
+func waitSessionWriters(se *session) {
+	stopped := make(chan struct{})
+	go func() { se.bg.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+	}
+}
+
+// endSession ends one session mid-test the daemon's way (killSession) and waits for what still writes into
+// the project after it: its readLoop and waitExit, and the change recording. killSession takes the session out
+// of s.sessions, so killAllSessions at cleanup no longer waits for it: go-checks' race run (0.91.45) caught
+// TestSpawnGitHubRestricted's TempDir removal failing with "directory not empty".
+func endSession(s *server, se *session) {
+	s.killSession(se)
+	waitSessionWriters(se)
+	s.recording.Wait()
 }
 
 // newTestServerWithAddr sets a callback addr (so the needs-you hook is written)
@@ -4684,7 +4698,7 @@ func TestDebugLoggingOffByDefaultWritesNoFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
-	s.killSession(se)
+	endSession(s, se)
 
 	logPath := filepath.Join(root, ".tickets", "t-ab12", ".cockpit-debug.log")
 	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
@@ -4710,7 +4724,7 @@ func TestDebugLoggingWritesLifecycleEventsWhenEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("spawn: %v", err)
 	}
-	s.killSession(se)
+	endSession(s, se)
 
 	logPath := filepath.Join(root, ".tickets", "t-ab12", ".cockpit-debug.log")
 	got, err := os.ReadFile(logPath)
@@ -5719,7 +5733,7 @@ func TestVerboseLogExitCodes(t *testing.T) {
 				se := s.sessions[out.Session]
 				s.mu.Unlock()
 				waitVerboseLog(t, root, "t-ab12", "spawn agent=")
-				s.killSession(se)
+				endSession(s, se)
 			}
 			log := waitVerboseLog(t, root, "t-ab12", "wait returned")
 			if !strings.Contains(log, tc.want) {
@@ -10134,7 +10148,7 @@ func TestKillSessionClearsOwnBeat(t *testing.T) {
 		}
 	}
 	s.sessions[se.sid] = se
-	s.killSession(se)
+	endSession(s, se)
 	if _, err := os.Stat(filepath.Join(se.ticketsDir, "ACTIVE.beat")); !os.IsNotExist(err) {
 		t.Errorf("killSession left the session's own beat: %v", err)
 	}

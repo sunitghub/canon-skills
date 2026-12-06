@@ -281,7 +281,7 @@ func TestSpawnGitHubRestricted(t *testing.T) {
 		t.Errorf("scrollback does not start with one notice: %q", buf)
 	}
 	gh := se.ghDir
-	s.killSession(se)
+	endSession(s, se)
 	ev, _ := os.ReadFile(filepath.Join(home, "events", time.Now().UTC().Format("2006-01-02")+".jsonl"))
 	if !strings.Contains(string(ev), `"kind":"session.github"`) || !strings.Contains(string(ev), `"state":"token"`) {
 		t.Errorf("no session.github event with state token: %s", ev)
@@ -313,7 +313,7 @@ func TestSpawnGitHubRestricted(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(block, "sub"))
 	if se, err := s.spawn("t-ab12", root, root, "claude"); err == nil || !strings.Contains(err.Error(), "gh folder") {
 		if se != nil {
-			s.killSession(se)
+			endSession(s, se)
 		}
 		t.Fatalf("spawn with no gh folder: %v, want an error naming it", err)
 	}
