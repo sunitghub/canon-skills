@@ -378,6 +378,10 @@ function wire() {
     if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
+  document.addEventListener('contextmenu', ev => {   // a project row: its ⋯ menu, as a click on ⋯ opens it (user, VM walk)
+    const pr = ev.target.closest('.dk-side .dk-proj'); if (!pr) return;
+    ev.preventDefault(); pmenu = pr.dataset.pid; renderSidebar();
+  });
   document.addEventListener('contextmenu', ev => {   // a running leaf (ticket, scratch, Terminal): the Cockpit's session menu (Open, Save & End, Kill)
     const b = ev.target.closest('.dk-side .dk-tk'); if (!b) return;
     const key = b.dataset.scr || b.dataset.id;

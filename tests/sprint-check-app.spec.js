@@ -24874,6 +24874,10 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await box('.dk-proj[data-pid="proj-a"] .pcnt')).toEqual(await box('.dk-sech2 .dk-caret'));   // the count's column is the caret's
       expect(await box('.dk-proj[data-pid="proj-a"] .dk-pmore')).toEqual(await box('#dk-padd'));          // and ⋯ sits in the + button's
       await expect(page.locator('.dk-pname[data-board="proj-a"]')).toHaveAttribute('title', /^The todo app\n/);
+      // right-click on the project row opens the same ⋯ menu (user, VM walk)
+      await page.locator('.dk-pname[data-board="proj-b"]').click({ button: 'right' });
+      await expect(page.locator('.dk-pmenu')).toHaveAttribute('aria-label', 'proj-b');
+      await expect(page.locator('.dk-pmenu [data-pact="task"]')).toBeVisible();
     });
 
     test('the sidebar numbers (a row age, the project count) are 12 px, not the 10 px the VM walk found tiny', async ({ page }) => {
