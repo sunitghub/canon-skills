@@ -146,7 +146,7 @@ function renderSidebar() {
       const v = sessionView(s); if (!v.scratch) continue;
       const on = selected && selected.pid === p.id && selected.scratch === v.scratch;
       h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${scratchIcon(v.agent)}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
     }
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)
@@ -395,6 +395,7 @@ function wire() {
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && pmenu) { pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector('[data-pmenu]')?.focus(); }
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
+    if (isZoomKey(ev)) { ev.preventDefault(); zoomBy(ev.key); }
     // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app
     if (ev.key === 'F5' || (/^r$/i.test(ev.key) && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); location.reload(); }
   });
@@ -405,6 +406,19 @@ function wire() {
   document.addEventListener('canon-projects', () => { loadTickets(); projectsChanged(); });
 }
 
+// Zoom (user, VM walk: Ctrl +/- did nothing): the app's webview turns the browser's own zoom keys off (Wails disables WebView2's
+// accelerator keys; WKWebView has none), so the page zooms itself: Ctrl/Cmd + = or +, -, 0 here, and a board in the window passes
+// the same keys up (board-core.js). CSS zoom on <html> scales the boards and terminals with it; --dk-zoom keeps the window one
+// screen tall (desktop-shell.css). The level is remembered.
+const ZOOM_KEY = 'canon-desktop-zoom', ZOOM_KEYS = ['=', '+', '-', '0'];
+let zoom = 1;
+function applyZoom() { const h = document.documentElement; h.style.zoom = String(zoom); h.style.setProperty('--dk-zoom', String(zoom)); }
+function zoomBy(key) {
+  zoom = key === '0' ? 1 : Math.min(1.6, Math.max(0.7, Math.round((zoom + (key === '-' ? -0.1 : 0.1)) * 10) / 10));
+  save(ZOOM_KEY, zoom); applyZoom();
+}
+const isZoomKey = ev => (ev.ctrlKey || ev.metaKey) && !ev.altKey && ZOOM_KEYS.includes(ev.key);
+
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
 function keepEditMenu(e) {
   const t = e.target, sel = String(getSelection() || '');
@@ -414,6 +428,10 @@ function keepEditMenu(e) {
 export function initDesktop() {
   if (!IS_DESKTOP) return;
   addEventListener('contextmenu', keepEditMenu);   // on window: after the document's own menus (a leaf's), which win
+  zoom = Number(load(ZOOM_KEY, 1)) || 1; applyZoom();
+  addEventListener('message', e => {   // a board's zoom key (same origin only: a board in this window)
+    if (e.origin === location.origin && e.data && e.data.source === 'canon-board' && e.data.type === 'desktop-zoom' && ZOOM_KEYS.includes(e.data.key)) zoomBy(e.data.key);
+  });
   seen = new Set(load(SEEN_KEY, [])); folded = new Set(load(FOLD_KEY, []));
   mode = load(MODE_KEY, 'quick') === 'deep' ? 'deep' : 'quick';
   build(); wire();

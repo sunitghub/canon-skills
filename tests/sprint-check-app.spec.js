@@ -24640,14 +24640,19 @@ test.describe('desktop shell (t-ac13)', () => {
       const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
       await expect(row).toContainText('Scratch s-ab12');   // "Scratch <id>", as the user asked; the title stays in the tooltip
       await expect(row).toHaveAttribute('title', /Try the export/);
-      // the pencil badge keeps the Agents row's size (10 px), not the 15 px of the main mark (VM walk: it rendered oversized)
-      expect(await row.locator('.scr-badge').evaluate(e => getComputedStyle(e).width)).toBe('10px');
+      await expect(row.locator('.scr-badge')).toHaveCount(0);   // the agent's mark alone: the leaf says Scratch already (VM walk: drop the pencil)
       await expect(row.locator('small')).toHaveText('2m');
       await expect(row.locator('.ag-mk-claude')).toHaveCount(1);
       await expect(row.locator('.dk-spin')).toHaveCount(1);
       await row.click();
       await expect(row).toHaveClass(/\bon\b/);
-      await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('#ck-scratch-kind')).toBeVisible();
+      // the Quick page's chip is scratch's own (the theme's accent), and with the rail folded its id shows beside it (VM walk)
+      await expect(board.locator('#ck-status')).toHaveClass(/\bst-scratch\b/);
+      await board.locator('#cockpit').evaluate(e => e.classList.add('rail-collapsed'));
+      await expect(board.locator('.ck-topbar .ck-id')).toBeVisible();
+      await expect(board.locator('.ck-topbar .ck-id')).toHaveText('s-ab12');
     });
 
     test('New task, Ticket: a title line over the skeleton; the skeleton stays the body; Bug swaps in its skeleton; text under a heading is never the title', async ({ page }) => {
@@ -24883,7 +24888,44 @@ test.describe('desktop shell (t-ac13)', () => {
 
     test('the sidebar numbers (a row age, the project count) are 12 px, not the 10 px the VM walk found tiny', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
+      // the status bar: one size (12.5 px) its items inherit, not three 11 px copies (VM walk: "too small … DRY its decoration")
+      for (const sel of ['.dk-sbar', '.dk-meter2', '#dk-week', '#dk-core']) expect(await page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize), sel).toBe('12.5px');
       for (const sel of ['.dk-th small', '.dk-sech2 small']) expect(await page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize), sel).toBe('12px');
+    });
+
+    test('Ctrl/Cmd + and - zoom the window (shell or board focused), it stays one window tall, 0 resets, and the level is kept @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const z = () => page.evaluate(() => document.documentElement.style.zoom);
+      await page.locator('.dk-sbar').click();
+      await page.keyboard.press('Control+Equal');
+      await expect.poll(z).toBe('1.1');
+      // the status bar is still inside the window at this zoom (100vh would push it below)
+      expect(await page.evaluate(() => ({ fits: document.documentElement.scrollHeight <= innerHeight, bar: document.querySelector('.dk-sbar').getBoundingClientRect().bottom <= innerHeight + 1 }))).toEqual({ fits: true, bar: true });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const frame = page.frameLocator('#view-proj-a iframe');
+      await expect.poll(() => page.locator('#view-proj-a iframe').evaluate(f => f.contentDocument && f.contentDocument.documentElement.classList.contains('desktop'))).toBe(true);
+      await frame.locator('#board-search').focus();   // a key typed in the board, not the shell
+      await page.keyboard.press('Control+Equal');
+      await expect.poll(z).toBe('1.2');   // from the board: passed up to the shell
+      await page.reload();
+      await expect.poll(z).toBe('1.2');   // kept
+      await page.locator('.dk-sbar').click();
+      await page.keyboard.press('Control+Digit0');
+      await expect.poll(z).toBe('1');
+    });
+
+    test('a third-party theme reaches the window chrome: sidebar, title bar and status bar take its panel colour, not Canon\'s slate', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const bgs = () => page.evaluate(() => ['.dk-side', '.dk-tb', '.dk-sbar'].map(s => getComputedStyle(document.querySelector(s)).backgroundColor));
+      const canon = await bgs();
+      await page.locator('#dk-fbtns #theme-btn').click();   // the app's real path, not data-theme by hand
+      await page.locator('#theme-pop').getByText('Gruvbox Dark', { exact: true }).click();
+      await expect.poll(async () => (await bgs())[0]).not.toBe(canon[0]);
+      const panel = await page.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--panel)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+      expect(await bgs()).toEqual([panel, panel, panel]);
+      // the shell page gets the theme's surfaces too (menus, cards, hovers read them), not Canon's fallbacks from tokens.css
+      const surf = () => page.evaluate(() => ['--surface', '--surface-raised', '--surface-hover'].map(v => document.documentElement.style.getPropertyValue(v).trim()));
+      expect((await surf()).every(Boolean)).toBe(true);
     });
 
     test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {

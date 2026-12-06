@@ -102,7 +102,7 @@ export function statusBadgeInfo(status) {
     case 'cancelled':   return { label: 'discarded',   cls: 'st-discarded' };
     case 'archived':    return { label: 'archived',    cls: 'st-discarded' };
     case 'open':        return { label: 'open',        cls: 'st-open' };
-    case 'scratch':     return { label: 'scratch',     cls: 'st-open' };
+    case 'scratch':     return { label: 'scratch',     cls: 'st-scratch' };   // its own chip, in the theme's accent (VM walk: it read as a grey open)
     default:            return { label: status || '',  cls: 'st-open' };
   }
 }

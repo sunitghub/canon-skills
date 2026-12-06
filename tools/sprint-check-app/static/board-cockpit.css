@@ -413,6 +413,7 @@
     .ck-status-badge.st-progress { background: var(--col-progress); color: var(--badge-fg); }
     .ck-status-badge.st-done { background: var(--col-done); color: var(--col-done-contrast, #04210f); }
     .ck-status-badge.st-discarded { background: var(--col-discarded); color: var(--badge-fg); }
+    .ck-status-badge.st-scratch { background: var(--accent-dim); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
     .ck-tc-idrow { display: flex; align-items: center; gap: 6px; padding-right: 18px; } /* t-6ecc: clear the top-right rail collapse toggle */
     /* t-4272: the rail card (#ck-tc-id/#ck-tc-status/#ck-tc-title) is the single
        canonical ticket-context. Hide the duplicate topbar copy while the rail is
@@ -557,6 +558,8 @@
        the browser board is unchanged. The desktop sidebar switches tickets, so the board's back button, tab strip, loop bar and
        Preview strip step aside; End session stays in the top bar. */
     html.desktop .ck-back, html.desktop #ck-tab-strip-topbar, html.desktop .ck-loopbar, html.desktop .ck-preview { display: none !important; }
+    /* the desktop hides the tab strip that names the session, so the id comes back beside its chip (VM walk: "the ticket next to it") */
+    html.desktop #cockpit.rail-collapsed .ck-topbar .ck-id { display: inline; }
     /* t-4bbd: the header's buttons live in the sidebar's project ⋯ menu (mockup); the board still wires them, the menu clicks them */
     html.desktop :is(#btn-create, #btn-logbook, #btn-gh-sync, #btn-scratch, #btn-terminal, #btn-ci-setup) { display: none !important; }
     html.desktop .ck-topbar { min-height: 0; padding-top: 6px; padding-bottom: 6px; }

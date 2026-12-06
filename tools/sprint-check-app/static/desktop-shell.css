@@ -4,7 +4,8 @@
    --warn = --amber, --info = --col-progress. */
 html.desktop{--sbw:var(--side-w,230px);--st-acc:color-mix(in srgb,var(--accent) 70%,var(--text));--st-ok:color-mix(in srgb,var(--ok) 70%,var(--text))}
 html.desktop body{font-size:13px;overflow:hidden}
-html.desktop .app{height:100vh;min-height:0}
+html.desktop .app{height:calc(100vh / var(--dk-zoom, 1));min-height:0}   /* zoom scales vh too: one window tall at any zoom */
+html.desktop body{min-height:0}
 html.desktop .below{grid-template-columns:var(--sbw) minmax(0,1fr)}
 html.desktop.dk-side-off .below{grid-template-columns:minmax(0,1fr)}
 html.desktop.dk-side-off .dk-side{display:none}
@@ -44,7 +45,7 @@ html.desktop .dk-settings .st-ni{font-size:13.5px}
 html.desktop.dk-settings-on .dk-settings,html.desktop.dk-add-on .dk-addproj,html.desktop.dk-compose-on .dk-compose{display:block}
 
 /* title bar (elements.md 2.2) */
-.dk-tb{display:flex;align-items:center;gap:10px;padding:0 12px 0 0;min-height:42px;border-bottom:1px solid var(--border);background:var(--surface-raised)}
+.dk-tb{display:flex;align-items:center;gap:10px;padding:0 12px 0 0;min-height:42px;border-bottom:1px solid var(--border);background:var(--panel)}   /* the window's chrome is the web Cockpit's panel colour (VM walk: themes looked different) */
 .dk-brand{display:flex;align-items:center;gap:7px;width:var(--sbw);padding:8px 10px 8px 12px;border-right:1px solid var(--border);align-self:stretch}
 html.dk-side-off .dk-brand{width:auto}
 .dk-brand .logo{width:34px;height:22px;flex:none;color:var(--accent)}
@@ -57,7 +58,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-mode button.on{background:var(--accent);color:var(--th-on-accent,var(--on-accent))}
 
 /* sidebar (elements.md 2.3) */
-.dk-side{border-right:1px solid var(--border);background:var(--surface-raised);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;overflow:auto;min-height:0}
+.dk-side{border-right:1px solid var(--border);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;overflow:auto;min-height:0}
 .dk-sidelist{display:flex;flex-direction:column;gap:2px}
 .dk-new{font-weight:600;text-align:left;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 10px;margin-bottom:6px;cursor:pointer;font-size:12.5px}
 .dk-new:hover{border-color:var(--accent);color:var(--accent)}
@@ -89,8 +90,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
 .dk-more,.dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
-.dk-agi .scr-ico:not(.scr-badge){width:15px;height:15px}   /* not the pencil badge: it keeps the Agents row's 10 px (VM walk) */
-.dk-agi .scr-id{display:inline-grid;place-items:center}
+.dk-agi .scr-ico{width:15px;height:15px}   /* a Terminal leaf's icon (a scratch leaf is its agent's mark: it says Scratch already) */
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
 .dk-pmore{width:22px;flex:none;border:0;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:5px;padding:0;text-align:center;font-size:14px;line-height:18px;opacity:0}
@@ -128,15 +128,15 @@ html.dk-side-off .dk-brand{width:auto}
 html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the sidebar's footer buttons, free to overlap the main area */
 
 /* status bar (elements.md 2.5) */
-.dk-sbar{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;overflow:hidden;padding:5px 12px;border-top:1px solid var(--border);background:var(--surface-raised);font-size:11px;color:var(--text-muted)}
+.dk-sbar{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;overflow:hidden;padding:5px 12px;border-top:1px solid var(--border);background:var(--panel);font-size:12.5px;color:var(--text-muted)}   /* the bar's one size and colour: its items inherit both (VM walk: 11 px was small) */
 .dk-sbar-agents{display:flex;align-items:center;gap:12px}
-.dk-meter2{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--text-muted);font-size:11px;cursor:pointer;padding:0}
+.dk-meter2{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0}
 .dk-meter2+.dk-meter2{border-left:1px solid var(--border);padding-left:12px}
 .dk-meter2 .ag{font-weight:600;color:var(--text-body)}
 .dk-meter2:hover .ag{color:var(--accent)}
 .dk-meter2 b,.dk-wk b{font-family:var(--mono);font-weight:600;color:var(--text)}
 .dk-sdot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
-.dk-wk{margin-left:auto;border:0;background:transparent;color:var(--text-muted);font-size:11px;cursor:pointer}
+.dk-wk{margin-left:auto;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .dk-wk:hover{color:var(--accent)}
 .dk-sbar .core{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px}
 .dk-wk:not([hidden])+.core{margin-left:12px}

@@ -59,6 +59,8 @@ export function derive(t) {
     '--text': c.text, '--text-body': c.body, '--text-muted': c.muted, '--text-dim': dimText(c),
     '--accent': c.accent, '--col-done': c.ok, '--col-progress': c.info, '--col-discarded': c.bad,
     '--st-need': c.bad, '--st-work': c.warn, '--st-done': c.info, '--st-idle': c.ok,
+    // both pages: the desktop shell reads the surfaces too (t-4bbd: without them a theme's sidebar kept Canon's slate)
+    '--surface': c.surface, '--surface-raised': mix(c.surface, c.border, 0.5), '--surface-hover': c.border,
   };
   const th = {
     '--th-text': c.text, '--th-title': c.text,
@@ -80,7 +82,6 @@ export function derive(t) {
   };
   const board = { ...shared, ...th,
     '--st-ink': dark ? c.bg : c.surface,
-    '--surface': c.surface, '--surface-raised': mix(c.surface, c.border, 0.5), '--surface-hover': c.border,
     '--modal-border': mix(c.border, c.muted, 0.2), '--panel-border': mix(c.surface, c.border, 0.7),
     '--accent-dim': alpha(c.accent, dark ? 0.12 : 0.1), '--glow-tint': alpha(c.accent, dark ? 0.09 : 0.05),
     '--card-shadow': dark ? 'inset 0 1px 0 rgba(255,255,255,.04), 0 2px 10px rgba(0,0,0,.35)' : 'inset 0 1px 0 rgba(255,255,255,.6), 0 1px 5px rgba(0,0,0,.08)',
