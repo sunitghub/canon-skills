@@ -224,7 +224,8 @@ func TestEnsureTimeoutNamesCommandAndStopsLauncher(t *testing.T) {
 	}
 }
 
-// Protects the tray's Stop canon item: it runs `canon stop` for the app's own port and reports a failure with its output.
+// Protects the tray's Stop canon item: it runs `canon stop --force` (the app's own question is the consent) for the app's own
+// port and reports a failure with its output.
 func TestStopRunsCanonStopForThePort(t *testing.T) {
 	bin := fakeLauncher(t, `echo "$@" > "$MARK/args"; echo "$CANON_COCKPIT_PORT" > "$MARK/port"; echo 'Stopped the Cockpit.'`+"\n")
 	cfg := testConfig(t, 9123, bin, time.Second)
@@ -233,8 +234,8 @@ func TestStopRunsCanonStopForThePort(t *testing.T) {
 	if err != nil || out != "Stopped the Cockpit." {
 		t.Fatalf("stop: out=%q err=%v", out, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(cfg.Dir, "args")); strings.TrimSpace(string(b)) != "stop" {
-		t.Errorf("stop: launcher args %q, want stop", b)
+	if b, _ := os.ReadFile(filepath.Join(cfg.Dir, "args")); strings.TrimSpace(string(b)) != "stop --force" {
+		t.Errorf("stop: launcher args %q, want stop --force", b)
 	}
 	if b, _ := os.ReadFile(filepath.Join(cfg.Dir, "port")); strings.TrimSpace(string(b)) != "9123" {
 		t.Errorf("stop: CANON_COCKPIT_PORT %q, want the app's port 9123", b)

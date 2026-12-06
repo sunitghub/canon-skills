@@ -184,10 +184,12 @@ func Stop(ctx context.Context, cfg Config) (string, error) {
 	if lerr != nil {
 		return "", &StartError{Command: cfg.Launcher + " stop", Reason: "canon was not found on your PATH"}
 	}
-	command := path + " stop"
+	command := path + " stop --force"
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "stop") // #nosec G204 -- the installed canon found on the user's PATH, a fixed arg, no shell
+	// --force: the app asked first ("Ends every running agent session"), so a yes is that consent; plain `canon stop` refuses
+	// while sessions run and the app could only say to run --force by hand (t-4bbd, VM walk)
+	cmd := exec.CommandContext(ctx, path, "stop", "--force") // #nosec G204 -- the installed canon found on the user's PATH, fixed args, no shell
 	cmd.Env = append(withoutKey(cfg.Env, "CANON_COCKPIT_PORT"), "CANON_COCKPIT_PORT="+strconv.Itoa(cfg.Port))
 	cmd.Dir = cfg.Dir
 	cmd.SysProcAttr = detached()
