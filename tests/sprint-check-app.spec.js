@@ -24200,8 +24200,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-ps04').locator('.ag-mk-copilot')).toHaveCount(1);   // no session: the ticket's own agent
     await expect(row('t-nd02').locator('.ag-mk-copilot')).toHaveCount(1);   // a session: the session's agent
     await expect(row('t-wk01').locator('.ag-mk-claude')).toHaveCount(1);
-    // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count)
-    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 on the board');
+    // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count), named by status (t-4bbd VM walk)
+    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 open');
     await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('Logbook');
     await expect(page.locator('.dk-log[data-log="proj-a"] svg')).toHaveCount(1);
     expect(await page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-th').evaluateAll(els => { const a = els.findIndex(e => e.matches('.dk-log')); return els.slice(0, a).every(e => e.dataset.pid === 'proj-a' || e.dataset.board === 'proj-a'); })).toBe(true);   // Logbook is the project's last leaf   // t-4bbd: back under the rows, as the mockup (also in the ⋯ menu)
@@ -24218,11 +24218,17 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-dn03').locator('.dk-okdot')).toHaveCount(0);
   });
 
+  test('the leftover line names both statuses when the rows leave out open and in-progress tickets (t-4bbd)', async ({ page }) => {
+    const ip = n => v1t('t-ip0' + n, 'in_progress', { created: ago(10 + n) });
+    await openDesktop(page, { sessions: [], boardTickets: [ip(1), ip(2), ip(3), ip(4), ip(5), ip(6), v1t('t-op08', 'open')] });
+    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+1 open · +1 in progress');
+  });
+
   test('with no sessions the order is paused, then open tickets tagged now, and the Needs you header is gone', async ({ page }) => {
     await openDesktop(page, { sessions: [], boardTickets: TICKETS_A.filter(t => t.status !== 'closed') });
     await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-ps04', 't-ps05', 't-nw06']);
     await expect(page.locator('#dk-needsh')).toHaveCount(0);
-    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+2 on the board');
+    await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+2 open');
     // "+n on the board" is a leaf of its project: its text starts where the Logbook leaf's icon does (t-4bbd VM walk)
     const left = sel => page.locator(sel).evaluate(e => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft));
     expect(Math.round(await left('.dk-more[data-board="proj-a"]'))).toBe(Math.round(await left('.dk-log[data-log="proj-a"]')));

@@ -78,8 +78,9 @@ export function rowsFor(pid, list, live, seenSet, nowMs) {
   const nowOpen = list.filter(t => t.status === 'open' && hasTag(t, 'now') && !byTicket.has(t.id)).sort(newest);
   const shown = [...liveRows, ...doneRows, ...paused, ...nowOpen].slice(0, ROWS_PER_PROJECT);
   const ids = new Set(shown.map(t => t.id));
-  const more = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id)).length;
-  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more };
+  const left = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id));
+  const open = left.filter(t => t.status === 'open').length;
+  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open };
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
@@ -122,7 +123,7 @@ function renderSidebar() {
   if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
   if (!projectsFolded) for (const p of projects) {
     const list = tickets.get(p.id) || [];
-    const { rows, more } = rowsFor(p.id, list, liveFor(p.id), seen, now);
+    const { rows, more, moreOpen, moreProg } = rowsFor(p.id, list, liveFor(p.id), seen, now);
     const f = folded.has(p.id);
     h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
       + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="Open the ${escAttr(p.name)} board">${esc(p.name)}</button>`
@@ -146,7 +147,9 @@ function renderSidebar() {
         + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${scratchIcon(v.agent)}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
     }
-    if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;
+    // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)
+    const moreText = [moreOpen ? `+${moreOpen} open` : '', moreProg ? `+${moreProg} in progress` : ''].filter(Boolean).join(' · ');
+    if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more to do">${moreText}</button>`;
     h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}"><span class="dk-agi">${LOG_ICON}</span>Logbook</button>`;   // the last leaf, always (mockup; also in the ⋯ menu)
   }
   setHTML(side.querySelector('.dk-sidelist'), h);

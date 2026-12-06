@@ -1,0 +1,1 @@
+- Changed: the sidebar line under a project's rows names what it counts, "+1 open" or "+3 open · +1 in progress", instead of "+n on the board" (t-4bbd)
