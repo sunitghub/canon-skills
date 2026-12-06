@@ -211,6 +211,9 @@ func main() {
 		Width:  1400,
 		Height: 900,
 		URL:    "/",
+		// Ctrl +/- and Ctrl+0 (and Ctrl+scroll) zoom the page as in a browser, boards and terminals included (user, VM walk).
+		// Wails turns WebView2's zoom keys off unless this is set; WKWebView on macOS has no such keys (not handled here).
+		ZoomControlEnabled: true,
 	})
 	// Closing the window hides it; core and its sessions keep running. Quit in the tray menu ends only this app.
 	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
