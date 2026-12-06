@@ -143,7 +143,7 @@ function renderSidebar() {
       const v = sessionView(s); if (!v.scratch) continue;
       const on = selected && selected.pid === p.id && selected.scratch === v.scratch;
       h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${scratchIcon(v.agent)}</span>${esc(v.scrTitle || v.scratch)}`
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${scratchIcon(v.agent)}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
     }
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;

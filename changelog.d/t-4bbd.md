@@ -1,0 +1,1 @@
+- Changed: a scratch leaf in the desktop sidebar reads "Scratch s-xxxx" with the Agents list's icon (t-4bbd)

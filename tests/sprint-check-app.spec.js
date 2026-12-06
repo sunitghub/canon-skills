@@ -24629,7 +24629,10 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(t).toContainText('Terminal');
       await expect(t.locator('svg[aria-label="Terminal"]')).toHaveCount(1);
       const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
-      await expect(row).toContainText('Try the export');
+      await expect(row).toContainText('Scratch s-ab12');   // "Scratch <id>", as the user asked; the title stays in the tooltip
+      await expect(row).toHaveAttribute('title', /Try the export/);
+      // the pencil badge keeps the Agents row's size (10 px), not the 15 px of the main mark (VM walk: it rendered oversized)
+      expect(await row.locator('.scr-badge').evaluate(e => getComputedStyle(e).width)).toBe('10px');
       await expect(row.locator('small')).toHaveText('2m');
       await expect(row.locator('.ag-mk-claude')).toHaveCount(1);
       await expect(row.locator('.dk-spin')).toHaveCount(1);

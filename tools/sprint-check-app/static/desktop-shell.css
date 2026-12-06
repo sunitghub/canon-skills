@@ -90,7 +90,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
 .dk-more{margin-left:10px;width:calc(100% - 10px)}
 .dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* the last leaf, lined up with the rows' icons (user, VM walk) */
-.dk-agi .scr-ico{width:15px;height:15px}
+.dk-agi .scr-ico:not(.scr-badge){width:15px;height:15px}   /* not the pencil badge: it keeps the Agents row's 10 px (VM walk) */
 .dk-agi .scr-id{display:inline-grid;place-items:center}
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
