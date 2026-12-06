@@ -1,1 +1,0 @@
-- Changed: the desktop window no longer shows the webview's own menu (Back, Refresh, Save as, Print, Inspect) on right-click; it stays in text fields and over selected text, for Copy and Paste (t-4bbd)

@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.47] - 2026-12-06
+
+- Changed: the desktop window no longer shows the webview's own menu (Back, Refresh, Save as, Print, Inspect) on right-click; it stays in text fields and over selected text, for Copy and Paste (t-4bbd)
+
 ## [0.91.46] - 2026-12-06
 
 - Changed: the desktop's Settings pages read at a desktop size (the Cockpit's panels scaled up in proportion); a page of rows (Core process, Logging, Integrity, Skills, Deregister) stops at a reading width while grid pages (Model tiers, Pipeline, GitHub) use the frame; in a narrow window the page list moves above the page; Agentic factory uses the Factory icon (t-4bbd)
