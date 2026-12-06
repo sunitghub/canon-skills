@@ -11,8 +11,9 @@ const weekDays = 7
 
 // weekSummary counts, over the activity log of every project in the last `days` days: closed = distinct tickets with a
 // sprint.completed; evaluated = tickets with an evaluator verdict; first_pass = those whose first verdict was pass. The verdict
-// rule is gateInsights's (pass, fail, partial or not-run count; the first one decides), keyed by project and ticket.
-func weekSummary(home string, days int, now time.Time) map[string]any {
+// rule is gateInsights's (pass, fail, partial or not-run count; the first one decides), keyed by project and ticket. inScope, when
+// not nil, keeps one project's events (v1Scope: its root, its worktrees); nil counts every project.
+func weekSummary(home string, days int, now time.Time, inScope func(project string) bool) map[string]any {
 	cutoff := now.UTC().Add(-time.Duration(days) * 24 * time.Hour)
 	closed := map[[2]string]bool{}
 	first := map[[2]string]string{}
@@ -24,7 +25,7 @@ func weekSummary(home string, days int, now time.Time) map[string]any {
 			continue
 		}
 		_ = events.EachIn(files[i], func(e events.Event) {
-			if e.TS.Before(cutoff) || e.TS.After(now.UTC().Add(time.Minute)) {
+			if e.TS.Before(cutoff) || e.TS.After(now.UTC().Add(time.Minute)) || (inScope != nil && !inScope(e.Project)) {
 				return
 			}
 			k := [2]string{gcClean(e.Project, 120), gcClean(e.Data["ticket"], 64)}

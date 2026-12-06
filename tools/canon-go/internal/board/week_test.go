@@ -66,7 +66,11 @@ func TestAPIv1WeekCountsClosedAndFirstTryVerdicts(t *testing.T) {
 	// A day file older than the window is not opened (the route reads the week, not the whole retention): its in-window line,
 	// which only a read would count, stays out.
 	gcWrite(t, filepath.Join(home, "events", day(now.Add(-10*24*time.Hour))+".jsonl"), done(d1, "/p/one", "t-skip"))
-	got := weekSummary(home, weekDays, now)
+	one := weekSummary(home, weekDays, now, v1Scope("/p/one")) // one project: /p/two's t-aaaa is not counted
+	if one["closed"] != 2 || one["evaluated"] != 3 || one["first_pass"] != 1 {
+		t.Errorf("week for /p/one = %v, want closed 2, evaluated 3, first_pass 1", one)
+	}
+	got := weekSummary(home, weekDays, now, nil)
 	want := map[string]any{"days": 7, "closed": 3, "evaluated": 4, "first_pass": 2}
 	for k, v := range want {
 		if got[k] != v {
@@ -99,5 +103,25 @@ func TestAPIv1TicketsServeTagsAndAgent(t *testing.T) {
 	b := v1Body(t, v1Get(t, "GET", "/api/v1/tickets/t-bbbb", ""))["ticket"].(map[string]any)
 	if _, ok := b["agent"]; ok {
 		t.Errorf("a ticket with no run_agent serves agent: %v", b)
+	}
+}
+
+// The route behind the desktop footer: ?project=<id> counts that project (its root and its worktree folder, so a sprint closed in a
+// worktree counts), no project counts every one, and an unknown id is 400, as every events route answers.
+func TestAPIv1WeekProjectScope(t *testing.T) {
+	f := newEvFix(t)
+	now := time.Now().UTC()
+	done := func(project, ticket string) string {
+		return giEv(now.Add(-time.Hour).Format("2006-01-02T15:04:05.000Z"), "mac", project, "sprint.completed", "sprint", map[string]string{"ticket": ticket})
+	}
+	f.append(now.Format("2006-01-02"), done(f.proj, "t-aaaa")+done(f.proj+"-worktrees/sprint-t-cccc", "t-cccc")+done("/elsewhere/app", "t-bbbb"))
+	if b := v1Body(t, v1Get(t, "GET", "/api/v1/week", "")); b["closed"] != float64(3) {
+		t.Errorf("every project: %v, want closed 3", b)
+	}
+	if b := v1Body(t, v1Get(t, "GET", "/api/v1/week?project=", "")); b["closed"] != float64(2) || b["project"] != "" {
+		t.Errorf("the board's project: %v, want closed 2 (its root and its worktree, not /elsewhere/app)", b)
+	}
+	if w := v1Get(t, "GET", "/api/v1/week?project=nope", ""); w.Code != 400 {
+		t.Errorf("unknown project: status %d, want 400", w.Code)
 	}
 }

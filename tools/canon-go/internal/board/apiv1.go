@@ -69,7 +69,7 @@ var v1Responses = map[string][]string{
 	"/api/v1/events":              {"schema", "events", "cursor"},
 	"/api/v1/pipeline":            {"schema", "nodes"},
 	"/api/v1/hello":               {"schema", "version", "commit", "protocol", "daemon_key", "pid", "port", "proof"}, // t-84b7
-	"/api/v1/week":                {"schema", "days", "closed", "evaluated", "first_pass"},                           // t-ac13
+	"/api/v1/week":                {"schema", "days", "closed", "evaluated", "first_pass", "project"},                // t-ac13
 }
 
 // v1DaemonHeader says whether the daemon answered: a down daemon gives an empty list, which is not "no sessions".
@@ -204,7 +204,19 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer v1ScanGate.release()
-		v1Send(w, weekSummary(events.Home(), weekDays, time.Now()))
+		var inScope func(string) bool
+		// pid is echoed: the footer names a project only when core counted that one (a core older than ?project= counts all)
+		pid := ""
+		if r.URL.Query().Has("project") { // the desktop's footer names the project on screen (user, VM walk); without it, every project
+			root, ok := v1ScopeRoot(w, r)
+			if !ok {
+				return
+			}
+			inScope, pid = v1Scope(v1Resolve(root)), r.URL.Query().Get("project")
+		}
+		week := weekSummary(events.Home(), weekDays, time.Now(), inScope)
+		week["project"] = pid
+		v1Send(w, week)
 	default:
 		v1Error(w, http.StatusNotFound, "no such route")
 	}
