@@ -110,7 +110,7 @@ export function renderCore() {
         <div class="cv-r"><span>Address</span><b><code>${esc(location.host)}</code> · ${windows ? 'this PC only' : 'this Mac only'}</b></div>
         <div class="cv-r"><span>Uptime</span><b>${esc(fmtUptime(cockpit.shell_uptime_secs))}</b></div>
         <div class="cv-note">${n} agent${n === 1 ? '' : 's'} running. Closing the window keeps them going.</div>
-        <div class="cv-btns"><button type="button" class="dk-b" id="dk-stop" title="Stop the daemon that runs the agents; it asks first">■ Stop core</button><button type="button" class="dk-b p" id="dk-restart">↻ Restart core</button></div>
+        <div class="cv-btns"><button type="button" class="dk-b b-danger-main" id="dk-stop" title="Stop the daemon that runs the agents; it asks first">■ Stop core</button><button type="button" class="dk-b p" id="dk-restart">↻ Restart core</button></div>
       </div>
     </div>
     <div class="cv-tiles"><div class="cv-t acc"><b>${getProjects().length}</b>Projects</div><div class="cv-t ok"><b>${n}</b>Running agents</div></div>

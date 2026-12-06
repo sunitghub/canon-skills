@@ -154,14 +154,14 @@ function renderSidebar() {
 
 // The project ⋯ menu (mockup): the board header's buttons, which the desktop hides (board-cockpit.css), and the project's pages
 // Split view (user, VM walk: "projects and children both", as the Cockpit): Open beside / below puts this project next to the one on
-// screen (the shell's openSplit, its project tabs); Terminal beside / below opens a Terminal pane next to what this project's
-// page shows (the board's own m / M). Each is offered only where it can act.
+// screen (the shell's openSplit, its project tabs), listed only when another project is on screen. Terminal beside / below opens a
+// Terminal pane next to what this project shows (the board's own m / M), opening its board first when it is not on screen; they
+// replace a plain Terminal item (user: "This is getting long").
 function projectMenu(p) {
-  const it = (act, text, off, why) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}"${off ? ` disabled title="${escAttr(why)}"` : ''}>${esc(text)}</button>`;
-  const other = mainPage || !activeTab || activeTab === p.id, here = !mainPage && activeTab === p.id;
-  const noOther = 'Open another project first: this one goes beside or below it', notHere = 'Open this project first: the Terminal goes next to what it shows';
-  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}${it('beside', 'Open beside', other, noOther)}${it('below', 'Open below', other, noOther)}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
-    + `${it('terminal', 'Terminal')}${it('tbeside', 'Terminal beside', !here, notHere)}${it('tbelow', 'Terminal below', !here, notHere)}${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
+  const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
+  const split = !mainPage && activeTab && activeTab !== p.id ? it('beside', 'Open beside') + it('below', 'Open below') : '';
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+    + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
 }
 function projectAction(act, pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
@@ -172,8 +172,11 @@ function projectAction(act, pid) {
   else if (act === 'settings') showSettings(true, 'github', pid);
   else if (act === 'dereg') dereg(pid, proj.name);
   else if (act === 'beside' || act === 'below') { const a = activeTab; openProject(pid, proj.name, { quiet: true }); if (openSplit(a, pid, act === 'beside' ? 'h' : 'v')) renderTitle(); }
-  else if (act === 'tbeside' || act === 'tbelow') post(pid, { type: 'open-terminal-request', placement: act === 'tbeside' ? 'beside' : 'below' });
-  else { openBoard(pid); post(pid, { type: 'board-action', action: act }); }   // terminal, gh-sync, ci: the board's own buttons
+  else if (act === 'tbeside' || act === 'tbelow') {
+    if (mainPage || activeTab !== pid) openBoard(pid);   // the pane goes beside what the project shows: its board, when it was not on screen
+    post(pid, { type: 'open-terminal-request', placement: act === 'tbeside' ? 'beside' : 'below' });
+  }
+  else { openBoard(pid); post(pid, { type: 'board-action', action: act }); }   // gh-sync, ci: the board's own buttons
 }
 
 // ── render: title bar, status bar ────────────────────────────────────────────

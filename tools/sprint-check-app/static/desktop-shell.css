@@ -172,7 +172,6 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .st-noproj{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .dk-b.danger{border-color:var(--col-discarded);color:var(--col-discarded)}
 .dk-b.danger:hover{background:var(--col-discarded);color:var(--th-on-accent,var(--on-accent))}
-#dk-stop:hover,#dk-stop:focus-visible{border-color:var(--col-discarded);color:var(--col-discarded);background:color-mix(in srgb,var(--col-discarded) 12%,var(--surface))}   /* Stop ends every session: red on hover (VM walk) */
 .st-main{display:grid;grid-template-columns:212px minmax(0,1fr);flex:1}
 /* a narrow main pane (a small window, or the sidebar open on a laptop): the page list goes above the page as a wrapping row, so
    the page keeps the width (VM walk: beside a 212 px list, Logging wrapped one word per line). .main is the container (gutter rule). */
@@ -204,7 +203,10 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .cv-hash{color:var(--text-muted);font-weight:400}
 .cv-note{font-size:11.5px;color:var(--text-muted);margin:4px 0 10px}
 .cv-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.dk-b{font-size:12px;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:8px;padding:5px 12px;cursor:pointer}
+/* one button size for the desktop window: the shared .btn base (buttons.css) reads it, and so does .dk-b, so a moved Cockpit panel's
+   buttons match the window's own (user, VM walk: "DRY base btns"; the shell's 9px 15px / 13px came out larger again under Settings' zoom) */
+html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px}
+.dk-b{font-size:var(--btn-fs);border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:var(--btn-radius);padding:var(--btn-pad);cursor:pointer}
 .dk-b:hover{border-color:var(--accent)}
 .dk-b.p{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
 .cv-btns .dk-b{padding:8px 12px;font-weight:600}
@@ -294,7 +296,6 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .dk-proj.cur .dk-caret{color:var(--accent)}
 .dk-unsplit{margin-left:auto;font-size:12px}
 .dk-unsplit[hidden]{display:none}
-.dk-pmenu button:disabled{opacity:.45;cursor:default}
 /* split view: pane 2's tab bar (the Cockpit's .panebar) is empty here (tabs are hidden; each pane's board names its folder): drop it
    and its offset, so both panes start at the top */
 html.desktop .panebar{display:none!important}

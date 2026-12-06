@@ -24556,8 +24556,13 @@ test.describe('desktop shell (t-ac13)', () => {
     const pmenu = async (page, pid) => { await page.locator(`.dk-proj[data-pid="${pid}"]`).hover(); await page.locator(`[data-pmenu="${pid}"]`).click(); return page.locator('.dk-pmenu'); };
     test('the project ⋯ menu offers the board header\'s actions and the project pages; Escape and an outside click close it', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
-      const m = await pmenu(page, 'proj-a');
-      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'Open beside', 'Open below', 'New task here', 'Scratch here, no ticket', 'Terminal', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      let m = await pmenu(page, 'proj-a');   // another project is on screen: Open beside / below are offered
+      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'Open beside', 'Open below', 'New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
+      await expect(m.locator('hr')).toHaveCount(5);   // board · new work · Terminals · GitHub and CI · Logbook · settings (user: a divider for the Terminals, and for GitHub Sync / CI)
+      await page.keyboard.press('Escape');
+      m = await pmenu(page, 'proj-b');   // the project on screen: no Open beside / below (user: "This is getting long")
+      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
       await page.keyboard.press('Escape');
       await expect(page.locator('.dk-pmenu')).toHaveCount(0);
       await pmenu(page, 'proj-a');
@@ -24589,9 +24594,9 @@ test.describe('desktop shell (t-ac13)', () => {
       await frame.evaluate(() => { const b = document.getElementById('btn-gh-sync'); b.disabled = true; b.title = 'Set up GitHub first: probe'; });
       await (await pmenu(page, 'proj-a')).locator('[data-pact="gh-sync"]').click();
       await expect.poll(() => frame.evaluate(() => document.getElementById('drop-toast').textContent)).toContain('Set up GitHub first: probe');
-      await frame.evaluate(() => { window.__clicked = []; for (const id of ['btn-terminal', 'btn-gh-sync', 'btn-ci-setup']) { const b = document.getElementById(id); b.disabled = false; b.addEventListener('click', e => { window.__clicked.push(id); e.stopImmediatePropagation(); }, true); } });
-      for (const act of ['terminal', 'gh-sync', 'ci']) await (await pmenu(page, 'proj-a')).locator(`[data-pact="${act}"]`).click();
-      await expect.poll(() => frame.evaluate(() => window.__clicked)).toEqual(['btn-terminal', 'btn-gh-sync', 'btn-ci-setup']);
+      await frame.evaluate(() => { window.__clicked = []; for (const id of ['btn-gh-sync', 'btn-ci-setup']) { const b = document.getElementById(id); b.disabled = false; b.addEventListener('click', e => { window.__clicked.push(id); e.stopImmediatePropagation(); }, true); } });
+      for (const act of ['gh-sync', 'ci']) await (await pmenu(page, 'proj-a')).locator(`[data-pact="${act}"]`).click();
+      await expect.poll(() => frame.evaluate(() => window.__clicked)).toEqual(['btn-gh-sync', 'btn-ci-setup']);
     });
 
     test('a running scratch session is a sidebar row under its project, and the row reopens it', async ({ page }) => {
@@ -24760,9 +24765,8 @@ test.describe('desktop shell (t-ac13)', () => {
     test('split view from the ⋯ menu: Open beside / below puts two projects on screen, Close split shows one again; Terminal beside asks the board @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();
-      let m = await pmenu(page, 'proj-a');
-      await expect(m.locator('[data-pact="beside"]')).toBeDisabled();   // the project on screen cannot go beside itself
-      await expect(m.locator('[data-pact="tbeside"]')).toBeEnabled();
+      const m = await pmenu(page, 'proj-a');
+      await expect(m.locator('[data-pact="beside"]')).toHaveCount(0);   // the project on screen cannot go beside itself
       await page.keyboard.press('Escape');
       await (await pmenu(page, 'proj-b')).locator('[data-pact="beside"]').click();
       await expect(page.locator('#dk-unsplit')).toBeVisible();
@@ -24780,6 +24784,10 @@ test.describe('desktop shell (t-ac13)', () => {
       await frame.evaluate(() => { window.__req = []; addEventListener('message', e => { if (e.data && e.data.type === 'open-terminal-request') window.__req.push(e.data.placement); }); });
       await (await pmenu(page, 'proj-a')).locator('[data-pact="tbeside"]').click();
       await expect.poll(() => frame.evaluate(() => window.__req)).toEqual(['beside']);
+      await page.locator('#dk-gear').click();   // proj-a no longer on screen: Terminal below opens its board, then the pane
+      await (await pmenu(page, 'proj-a')).locator('[data-pact="tbelow"]').click();
+      await expect(page.locator('#dk-settings')).toBeHidden();
+      await expect.poll(() => frame.evaluate(() => window.__req)).toEqual(['beside', 'below']);
     });
 
     test('the webview menu (Back, Refresh, Print, Inspect) is kept only for text: fields and selections, in the shell and its boards @webkit', async ({ page }) => {
@@ -24794,7 +24802,7 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await shown(frame, 'input')).toBe(true);
     });
 
-    test('a project board rail opens with the Cockpit card Project section (description, Added, Updated, Total Tickets, Skills); Stop core turns red on hover', async ({ page }) => {
+    test('a project board rail opens with the Cockpit card Project section (description, Added, Updated, Total Tickets, Skills); Stop core turns red on hover; panel buttons share one size', async ({ page }) => {
       await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: ['sprint'] }) }));
       await openDesktop(page, { projects: [{ ...PA, description: 'The todo app' }, PB], realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();
@@ -24811,7 +24819,13 @@ test.describe('desktop shell (t-ac13)', () => {
       await stop.hover();
       await expect.poll(() => stop.evaluate(e => getComputedStyle(e).borderColor)).not.toBe(before);
       const red = await page.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--col-discarded)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
-      expect(await stop.evaluate(e => getComputedStyle(e).color)).toBe(red);
+      expect(await stop.evaluate(e => getComputedStyle(e).backgroundColor)).toBe(red);   // the shared .b-danger-main: fills red on hover
+      // one button size (user: "DRY base btns"): a moved Cockpit panel's .btn has the window's own .dk-b size, not the Cockpit's 9px 15px
+      await page.locator('#st-tabs [data-tab="project"], .st-tab:has-text("Project")').first().click();
+      const size = sel => page.locator(sel).first().evaluate(e => { const c = getComputedStyle(e); return c.padding + ' ' + c.fontSize; });
+      await expect(page.locator('#gh-flow-next')).toBeVisible();
+      expect(await size('#gh-flow-next')).toBe('5px 12px 12px');
+      expect(await size('#fac-gh-recheck')).toBe(await size('#gh-flow-next'));
     });
 
     test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {
