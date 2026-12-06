@@ -103,6 +103,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-pmenu button{border:0;background:transparent;color:var(--text-body);text-align:left;font:inherit;font-size:12.5px;padding:6px 9px;border-radius:6px;cursor:pointer}
 .dk-pmenu button:hover,.dk-pmenu button:focus-visible{background:var(--surface-hover);color:var(--text)}
 .dk-pmenu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+.dk-pmhead{font-size:12.5px;font-weight:700;color:var(--text);padding:5px 9px 6px;border-bottom:1px solid var(--border);margin:0 2px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dk-agi{width:16px;height:16px;display:inline-grid;place-items:center;flex:none}
 .dk-agi svg,.dk-agi .ag-mark{width:16px;height:16px}
 .dk-st{min-width:12px;display:inline-grid;place-items:center}

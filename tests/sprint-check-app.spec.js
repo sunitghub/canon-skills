@@ -24877,6 +24877,7 @@ test.describe('desktop shell (t-ac13)', () => {
       // right-click on the project row opens the same ⋯ menu (user, VM walk)
       await page.locator('.dk-pname[data-board="proj-b"]').click({ button: 'right' });
       await expect(page.locator('.dk-pmenu')).toHaveAttribute('aria-label', 'proj-b');
+      await expect(page.locator('.dk-pmenu .dk-pmhead')).toHaveText('proj-b');   // the menu names its project first (VM walk)
       await expect(page.locator('.dk-pmenu [data-pact="task"]')).toBeVisible();
     });
 

@@ -165,7 +165,8 @@ function renderSidebar() {
 function projectMenu(p) {
   const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
   const split = !mainPage && activeTab && activeTab !== p.id ? it('beside', 'Open beside') + it('below', 'Open below') : '';
-  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}">${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+  // the project it acts on, named first (user, VM walk: a right-click left no hint which project the menu was for)
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
     + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
 }
 function projectAction(act, pid) {
