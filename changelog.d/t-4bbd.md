@@ -1,1 +1,0 @@
-- Changed: a project's menu in the desktop sidebar names the project at its top (t-4bbd)

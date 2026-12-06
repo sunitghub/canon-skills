@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.57] - 2026-12-06
+
+- Changed: a project's menu in the desktop sidebar names the project at its top (t-4bbd)
+
 ## [0.91.56] - 2026-12-06
 
 - Added: right-click a project in the desktop sidebar for its menu (the same as its ⋯) (t-4bbd)
