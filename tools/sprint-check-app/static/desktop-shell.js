@@ -245,7 +245,7 @@ function showSettings(on, to, pid) {
 // "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built
 function showAddProject() {
   showPage('add');
-  setHTML($('dk-addproj'), `<div class="ap-head"><h2>Add a project</h2><span class="ap-tag">same as Projects › + Add Project</span></div>
+  setHTML($('dk-addproj'), `<div class="ap-head"><h2>Add a project</h2></div>
     <div class="ap-card"><h3>1 · Where is it?</h3>
       <div class="ap-seg" role="group" aria-label="Source"><button type="button" aria-pressed="true" tabindex="-1">Choose folder…</button></div>
       <div class="ap-pick"><button type="button" class="dk-b" id="dk-choose">Choose folder…</button><span class="ap-note">Opens canon's folder browser. canon registers the folder; your files are not changed.</span></div></div>

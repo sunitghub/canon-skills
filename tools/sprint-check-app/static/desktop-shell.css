@@ -241,7 +241,6 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   
 /* Add a project (mockup): Choose folder… only */
 .ap-head{display:flex;align-items:center;gap:10px;margin:0 0 12px}
 .ap-head h2{font-size:15px;color:var(--text);margin:0}
-.ap-tag{margin-left:auto;font:10.5px var(--mono);color:var(--text-muted);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
 .ap-card{border:1px solid var(--border);border-radius:12px;background:var(--surface-raised);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .ap-card h3{font-size:13px;color:var(--text);margin:0}
 .ap-seg{align-self:flex-start;display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
