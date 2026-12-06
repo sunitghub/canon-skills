@@ -24187,7 +24187,7 @@ test.describe('desktop shell (t-ac13)', () => {
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
   const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"][data-id]').evaluateAll(els => els.map(e => e.dataset.id));
 
-  test('the sidebar lists five rows per project in order, with their states and + N on the board; Logbook is in the ⋯ menu; Search and Plugins are not shown', async ({ page }) => {
+  test('the sidebar lists five rows per project in order, with their states, + N on the board and Logbook; Search and Plugins are not shown', async ({ page }) => {
     const shellHits = await openDesktop(page);
     // live first, then closed-and-unseen, then paused, then open + now: five rows
     await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-dn03', 't-ps04', 't-ps05']);
@@ -24202,7 +24202,7 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-wk01').locator('.ag-mk-claude')).toHaveCount(1);
     // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count)
     await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 on the board');
-    await expect(page.locator('.dk-log')).toHaveCount(0);   // t-4bbd (user, VM walk): the row went; Logbook is in the project ⋯ menu
+    await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('≡ Logbook');   // t-4bbd: back under the rows, as the mockup (also in the ⋯ menu)
     await expect(page.locator('#dk-needsh')).toHaveText('Needs you');
     await expect(page.locator('.dk-needrow')).toHaveCount(1);
     await expect(page.locator('#dk-projh')).toContainText('Projects');
@@ -24569,7 +24569,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();
       const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
-      await expect.poll(() => frame.evaluate(() => !!document.getElementById('btn-ci-setup'))).toBe(true);
+      // the buttons are in the HTML before the board's module marks the page desktop (board-core.js): wait for the mark, not the buttons
+      await expect.poll(() => frame.evaluate(() => document.documentElement.classList.contains('desktop') && !!document.getElementById('btn-ci-setup'))).toBe(true);
       expect(await frame.evaluate(() => ['btn-create', 'btn-logbook', 'btn-gh-sync', 'btn-scratch', 'btn-terminal', 'btn-ci-setup'].map(id => getComputedStyle(document.getElementById(id)).display))).toEqual(Array(6).fill('none'));
       // a capture listener records the click and stops the board's own action (no terminal, no sync, no workflow write)
       // a greyed-out button (GitHub Sync before its checks pass) is not a dead click: the board says why, in the button's own words
@@ -24697,6 +24698,68 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(b.listBottom).toBeGreaterThan(b.cardTop + b.cardH);    // with room left: a card that sticks stays put
       expect(Math.abs(b.cardTop - a.cardTop)).toBeLessThanOrEqual(1);
       expect(b.cardTop).toBeGreaterThanOrEqual(0); expect(b.cardTop).toBeLessThan(60);
+    });
+
+    test('Settings: a page of rows stops at a reading width while a grid page spans the frame @webkit', async ({ page }) => {
+      await page.setViewportSize({ width: 2400, height: 900 });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      const width = id => page.locator(`.st-page[data-stsec="${id}"]`).evaluate(e => e.getBoundingClientRect().width);
+      expect(await width('core')).toBeLessThanOrEqual(1000);   // 880 px zoomed 1.1; user, VM walk: "Stop stretching at an apt threshold"
+      await page.locator('.st-ni[data-stpage="tiers"]').click();
+      expect(await width('tiers')).toBeGreaterThan(1400);     // the step cards reflow into the frame
+    });
+
+    test('Settings in a narrow window: the page list goes above the page, which keeps the width @webkit', async ({ page }) => {
+      await page.setViewportSize({ width: 800, height: 900 });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('.st-ni[data-stpage="logging"]').click();
+      const g = await page.evaluate(() => { const n = document.getElementById('st-nav').getBoundingClientRect(), b = document.getElementById('st-body').getBoundingClientRect(), main = document.querySelector('.st-main').getBoundingClientRect();
+        return { navBottom: n.bottom, bodyTop: b.top, bodyW: b.width, mainW: main.width }; });
+      expect(g.bodyTop).toBeGreaterThanOrEqual(g.navBottom - 1);   // the list is above, not beside (VM: Logging wrapped one word per line)
+      expect(g.bodyW).toBeGreaterThan(g.mainW - 2);
+      const tops = await page.locator('#st-list .st-ni').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)));
+      expect(new Set(tops).size).toBe(1);   // one row
+    });
+
+    test('Settings opened from New task: the crumb names both and goes back to the task, its text kept', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await expect(page.locator('#dk-crumb')).toBeHidden();
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#dk-crumb')).toHaveText(/Board\s*›\s*New task/);
+      await page.locator('#cx-title').fill('Keep this title');
+      await page.locator('#dk-gear').click();
+      await expect(page.locator('#dk-crumb')).toHaveText(/New task\s*›\s*Settings/);
+      await page.locator('#dk-back').click();
+      await expect(page.locator('#dk-compose')).toBeVisible();
+      await expect(page.locator('#cx-title')).toHaveValue('Keep this title');
+      await page.locator('#dk-gear').click(); await page.locator('#dk-gear').click();   // the cog toggles back to where Settings came from, too
+      await expect(page.locator('#cx-title')).toHaveValue('Keep this title');
+      await page.locator('#dk-back').click();   // New task's own crumb: back to the board
+      await expect(page.locator('#dk-crumb')).toBeHidden();
+    });
+
+    test('the project on screen is marked in the sidebar, and the mark follows the board that opens', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect(page.locator('.dk-proj.cur')).toHaveCount(1);
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
+      await page.locator('#dk-gear').click();
+      await expect(page.locator('.dk-proj.cur')).toHaveCount(0);   // Settings is on screen, not a project
+    });
+
+    test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const r = await page.evaluate(() => ['theme-btn', 'keys-btn', 'help-btn', 'dk-gear'].map(id => document.getElementById(id).getBoundingClientRect()));
+      expect(r[0].left).toBeLessThan(r[1].left); expect(r[1].left).toBeLessThan(r[2].left); expect(r[2].left).toBeLessThan(r[3].left);
+      expect(r[3].left - r[2].right).toBeGreaterThan(r[1].left - r[0].right + 8);   // a wider gap before Settings
+      expect(new Set(r.map(b => Math.round(b.top))).size).toBe(1);   // one row (the cog once sat on its own row above the three)
+      await expect(page.locator('.dk-brand .logo')).toHaveCount(1);
+      await expect(page.locator('.dk-brand .dk-app')).toHaveText('canon');
+      expect(await page.locator('.dk-brand .logo').evaluate(e => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(30);
     });
 
     test('the Settings button is a cog, in the accent colour while Settings is open', async ({ page }) => {

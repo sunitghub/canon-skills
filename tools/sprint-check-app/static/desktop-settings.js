@@ -16,19 +16,20 @@ const ICONS = {
   integrity: 'M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z',
   github: 'M5 3v7M5 10a2 2 0 1 0 0 3 2 2 0 0 0 0-3zM11 3a2 2 0 1 0 0 3 2 2 0 0 0 0-3zM11 6c0 3-6 2-6 4',
   pipeline: 'M2.5 8h3M10.5 8h3M5.5 6h5v4h-5zM13.5 5.5v5',
-  factory: 'M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M4 12l2-2M10 6l2-2',
+  factory: 'M2 13.67V7l4 2.33v-2.33l4 2.33V3.33h3v10.33zM4.67 11.67h1M8 11.67h1M11 11.67h0.67',   // the Cockpit's Factory nav icon (cockpit.html #nav-factory), scaled from 24 to 16 units
   skills: 'M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1 4.6 12.9l.7-3.8L2.5 6.5l3.8-.5z',
   dereg: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9',
 };
 // The page registry: the one place that says what Settings shows and in what order. `node` = a Cockpit panel moved in by id.
+// `wide`: a page of grids that reflow into the frame's width; every other page (rows of a card, a form) stops at a reading width.
 const PAGES = [
   { tab: 'canon', id: 'core', label: 'Core process', icon: 'core' },
-  { tab: 'canon', id: 'tiers', label: 'Model tiers', icon: 'tiers', sep: true, node: 'ad-panel-tiers', show: () => { showAdminPanel('tiers'); loadAdmin(); } },
+  { tab: 'canon', id: 'tiers', wide: true, label: 'Model tiers', icon: 'tiers', sep: true, node: 'ad-panel-tiers', show: () => { showAdminPanel('tiers'); loadAdmin(); } },
   { tab: 'canon', id: 'logging', label: 'Logging', icon: 'logging', node: 'ad-panel-logging', show: () => showAdminPanel('logging') },
   { tab: 'canon', id: 'integrity', label: 'Integrity', icon: 'integrity', node: 'ad-panel-integrity', show: () => showAdminPanel('integrity') },
-  { tab: 'project', id: 'github', label: 'GitHub', icon: 'github', node: 'fac-gh', show: () => facTab('gh') },
-  { tab: 'project', id: 'pipeline', label: 'Pipeline', icon: 'pipeline', node: 'fac-pipe', show: () => facTab('pipe') },
-  { tab: 'project', id: 'factory', label: 'Agentic factory', icon: 'factory', node: 'fac-line', show: () => facTab('line') },
+  { tab: 'project', id: 'github', wide: true, label: 'GitHub', icon: 'github', node: 'fac-gh', show: () => facTab('gh') },
+  { tab: 'project', id: 'pipeline', wide: true, label: 'Pipeline', icon: 'pipeline', node: 'fac-pipe', show: () => facTab('pipe') },
+  { tab: 'project', id: 'factory', wide: true, label: 'Agentic factory', icon: 'factory', node: 'fac-line', show: () => facTab('line') },
   { tab: 'project', id: 'skills', label: 'Skills', icon: 'skills', show: () => loadSkills() },
   { tab: 'project', id: 'dereg', label: 'Deregister or remove', icon: 'dereg', sep: true, danger: true, show: () => renderDereg() },
 ];
@@ -46,7 +47,7 @@ function build(box) {
     <div class="st-top"><div class="st-tabs" role="tablist">${['canon', 'project'].map(t =>
       `<button type="button" class="st-tab" role="tab" data-sttab="${t}"><svg viewBox="0 0 16 16"><path d="${TAB_ICON[t]}"/></svg>${t === 'canon' ? 'canon' : 'Project'}${t === 'project' ? '<span class="st-pchip" id="st-pchip"></span>' : ''}</button>`).join('')}</div></div>
     <div class="st-main"><nav class="st-nav" id="st-nav" aria-label="Settings pages"><div class="st-proj" id="st-proj" hidden><div class="st-plabel">Project</div><div class="st-prow" id="st-prow"><button type="button" class="st-padd" id="st-padd" title="Add a project" aria-label="Add a project">+</button></div></div><div id="st-list"></div></nav>
-      <div class="st-body" id="st-body">${PAGES.map(p => `<section class="st-page" data-stsec="${p.id}" hidden></section>`).join('')}</div></div></div>`;
+      <div class="st-body" id="st-body">${PAGES.map(p => `<section class="st-page${p.wide ? ' st-wide' : ''}" data-stsec="${p.id}" hidden></section>`).join('')}</div></div></div>`;
   // Factory's own project picker moves into the nav: its change listener already makes GitHub and Pipeline follow it
   const sel = $('fac-gh-project'); if (sel) $('st-prow').prepend(sel);
   box.addEventListener('click', ev => {

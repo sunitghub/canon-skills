@@ -187,16 +187,6 @@
       "url": "https://developers.openai.com/api/docs/models",
       "kind": "docs",
       "provider": "openai"
-    },
-    {
-      "url": "https://api.anthropic.com/v1/models",
-      "kind": "api",
-      "provider": "anthropic"
-    },
-    {
-      "url": "https://api.openai.com/v1/models",
-      "kind": "api",
-      "provider": "openai"
     }
   ],
   "copilot_models": [

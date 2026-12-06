@@ -948,7 +948,11 @@ keyhost_src="$(tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); d["sources"]=[{"url":"https://example.com/v1/models","kind":"api","provider":"anthropic"}]; print(json.dumps(d))')"
 [[ "$(tiers_post "$keyhost_src")" == 400 ]] || fail "sprint-check-api: a Models API source on another host was saved"
 tiers_json | python3 -c 'import sys,json
-d=json.load(sys.stdin); s=d["sources"]; assert [x["kind"] for x in s]==["docs","docs","api","api"], s' || fail "sprint-check-api: the seed's four sources are not served"
+d=json.load(sys.stdin); s=d["sources"]; assert [x["kind"] for x in s]==["docs","docs"], s' || fail "sprint-check-api: the seed's two docs sources are not served (t-4bbd: the models-API sources left the seed)"
+# a person may still add the two Models API sources; the refresh below checks how a keyless one is skipped
+api_src="$(tiers_json | python3 -c 'import sys,json
+d=json.load(sys.stdin); d["sources"]+=[{"url":"https://api.anthropic.com/v1/models","kind":"api","provider":"anthropic"},{"url":"https://api.openai.com/v1/models","kind":"api","provider":"openai"}]; print(json.dumps(d))')"
+[[ "$(tiers_post "$api_src")" == 200 ]] || fail "sprint-check-api: the two Models API sources could not be saved"
 # a request url is ignored: with no keys, the two API sources are skipped and nothing else is fetched when only an index is asked for
 out="$(env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY curl -s -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d '{"index":2,"url":"https://127.0.0.1/x"}' "$B/api/admin/model-tiers/refresh")"
 printf '%s' "$out" | python3 -c 'import sys,json

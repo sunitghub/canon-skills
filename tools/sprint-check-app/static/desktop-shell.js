@@ -98,6 +98,8 @@ function rowAge(t, s, nowMs) {
 }
 
 // ── render: sidebar ──────────────────────────────────────────────────────────
+// One fold caret for every foldable row (the Projects header, each project): a chevron in a hit box, turned when folded (.fold)
+const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></span>';
 function renderSidebar() {
   const side = $('dk-side'); if (!side) return;
   const projects = getProjects(), now = Date.now();
@@ -112,14 +114,15 @@ function renderSidebar() {
   }
   h += `<div class="dk-sec2"><button type="button" class="dk-sech2${projectsFolded ? ' fold' : ''}" id="dk-projh" aria-expanded="${!projectsFolded}">`
     + '<span class="st-ic"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></svg></span>'
-    + `Projects <small>${projects.length}</small><i>▾</i></button>`
+    + `Projects <small>${projects.length}</small>${CARET}</button>`
     + '<button type="button" class="dk-padd" id="dk-padd" title="Add a project" aria-label="Add a project">+</button></div>';
+  const cur = mainPage ? '' : activeTab;   // the project on screen (its tab: a board or one of its tickets): its row is marked (user, VM walk, like Orca)
   if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
   if (!projectsFolded) for (const p of projects) {
     const list = tickets.get(p.id) || [];
     const { rows, more } = rowsFor(p.id, list, liveFor(p.id), seen, now);
     const f = folded.has(p.id);
-    h += `<div class="dk-proj${f ? ' fold' : ''}" data-pid="${escAttr(p.id)}"><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">▾</button>`
+    h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
       + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="Open the ${escAttr(p.name)} board">${esc(p.name)}</button>`
       + (f ? `<span class="pcnt">${rows.length + more} tasks</span>` : '')
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
@@ -141,6 +144,7 @@ function renderSidebar() {
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
     }
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;
+    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}">≡ Logbook</button>`;   // mockup: under the rows, as well as in the ⋯ menu
   }
   setHTML(side.querySelector('.dk-sidelist'), h);
 }
@@ -197,13 +201,25 @@ export function diagnostics() {
 
 // ── modes and navigation ─────────────────────────────────────────────────────
 const post = (pid, msg) => postToBoard(pid, Object.assign({ source: 'canon-cockpit-shell' }, msg));
+// A page over the board remembers what it was opened from, and the title bar's crumb goes back to it (user, VM walk: Settings
+// opened from New task lost the task page). Hidden, a page keeps its DOM, so the composer's text is still there on the way back.
+const PAGE_LABEL = { settings: 'Settings', add: 'Add a project', compose: 'New task' };
+let backTo = null;
 function showPage(name) {
+  backTo = name && name !== mainPage ? mainPage : name ? backTo : null;
   mainPage = name;
+  renderCrumb(); renderSidebar();
   for (const n of ['settings', 'add', 'compose']) document.documentElement.classList.toggle('dk-' + n + '-on', n === name);
   $('dk-gear')?.classList.toggle('on', name === 'settings');
 }
+function goBack() { const to = backTo; mainPage = null; showPage(to); }
+function renderCrumb() {
+  const c = $('dk-crumb'); if (!c) return;
+  c.hidden = !mainPage;
+  setHTML(c, mainPage ? `<button type="button" id="dk-back" title="Back to ${escAttr(backTo ? PAGE_LABEL[backTo] : 'the board')}">${esc(backTo ? PAGE_LABEL[backTo] : 'Board')}</button><span aria-hidden="true">›</span><b>${esc(PAGE_LABEL[mainPage])}</b>` : '');
+}
 function showSettings(on, to, pid) {
-  if (!on) { if (mainPage === 'settings') showPage(null); return; }
+  if (!on) { if (mainPage === 'settings') goBack(); return; }
   showPage('settings'); openSettings(to, pid); loadCore();
 }
 // "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built
@@ -237,6 +253,7 @@ function openBoard(pid) {
   setMode('deep');
   openProject(proj.id, proj.name, { quiet: true });
   post(pid, { type: 'show-board' });
+  renderSidebar();
 }
 function setMode(m) {
   if (m === mode) { renderTitle(); return; }
@@ -261,10 +278,13 @@ function build() {
   const app = document.querySelector('.app');
   const tb = document.createElement('header');
   tb.className = 'dk-tb';
-  tb.innerHTML = '<div class="dk-brand"><svg class="dk-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 13.5 15.5 7l2 3.8L5 17.3z"/><circle cx="9" cy="17.5" r="3"/><path d="M19 6.5l2-1M19.5 9.5l2.2.3M18 4.5l.6-2"/></svg>'
+  tb.innerHTML = '<div class="dk-brand">'
     + '<span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span>'
     + '<button type="button" class="dk-coll" id="dk-coll" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button></div>'
-    + '<div class="dk-mode" role="group" aria-label="Flow"><button type="button" data-mode="quick">Quick</button><button type="button" data-mode="deep">Deep</button></div>';
+    + '<div class="dk-mode" role="group" aria-label="Flow"><button type="button" data-mode="quick">Quick</button><button type="button" data-mode="deep">Deep</button></div>'
+    + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>';
+  const logo = document.querySelector('.side .brand .logo');   // the Cockpit's logo, moved (user, VM walk: as the Cockpit's, saying canon)
+  if (logo) tb.querySelector('.dk-brand').prepend(logo);
   const side = document.createElement('nav');
   side.className = 'dk-side'; side.id = 'dk-side'; side.setAttribute('aria-label', 'Projects and tasks');
   side.innerHTML = '<div class="dk-sidelist"></div><div class="dk-sfoot"><div class="dk-fbtns" id="dk-fbtns">'
@@ -305,6 +325,7 @@ function wire() {
   document.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
     if (t.id === 'dk-new') { showPage('compose'); openCompose(); return; }
+    if (t.id === 'dk-back') { goBack(); return; }
     if (t.id === 'dk-gear') { showSettings(mainPage !== 'settings'); return; }
     if (t.id === 'dk-padd') { showAddProject(); return; }
     if (t.id === 'dk-choose') { openAdd(); return; }
