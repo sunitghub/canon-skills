@@ -1,1 +1,2 @@
 - Changed: a scratch leaf in the desktop sidebar reads "Scratch s-xxxx" with the Agents list's icon (t-4bbd)
+- Changed: "+n on the board" lines up with the Logbook leaf under its project (t-4bbd)

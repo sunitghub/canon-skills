@@ -88,8 +88,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-needrow{color:var(--text)}
 .dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
-.dk-more{margin-left:10px;width:calc(100% - 10px)}
-.dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* the last leaf, lined up with the rows' icons (user, VM walk) */
+.dk-more,.dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
 .dk-agi .scr-ico:not(.scr-badge){width:15px;height:15px}   /* not the pencil badge: it keeps the Agents row's 10 px (VM walk) */
 .dk-agi .scr-id{display:inline-grid;place-items:center}
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}

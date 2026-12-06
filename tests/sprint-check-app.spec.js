@@ -24223,6 +24223,9 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-ps04', 't-ps05', 't-nw06']);
     await expect(page.locator('#dk-needsh')).toHaveCount(0);
     await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+2 on the board');
+    // "+n on the board" is a leaf of its project: its text starts where the Logbook leaf's icon does (t-4bbd VM walk)
+    const left = sel => page.locator(sel).evaluate(e => e.getBoundingClientRect().left + parseFloat(getComputedStyle(e).paddingLeft));
+    expect(Math.round(await left('.dk-more[data-board="proj-a"]'))).toBe(Math.round(await left('.dk-log[data-log="proj-a"]')));
   });
 
   test('title bar: canon, version, collapse, and the Quick | Deep switch', async ({ page }) => {
