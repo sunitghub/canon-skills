@@ -1,1 +1,0 @@
-- Changed: the board rail's Project section shows the Total Tickets as the project card does (t-4bbd)

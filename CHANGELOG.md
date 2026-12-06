@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.49] - 2026-12-06
+
+- Changed: the board rail's Project section shows the Total Tickets as the project card does (t-4bbd)
+
 ## [0.91.48] - 2026-12-06
 
 - Changed: a project board's side rail opens with a Project section (description, Added, Updated, Skills), as the Cockpit's project card shows; the desktop's Stop core turns red on hover; Quick / Deep shows only while a ticket or session is on screen (t-4bbd)
