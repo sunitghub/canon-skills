@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.53] - 2026-12-06
+
+- Changed: the sidebar line under a project's rows names what it counts, "+1 open" or "+3 open · +1 in progress", instead of "+n on the board" (t-4bbd)
+
 ## [0.91.52] - 2026-12-06
 
 - Changed: a scratch leaf in the desktop sidebar reads "Scratch s-xxxx" with the Agents list's icon (t-4bbd)
