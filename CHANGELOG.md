@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.42] - 2026-12-05
+
+- Added: the desktop app opens a new window layout (`/desktop`): a sidebar of your projects with their live, paused and `now` tickets (Working, Needs you, Done and paused marks, `+N on the board`, Logbook), **+ New task** for a quick scratch session, a **Quick | Deep** switch (Quick shows a ticket's page with its agent and Build model, Worktree, Sprint progress and the terminal; Deep shows the board), Settings › Core process (versions, address, uptime, Restart core, sessions across projects, Copy diagnostics) and a status bar with running agents and "This week: N closed · X% verified first try". The browser Cockpit is unchanged. `/api/v1/tickets` also serves `tags` and `agent`, and `/api/v1/week` serves the week's counts (t-ac13).
+
 ## [0.91.41] - 2026-12-05
 
 - Changed: a Cockpit session ends only when you end it. The idle timer that saved and ended a session after 5 minutes in a worktree (30 in the main checkout) is gone, with Admin's "Idle sessions save & end after…" line and Reaper column, the "reaps in" countdown on the Agents list and cards, and "Auto save" in the session top bar; a Terminal stays open until you `exit` or Kill it (a full shell under `su` still ends after 10 minutes). **Reap now** is renamed **Save & End**. The Cockpit daemon changed: after `canon update`, restart it (Admin's **Restart Daemon**); until then the old daemon still ends idle sessions (t-deff).
