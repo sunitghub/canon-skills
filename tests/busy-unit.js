@@ -77,7 +77,7 @@ function busySiteGuard() {
     'board-panels.js:toggleCheckbox': 't-7c38: a doc checklist bullet (.toggling)',
     'board-panels.js:uploadVisual': 't-7c38: an image paste or pick (the Uploading\u2026 marker)',
     'board-render.js:renderBoard': 't-7c38: dragging a card to a lane, and the archive toast\u2019s Confirm',
-    'board-tags.js:openTagMenu': 't-7c38: the tag menu\u2019s Enter to add',
+    'tag-menu.js:plainPost': 't-7c38: the tag menu\u2019s Enter to add, from the desktop composer (no board postWrite there; t-4bbd)',
     'board-tags.js:saveTicketTags': 't-7c38: the tag menu checkboxes',
     'board-worktree.js:selectCockpitWorktree': 't-7c38: picking a worktree row while locked (switch dialog)',
     'board-worktree.js:mountCockpitTerminal': 'automatic: the daemon start when a terminal mounts (\u201cStarting the cockpit daemon\u2026\u201d)',
@@ -100,7 +100,7 @@ function busySiteGuard() {
   };
 
   const dir = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static');
-  const files = fs.readdirSync(dir).filter(f => /^(board|cockpit)-.*\.js$/.test(f)).sort();
+  const files = fs.readdirSync(dir).filter(f => /^(board|cockpit)-.*\.js$|^tag-menu\.js$/.test(f)).sort();   // tag-menu.js: the board's tag menu, moved out (t-4bbd)
   const src = Object.fromEntries(files.map(f => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
   // the index just past the bracket matching the one at i, skipping strings, template literals and comments
   const close = (t, i) => {

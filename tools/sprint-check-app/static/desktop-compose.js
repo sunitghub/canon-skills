@@ -7,6 +7,7 @@
 import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';
 import { applyPresetPicks, presetMatches } from './cockpit-admin.js';
+import { openTagMenu, tagLabel } from './tag-menu.js';
 import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
 
 // Ticket: a title line, then the box holds the ticket skeleton (ticket-kinds' New ticket text): each heading with its hint as a
@@ -23,13 +24,13 @@ const PIPES = [
   { id: 'full_check', label: FULL_LABEL, tip: FULL_TIP },
   { id: 'ci', label: 'CI', tip: 'CI-eligible: headless grading can run against this ticket.' },
 ];
-const TAGS_MAX = 8;
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
 let st = null;        // the composer's state while it is open
 
-function fresh(pid) { return { pid, scratch: false, title: '', text: skeleton('task'), type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', tagOpen: false, err: '', saved: null, busy: false }; }
+const tagChips = () => st.tags.map(t => `<span class="dk-tagc">${esc(tagLabel(t))}</span>`).join('');
+function fresh(pid) { return { pid, scratch: false, title: '', text: skeleton('task'), type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', err: '', saved: null, busy: false }; }
 const box = () => document.getElementById('dk-compose');
 const project = () => getProjects().find(p => p.id === st.pid) || null;
 // The title is the first line that is not blank, a heading or a <!-- hint -->. Above the first heading it leaves the body; under one
@@ -84,8 +85,7 @@ function render() {
   const det = st.scratch || !st.det ? '' : `<div class="dk-det" aria-label="Ticket details">
       <div><span class="lb">Type</span>${TICKET_TYPES.map(t => pill('cxtype', t, t === typeNow(), label(t))).join('')}</div>
       <div><span class="lb">Priority</span>${[0, 1, 2, 3, 4].map(n => pill('cxpri', n, n === st.pri, 'P' + n)).join('')}</div>
-      <div class="dk-tagrow"><span class="lb">Tags</span>${st.tags.map(t => `<span class="dk-tagc">${esc(t)}</span>`).join('')}<button type="button" id="cx-tagb" aria-expanded="${st.tagOpen}">+ Tags</button>
-        ${st.tagOpen ? `<span class="dk-tagin"><input id="cx-tagin" maxlength="40" placeholder="tag, Enter" aria-label="New tag"></span>` : ''}</div>
+      <div class="dk-tagrow"><span class="lb">Tags</span><span id="cx-tags">${tagChips()}</span><button type="button" id="cx-tagb" aria-haspopup="true" aria-expanded="false">+ Tags</button></div>
       <p class="hint">Collapsed, type and priority are inferred from the text ("fix …" is a Bug; P2 by default).</p></div>`;
   let menu = '';
   if (st.menu === 'proj') menu = `<div class="dk-menu" role="menu"><h6>Project</h6>${getProjects().map(x => `<button type="button" data-cxproj="${escAttr(x.id)}"><span class="tk">${x.id === st.pid ? '✓' : ''}</span><span><b>${esc(x.name)}</b></span></button>`).join('')}</div>`;
@@ -151,7 +151,12 @@ function onClick(ev) {
   if (b.id === 'cx-mod') { st.menu = st.menu === 'mod' ? '' : 'mod'; render(); return; }
   if (b.id === 'cx-tiers') { ctx.openTiers(); return; }
   if (b.dataset.cxpreset) { st.menu = ''; applyPreset(b.dataset.cxpreset); return; }
-  if (b.id === 'cx-tagb') { st.tagOpen = !st.tagOpen; render(); if (st.tagOpen) document.getElementById('cx-tagin')?.focus(); return; }
+  if (b.id === 'cx-tagb') {   // the board's own checklist (tag-menu.js) on this project's catalog (mockup; user, VM walk)
+    openTagMenu({ anchor: b, selected: st.tags, project: st.pid, onChange: next => {
+      st.tags = next; const c = document.getElementById('cx-tags'); if (c) c.innerHTML = tagChips(); return true;   // chips only: a full render would drop the menu's anchor
+    } });
+    return;
+  }
   if (b.dataset.cxproj) { st.pid = b.dataset.cxproj; st.menu = ''; render(); return; }
   if (b.dataset.cxpipe) { st.pipe = b.dataset.cxpipe; st.menu = ''; render(); return; }
   if (b.dataset.cxtype) { if (untouched()) st.text = skeleton(b.dataset.cxtype); st.type = b.dataset.cxtype; render(); return; }   // a bug's skeleton has Expected and Actual
@@ -169,17 +174,9 @@ function onClick(ev) {
   if (b.dataset.cx === 'deep' && st.saved) { const pid = st.pid; st = null; ctx.openBoard(pid); return; }
   if (b.dataset.cx === 'again') { st = fresh(st.pid); render(); focusTitle(); return; }
 }
-function onKey(ev) {
-  if (ev.target.id !== 'cx-tagin' || ev.key !== 'Enter' || !st) return;
-  ev.preventDefault();
-  const v = ev.target.value.trim().replace(/,/g, '');
-  if (v && !st.tags.includes(v) && st.tags.length < TAGS_MAX) st.tags.push(v);
-  ev.target.value = '';
-  render(); document.getElementById('cx-tagin')?.focus();
-}
 
 // ── entry points for desktop-shell.js ────────────────────────────────────────
-export function initCompose(el, context) { ctx = context; el.addEventListener('click', onClick); el.addEventListener('keydown', onKey); }
+export function initCompose(el, context) { ctx = context; el.addEventListener('click', onClick); }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
   st = fresh(opts.pid || ctx.selectedPid());
   if (opts.scratch) { st.scratch = true; st.text = ''; }

@@ -65,7 +65,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-sec2{display:flex;align-items:center;gap:2px;margin-top:8px}
 .dk-sech2{flex:1;display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:var(--text);border-radius:8px;padding:5px 6px;border:0;background:transparent;cursor:pointer;text-align:left}
 .dk-sech2:hover{background:var(--surface-hover)}
-.dk-sech2 small{font-size:10.5px;font-weight:600;color:var(--text-muted);background:var(--surface-raised);border:1px solid var(--border);border-radius:999px;padding:0 7px}
+.dk-sech2 small{font-size:var(--dk-num);font-weight:600;color:var(--text-muted);background:var(--surface-raised);border:1px solid var(--border);border-radius:999px;padding:0 7px}
 .dk-sech2 .dk-caret{margin-left:auto}
 .dk-padd{width:22px;height:22px;flex:none;display:grid;place-items:center;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);font-size:14px;line-height:1;cursor:pointer;padding:0}
 .dk-padd:hover{color:var(--accent);border-color:var(--accent)}
@@ -84,7 +84,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-proj .pcnt{margin-left:auto;font:10.5px var(--mono);color:var(--text-muted);font-weight:400}
 .dk-th{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:6px;padding:4px 6px;color:var(--text-muted);font-size:12px}
 .dk-th:hover{background:var(--surface-hover);color:var(--text)}
-.dk-th small{margin-left:auto;font:10px var(--mono);color:var(--text-muted);font-weight:400}
+.dk-th small{margin-left:auto;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}
 .dk-needrow{color:var(--text)}
 .dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
@@ -205,7 +205,7 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .cv-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 /* one button size for the desktop window: the shared .btn base (buttons.css) reads it, and so does .dk-b, so a moved Cockpit panel's
    buttons match the window's own (user, VM walk: "DRY base btns"; the shell's 9px 15px / 13px came out larger again under Settings' zoom) */
-html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px}
+html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   /* --dk-num: the sidebar's numbers (ages, the project count; VM walk: 10 px was tiny) */
 .dk-b{font-size:var(--btn-fs);border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:var(--btn-radius);padding:var(--btn-pad);cursor:pointer}
 .dk-b:hover{border-color:var(--accent)}
 .dk-b.p{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
@@ -271,7 +271,6 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px}
 .dk-det button{font:inherit;font-size:11.5px;border:1px solid var(--border);background:var(--surface);color:var(--text-body);border-radius:999px;padding:1px 10px;cursor:pointer}
 .dk-det button[aria-pressed="true"]{border-color:var(--accent);color:var(--accent);background:var(--accent-dim)}
 .dk-tagc{font-size:11.5px;border:1px solid var(--accent);color:var(--accent);background:var(--accent-dim);border-radius:999px;padding:1px 10px}
-.dk-tagin input{font:inherit;font-size:11.5px;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:999px;padding:1px 10px;width:130px}
 .dk-det .hint{font-size:11px;color:var(--text-muted);margin:0}
 .dk-menu{border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent);padding:6px;display:flex;flex-direction:column;gap:2px;max-width:520px}
 .dk-menu h6{margin:6px 8px 2px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);font-weight:600}

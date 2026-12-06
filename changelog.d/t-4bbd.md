@@ -1,0 +1,1 @@
+- Changed: New task's Tags opens the same tag checklist as the board's New Ticket (pick from the project's tags, or add one); the desktop sidebar's numbers are larger (t-4bbd)

@@ -24509,8 +24509,24 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('[data-cxtype="feature"]').click();
       await page.locator('[data-cxpri="1"]').click();
       await expect(page.locator('#cx-det')).toHaveText('Details: Feature · P1 ▾');
-      await page.locator('#cx-tagb').click(); await page.locator('#cx-tagin').fill('ui'); await page.locator('#cx-tagin').press('Enter');
-      await expect(page.locator('.dk-tagc')).toHaveText(['ui']);
+      // Tags: the board's own checklist (tag-menu.js) on the composer's project (mockup; VM walk): pick one, add a new one
+      const tagReqs = [];
+      await page.route(/\/api\/tags/, r => {
+        tagReqs.push(r.request().method() + ' ' + r.request().url());
+        const project = r.request().method() === 'POST' ? ['ui', 'perf'] : ['ui'];
+        return r.fulfill({ json: { starter: [{ tag: 'github', label: 'GitHub' }, { tag: 'board', label: 'Board' }], project, error: '' } });
+      });
+      await page.locator('#cx-tagb').click();
+      const menu = page.locator('.tag-menu');
+      await expect(menu.locator('.tag-menu-row')).toHaveText(['Board', 'GitHub', 'Ui']);
+      await menu.locator('.tag-menu-row', { hasText: 'GitHub' }).locator('input').check();
+      await expect(page.locator('.dk-tagc')).toHaveText(['GitHub']);
+      await menu.locator('.tag-menu-add').fill('perf'); await menu.locator('.tag-menu-add').press('Enter');
+      await expect(page.locator('.dk-tagc')).toHaveText(['GitHub', 'Perf']);
+      expect(tagReqs.every(u => new URL(u.split(' ')[1]).searchParams.get('project') === 'proj-a')).toBe(true);   // the composer's project, not the shell's default
+      expect(tagReqs.some(u => u.startsWith('POST'))).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(menu).toHaveCount(0);
       await page.locator('#cx-pipe').click(); await page.locator('[data-cxpipe="demo"]').click();
       await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Lite close');
       await page.locator('#cx-proj').click(); await page.locator('[data-cxproj="proj-b"]').click();
@@ -24519,7 +24535,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-saved')).toContainText('Saved to the backlog');
       expect(posts).toHaveLength(1);
       expect(new URL(posts[0].url).searchParams.get('project')).toBe('proj-b');
-      expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['ui'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
+      expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['github', 'perf'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
     });
 
     test('New task: an empty title is refused, a failed create keeps the text, and Start opens the new ticket', async ({ page }) => {
@@ -24826,6 +24842,11 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#gh-flow-next')).toBeVisible();
       expect(await size('#gh-flow-next')).toBe('5px 12px 12px');
       expect(await size('#fac-gh-recheck')).toBe(await size('#gh-flow-next'));
+    });
+
+    test('the sidebar numbers (a row age, the project count) are 12 px, not the 10 px the VM walk found tiny', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      for (const sel of ['.dk-th small', '.dk-sech2 small']) expect(await page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize), sel).toBe('12px');
     });
 
     test('right-click a running leaf: the Cockpit session menu names it and offers Open, Save & End and Kill', async ({ page }) => {
