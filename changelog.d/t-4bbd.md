@@ -1,1 +1,2 @@
 - Changed: New task's Tags opens the same tag checklist as the board's New Ticket (pick from the project's tags, or add one); the desktop sidebar's numbers are larger (t-4bbd)
+- Changed: the desktop ticket card shows only the ticket (the Agent / Build lines are gone: Sprint progress names each step's model); New task asks for the title line instead of taking text written under a heading as the title (t-4bbd)

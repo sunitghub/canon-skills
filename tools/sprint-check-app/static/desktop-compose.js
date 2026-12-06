@@ -36,7 +36,15 @@ const project = () => getProjects().find(p => p.id === st.pid) || null;
 // The title is the first line that is not blank, a heading or a <!-- hint -->. Above the first heading it leaves the body; under one
 // (the user wrote straight into Problem) it stays there too.
 const isSkel = l => !l.trim() || /^#{1,6}\s/.test(l) || /^\s*<!--.*-->\s*$/.test(l);
-const titleOf = text => (text.split('\n').find(l => !isSkel(l)) || '').replace(/^#+\s*/, '').trim();
+// The text's own title: its first written line, only when it comes before the skeleton's first heading. A line under ## Problem is
+// the problem, not the title (VM walk: an empty title line made the Problem text the ticket title), so then there is none.
+const titleOf = text => {
+  for (const l of text.split('\n')) {
+    if (!isSkel(l)) return l.replace(/^#+\s*/, '').trim();
+    if (/^#{1,6}\s/.test(l)) return '';
+  }
+  return '';
+};
 const bodyOf = text => {
   const lines = text.split('\n'), i = lines.findIndex(l => !isSkel(l)); if (i < 0) return text.trim();
   return (lines.slice(0, i).some(l => /^#{1,6}\s/.test(l)) ? lines : lines.filter((_, j) => j !== i)).join('\n').trim();
@@ -119,7 +127,7 @@ function redrawDetails() {
 
 async function create(start) {
   const title = titleNow();
-  if (!title) { st.err = 'Write the task first: the title line is the ticket title.'; render(); return; }
+  if (!title) { st.err = 'Write the title line first: it is the ticket title.'; render(); focusTitle(); return; }
   const p = project(); if (!p) { st.err = 'Add a project first.'; render(); return; }
   st.busy = true; st.err = ''; render();
   const body = { title, type: typeNow(), status: 'open', priority: st.pri, body: st.title.trim() ? st.text.trim() : bodyOf(st.text), tags: st.tags,

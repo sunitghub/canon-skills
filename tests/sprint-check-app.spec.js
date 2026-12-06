@@ -24265,7 +24265,7 @@ test.describe('desktop shell (t-ac13)', () => {
       // the board in the iframe reads this repo's ~1,950 tickets (t-30ec: ~12 s cold, slower beside parallel tests) before it can open one
       await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/, { timeout: 45000 });
       await expect(board.locator('#ck-tc-id')).toHaveText(id);
-      await expect(board.locator('#ck-tc-agent')).toHaveText(/^Agent\s*Claude Code\s*Build Opus 5\.5$/);
+      await expect(board.locator('#ck-tc-agent')).toHaveCount(0);   // the card is the ticket alone: Sprint progress names the steps' models (VM walk)
       await expect(board.locator('.ck-details-title')).toHaveText('Ticket details');
       await expect(board.locator('#ck-details-note')).toHaveText('Description · Plan · Acceptance');
       // one "Working in:" line in the Worktree section: the board's own note (mockup: a single line)
@@ -24283,10 +24283,9 @@ test.describe('desktop shell (t-ac13)', () => {
     }
   });
 
-  test('the browser board keeps its own ticket card: no agent line, no desktop class', async ({ page }) => {
+  test('the browser board has no desktop class', async ({ page }) => {
     await page.goto(BASE + '/?standalone=1');
     await expect(page.locator('html')).not.toHaveClass(/\bdesktop\b/);
-    await expect(page.locator('#ck-tc-agent')).toBeHidden();
   });
 
   const newScratch = async page => { await page.locator('#dk-new').click(); await page.locator('[data-cxkind="scratch"]').click(); await page.locator('#cx-start').click(); };
@@ -24545,7 +24544,13 @@ test.describe('desktop shell (t-ac13)', () => {
         : (posts.push(1), fail ? r.fulfill({ status: 500, json: { ok: false, error: 'disk full' } }) : r.fulfill({ json: { id: 't-wk01', title: 'Title t-wk01', status: 'open' } })));
       await page.locator('#dk-new').click();
       await page.locator('#cx-start').click();
-      await expect(page.locator('.dk-cxerr')).toContainText('the title line is the ticket title');
+      await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
+      expect(posts).toHaveLength(0);
+      // text under the skeleton's ## Problem is the problem, not the title (VM walk: it became the ticket's title): still refused
+      await page.locator('#cx-text').fill('## Problem\n<!-- What is wrong or missing, and for whom? -->\nNeed a meal splitter app.\n## Outcome\n');
+      await page.locator('#cx-save').click();
+      await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
+      await expect(page.locator('#cx-title')).toBeFocused();
       expect(posts).toHaveLength(0);
       await page.locator('#cx-text').fill('Add dark mode');
       await page.locator('#cx-start').click();
@@ -24633,7 +24638,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
     });
 
-    test('New task, Ticket: a title line over the skeleton; the skeleton stays the body; Bug swaps in its skeleton; no title takes the first written line', async ({ page }) => {
+    test('New task, Ticket: a title line over the skeleton; the skeleton stays the body; Bug swaps in its skeleton; text under a heading is never the title', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const posts = [];
       await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
@@ -24648,12 +24653,17 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-saved')).toBeVisible();
       expect(posts[0].title).toBe('Add CSV export');
       expect(posts[0].body).toMatch(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);
-      // written under a heading with no title line: that line is the title, and stays in the body
+      // written under a heading with no title line: refused, the title line asked for (VM walk: it had become the title)
       await page.locator('[data-cx="again"]').click();
       await page.locator('#cx-text').fill('## Problem\nExports fail on big files\n');
       await page.locator('#cx-save').click();
+      await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
+      expect(posts).toHaveLength(1);
+      // a first line above the headings is still the title, and leaves the body
+      await page.locator('#cx-text').fill('Exports fail on big files\n## Problem\nThe 2 GB file times out\n');
+      await page.locator('#cx-save').click();
       await expect.poll(() => posts.length).toBe(2);
-      expect(posts[1]).toMatchObject({ title: 'Exports fail on big files', body: '## Problem\nExports fail on big files' });
+      expect(posts[1]).toMatchObject({ title: 'Exports fail on big files', body: '## Problem\nThe 2 GB file times out' });
     });
 
     test('New task: the Models menu lists Admin\'s presets and a pick saves it through Admin\'s route', async ({ page }) => {
