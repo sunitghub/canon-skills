@@ -53,6 +53,12 @@ const startingPage = `<!doctype html><meta charset="utf-8"><title>canon</title>
 <body style="font:15px -apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:90vh;color:#555">
 <p>Starting canon&hellip;</p></body>`
 
+// stoppingPage is the window's page while `canon stop --force` runs (5-8 s on Windows): the click shows at once that it took
+// (user, VM walk: nothing showed what was happening).
+const stoppingPage = `<!doctype html><meta charset="utf-8"><title>canon</title>
+<body style="font:15px -apple-system,Segoe UI,sans-serif;display:grid;place-items:center;height:90vh;color:#555">
+<p>Stopping canon&hellip; ending its sessions, then this app quits.</p></body>`
+
 // errorPage is the window's page when the Cockpit cannot be loaded: canon could not start, or (t-84b7) the board on the port
 // is older, newer or not confirmed as this user's canon. It carries no link: the window opens nothing from it.
 func errorPage(e *corelink.StartError) string {
@@ -135,14 +141,17 @@ func (s *status) wantsRetry() bool {
 }
 
 // confirmStop asks before running `canon stop`, which ends every agent session, then quits the app. Cancel is the
-// default. A failure keeps the app running and shows the command's output. t-1cb0 will name the running sessions.
-func confirmStop(app *application.App, cfg corelink.Config) {
+// default. busy runs on the yes, before the stop; a failure calls failed and keeps the app running, showing the command's output.
+// t-1cb0 will name the running sessions.
+func confirmStop(app *application.App, cfg corelink.Config, busy func(), failed func(error)) {
 	q := app.Dialog.Question().
 		SetTitle("Stop canon?").
 		SetMessage("Ends every running agent session and quits the app.")
 	q.AddButton("Stop canon").OnClick(func() {
+		busy()
 		go func() {
 			if _, err := corelink.Stop(context.Background(), cfg); err != nil {
+				failed(err)
 				msg := err.Error()
 				var se *corelink.StartError
 				if errors.As(err, &se) && se.Tail != "" {
@@ -245,7 +254,16 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
-	menu.Add("Stop canon…").OnClick(func(*application.Context) { confirmStop(app, cfg) })
+	stopItem := menu.Add("Stop canon…")
+	stopItem.OnClick(func(*application.Context) {
+		confirmStop(app, cfg, func() {
+			stopItem.SetLabel("Stopping canon…").SetEnabled(false) // the tray says so too, and a second click cannot start a second stop
+			go func() { showInDock(); win.SetURL(st.show(stoppingPage)); win.Show(); win.Focus() }()
+		}, func(err error) {
+			stopItem.SetLabel("Stop canon…").SetEnabled(true)
+			win.SetURL(st.result("", err, cfg.Launcher)) // the error page; Open canon tries again
+		})
+	})
 	// Quit ends only this app: the board and its sessions keep running (Stop canon ends those).
 	menu.Add("Quit (canon keeps running)").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
