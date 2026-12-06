@@ -1,3 +1,0 @@
-- Fixed: Ctrl/Cmd + / - / 0 zoom the desktop window on Windows and macOS, from the sidebar or a board, and the level is kept (the app's webview blocks the browser's own zoom keys) (t-4bbd)
-- Fixed: a theme from the picker (Gruvbox, Tokyo Night, …) now colours the desktop window's sidebar, title bar and status bar, which kept Canon's slate; the window's chrome uses the same panel colour as the browser Cockpit (t-4bbd)
-- Changed: in the desktop window a scratch session's chip is its own accent colour with its id beside it; scratch leaves show the agent's mark without the pencil; the status bar text is larger (t-4bbd)
