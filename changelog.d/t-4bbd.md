@@ -1,1 +1,0 @@
-- Added: right-click a project in the desktop sidebar for its menu (the same as its ⋯) (t-4bbd)

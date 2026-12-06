@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.56] - 2026-12-06
+
+- Added: right-click a project in the desktop sidebar for its menu (the same as its ⋯) (t-4bbd)
+
 ## [0.91.55] - 2026-12-06
 
 - Changed: each project row in the desktop sidebar shows its ticket count, lined up with the Projects count, and its description when you hover the name (t-4bbd)
