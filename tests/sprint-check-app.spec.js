@@ -24202,7 +24202,9 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-wk01').locator('.ag-mk-claude')).toHaveCount(1);
     // open and in progress not listed: t-nw06, t-nw07, t-op08 (closed ones never count)
     await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+3 on the board');
-    await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('≡ Logbook');   // t-4bbd: back under the rows, as the mockup (also in the ⋯ menu)
+    await expect(page.locator('.dk-log[data-log="proj-a"]')).toHaveText('Logbook');
+    await expect(page.locator('.dk-log[data-log="proj-a"] svg')).toHaveCount(1);
+    expect(await page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-th').evaluateAll(els => { const a = els.findIndex(e => e.matches('.dk-log')); return els.slice(0, a).every(e => e.dataset.pid === 'proj-a' || e.dataset.board === 'proj-a'); })).toBe(true);   // Logbook is the project's last leaf   // t-4bbd: back under the rows, as the mockup (also in the ⋯ menu)
     await expect(page.locator('#dk-needsh')).toHaveText('Needs you');
     await expect(page.locator('.dk-needrow')).toHaveCount(1);
     await expect(page.locator('#dk-projh')).toContainText('Projects');
@@ -24584,7 +24586,12 @@ test.describe('desktop shell (t-ac13)', () => {
 
     test('a running scratch session is a sidebar row under its project, and the row reopens it', async ({ page }) => {
       const scr = { session: 's9', ticket: 's-ab12', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 120, title: 'Try the export' };
-      await openDesktop(page, { sessions: [...SESS, scr], realBoardTickets: false });
+      const term = { session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30 };
+      await openDesktop(page, { sessions: [...SESS, scr, term], realBoardTickets: false });
+      // a Terminal is a leaf too, with the Terminal icon (VM walk: two Terminals had no place to be found)
+      const t = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-tm01"]');
+      await expect(t).toContainText('Terminal');
+      await expect(t.locator('svg[aria-label="Terminal"]')).toHaveCount(1);
       const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
       await expect(row).toContainText('Try the export');
       await expect(row.locator('small')).toHaveText('2m');

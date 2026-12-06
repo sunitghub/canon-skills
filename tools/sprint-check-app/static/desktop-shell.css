@@ -89,7 +89,9 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
 .dk-more{margin-left:10px;width:calc(100% - 10px)}
-.dk-log{margin-left:22px;width:calc(100% - 22px)}   /* indented under the project's rows (user, VM walk) */
+.dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* the last leaf, lined up with the rows' icons (user, VM walk) */
+.dk-agi .scr-ico{width:15px;height:15px}
+.dk-agi .scr-id{display:inline-grid;place-items:center}
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
 .dk-pmore{margin-left:auto;border:0;background:transparent;color:var(--text-muted);cursor:pointer;border-radius:5px;padding:0 6px;font-size:14px;line-height:18px;opacity:0}

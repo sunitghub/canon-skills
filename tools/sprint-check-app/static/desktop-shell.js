@@ -5,7 +5,7 @@
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { openProject, openSessionInTab, postToBoard, activeTab } from './cockpit-tabs.js';
-import { agentMark, agentName, ageShort, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
@@ -99,6 +99,7 @@ function rowAge(t, s, nowMs) {
 
 // ── render: sidebar ──────────────────────────────────────────────────────────
 // One fold caret for every foldable row (the Projects header, each project): a chevron in a hit box, turned when folded (.fold)
+const LOG_ICON = '<svg class="scr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z"/><path d="M6 3.5v17M9.5 8h5.5M9.5 11.5h5.5"/></svg>';
 const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></span>';
 function renderSidebar() {
   const side = $('dk-side'); if (!side) return;
@@ -135,16 +136,17 @@ function renderSidebar() {
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
     }
-    // scratch sessions (s-xxxx): no ticket, so rowsFor never lists them; the mockup's Agents list shows every running agent
+    // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
+    // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
     for (const s of liveFor(p.id)) {
-      const v = sessionView(s); if (!v.scratch || v.agent === 'term') continue;
+      const v = sessionView(s); if (!v.scratch) continue;
       const on = selected && selected.pid === p.id && selected.scratch === v.scratch;
       h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(agentName(v.agent) || v.agent)}">${agentMark(v.agent || 'claude')}</span>${esc(v.scrTitle || v.scratch)}`
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${scratchIcon(v.agent)}</span>${esc(v.scrTitle || v.scratch)}`
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
     }
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more open or in progress">+${more} on the board</button>`;
-    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}">≡ Logbook</button>`;   // mockup: under the rows, as well as in the ⋯ menu
+    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}"><span class="dk-agi">${LOG_ICON}</span>Logbook</button>`;   // the last leaf, always (mockup; also in the ⋯ menu)
   }
   setHTML(side.querySelector('.dk-sidelist'), h);
 }
