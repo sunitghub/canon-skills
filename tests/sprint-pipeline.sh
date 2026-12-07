@@ -155,7 +155,7 @@ assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: 
 pins=('' 'x' 'zzzzzzzzzzzz off=- wrapup=a' '000000000000 off=$(touch EXECUTED) wrapup=a' '000000000000 off=- wrapup=a b' 'aaaaaaaaaaaa off=a,b,c wrapup=code-simplifier,code-reviewer,doc-audit'
   "$(printf 'a%.0s' $(seq 1 5000))" $'000000000000 off=-\r wrapup=x' '`touch EXECUTED`' '000000000000 off=- wrapup=-; touch EXECUTED'
   '000000000000 off=- wrapup=a nodes=$(touch EXECUTED)' '000000000000 off=- wrapup=a nodes=A,B' '000000000000 off=- wrapup=a nodes=a b'
-  "000000000000 off=- wrapup=a nodes=$(printf 'a,%.0s' $(seq 1 2500))a")
+  "000000000000 off=- wrapup=a nodes=$(printf 'a,%.0s' $(seq 1 2500))a" "000000000000 off=- wrapup=a nodes=$(printf 'a,%.0s' $(seq 1 70000))a")
 for pin in "${pins[@]}"; do
   new_project; new_sprint
   printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$pin" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin

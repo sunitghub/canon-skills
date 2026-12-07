@@ -721,7 +721,7 @@ _gate_pipeline() {
   pin="$(_acceptance_section "Sign-off" "$tdir/plan.md" 2>/dev/null | sed -n 's/^[[:space:]]*Pipeline:[[:space:]]*sha256:\(.*\)$/\1/p' | sed 's/[[:space:]]*$//' | tail -1)"
   if [[ -z "$pin" ]]; then
     echo "[sprint] notice: plan.md has no 'Pipeline:' pin (approved before it), so pipeline drift is unchecked; run sprint approve $id to pin it."
-  elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ ]]; then
+  elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ || ${#pin} -gt 4096 ]]; then   # a real pin is under 400 chars; a huge one only feeds awk -v past the argument limit
     echo "Sprint $id cannot close: plan.md's 'Pipeline:' pin is malformed; show the user, then run sprint approve $id."
     return 1
   elif [[ "$pin" != "$state" && "$pin" != "${state% nodes=*}" ]]; then   # a pin from before nodes= still passes when nothing changed
