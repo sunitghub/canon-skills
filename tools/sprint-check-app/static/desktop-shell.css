@@ -4,10 +4,10 @@
    --warn = --amber, --info = --col-progress. */
 html.desktop{--sbw:var(--side-w,230px);--st-acc:color-mix(in srgb,var(--accent) 70%,var(--text));--st-ok:color-mix(in srgb,var(--ok) 70%,var(--text))}
 html.desktop body{font-size:13px;overflow:hidden}
-html.desktop .app{height:100vh;min-height:0}
+html.desktop .app{height:100vh;min-height:0}   /* the desktop app zooms the web view natively (desktop/main.go zoomKeys), never with CSS zoom */
 /* A board's tab that is not on screen stays laid out, only unseen: WebKit never resizes a display:none iframe when the window's
    native zoom changes, so that board came back at the old size with a white band to its right and below (user, VM walk) */
-html.desktop .view:not(.active):not(.pane1):not(.pane2){display:block;visibility:hidden}   /* the desktop app zooms the web view natively (desktop/main.go zoomKeys), never with CSS zoom */
+html.desktop .view:not(.active):not(.pane1):not(.pane2){display:block;visibility:hidden}
 html.desktop body{min-height:0}
 html.desktop .below{grid-template-columns:var(--sbw) minmax(0,1fr)}
 html.desktop.dk-side-off .below{grid-template-columns:minmax(0,1fr)}
@@ -64,9 +64,8 @@ html.dk-side-off .dk-brand{width:auto}
 /* sidebar (elements.md 2.3) */
 .dk-side{border-right:1px solid var(--border);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;overflow:auto;min-height:0}
 .dk-sidelist{display:flex;flex-direction:column;gap:2px}
-.dk-new{font-weight:600;text-align:left;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 10px;margin-bottom:6px;cursor:pointer;font-size:12.5px}
+.dk-new{display:flex;align-items:center;font-weight:600;text-align:left;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 10px;margin-bottom:6px;cursor:pointer;font-size:12.5px}
 .dk-new:hover{border-color:var(--accent);color:var(--accent)}
-.dk-new{display:flex;align-items:center}
 .dk-kh{margin-left:auto;font:500 10.5px var(--mono);color:var(--text-muted);opacity:.7;background:none;border:0;padding:0}   /* its shortcut, a quiet tip at the right */
 .dk-sh{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin:10px 4px 2px}
 .dk-sec2{display:flex;align-items:center;gap:2px;margin-top:8px}

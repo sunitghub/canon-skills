@@ -24893,6 +24893,11 @@ test.describe('desktop shell (t-ac13)', () => {
       await prefix('p');   // the Projects grid is hidden here: the sidebar's project list takes the focus
       await expect(page.locator('.dk-compose')).toBeHidden();
       await expect(page.locator('.dk-proj.cur .dk-pname')).toBeFocused();
+      await page.locator('#dk-coll').click();   // folded: p opens the sidebar, then focuses the project
+      await expect(page.locator('.dk-side')).toBeHidden();
+      await page.locator('.dk-sbar').click();
+      await prefix('p');
+      await expect(page.locator('.dk-proj.cur .dk-pname')).toBeFocused();
     });
 
     test('the webview menu (Back, Refresh, Print, Inspect) is kept only for text: fields and selections, in the shell and its boards @webkit', async ({ page }) => {

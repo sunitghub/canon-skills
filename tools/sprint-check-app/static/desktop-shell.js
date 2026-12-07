@@ -422,7 +422,11 @@ function wire() {
   document.addEventListener('canon-prefix-key', ev => {
     const k = ev.detail && ev.detail.key;
     if (k === 'a') { ev.preventDefault(); showSettings(true, 'core'); }
-    else if (k === 'p') { ev.preventDefault(); if (mainPage) showPage(null); (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus(); }
+    else if (k === 'p') {   // a folded sidebar opens first: focus cannot land in a list that is not shown
+      ev.preventDefault(); if (mainPage) showPage(null);
+      if (document.documentElement.classList.contains('dk-side-off')) $('dk-coll')?.click();
+      (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus();
+    }
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
     else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
