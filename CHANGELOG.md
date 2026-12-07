@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.62] - 2026-12-07
+
+- Fixed: on the desktop window, Settings › Project › Pipeline snapped the project picker back to the old project (the chip showed the new one); a pick now holds across the select, the chip, the header and the pipeline shown. Picking a model preset in the New task composer no longer undoes model-tier edits made in Settings meanwhile: it re-reads the saved settings before it writes (t-6276)
+
 ## [0.91.61] - 2026-12-07
 
 - Fixed: agents on Windows got "skills: command not found" in Git Bash (Claude Code's shell), and a clean Mac/Linux install has no bare `skills` either: agents now run `sprint skills …` and `sprint pipeline …`, one name in every shell (checked on Mac; Windows Git Bash and PowerShell on t-a01c). canon's messages and each project's AGENTS.md note say the same after `canon update`. `skills.sh` and `skills.cmd` still work (t-a844)
