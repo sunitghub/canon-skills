@@ -1,4 +1,4 @@
-import { COLLAPSE_STATUSES, COLUMNS, COL_LIMIT, NOW_COLUMN, NOW_TAG, SHELL_TAB, docSlug, freshShellSessions, hiddenLanes, loadData, state, toggleHiddenLane } from './board-core.js';
+import { COLLAPSE_STATUSES, COLUMNS, COL_LIMIT, DESKTOP, NOW_COLUMN, NOW_TAG, SHELL_TAB, docSlug, freshShellSessions, hiddenLanes, loadData, state, toggleHiddenLane } from './board-core.js';
 import { ticketTags, age, ciBadge, liteBadge, manualBadge, divergenceLine, effectiveStatus, esc, escAttr, idQueryDropped, normalizeSearch, outcomeRatio, ticketMatchesQuery, ticketTitleMatches, typeBadge, whyQueryFromInput, worktreeRun } from './board-helpers.js';
 import { openModal } from './board-modal.js';
 import { tagChipsHTML } from './board-tags.js';
@@ -973,7 +973,7 @@ export function openScratch(id, opts = {}) {
   // t-57ab: opts.term opens the restricted terminal (the daemon page gets mode=term) instead of an agent.
   if (!state.scratch.has(id)) state.scratch.set(id, { id, title: opts.term ? 'Terminal' : 'Scratch session', status: 'scratch', scratch: true, term: !!opts.term, docs: [] });
   if (opts.typeLine) state.scratch.get(id).typeLine = opts.typeLine;   // t-0aa7: typed at the prompt once it is up, never sent
-  if (opts.offer) state.scratch.get(id).offer = opts.offer;   // t-4bbd: the desktop composer's text; the page sends it only on its own Send click
+  if (opts.offer) state.scratch.get(id).offer = opts.offer;   // t-4bbd: the desktop composer's text; the page sends it only on a click there (Send to agent, or ▶ Run agent)
   return openCockpit(id);
 }
 
@@ -992,9 +992,13 @@ export function initRender() {
 
 // The project's own card (the Cockpit's Projects page: description, Added, Updated, Total Tickets, Skills) as the rail's first section,
 // for a board in a project tab (user, VM walk: the desktop has no Projects page). A standalone board
-// has no registry, so the section stays hidden; a failed read keeps what is shown.
+// has no registry, so the section stays hidden; a failed read keeps what is shown. Desktop only: the browser Cockpit has
+// its Projects page. render() runs on every poll, so the two reads run at most once a minute.
+let projInfoAt = 0;
 async function fillProjectInfo() {
-  const pid = new URLSearchParams(location.search).get('project'); if (!pid) return;
+  const pid = new URLSearchParams(location.search).get('project');
+  if (!DESKTOP || !pid || Date.now() - projInfoAt < 60000) return;
+  projInfoAt = Date.now();
   try {
     const [list, st] = await Promise.all([fetch('/api/projects').then(r => r.ok ? r.json() : null),
       fetch('/api/project-stats?project=' + encodeURIComponent(pid)).then(r => r.ok ? r.json() : null)]);

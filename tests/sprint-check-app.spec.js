@@ -24938,6 +24938,20 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await size('#fac-gh-recheck')).toBe(await size('#gh-flow-next'));
     });
 
+    // prod path: the browser Cockpit's project tab (/?project=, no ?desktop) keeps its rail and scratch chip as before t-4bbd (reviewer)
+    test('a browser board (no ?desktop) reads no project card and keeps the open chip for scratch', async ({ page }) => {
+      let stats = 0;
+      await page.route('**/api/project-stats*', r => { stats++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: [] }) }); });
+      await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA]) }));
+      await page.route(/\/api\/(tickets|handoff|git|worktrees)\?project=proj-a/, r => r.fulfill({ status: 200, contentType: 'application/json', body: new URL(r.request().url()).pathname === '/api/tickets' ? '[]' : '{}' }));
+      await page.goto(BASE + '/?project=proj-a');
+      await expect(page.locator('#s-focus')).not.toHaveText('');   // render() ran, and with it fillProjectInfo
+      await page.waitForTimeout(800);
+      expect(stats).toBe(0);
+      await expect(page.locator('#s-proj')).toBeHidden();
+      expect(await page.evaluate(async () => (await import('/static/board-cockpit-rail.js')).statusBadgeInfo('scratch'))).toEqual({ label: 'scratch', cls: 'st-open' });
+    });
+
     test('a project row shows its ticket count in the Projects caret column, and its description on hover @webkit', async ({ page }) => {
       await openDesktop(page, { projects: [{ ...PA, description: 'The todo app' }, PB], realBoardTickets: false });
       const box = sel => page.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });

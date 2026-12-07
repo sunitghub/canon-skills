@@ -503,7 +503,7 @@ function canonPrefixKeys(emit) {
     } else if(d.type === "offer-prompt"){
       // t-4bbd: the desktop's New task › Scratch request. Any local page may frame this one (frame-ancestors allows every
       // http://127.0.0.1:*) and post here (any loopback origin), so, as with t-0aa7's type-command, this only SHOWS the text:
-      // nothing reaches the agent until the user clicks Send to agent inside this page (offerSend's click handler).
+      // nothing reaches the agent until the user clicks inside this page: Send to agent, or ▶ Run agent with the text on screen (offerReady).
       if(!SCRATCH || MODE === "term" || typeof d.text !== "string") return;
       var offer = cleanOffer(d.text);
       if(!offer) return;

@@ -1,4 +1,4 @@
-import { SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
+import { DESKTOP, SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
 import { displayTicketId, effectiveStatus, esc, escAttr } from './board-helpers.js';
 import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postWrite, renderScratchWhere, showToast } from './board-render.js';
 import { activateDoc, modalState, openModal } from './board-modal.js';
@@ -102,7 +102,7 @@ export function statusBadgeInfo(status) {
     case 'cancelled':   return { label: 'discarded',   cls: 'st-discarded' };
     case 'archived':    return { label: 'archived',    cls: 'st-discarded' };
     case 'open':        return { label: 'open',        cls: 'st-open' };
-    case 'scratch':     return { label: 'scratch',     cls: 'st-scratch' };   // its own chip, in the theme's accent (VM walk: it read as a grey open)
+    case 'scratch':     return { label: 'scratch',     cls: DESKTOP ? 'st-scratch' : 'st-open' };   // desktop: its own chip, in the theme's accent (VM walk: it read as a grey open)
     default:            return { label: status || '',  cls: 'st-open' };
   }
 }

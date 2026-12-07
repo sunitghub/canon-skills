@@ -2,7 +2,7 @@
 // Ticket: Details (type, priority, tags; type inferred from the text until picked), Pipeline (the New Ticket dialog's close options),
 // Models (Admin's preset; its menu applies a preset to Admin's picks, as Settings › Model tiers does), Save ticket and Start (the same POST /api/tickets as the board's New Ticket;
 // Start then opens the ticket's page, where the agent is picked and the sprint runs, as the mockup's Start says).
-// Scratch: today's scratch session; its text goes to the session page, which shows it with a Send button (never sent by itself).
+// Scratch: today's scratch session; its text goes to the session page, which shows it and sends it only on a click there (Send to agent, or ▶ Run agent).
 // Only desktop-shell.js calls this, and only on /desktop.
 import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';

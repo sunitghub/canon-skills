@@ -168,7 +168,6 @@ func confirmStop(app *application.App, cfg corelink.Config, busy func(), failed 
 	q.Show()
 }
 
-// logPath is in the OS cache folder, outside the user's canon home: it holds only the last launch's output.
 // Zoom (user, VM walk): Ctrl/Cmd + = or +, - and 0 zoom the whole web view natively, its boards and their terminals with it, as
 // a browser's zoom does. The page once zoomed itself with CSS zoom, and WebKit then sized a board's iframe wrong (a white band to its
 // right and below). The keys are caught here, before the page, so the app still binds nothing a page can call. The level lasts
@@ -191,6 +190,7 @@ func nextZoom(z, step float64) float64 {
 
 func zoomBy(w application.Window, step float64) { w.SetZoom(nextZoom(w.GetZoom(), step)) }
 
+// logPath is in the OS cache folder, outside the user's canon home: it holds only the last launch's output.
 func logPath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
