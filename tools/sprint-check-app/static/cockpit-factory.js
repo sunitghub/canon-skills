@@ -76,7 +76,7 @@ export function ghPickProject(){   // t-4bbd: desktop Settings' Project picker i
   sel.value=pid;
   const p=projects.find(x=>x.id===pid);
   document.getElementById('fac-gh-proj').innerHTML=p?`Project <b>${esc(p.name)}</b> · <code>${esc(p.path)}</code><span class="fac-proj-note">These settings apply to this project only.</span>`:'No project registered.';
-  return sel.value;
+  return pid;
 }
 async function ghLoad(force){
   const pid=ghPickProject();

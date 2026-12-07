@@ -25234,6 +25234,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.route('**/api/admin/copilot-models', r => r.fulfill({ json: { models: [], source: 'fallback', read_at: '' } }));
       await page.route('**/api/admin/model-tiers', r => {
         if (r.request().method() === 'POST') { const b = r.request().postDataJSON(); st.saved.push(b); for (const k of Object.keys(tiers)) delete tiers[k]; Object.assign(tiers, b); return r.fulfill({ json: { ok: true } }); }
+        if (st.failRead === 'null') return r.fulfill({ json: null });
         return st.failRead ? r.fulfill({ status: 500, body: 'boom' }) : r.fulfill({ json: tiers });
       });
       await openDesktop(page, { realBoardTickets: false });
@@ -25265,7 +25266,12 @@ test.describe('desktop shell (t-ac13)', () => {
       st.failRead = true;
       await page.locator('#cx-mod').click();
       await page.locator('[data-cxpreset="max"]').click();
-      await expect(page.locator('.dk-cxerr')).toContainText("Couldn't change the preset");
+      await expect(page.locator('.dk-cxerr')).toContainText("Couldn't change the preset: the board answered 500");
+      // a read that answers with no document is refused the same way, never mutated or posted
+      st.failRead = 'null';
+      if (await page.locator('#cx-mod').getAttribute('aria-expanded') !== 'true') await page.locator('#cx-mod').click();
+      await page.locator('[data-cxpreset="max"]').click();
+      await expect(page.locator('.dk-cxerr')).toContainText('no model-tiers document');
       expect(st.saved).toHaveLength(0);
     });
 
