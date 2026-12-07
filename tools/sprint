@@ -333,7 +333,7 @@ _gate_agents_check() {
   # t-74d8: in a worktree, link-worktree; `refresh` there can rewrite tracked files (AGENTS.md) on the sprint's branch
   if [[ ! -f "$dir/.claude/agents/canon-evaluator.md" ]]; then
     local gd gc; gd="$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"; gc="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-    if [[ -n "$gd" && "$gd" != "$gc" ]]; then fix=" (run 'skills.sh link-worktree $dir' first, so it links the agents)"
+    if [[ -n "$gd" && "$gd" != "$gc" ]]; then fix=" (run 'sprint skills link-worktree $dir' first, so it links the agents)"
     else fix=" (run 'sprint skills refresh' there first, so it links the agents)"; fi
   fi
   echo "[sprint] WARNING: canon's gate agents are not loaded in this Claude Code session: $why."
