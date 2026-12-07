@@ -866,7 +866,7 @@ const promptSuggestionEnv = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
 // gets COCKPIT_TICKET and COCKPIT_AGENT; a claude session also gets prompt suggestions off, replacing any inherited value.
 // t-25f1: COCKPIT_SESSION is the session id, which tools/work-beat writes into .tickets/ACTIVE.beat so clearOwnBeat can tell
 // this session's beat from another agent's. t-393e: a claude session in a restricted project (ga non-nil) also gets githubEnv;
-// pi, copilot and term never do (their own rows on the ticket).
+// pi, copilot and term never do (their own rows on the ticket). t-b0e8: every kind gets the pane's TERM/COLORTERM when core has none.
 func sessionEnv(kind, ticket, sid string, environ []string, ga *githubAccess) []string {
 	if kind == "term" {
 		return withTerminalDefaults(termEnv(environ))
