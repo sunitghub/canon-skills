@@ -68,7 +68,7 @@ A value more than one module shows (the Factory project, and later the slices in
 
 A document the server owns (`model-tiers`) is written by re-reading it, changing it and posting it in one owner function (`saveTierPicks` in `static/cockpit-admin.js`), never from a copy read when a page opened.
 
-
+## Board root redirect (t-5716)
 
 A top-level browser visit to `/` (`Sec-Fetch-Dest: document`) redirects to `/cockpit` (`/cockpit#open=<id>` with `?project=`). The spec's `beforeEach` route adds `?standalone=1` to top-level `/` navigations so existing tests reach the board; set `realLanding = true` in a test that needs the real redirect. iframes and header-less clients (curl) are served the board as before.
 
