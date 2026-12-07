@@ -1,7 +1,7 @@
 # SHA-256 of each published cockpit-daemon binary: <daemon source tree hash, 12 chars> <target> <sha256>
 # Written by scripts/release-daemon.sh after the release assets exist; read by tools/fetch-daemon.sh. Do not edit by hand.
-9c7ba17aa744 canon-go-darwin-arm64 9ad4b9b1c16c00c38c1cf7131048cc6bc1cf2c71c2044c59f49af8a687e0ba95
-9c7ba17aa744 canon-go-darwin-amd64 37be64c95a54035d9c388a1b6f8c78a0334836759ef046cf912dd79b5e791148
-9c7ba17aa744 canon-go-linux-amd64 d2f8ba81963217e67a59b50a1c72510280a4c6b07a4b93a1bef4d2fec6cd1e94
-9c7ba17aa744 canon-go-linux-arm64 6537563045ea82d34be2e608b38eb01ebbd6769ef96cf8652e80b6836afcb734
-9c7ba17aa744 canon-go-windows-amd64 9aea978dd7b7a5b12fdf6ce308cfc02f53353268542d1f3b3992500e03119882
+1ae5697e7146 canon-go-darwin-arm64 e6669ea396df73ecd68cf61b32983e0f248cbc439aead4a90dfe34f3ba0096ec
+1ae5697e7146 canon-go-darwin-amd64 f38e7af8a69b82fcdc0351d54ad89225a40e30e7585e9bc47dd4f064f7a32dc6
+1ae5697e7146 canon-go-linux-amd64 f3a2f71520139f69d4532d820245961a73d8d08f833545919f71af0a34b20ed4
+1ae5697e7146 canon-go-linux-arm64 c32e46fac2075154753b56df5f145082d779e98611906a8451011c8502a216a1
+1ae5697e7146 canon-go-windows-amd64 992ac3aa4e4a034c2098ec547f94f8ea80fd9f6965a8166dac2f7952a3364d53
