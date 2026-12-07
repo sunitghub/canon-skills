@@ -4,3 +4,5 @@
 - Changed: the desktop status bar's week line is the project on screen's (This week canon: 40 closed · …), worktree sprints included; /api/v1/week takes ?project=<id> and echoes it; an older core's count is shown unnamed (t-4bbd)
 - Changed: New task labels the box under the title Description (t-4bbd)
 - Fixed: the desktop app zooms natively (Ctrl/Cmd + = or +, -, 0; Ctrl+scroll on Windows): boards fill their pane at any zoom, where the page's own CSS zoom left a white band to a board's right and below. A board whose tab was hidden during a zoom keeps its size too. Rebuild the desktop app to get it: an older app no longer zooms with this core. The level now lasts while the app runs, not across a quit (t-4bbd)
+- Fixed: the browser Cockpit no longer reads or shows the desktop window's Project card in a board's rail, and a scratch session's chip keeps its old look there; both are desktop-only again (t-4bbd)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4bbd)
