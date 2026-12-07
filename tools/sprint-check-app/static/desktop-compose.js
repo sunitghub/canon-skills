@@ -104,7 +104,7 @@ function render() {
   }
   if (st.menu === 'pipe') menu = `<div class="dk-menu" role="menu"><h6>This task's close</h6>${PIPES.map(x => `<button type="button" data-cxpipe="${x.id}"><span class="tk">${x.id === st.pipe ? '✓' : ''}</span><span><b>${esc(x.label)}</b><small>${esc(x.tip)}</small></span></button>`).join('')}</div>`;
   el.innerHTML = `<div class="dk-sys">${sys}</div>
-    <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off">`}
+    <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off"><label for="cx-text" class="dk-clbl">Description</label>`}
       <textarea id="cx-text" aria-label="${st.scratch ? 'Request' : 'Description'}" rows="${st.scratch ? 6 : 13}" spellcheck="true"${st.scratch ? ` placeholder="${escAttr(SCRATCH_PLACEHOLDER)}"` : ''}></textarea>
       <div class="row"><span class="dk-seg" role="group" aria-label="Kind"><button type="button" data-cxkind="ticket" aria-pressed="${!st.scratch}">Ticket</button><button type="button" data-cxkind="scratch" aria-pressed="${st.scratch}">Scratch, no ticket</button></span>
         ${st.scratch ? '' : `<button type="button" class="dk-chip dk-chipb" id="cx-det" aria-expanded="${st.det}">Details: ${esc(label(typeNow()))} · P${st.pri} ▾</button>

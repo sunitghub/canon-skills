@@ -77,6 +77,7 @@ export function updateActiveCount(){
 }
 let placedPaneTab='';
 export function renderTabs(){
+  document.dispatchEvent(new CustomEvent('canon-tabs'));   // the desktop shell redraws its sidebar and title bar: a key (prefix f, l, u...) changes tabs or the split without it
   cloudTabsChanged();   // t-761b: a project opened or closed asks for its Cloud rows now
   const strip=document.getElementById('tabstrip');
   // keep the pinned Projects tab (first child), rebuild the rest

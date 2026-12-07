@@ -80,13 +80,7 @@ function keepEditMenu(e) {
   if (e.defaultPrevented || sel || (t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'))) return;
   e.preventDefault();
 }
-// Ctrl/Cmd + = or +, -, 0 in a board inside the desktop window: the shell zooms the whole window (desktop-shell.js zoomBy)
-function passZoomKey(e) {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || !['=', '+', '-', '0'].includes(e.key)) return;
-  e.preventDefault();
-  try { window.parent.postMessage({ source: 'canon-board', type: 'desktop-zoom', key: e.key }, location.origin); } catch (err) { /* no shell */ }
-}
-if (DESKTOP) { document.documentElement.classList.add('desktop'); addEventListener('contextmenu', keepEditMenu); addEventListener('keydown', passZoomKey); }
+if (DESKTOP) { document.documentElement.classList.add('desktop'); addEventListener('contextmenu', keepEditMenu); }
 function debugLog(...args) {
   if (DEBUG) console.log('[sprint-check]', ...args);
 }

@@ -4,7 +4,8 @@
 // page, Deep shows the board), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
-import { closeSplit, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
+import { prefixLabel } from './cockpit-keys.js';
+import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
@@ -57,8 +58,14 @@ async function loadCore() {
   try { coreInfo.cockpit = await getJSON('/api/cockpit'); } catch (e) { coreInfo.cockpit = null; }
   renderTitle(); renderStatus(); if (mainPage === 'settings') renderCore();
 }
+// The footer's week is the project on screen's (user, VM walk: "per project"); with none, every project's. The newest ask wins, and a
+// failed one (core answers a busy scan with 503) keeps the line it has: it names its project, so it is never shown as another's.
+let weekAsk = 0, weekSoon = 0;
 async function loadWeek() {
-  try { const w = await getJSON('/api/v1/week'); weekLine(w); } catch (e) { weekLine(null); }
+  const ask = ++weekAsk, proj = isProjectTab(activeTab) ? getProjects().find(p => p.id === activeTab) : null;
+  let w = null;
+  try { w = await getJSON('/api/v1/week' + (proj ? '?project=' + encodeURIComponent(proj.id) : '')); } catch (e) { return; }
+  if (ask === weekAsk) weekLine(w, proj && w && w.project === proj.id ? proj.name : '');   // named only when core counted that project
 }
 
 // ── which tickets a project lists ────────────────────────────────────────────
@@ -107,7 +114,7 @@ function renderSidebar() {
   const side = $('dk-side'); if (!side) return;
   const projects = getProjects(), now = Date.now();
   const needs = sessions.filter(s => sessionView(s).state === 'needs-you' && sessionView(s).ticket);
-  let h = '<button type="button" class="dk-new" id="dk-new" title="Start a quick scratch session in this project">+ New task</button>';
+  let h = `<button type="button" class="dk-new" id="dk-new" title="Start a quick scratch session in this project">+ New task<kbd class="dk-kh" aria-hidden="true">${esc(prefixLabel())} T</kbd></button>`;
   if (needs.length) {
     h += '<div class="dk-sh" id="dk-needsh">Needs you</div>';
     for (const s of needs) {
@@ -205,12 +212,13 @@ function renderStatus() {
     `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join(''));
   const core = $('dk-core'); if (core) core.innerHTML = '<span class="dk-sdot"></span>core running';
 }
-function weekLine(w) {
+function weekLine(w, name) {
   const el = $('dk-week'); if (!el) return;
   if (!w || typeof w.closed !== 'number') { el.hidden = true; return; }
   el.hidden = false;
   const pct = w.evaluated > 0 ? Math.round(100 * w.first_pass / w.evaluated) : null;
-  el.innerHTML = `This week: <b>${w.closed}</b> closed` + (pct === null ? '' : ` · <b>${pct}%</b> verified first try`);
+  el.title = `From the activity log, ${name ? name + ' (its worktrees too)' : 'all projects'}, last 7 days: tickets closed, and how many passed the binding evaluator on its first verdict`;
+  el.innerHTML = `This week${name ? ' ' + esc(name) : ''}: <b>${w.closed}</b> closed` + (pct === null ? '' : ` · <b>${pct}%</b> verified first try`);
 }
 
 export function diagnostics() {
@@ -303,7 +311,7 @@ function build() {
   const tb = document.createElement('header');
   tb.className = 'dk-tb';
   tb.innerHTML = '<div class="dk-brand">'
-    + '<span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span>'
+    + '<span class="dk-name"><span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span></span>'
     + '<button type="button" class="dk-coll" id="dk-coll" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button></div>'
     + '<div class="dk-mode" role="group" aria-label="Flow"><button type="button" data-mode="quick">Quick</button><button type="button" data-mode="deep">Deep</button></div>'
     + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>'
@@ -317,7 +325,7 @@ function build() {
     + '</div></div>';
   const sbar = document.createElement('footer');
   sbar.className = 'dk-sbar'; sbar.setAttribute('role', 'status'); sbar.setAttribute('aria-label', 'Agent usage and core status');
-  sbar.innerHTML = '<span class="dk-sbar-agents" id="dk-sbar-agents"></span><button type="button" class="dk-wk" id="dk-week" hidden title="From the activity log, all projects, last 7 days: tickets closed, and how many passed the binding evaluator on its first verdict"></button><span class="core" id="dk-core"></span>';
+  sbar.innerHTML = '<span class="dk-sbar-agents" id="dk-sbar-agents"></span><button type="button" class="dk-wk" id="dk-week" hidden></button><span class="core" id="dk-core"></span>';
   const settings = document.createElement('section');
   settings.className = 'dk-settings'; settings.id = 'dk-settings';
   const addproj = document.createElement('section');
@@ -395,7 +403,6 @@ function wire() {
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && pmenu) { pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector('[data-pmenu]')?.focus(); }
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
-    if (isZoomKey(ev)) { ev.preventDefault(); zoomBy(ev.key); }
     // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app
     if (ev.key === 'F5' || (/^r$/i.test(ev.key) && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); location.reload(); }
   });
@@ -403,21 +410,24 @@ function wire() {
     sessions = (ev.detail && ev.detail.rows) || [];
     renderSidebar(); renderStatus(); if (mainPage === 'settings') renderCore();
   });
+  // the project marked in the sidebar and Close split follow the tab and split state at once; a page over the boards (Settings, New
+  // task, Add a project) closes only when the tab really changes (a prefix key), as renderTabs also runs on every sessions poll
+  let shownTab = activeTab;
+  document.addEventListener('canon-tabs', () => {
+    if (activeTab !== shownTab) { shownTab = activeTab; if (mainPage) showPage(null); clearTimeout(weekSoon); weekSoon = setTimeout(loadWeek, 300); }   // a run of tab keys asks once
+    renderSidebar(); renderTitle();
+  });
+  // The Cockpit's prefix keys that land on what this window hides: a opens Settings › Core process (its Admin), p the sidebar's
+  // project list (its Projects grid), T New task
+  document.addEventListener('canon-prefix-key', ev => {
+    const k = ev.detail && ev.detail.key;
+    if (k === 'a') { ev.preventDefault(); showSettings(true, 'core'); }
+    else if (k === 'p') { ev.preventDefault(); if (mainPage) showPage(null); (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus(); }
+    else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
+    else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
+  });
   document.addEventListener('canon-projects', () => { loadTickets(); projectsChanged(); });
 }
-
-// Zoom (user, VM walk: Ctrl +/- did nothing): the app's webview turns the browser's own zoom keys off (Wails disables WebView2's
-// accelerator keys; WKWebView has none), so the page zooms itself: Ctrl/Cmd + = or +, -, 0 here, and a board in the window passes
-// the same keys up (board-core.js). CSS zoom on <html> scales the boards and terminals with it; --dk-zoom keeps the window one
-// screen tall (desktop-shell.css). The level is remembered.
-const ZOOM_KEY = 'canon-desktop-zoom', ZOOM_KEYS = ['=', '+', '-', '0'];
-let zoom = 1;
-function applyZoom() { const h = document.documentElement; h.style.zoom = String(zoom); h.style.setProperty('--dk-zoom', String(zoom)); }
-function zoomBy(key) {
-  zoom = key === '0' ? 1 : Math.min(1.6, Math.max(0.7, Math.round((zoom + (key === '-' ? -0.1 : 0.1)) * 10) / 10));
-  save(ZOOM_KEY, zoom); applyZoom();
-}
-const isZoomKey = ev => (ev.ctrlKey || ev.metaKey) && !ev.altKey && ZOOM_KEYS.includes(ev.key);
 
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
 function keepEditMenu(e) {
@@ -428,10 +438,6 @@ function keepEditMenu(e) {
 export function initDesktop() {
   if (!IS_DESKTOP) return;
   addEventListener('contextmenu', keepEditMenu);   // on window: after the document's own menus (a leaf's), which win
-  zoom = Number(load(ZOOM_KEY, 1)) || 1; applyZoom();
-  addEventListener('message', e => {   // a board's zoom key (same origin only: a board in this window)
-    if (e.origin === location.origin && e.data && e.data.source === 'canon-board' && e.data.type === 'desktop-zoom' && ZOOM_KEYS.includes(e.data.key)) zoomBy(e.data.key);
-  });
   seen = new Set(load(SEEN_KEY, [])); folded = new Set(load(FOLD_KEY, []));
   mode = load(MODE_KEY, 'quick') === 'deep' ? 'deep' : 'quick';
   build(); wire();

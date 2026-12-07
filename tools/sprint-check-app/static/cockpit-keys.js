@@ -64,6 +64,7 @@ function showKeyHint(on,sub){
   else if(on){ h.innerHTML='<kbd>'+esc(canonPrefixLabel())+'</kbd> then a key — <kbd>?</kbd> help, <kbd>Esc</kbd> cancel'; h.classList.add('show'); keyHintTimer=setTimeout(()=>showKeyHint(false),2000); }
   else h.classList.remove('show');
 }
+export const prefixLabel=()=>canonPrefixLabel();   // the rebindable prefix, for a tip outside the pinned block above
 export function toggleKeysSheet(open){
   const s=document.getElementById('keys-sheet'); if(!s) return;
   const want=open===undefined?!s.classList.contains('show'):open;
@@ -74,6 +75,8 @@ let wAsk=null;   // the tab whose board was asked to fold its side panel; an ans
 let xAsk=null;   // t-57ab: the tab whose board was asked whether a Terminal is open
 function prefixAction(key){
   if(key===canonPrefixLabel().slice(5)){ toggleKeysSheet(true); return; }   // the prefix twice opens the sheet, even if it is rebound to a key below
+  // The desktop window answers a key itself by cancelling this (a: Settings, p: its project list, T: New task): it hides Admin and the Projects grid
+  if(!document.dispatchEvent(new CustomEvent('canon-prefix-key',{detail:{key},cancelable:true}))) return;
   const all=['projects'].concat(openTabs.map(t=>t.id));
   if(/^[1-9]$/.test(key)){ const t=openTabs[+key-1]; if(t) goTab(t.id); return; }
   if(key==='n'||key==='b'){ const i=Math.max(0,all.indexOf(activeTab)); goTab(all[(i+(key==='n'?1:-1)+all.length)%all.length]); return; }
@@ -125,6 +128,12 @@ function prefixAction(key){
     if(!f){ closeTab(pid); return; }
     xAsk=pid; setTimeout(()=>{ if(xAsk===pid){ xAsk=null; closeTab(pid); } },800);   // a board that never answers must not make x do nothing
     try{ f.contentWindow.postMessage({source:'canon-cockpit-shell',type:'close-terminal-request'},location.origin); }catch(e){ xAsk=null; closeTab(pid); }
+    return;
+  }
+  if(key==='T'){   // New ticket on the board on screen (its + New)
+    const f=activeTab!=='projects'&&document.querySelector('#view-'+activeTab+' iframe');
+    if(!f){ toast('Open a project tab first, then press the prefix and T for a new ticket'); return; }
+    try{ f.focus(); f.contentWindow.postMessage({source:'canon-cockpit-shell',type:'new-ticket-request'},location.origin); }catch(e){}
     return;
   }
   if(key==='/'){

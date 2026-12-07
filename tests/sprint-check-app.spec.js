@@ -4228,6 +4228,14 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(page.locator('#view-projects')).toHaveClass(/active/);
       await expect(page.locator('#view-admin')).not.toHaveClass(/active/);
       await expect.poll(() => shellTab(page)).toBe('projects');
+      await pressPrefix(page, 'T');                       // New ticket: on the Projects grid there is no board to ask
+      await expect(page.locator('#toast')).toContainText('Open a project tab first');
+      await pressPrefix(page, '1'); await expect.poll(() => shellTab(page)).toBe('proj-a');
+      await pressPrefix(page, 'T');                       // the board on screen opens its own + New
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#create-overlay')).toHaveClass(/open/);
+      await page.frameLocator('#view-proj-a iframe').locator('#create-close').click();
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#create-overlay')).not.toHaveClass(/open/);
+      await pressPrefix(page, 'p');
       await pressPrefix(page, 'z');                       // unbound
       await page.evaluate(async () => { const { activateTab } = await import('/static/cockpit-tabs.js'); return ( activateTab('proj-a')); });
       await pressPrefix(page, 'j');                       // j is not bound: the tab stays (t-0d77 bound k to the Logbook)
@@ -24157,7 +24165,7 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true } = {}) {
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
@@ -24166,7 +24174,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const pid = new URL(r.request().url()).searchParams.get('project');
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, tickets: pid === 'proj-a' ? (boardTickets || TICKETS_A) : ticketsB }) });
     });
-    await page.route('**/api/v1/week', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(week) }));
+    await page.route(/\/api\/v1\/week(\?|$)/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(weekEcho ? { ...week, project: new URL(r.request().url()).searchParams.get('project') || '' } : { ...week, closed: new URL(r.request().url()).searchParams.has('project') ? 5 : week.closed }) }));   // weekEcho false: a core older than ?project= (no echo; 5 marks the answer to a project ask)
     await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
     await page.route('**/api/cockpit', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true, shell_uptime_secs: 11520 }) }));
     await page.route(/\/api\/doc\/t-[a-z0-9]{4}\/ticket\.md\?project=/, r => r.fulfill({ status: 404, body: '' }));
@@ -24209,7 +24217,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('.dk-needrow')).toHaveCount(1);
     await expect(page.locator('#dk-projh')).toContainText('Projects');
     await expect(page.locator('#dk-projh small')).toHaveText('2');
-    await expect(page.locator('#dk-new')).toHaveText('+ New task');
+    await expect(page.locator('#dk-new')).toHaveText('+ New taskctrl+. T');   // its shortcut as a quiet tip (.dk-kh)
+    await expect(page.locator('#dk-new .dk-kh')).toHaveText('ctrl+. T');
     await expect(page.locator('#dk-fbtns > button')).toHaveCount(4);   // Settings, Theme, Keyboard, Help
     await expect(page.locator('.dk-side')).not.toContainText(/Search|Plugins|Marketplace/);
     expect(shellHits, 'the desktop page reads /api/v1/tickets, never the slow /api/tickets').toEqual([]);
@@ -24325,6 +24334,9 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.locator('#dk-gear').click();
     await expect(page.locator('#dk-gear')).toHaveClass(/\bon\b/);
     const s = page.locator('#dk-settings');
+    // one "selected icon" look (desktop-shell.css): the on gear is filled like the current nav item's icon, not outlined
+    const look = l => l.evaluate(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.color]; });
+    expect(await look(page.locator('#dk-gear'))).toEqual(await look(s.locator('.st-ni[aria-current="true"] .st-ic')));
     await expect(s.locator('.st-tab')).toHaveText(['canon', 'Projectproj-a']);
     await expect(s.locator('.st-ni')).toHaveText(['Core process', 'Model tiers', 'Logging', 'Integrity']);
     await expect(s.locator('h3')).toHaveText('Core process');
@@ -24369,6 +24381,18 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('.dk-meter2')).toHaveText(['Claude1 running', 'Copilot1 running']);
     await expect(page.locator('#dk-week')).toHaveText('This week: 12 closed · 78% verified first try');
     await expect(page.locator('#dk-core')).toHaveText('core running');
+    // with a project on screen the line is that project's (user, VM walk: "per project"), asked of core by its id
+    const asked = page.waitForRequest(r => r.url().includes('/api/v1/week?project=proj-a'));
+    await page.locator('.dk-pname[data-board="proj-a"]').click();
+    await asked;
+    await expect(page.locator('#dk-week')).toHaveText('This week proj-a: 12 closed · 78% verified first try');
+    await expect(page.locator('#dk-week')).toHaveAttribute('title', /proj-a \(its worktrees too\), last 7 days/);
+  });
+
+  test('a core older than ?project= counts every project: the week line then names none (user, VM walk: "canon-site: 39" was canon\'s count)', async ({ page }) => {
+    await openDesktop(page, { weekEcho: false });
+    await page.locator('.dk-pname[data-board="proj-a"]').click();
+    await expect(page.locator('#dk-week')).toHaveText('This week: 5 closed · 78% verified first try');   // its answer, not named proj-a
   });
 
   test('a session poll that changes nothing keeps keyboard focus in the sidebar and Settings', async ({ page }) => {
@@ -24820,6 +24844,16 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('#dk-unsplit').click();
       await expect(page.locator('#dk-unsplit')).toBeHidden();
       await expect.poll(async () => (await panes()).length).toBe(0);
+      // the prefix keys change tabs and the split in the Cockpit's tab module: the sidebar's marked project and Close split follow
+      // at once, not at the next sessions poll (user, VM walk: prefix u closed the split and Close split stayed)
+      const cur = page.locator('.dk-proj.cur');
+      await page.keyboard.press('Control+.'); await page.keyboard.press('f'); await expect(cur).toHaveAttribute('data-pid', 'proj-a', { timeout: 1000 });
+      await page.keyboard.press('Control+.'); await page.keyboard.press('l'); await expect(cur).toHaveAttribute('data-pid', 'proj-b', { timeout: 1000 });
+      await (await pmenu(page, 'proj-a')).locator('[data-pact="beside"]').click();
+      await expect(page.locator('#dk-unsplit')).toBeVisible();
+      await page.keyboard.press('Control+.'); await page.keyboard.press('u');
+      await expect(page.locator('#dk-unsplit')).toBeHidden({ timeout: 1000 });
+      await expect.poll(async () => (await panes()).length).toBe(0);
       // Terminal beside: the board on screen gets the Cockpit's own request (prefix M)
       await page.locator('.dk-pname[data-board="proj-a"]').click();
       const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
@@ -24831,6 +24865,34 @@ test.describe('desktop shell (t-ac13)', () => {
       await (await pmenu(page, 'proj-a')).locator('[data-pact="tbelow"]').click();
       await expect(page.locator('#dk-settings')).toBeHidden();
       await expect.poll(() => frame.evaluate(() => window.__req)).toEqual(['beside', 'below']);
+    });
+
+    test('the prefix keys the window answers itself: a opens Settings › Core process, T New task, p the project list; a tab key leaves a page for the board', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const prefix = async k => { await page.keyboard.press('Control+.'); await page.keyboard.press(k); };
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await page.locator('.dk-pname[data-board="proj-b"]').click();   // two tabs, so f (the first) is another one
+      await prefix('a');   // the Cockpit's Admin, hidden here: blank before (user, VM walk)
+      await expect(page.locator('#dk-settings')).toBeVisible();
+      await expect(page.locator('#dk-settings h3')).toHaveText('Core process');
+      await prefix('f');   // a tab key with Settings open shows that board, not a hidden one behind Settings
+      await expect(page.locator('#dk-settings')).toBeHidden();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await page.locator('#dk-gear').click();   // Settings over proj-a, then the tab key for proj-a itself: the board, not nothing
+      await prefix('1');
+      await expect(page.locator('#dk-settings')).toBeHidden();
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await prefix('T');
+      await expect(page.locator('#cx-title')).toBeVisible();
+      await expect(page.locator('label[for="cx-text"]')).toHaveText('Description');   // the box under the title says what it is
+      await page.locator('#cx-title').fill('kept while the sessions poll redraws the tabs');
+      await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).renderTabs());   // the same tab: the page stays
+      await expect(page.locator('#cx-title')).toHaveValue('kept while the sessions poll redraws the tabs');
+      await page.evaluate(() => document.activeElement.blur());   // the prefix never fires inside a text field
+      await prefix('p');   // the Projects grid is hidden here: the sidebar's project list takes the focus
+      await expect(page.locator('.dk-compose')).toBeHidden();
+      await expect(page.locator('.dk-proj.cur .dk-pname')).toBeFocused();
     });
 
     test('the webview menu (Back, Refresh, Print, Inspect) is kept only for text: fields and selections, in the shell and its boards @webkit', async ({ page }) => {
@@ -24893,25 +24955,27 @@ test.describe('desktop shell (t-ac13)', () => {
       for (const sel of ['.dk-th small', '.dk-sech2 small']) expect(await page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize), sel).toBe('12px');
     });
 
-    test('Ctrl/Cmd + and - zoom the window (shell or board focused), it stays one window tall, 0 resets, and the level is kept @webkit', async ({ page }) => {
+    test('zoom is the desktop app\'s (native, desktop/main.go zoomKeys): Ctrl/Cmd + in the shell or a board sets no CSS zoom, and the window is one screen tall @webkit', async ({ page }) => {
+      // CSS zoom on the shell made WebKit size a board's iframe wrong: a white band to its right and below (user, VM walk)
       await openDesktop(page, { realBoardTickets: false });
-      const z = () => page.evaluate(() => document.documentElement.style.zoom);
-      await page.locator('.dk-sbar').click();
-      await page.keyboard.press('Control+Equal');
-      await expect.poll(z).toBe('1.1');
-      // the status bar is still inside the window at this zoom (100vh would push it below)
-      expect(await page.evaluate(() => ({ fits: document.documentElement.scrollHeight <= innerHeight, bar: document.querySelector('.dk-sbar').getBoundingClientRect().bottom <= innerHeight + 1 }))).toEqual({ fits: true, bar: true });
+      const zooms = () => page.evaluate(() => [document.documentElement, ...[...document.querySelectorAll('iframe')].map(f => f.contentDocument && f.contentDocument.documentElement)]
+        .filter(Boolean).map(h => h.style.zoom || getComputedStyle(h).zoom));
       await page.locator('.dk-pname[data-board="proj-a"]').click();
-      const frame = page.frameLocator('#view-proj-a iframe');
       await expect.poll(() => page.locator('#view-proj-a iframe').evaluate(f => f.contentDocument && f.contentDocument.documentElement.classList.contains('desktop'))).toBe(true);
-      await frame.locator('#board-search').focus();   // a key typed in the board, not the shell
-      await page.keyboard.press('Control+Equal');
-      await expect.poll(z).toBe('1.2');   // from the board: passed up to the shell
-      await page.reload();
-      await expect.poll(z).toBe('1.2');   // kept
       await page.locator('.dk-sbar').click();
-      await page.keyboard.press('Control+Digit0');
-      await expect.poll(z).toBe('1');
+      await page.keyboard.press('Control+Equal');
+      await page.frameLocator('#view-proj-a iframe').locator('#board-search').focus();
+      await page.keyboard.press('Control+Equal');
+      expect(new Set(await zooms())).toEqual(new Set(['1']));
+      expect(await page.evaluate(() => ({ fits: document.documentElement.scrollHeight <= innerHeight, bar: document.querySelector('.dk-sbar').getBoundingClientRect().bottom <= innerHeight + 1 }))).toEqual({ fits: true, bar: true });
+      const r = await page.evaluate(() => { const f = document.querySelector('#view-proj-a iframe').getBoundingClientRect(), v = document.getElementById('views').getBoundingClientRect(); return [f.right - v.right, f.bottom - v.bottom]; });
+      expect(r.map(Math.round)).toEqual([0, 0]);   // the board fills its pane
+      // a board not on screen stays laid out at the pane's size, so a native zoom made meanwhile reaches it (WebKit never resizes a
+      // display:none iframe: it came back with a white band, user, VM walk)
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await expect(page.locator('#view-proj-a')).toBeHidden();
+      const hid = await page.evaluate(() => { const f = document.querySelector('#view-proj-a iframe').getBoundingClientRect(), v = document.getElementById('views').getBoundingClientRect(); return [f.width - v.width, f.height - v.height]; });
+      expect(hid.map(Math.round)).toEqual([0, 0]);
     });
 
     test('a third-party theme reaches the window chrome: sidebar, title bar and status bar take its panel colour, not Canon\'s slate', async ({ page }) => {
@@ -24958,15 +25022,19 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(new Set(r.map(b => Math.round(b.top))).size).toBe(1);   // one row (the cog once sat on its own row above the three)
       await expect(page.locator('.dk-brand .logo')).toHaveCount(1);
       await expect(page.locator('.dk-brand .dk-app')).toHaveText('canon');
+      // the version sits on the name's baseline (user, VM walk: it rode high when each was centred on its own)
+      const base = await page.evaluate(() => ['.dk-app', '#dk-ver'].map(q => { const el = document.querySelector(q), p = document.createElement('span');
+        p.style.cssText = 'display:inline-block;width:0;height:0'; el.append(p); const y = p.getBoundingClientRect().bottom; p.remove(); return y; }));
+      expect(Math.abs(base[0] - base[1])).toBeLessThan(1);
       expect(await page.locator('.dk-brand .logo').evaluate(e => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(30);
     });
 
-    test('the Settings button is a cog, in the accent colour while Settings is open', async ({ page }) => {
+    test('the Settings button is a cog, filled with the accent while Settings is open', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await expect(page.locator('#dk-gear svg.dk-cog circle')).toHaveCount(3);
       await page.locator('#dk-gear').click();
       const c = await page.evaluate(() => { const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; document.body.append(probe);
-        const want = getComputedStyle(probe).color; probe.remove(); return { got: getComputedStyle(document.getElementById('dk-gear')).color, want }; });
+        const want = getComputedStyle(probe).color; probe.remove(); return { got: getComputedStyle(document.getElementById('dk-gear')).backgroundColor, want }; });
       expect(c.got).toBe(c.want);
     });
 

@@ -857,6 +857,10 @@ export function initCockpit() {
       if (d.split === true && d.pulse === true) root.dataset.panePulse = '1'; else delete root.dataset.panePulse;
       return;
     }
+    if (d.type === 'new-ticket-request') {                 // prefix then T: the board's own + New
+      document.getElementById('btn-create')?.click();
+      return;
+    }
     if (d.type === 'focus-search') {                       // t-a198: prefix then /
       const s = document.getElementById('board-search');
       if (s) { s.focus(); s.select(); }

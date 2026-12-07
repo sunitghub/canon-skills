@@ -4,7 +4,10 @@
    --warn = --amber, --info = --col-progress. */
 html.desktop{--sbw:var(--side-w,230px);--st-acc:color-mix(in srgb,var(--accent) 70%,var(--text));--st-ok:color-mix(in srgb,var(--ok) 70%,var(--text))}
 html.desktop body{font-size:13px;overflow:hidden}
-html.desktop .app{height:calc(100vh / var(--dk-zoom, 1));min-height:0}   /* zoom scales vh too: one window tall at any zoom */
+html.desktop .app{height:100vh;min-height:0}
+/* A board's tab that is not on screen stays laid out, only unseen: WebKit never resizes a display:none iframe when the window's
+   native zoom changes, so that board came back at the old size with a white band to its right and below (user, VM walk) */
+html.desktop .view:not(.active):not(.pane1):not(.pane2){display:block;visibility:hidden}   /* the desktop app zooms the web view natively (desktop/main.go zoomKeys), never with CSS zoom */
 html.desktop body{min-height:0}
 html.desktop .below{grid-template-columns:var(--sbw) minmax(0,1fr)}
 html.desktop.dk-side-off .below{grid-template-columns:minmax(0,1fr)}
@@ -50,6 +53,7 @@ html.desktop.dk-settings-on .dk-settings,html.desktop.dk-add-on .dk-addproj,html
 html.dk-side-off .dk-brand{width:auto}
 .dk-brand .logo{width:34px;height:22px;flex:none;color:var(--accent)}
 .dk-app{font-weight:700;font-size:18px;color:var(--text)}   /* the Cockpit's brand, a size up, saying canon (user, VM walk) */
+.dk-name{display:flex;align-items:baseline;gap:7px}   /* name and version on one baseline; the logo beside them stays centred */
 .dk-ver{font:10.5px var(--mono);color:var(--text-muted)}
 .dk-coll{margin-left:auto;width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
 .dk-coll:hover{color:var(--accent);border-color:var(--accent)}
@@ -62,6 +66,8 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-sidelist{display:flex;flex-direction:column;gap:2px}
 .dk-new{font-weight:600;text-align:left;border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:8px;padding:7px 10px;margin-bottom:6px;cursor:pointer;font-size:12.5px}
 .dk-new:hover{border-color:var(--accent);color:var(--accent)}
+.dk-new{display:flex;align-items:center}
+.dk-kh{margin-left:auto;font:500 10.5px var(--mono);color:var(--text-muted);opacity:.7;background:none;border:0;padding:0}   /* its shortcut, a quiet tip at the right */
 .dk-sh{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin:10px 4px 2px}
 .dk-sec2{display:flex;align-items:center;gap:2px;margin-top:8px}
 .dk-sech2{flex:1;display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;color:var(--text);border-radius:8px;padding:5px 6px;border:0;background:transparent;cursor:pointer;text-align:left}
@@ -122,8 +128,7 @@ html.dk-side-off .dk-brand{width:auto}
 #dk-gear{grid-column:5}
 .dk-fbtns>button{grid-row:1}   /* one row: auto-placed after the placed cog, the other three wrapped to a second row */   /* Theme, Keyboard, Help together; Settings apart at the right, so a slip does not open it (user, VM walk) */
 .dk-fbtns>button{width:100%;height:34px;display:grid;place-items:center;font-size:14px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);border-radius:7px;cursor:pointer;padding:0}
-.dk-fbtns>button:hover,.dk-fbtns>button.on{border-color:var(--accent);color:var(--accent)}
-.dk-fbtns>button.on{background:var(--accent-dim)}
+.dk-fbtns>button:hover{border-color:var(--accent);color:var(--accent)}
 .dk-fbtns svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4}
 html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the sidebar's footer buttons, free to overlap the main area */
 
@@ -189,7 +194,8 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .st-ni{display:flex;align-items:center;gap:9px;padding:4px 8px;border-radius:7px;color:var(--text-body);border:0;background:transparent;font-size:12.5px;text-align:left}
 .st-ni .st-ic{width:26px;height:26px;color:var(--text-muted)}
 .st-ni[aria-current="true"]{background:var(--accent-dim);color:var(--text);font-weight:600}
-.st-ni[aria-current="true"] .st-ic{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent));box-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
+/* the one "selected icon" look: a Settings nav item and a sidebar footer button (Settings, Theme, Keyboard, Help) (user, VM walk: DRY) */
+.st-ni[aria-current="true"] .st-ic,.dk-fbtns>button.on{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent));box-shadow:0 0 12px color-mix(in srgb,var(--accent) 45%,transparent)}
 .st-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px;font-size:12.5px;color:var(--text-body)}
 .st-body h3{font-size:16px;color:var(--text)}
 .st-src{font-size:11.5px;color:var(--text-muted);margin:-8px 0 0}
@@ -258,6 +264,7 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   
 .dk-comp{border:1px solid var(--border-hover);border-radius:12px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .dk-ttl{font:inherit;font-size:15px;font-weight:600;color:var(--text);background:transparent;border:0;border-bottom:1px solid var(--border);padding:2px 0 8px;outline:none}
 .dk-ttl:focus{border-bottom-color:var(--accent)}
+.dk-clbl{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}   /* the box under the title is the ticket's description (user, VM walk) */
 .dk-comp textarea{font:inherit;font-size:13px;line-height:1.55;color:var(--text);background:transparent;border:0;resize:vertical;min-height:52px;outline:none}
 .dk-comp .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)}
 .dk-comp .send{margin-left:auto;display:inline-flex;gap:6px}
