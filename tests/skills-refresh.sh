@@ -61,7 +61,10 @@ PN="$(sed -n 's/^PLATFORMS_NOTE="\(.*\)"$/\1/p' "$ROOT/tools/skills/agents.sh")"
 [[ "$PN" == "> Platforms: run canon's commands"* ]] || fail "PLATFORMS_NOTE not read from agents.sh: $PN"
 # t-5c4b: an existing block gains the platforms line once, under its note (the cksum check below proves a second refresh adds none)
 assert_count 1 "$PN" "$project/AGENTS.md"
-[[ "$(grep -A1 '^> Managed by `skills.sh`' "$project/AGENTS.md" | tail -1)" == "> Platforms:"* ]] || fail "the platforms line is not under the note"
+[[ "$(grep -A1 '^> Managed by `sprint skills`' "$project/AGENTS.md" | tail -1)" == "> Platforms:"* ]] || fail "the platforms line is not under the note"
+# t-a844: the old note (it named skills.sh, which no shell but PowerShell runs by that name) is replaced once, never doubled
+assert_count 0 '> Managed by `skills.sh`' "$project/AGENTS.md"
+assert_count 1 '> Managed by `sprint skills`' "$project/AGENTS.md"
 sum_before="$(cksum < "$project/AGENTS.md")"
 out="$("$SKILLS" refresh "$project" 2>&1)"
 assert_eq "$sum_before" "$(cksum < "$project/AGENTS.md")"
@@ -80,11 +83,28 @@ assert_count 1 "> Platforms: old wording." "$project/AGENTS.md"   # the in-block
 assert_count 1 "> Platforms: user note." "$project/AGENTS.md"
 assert_count 1 "$PN" "$project/AGENTS.md"
 # ...and a block whose note line is gone still gains it once, inside the block (before its end)
-sed -i.bak -e '/^> Managed by `skills.sh`/d' -e "/^> Platforms: run canon's/d" "$project/AGENTS.md" && rm -f "$project/AGENTS.md.bak"
+sed -i.bak -e '/^> Managed by `sprint skills`/d' -e "/^> Platforms: run canon's/d" "$project/AGENTS.md" && rm -f "$project/AGENTS.md.bak"
 assert_count 0 "$PN" "$project/AGENTS.md"   # the line is really gone before the refresh
 "$SKILLS" refresh "$project" >/dev/null
 assert_count 1 "$PN" "$project/AGENTS.md"
 [[ "$(sed -n '/<!-- AI-SKILLS:BEGIN -->/,/<!-- AI-SKILLS:END -->/p' "$project/AGENTS.md")" == *"$PN"* ]] || fail "the platforms line landed outside the block"
+# t-a844: a block written before t-a844 (the portable note naming skills.sh, under the block's heading) gets the current note once, the rows unchanged;
+# a line of the user's own outside the block stays, and a second refresh changes nothing
+TN="$(sed -n 's/^SKILLS_TABLE_NOTE="\(.*\)"$/\1/p' "$ROOT/tools/skills/agents.sh" | sed 's/\\`/`/g')"
+[[ "$TN" == '> Managed by `sprint skills`'* ]] || fail "SKILLS_TABLE_NOTE not read from agents.sh: $TN"
+OLDN='> Managed by `skills.sh` — use `add`/`remove` to change. Paths are relative to the canon install.'
+awk -v tn="$TN" -v old="$OLDN" '$0 == tn { next } { print } $0 == "## Active canon skills" { print old }' "$project/AGENTS.md" > "$project/AGENTS.md.tmp" && mv "$project/AGENTS.md.tmp" "$project/AGENTS.md"
+printf '\n> Managed by `skills.sh` in my own words.\n' >> "$project/AGENTS.md"
+assert_count 1 "$OLDN" "$project/AGENTS.md"   # the old note is really there before the refresh
+rows_before="$(grep -c '^| ' "$project/AGENTS.md")"
+"$SKILLS" refresh "$project" >/dev/null
+assert_count 0 "$OLDN" "$project/AGENTS.md"
+assert_count 1 "$TN" "$project/AGENTS.md"
+assert_count 1 '> Managed by `skills.sh` in my own words.' "$project/AGENTS.md"
+assert_eq "$rows_before" "$(grep -c '^| ' "$project/AGENTS.md")"
+sum_once="$(cksum < "$project/AGENTS.md")"
+"$SKILLS" refresh "$project" >/dev/null
+assert_eq "$sum_once" "$(cksum < "$project/AGENTS.md")"
 
 # Symlinks created/repaired by refresh (via cmd_add)
 [[ -L "$project/.claude/skills" ]] || fail "expected .claude/skills symlink after refresh"

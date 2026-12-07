@@ -20,7 +20,7 @@ Audit what Claude loads every session. Writes `context-check-report.md` at the p
    If the directory doesn't exist, note "No `.claude/skills/` directory found" and continue.
 
    If it exists:
-   - Run `./tools/skills.sh status` if that file exists, otherwise `skills.sh status` if on PATH. This gives the full registered-skill list.
+   - Run `sprint skills status`. This gives the full registered-skill list.
    - Run `find .claude/skills -maxdepth 1 -mindepth 1 -type l 2>/dev/null` to identify whole-dir symlinks (canon-managed, classic model).
    - Run `find .claude/skills -maxdepth 1 -mindepth 1 \! -type l -type d 2>/dev/null` to identify real subdirectories. For each, run `readlink .claude/skills/<name>/SKILL.md 2>/dev/null` — if the target contains `/canon/skills/` or `/.canon/skills/`, it is canon-managed (per-skill model); otherwise it is project-local.
 

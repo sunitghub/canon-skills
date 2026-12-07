@@ -31,7 +31,7 @@ Reads a canon skill and outputs its content as clean, paste-ready text — no fr
 
 1. **Locate the skill.** Find `skills/<name>/SKILL.md` relative to the repo root. If the file does not exist, output:
    ```
-   skill-export: '<name>' not found — run ./tools/skills.sh list to see available skills.
+   skill-export: '<name>' not found — run sprint skills list to see available skills.
    ```
    Then stop.
 

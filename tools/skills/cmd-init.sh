@@ -38,5 +38,5 @@ cmd_init() {
 
   echo ""
   echo "Before deleting this install, remove canon hooks with:"
-  echo "  skills.sh uninstall"
+  echo "  sprint skills uninstall"
 }

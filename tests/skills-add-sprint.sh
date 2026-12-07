@@ -45,7 +45,7 @@ assert_count 1 "| sprint | dev | skills/sprint/SKILL.md |" "$project/AGENTS.md"
 pline="$(grep '^> Platforms:' "$project/AGENTS.md" || true)"
 assert_contains "$pline" "exactly as written, never piped into head, Select-Object, a pager or a filter"
 assert_contains "$pline" "run from any shell through their .cmd shims, which start Git Bash; .sh scripts need Git Bash"
-[[ "$(grep -A1 '^> Managed by `skills.sh`' "$project/AGENTS.md" | tail -1)" == "$pline" ]] || fail "the platforms line is not under the block's note"
+[[ "$(grep -A1 '^> Managed by `sprint skills`' "$project/AGENTS.md" | tail -1)" == "$pline" ]] || fail "the platforms line is not under the block's note"
 sect="$(sed -n 's/.*efficiency-notes.md › \([A-Za-z ]*\) (canon install).*/\1/p' <<< "$pline")"
 grep -qx "## $sect" "$ROOT/standards/efficiency-notes.md" || fail "the platforms line points at a section efficiency-notes.md does not have: '$sect'"
 

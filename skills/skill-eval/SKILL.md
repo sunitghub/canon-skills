@@ -22,7 +22,7 @@ For a plugin-vs-no-plugin baseline (Δ score), generate a throwaway plugin with 
 0. **Structural check.** Analyse the SKILL.md body (all lines after the closing `---` of the frontmatter) and the eval case count:
 
    **Registration check (determines body threshold):**
-   Run `./tools/skills.sh list 2>/dev/null` and check whether `$ARGUMENTS` appears in the SKILL column.
+   Run `sprint skills list` and check whether `$ARGUMENTS` appears in the SKILL column.
    - Found → skill is registered and always-on → body threshold is **300 lines**
    - Not found → skill is standalone, a sub-skill, or external → body threshold is **500 lines**
 

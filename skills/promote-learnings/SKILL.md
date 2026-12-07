@@ -35,7 +35,7 @@ The destinations depend on which project the session is in:
 - **canon itself.** `critique/canon-learnings.md` exists at the project root. Use the destinations in
   step 3 and leave every write to a human.
 - **A consumer project** (any other project that added canon's sprint skill). The destination is
-  **`PROMOTED.md`** at the project root. `skills.sh add sprint` and `refresh` seed it, and the
+  **`PROMOTED.md`** at the project root. `sprint skills add sprint` and `refresh` seed it, and the
   project's `AGENTS.md` loads it every session with `@PROMOTED.md`. Rarely, when a lesson must
   override the defaults of every session, the destination is the project's own `AGENTS.md`. Never
   propose or write anything under `.claude/skills/`, `.agents/skills/`, or outside the project root.
@@ -114,7 +114,7 @@ a reword, a split). A decision you cannot apply is named in the summary, never d
    `` `dismissed (covered: PROMOTED.md)` `` (step 3). Extend an existing entry only when the lesson adds
    a case to a related rule, and then the row is `promoted → PROMOTED.md`.
 2. Otherwise append the entry between `<!-- canon:promoted:BEGIN -->` and
-   `<!-- canon:promoted:END -->`. If the file is missing, run `skills.sh refresh`, which seeds it.
+   `<!-- canon:promoted:END -->`. If the file is missing, run `sprint skills refresh`, which seeds it.
 3. Only after that write, flip the row's `Status` in `LEARNINGS.md` to `` `promoted → PROMOTED.md` ``.
    A dismissal becomes `dismissed`; a row whose rule already exists becomes
    `` `dismissed (covered: <file>)` `` (no write happened, so it is never `promoted`).

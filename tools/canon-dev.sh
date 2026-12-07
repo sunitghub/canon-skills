@@ -66,11 +66,11 @@ subskills = [i for i in items if not is_standard(i) and i["name"] in deps]
 lines = [
     "# canon Catalog",
     "",
-    "> Static snapshot - run `skills.sh list` for live output.",
+    "> Static snapshot - run `sprint skills list` for live output.",
     "",
     "## Standalone Skills",
     "",
-    "Register these directly into a project with `skills.sh add <name>`.",
+    "Register these directly into a project with `sprint skills add <name>`.",
     "",
     "| Skill | Category | Description |",
     "|---|---|---|",
@@ -474,7 +474,7 @@ cmd_delete() {
 
   local skill_file
   skill_file=$(find_skill "$skill") || {
-    echo "Error: skill '$skill' not found. Run 'skills.sh list' to see available skills."
+    echo "Error: skill '$skill' not found. Run 'sprint skills list' to see available skills."
     exit 1
   }
 
@@ -495,7 +495,7 @@ cmd_delete() {
   echo ""
   echo "Deleted: $skill"
   echo "CATALOG.md updated."
-  echo "Note: any projects with this skill registered will have a dangling reference — run 'skills.sh remove $skill' in those projects."
+  echo "Note: any projects with this skill registered will have a dangling reference — run 'sprint skills remove $skill' in those projects."
 }
 
 cmd="${1:-}"

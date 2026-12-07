@@ -13,7 +13,7 @@ cmd_add() {
 
   local skill_file
   skill_file=$(find_skill "$skill") || {
-    echo "Error: skill '$skill' not found. Run 'skills.sh list' to see available skills."
+    echo "Error: skill '$skill' not found. Run 'sprint skills list' to see available skills."
     exit 1
   }
 

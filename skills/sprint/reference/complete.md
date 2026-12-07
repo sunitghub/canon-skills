@@ -216,7 +216,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
 
 ## Light check
 
-(t-7a51) A project whose `canon-config/pipeline.yaml` holds `light-check: on` (new projects get it from `skills.sh add sprint`) closes a
+(t-7a51) A project whose `canon-config/pipeline.yaml` holds `light-check: on` (new projects get it from `sprint skills add sprint`) closes a
 **two-way** change on a lighter path. `sprint confirm-close` decides it once from the diff (`sprint door`, from the commit the sprint
 started at): a two-way door, a clean tree (the build committed) and no `full_check: true` marks the ticket `light: true`, writes the
 `skipped | light check (two-way)` rows for code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer and mutation-test,
@@ -498,7 +498,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    Reviewer has no implementation history. Invoke with a clean context, per the model-tier
    check and shared gate mechanics above. **Pass `subagent_type: "canon-reviewer"`** on the
    `Agent` call (`t-c774`). It's canon's own agent definition (`agents/canon-reviewer.md`,
-   installed into `.claude/agents/` by `skills.sh add sprint`/`refresh`). It fixes the gate's
+   installed into `.claude/agents/` by `sprint skills add sprint`/`refresh`). It fixes the gate's
    tools (Read, Grep, Glob, and a shell: `Bash` in Claude Code, `execute` in Copilot CLI; no Edit, Write or Agent), its **effort** (`high`, which a
    dispatch can't set any other way), and a `claude-sonnet-5` model floor that replaces "inherit the
    session model". Still pass `model` from the model-tier check above. It overrides the
@@ -507,7 +507,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    refuses file-modifying Bash, the subagent relays its report in-response per
    `shared-gate-protocol.md ## Report-writing safety`.
    **Fallback:** if the dispatch fails because the agent type isn't found (a project not yet refreshed,
-   Codex/Pi, or a Claude Code session started outside the project or before `skills.sh add` linked
+   Codex/Pi, or a Claude Code session started outside the project or before `sprint skills add` linked
    `.claude/agents`: `sprint start` warns about those, t-ff14), re-dispatch once with
    `subagent_type: "Plan"`, which also excludes Edit, Write and Agent. It returns its report;
    `sprint relay-report <id>` (mechanics rule 6) writes it. Append `(fallback: Plan)` to that gate's
