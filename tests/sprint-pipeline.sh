@@ -298,6 +298,11 @@ write_pin "$(digest_minus fast-evidence,test-stamp) off=- wrapup=$DEFAULT_WRAPUP
 out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "canon update added fast-evidence,test-stamp since approval"
 assert_contains "$(sprint_events sprint.completed)" '"pipeline_added":"fast-evidence,test-stamp"'
+new_project; new_sprint; close_docs '' ''   # an old pin, one node canon added since
+write_pin "$(digest_minus fast-evidence) off=- wrapup=$DEFAULT_WRAPUP"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
+assert_contains "$out" "canon update added fast-evidence since approval"
+assert_contains "$(sprint_events sprint.completed)" '"pipeline_added":"fast-evidence"'
 refuses() {   # refuses <what the refusal must say>: the close ends 1 and writes no sprint.completed
   local out; out="$(confirm_active; run_fail "$SPRINT" complete)"
   assert_contains "$out" "Sprint $ID cannot close: the pipeline changed after approval ($1"
@@ -317,17 +322,11 @@ write_pin "$(digest_minus '') off=- wrapup=$DEFAULT_WRAPUP nodes=$(printf '%s' "
 refuses "order changed: "
 write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP nodes=$full_nodes"
 refuses "canon update changed a node's settings; run sprint approve $ID"
+write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP nodes=$(nodes_minus fast-evidence)"
+refuses "canon update changed a node's settings; run sprint approve $ID"   # an added node must not carry a changed existing node in with it
 write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP"
 refuses "approved before canon recorded node lists; run sprint approve $ID"
 [[ "$(grep -c 'a canon default or a node order changed' "$ROOT/tools/sprint")" == 0 ]] || fail "tools/sprint still has the vague refusal text"
-# sprint approve's model line: the Build line before the close, none once close.started is logged
-new_project; new_sprint
-out="$(COCKPIT_TICKET="$ID" "$SPRINT" approve "$ID")"
-if [[ "$out" == *"Build model"* || "$out" == *"switches to the Build model"* ]]; then
-  canon_event close.started sprint "$PWD" "ticket=$ID"
-  out="$(COCKPIT_TICKET="$ID" "$SPRINT" approve "$ID")"
-  [[ "$out" != *"Build model"* && "$out" != *"end your turn now"* ]] || fail "approve mid-close printed a Build model line: $out"
-fi
 
 # ── the docs say it ──
 grep -qF -- 'Project pipeline (t-7e76)' "$ROOT/skills/sprint/reference/complete.md" || fail "complete.md lost its 'Project pipeline (t-7e76)' paragraph"

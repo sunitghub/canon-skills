@@ -18,7 +18,7 @@ const hex64 = "43d7c9469079310e0bfe31799a0170730f74a7137ad6882ac29f3d4849b2148e"
 var valid = map[string]string{
 	"ticket.md":       "---\nid: t-abcd\nstatus: open\ncreated: 2026-11-24T00:00:00Z\ntype: feature\npriority: 1\neval_override: false\neval_fail_count: 0\ntags: [go, schema]\nrun_preset: economy\n---\n# A title\n\nstatus: a body line is prose\n",
 	"acceptance.md":   "# Acceptance\n\nTicket: `t-abcd`\n\n## Criteria\n- [ ] one\n* [x] two\n  - [X] [manual] three\n\n## Test Plan\n- [ ] `go test ./...` (protects x)\n- [x] [manual] a person checks it\n\n## QA\n- [x] Tested locally\n\n## Wrapup Gates\n| Gate | Status | Notes |\n|---|---|---|\n| reviewer | ran | verdict: YES \\| ok (model: sonnet) |\n| mutation-test | skipped | no logic file changed |\n",
-	"plan.md":         "# Plan\n\n## Sign-off\n**Tier**: Normal. | Risk: low | Gate model: haiku\n\n- [x] Plan approved — proceed to implementation\nApproved: sha256:" + hex64 + " 2026-11-24T22:40:44Z\nPipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier nodes=start,plan,code-simplifier,close\n\n## Approach\nTier: a prose line outside Sign-off\nApproved: by the user\n```\n- [ ] Plan approved\n```\n",
+	"plan.md":         "# Plan\n\n## Sign-off\n**Tier**: Normal. | Risk: low | Gate model: haiku\n\n- [x] Plan approved — proceed to implementation\nApproved: sha256:" + hex64 + " 2026-11-24T22:40:44Z\nPipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier\n\n## Approach\nTier: a prose line outside Sign-off\nApproved: by the user\n```\n- [ ] Plan approved\n```\n",
 	"eval-report.md":  "evaluator-run-id: 1795556751-20092\ngraded-head: " + hex40 + "\nModel: sonnet (Admin Evaluator default, claude)\n\npass: every criterion is proven\n\n```\nfail: a quoted log line\nevaluator-run-id: quoted\n```\n",
 	"review-notes.md": "# Review\n\nAct On: none\n\n## Verdict\n\n**YES** — nothing to act on\n",
 	"spec-review.md":  "# Spec check: t-abcd\n\nModel: sonnet\n\n## Verdict\nGAPS — two findings\n\n## Findings\n1. Plan — x: y. Fix: z.\n",
@@ -93,6 +93,18 @@ func TestValidArtifactsHaveNoFindings(t *testing.T) {
 		if fs := Check(name, []byte(body), "t-abcd"); len(fs) != 0 {
 			t.Errorf("%s: want no finding, got %v", name, fs)
 		}
+	}
+}
+
+// t-4025: sprint approve now ends the Pipeline stamp with nodes=<ids>; plan.pipeline-stamp must accept it beside the older form.
+func TestPipelineStampAcceptsNodesList(t *testing.T) {
+	old := "Pipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier\n"
+	if !strings.Contains(valid["plan.md"], old) {
+		t.Fatal("fixture lost its Pipeline stamp")
+	}
+	body := strings.Replace(valid["plan.md"], old, "Pipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier nodes=start,plan,code-simplifier,close\n", 1)
+	if fs := Check("plan.md", []byte(body), "t-abcd"); len(fs) != 0 {
+		t.Errorf("a Pipeline stamp with nodes=: want no finding, got %v", fs)
 	}
 }
 

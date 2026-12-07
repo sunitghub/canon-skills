@@ -736,12 +736,8 @@ _gate_pipeline() {
       for n in ${now_nodes//,/ }; do [[ ",$pin_nodes," == *",$n,"* ]] || added+="${added:+,}$n"; done
       for n in ${pin_nodes//,/ }; do [[ ",$now_nodes," == *",$n,"* ]] || removed+="${removed:+,}$n"; done
       p_c="$(_pipeline_ids_minus "$pin_nodes" "$removed,$pin_wrapup")"; n_c="$(_pipeline_ids_minus "$now_nodes" "$added,$pin_wrapup")"   # the wrapup group's own order is reported as "wrapup order"
-      if [[ "$p_c" != "$n_c" ]]; then
-        for n in ${p_c//,/ }; do
-          [[ "$(printf '%s' ",$p_c," | sed "s/,$n,.*//" | tr -cd ,)" == "$(printf '%s' ",$n_c," | sed "s/,$n,.*//" | tr -cd ,)" ]] || reordered+="${reordered:+,}$n"
-        done
-        [[ -n "$reordered" ]] || reordered="$p_c"
-      fi
+      reordered="$(awk -v a="$p_c" -v b="$n_c" 'BEGIN { na = split(a, A, ","); nb = split(b, B, ","); for (i = 1; i <= nb; i++) pos[B[i]] = i
+        for (i = 1; i <= na; i++) if (pos[A[i]] != i) printf "%s%s", (k++ ? "," : ""), A[i] }')"   # ids that sit elsewhere in the run order now
     else
       added="$(_pipeline_old_pin_removed "$plain" "$pin_digest")"; added="${added//[$'\n']/}"
       if [[ -z "$added" ]]; then

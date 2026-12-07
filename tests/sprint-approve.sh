@@ -160,6 +160,15 @@ assert_eq "Build model: Pi has no /model, so this session keeps its model." "$(b
 signoff "Tier: normal | Build model: haiku"
 out="$(COCKPIT_TICKET='' COCKPIT_AGENT=pi "$SPRINT" approve "$id")" || fail "approve failed for pi"
 assert_eq "" "$(buildline "$out")"
+# t-4025: once the close began (close.started after this sprint's start) the session already runs the Close model, so approve prints
+# no Build line and no "end your turn now"; before the close it still prints the Build line. Protects sprint approve's model line.
+signoff "Tier: normal | Build model: haiku"
+out="$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")"
+assert_contains "$out" "switches to the Build model (haiku, from the ticket's Build model line) when this turn ends: end your turn now."
+"$SPRINT_CHECK_BIN" event close.started --source sprint --project "$PWD" "ticket=$id" </dev/null >/dev/null
+out="$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")"
+[[ "$out" != *"Build model"* && "$out" != *"end your turn now"* ]] || fail "approve after close.started printed a Build line: $out"
+assert_contains "$out" "Approved $id"
 # a leading-dash value is never offered as a model; with no Admin pick there is no line at all
 printf '{}' > "$CANON_HOME/cockpit/model-tiers.json"
 signoff "Tier: normal | Build model: --dangerously-skip-permissions"
