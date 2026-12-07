@@ -16170,6 +16170,10 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     try {
       const bodies = [];
       await page.route('**/api/admin/model-tiers/refresh', async route => { bodies.push(JSON.parse(route.request().postData() || '{}')); await route.fulfill({ contentType: 'application/json', body: JSON.stringify(refreshStub(sonnetHaikuRetire)) }); });
+      // the seed holds the two docs sources (t-4bbd); a person may add the two Models API sources, as here
+      const reg = JSON.parse(canonical);
+      reg.sources.push({ url: 'https://api.anthropic.com/v1/models', kind: 'api', provider: 'anthropic' }, { url: 'https://api.openai.com/v1/models', kind: 'api', provider: 'openai' });
+      expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: reg })).ok()).toBe(true);
       await page.goto(BASE + '/cockpit');
       await page.waitForLoadState('networkidle');
       await page.locator('#nav-admin').click();
