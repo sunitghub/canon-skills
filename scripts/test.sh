@@ -193,6 +193,7 @@ tests=(
   "$ROOT/tests/canon-update-commit.sh"
   "$ROOT/tests/sprint-validate.sh"
   "$ROOT/tests/sprint-gate-agents.sh"
+  "$ROOT/tests/sprint-passthrough.sh"
   "$ROOT/tests/sprint-session-context.sh"
   "$ROOT/tests/doc-check.sh"
   "$ROOT/tests/pre-push-release.sh"

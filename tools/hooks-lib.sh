@@ -57,10 +57,10 @@ _init_git_precommit() {
       echo "  [fail]  $hook already exists and is not canon-managed and $local_hook is taken; both left as is."
       echo "          Either a tool (husky, lefthook, code-review-graph, ...) re-installed its own pre-commit"
       echo "          over canon's, or a stale pre-commit.local is left over. Merge them by hand, or move"
-      echo "          one aside and re-run: skills.sh refresh \"$project_dir\""
+      echo "          one aside and re-run: sprint skills refresh \"$project_dir\""
       return 1
     fi
-    local move_cmd="mv \"$hook\" \"$local_hook\" && skills.sh refresh \"$project_dir\""
+    local move_cmd="mv \"$hook\" \"$local_hook\" && sprint skills refresh \"$project_dir\""
     if ! _prompt_move_hook "$hook" "$local_hook"; then
       echo "  [fail]  $hook already exists and is not canon-managed; left as is."
       echo "          Refusing to overwrite it. To keep it and add canon's checks (it runs first,"

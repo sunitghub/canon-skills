@@ -69,8 +69,8 @@ SKILLS_SH_NO_TTY=1 bash -c 'SKILLS_ROOT="$1"; source "$1/tools/skills/prompts.sh
 rc=$?
 set -e
 assert_eq "1" "$rc"
-cmd="$(printf '%s\n' "$out" | grep -E '^ +mv .* && skills\.sh refresh ' | sed -E 's/^ +//')"
-[[ -n "$cmd" ]] || fail "refusal must print the mv && skills.sh refresh command; got: $out"
+cmd="$(printf '%s\n' "$out" | grep -E '^ +mv .* && sprint skills refresh ' | sed -E 's/^ +//')"
+[[ -n "$cmd" ]] || fail "refusal must print the mv && sprint skills refresh command; got: $out"
 
 # Run exactly the printed command (no prompt): canon's hook installed, foreign hook chained.
 bash -c "$cmd" >/dev/null 2>&1 || fail "printed command failed: $cmd"
@@ -144,7 +144,7 @@ assert_eq "$local_sum" "$(cksum < "$p/.git/hooks/pre-commit.local")"
 p="$(new_project)"
 orig="$(cksum < "$p/.git/hooks/pre-commit")"
 out="$(run_with_tty "'$SKILLS' add sprint '$p'" n)"
-assert_contains "$out" "skills.sh refresh"
+assert_contains "$out" "sprint skills refresh"
 assert_eq "$orig" "$(cksum < "$p/.git/hooks/pre-commit")"
 [[ ! -e "$p/.git/hooks/pre-commit.local" ]] || fail "'n' must not move the hook"
 

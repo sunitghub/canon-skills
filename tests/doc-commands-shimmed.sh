@@ -15,7 +15,6 @@ EXCEPT="$(cat <<'LIST'
 canon-dev.sh	canon's own dev lint and catalog, run only in canon's repo on the Mac
 skill-eval-history.sh	skill authoring in canon's repo (complete.md: skill eval is canon only)
 plugin-eval-gen	skill authoring in canon's repo (complete.md: skill eval is canon only)
-skills.sh	no name runs on both yet: tools/skills is a folder on Mac/Linux, skills.cmd on Windows (t-a844)
 LIST
 )"
 

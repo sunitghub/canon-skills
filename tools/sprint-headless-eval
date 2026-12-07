@@ -248,7 +248,7 @@ elif [[ -d "$ROOT/.claude/skills/sprint" ]]; then
   SUBAGENT_LOG="$SCRIPT_DIR/subagent-log.sh"
   SUBAGENT_LOG_ALLOW="Bash($SCRIPT_DIR/subagent-log.sh:*)"
 else
-  echo "Error: no sprint skill docs found at '$ROOT/skills/sprint' or '$ROOT/.claude/skills/sprint'. Run 'skills.sh add sprint' first." >&2
+  echo "Error: no sprint skill docs found at '$ROOT/skills/sprint' or '$ROOT/.claude/skills/sprint'. Run 'sprint skills add sprint' first." >&2
   exit 1
 fi
 # t-5ff5: git only through the running install's read-only wrapper (git diff/log/show --output=<path> writes any file

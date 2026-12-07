@@ -334,7 +334,7 @@ _gate_agents_check() {
   if [[ ! -f "$dir/.claude/agents/canon-evaluator.md" ]]; then
     local gd gc; gd="$(git -C "$dir" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"; gc="$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
     if [[ -n "$gd" && "$gd" != "$gc" ]]; then fix=" (run 'skills.sh link-worktree $dir' first, so it links the agents)"
-    else fix=" (run 'skills.sh refresh' there first, so it links the agents)"; fi
+    else fix=" (run 'sprint skills refresh' there first, so it links the agents)"; fi
   fi
   echo "[sprint] WARNING: canon's gate agents are not loaded in this Claude Code session: $why."
   echo "  The close's reviewer and evaluator need them; without them it falls back to general-purpose agents."
@@ -3506,7 +3506,7 @@ main() {
   local cmd="${1:-help}"
   shift || true
   # t-96f1: the close's .sh tools skip the project check: each script resolves its own folder, so the output stays the script's.
-  case "$cmd" in help|--help|-h|gate-snapshot|evidence|subagent-log|pre-gate-check|base-ref) ;; *) require_project_folder sprint ;; esac   # t-b2ff
+  case "$cmd" in help|--help|-h|gate-snapshot|evidence|subagent-log|skills|pipeline|pre-gate-check|base-ref) ;; *) require_project_folder sprint ;; esac   # t-b2ff
 
   case "$cmd" in
     start) cmd_start "$@" ;;
@@ -3547,7 +3547,8 @@ main() {
     # t-ec24: the close's first command says when the session's history is the cost; printed here, outside the stamped log
     pre-gate-check) cmd_pre_gate_check "$@" ;;
     gate-usage) cmd_gate_usage "$@" ;;
-    gate-snapshot|evidence|subagent-log) exec bash "$SCRIPT_DIR/$cmd.sh" "$@" ;;
+    # t-a844: skills and pipeline have no bare name in every shell (tools/skills is a folder; Git Bash runs no .cmd), so agents run them through sprint
+    gate-snapshot|evidence|subagent-log|skills|pipeline) exec bash "$SCRIPT_DIR/$cmd.sh" "$@" ;;
     base-ref) gate_base "$(worktree_root 2>/dev/null || pwd)" ;;   # t-99d2: the gates' diff base (merge-base with origin/<default branch>)
     help|--help|-h) cmd_help ;;
     *) echo "Unknown command: $cmd" >&2; cmd_help; exit 1 ;;

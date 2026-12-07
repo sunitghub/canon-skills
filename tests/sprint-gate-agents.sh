@@ -49,7 +49,7 @@ out="$(start late)"; assert_contains "$out" "canon's gate agents were added afte
 [[ "$out" != *"skills.sh refresh"* ]] || fail "refresh hint shown though the start folder has the agents: $out"
 # 5. started outside, the project has no agents at all: the fix names the project and says to refresh first
 newp; session "$OTHER" $(( now - 3600 ))
-out="$(start noagents)"; assert_contains "$out" "start Claude Code again in $P (run 'skills.sh refresh' there first"
+out="$(start noagents)"; assert_contains "$out" "start Claude Code again in $P (run 'sprint skills refresh' there first"
 # 5b. started in a worktree with no agents: the fix line names that worktree, not the project
 newp; git -C "$P" commit -q --allow-empty -m init; WT="$W/wt"; git -C "$P" worktree add -q "$WT"
 agents "$P" $(( now - 86400 )); session "$WT" $(( now - 3600 ))
