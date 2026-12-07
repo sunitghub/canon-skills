@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.63] - 2026-12-07
+
+- Fixed: after a `canon update` that added a default pipeline node, `sprint complete` refused a plan approved earlier with a vague reason. A pin that differs only by nodes canon added now closes, and says which nodes it added; any other difference is refused by name (a removed node, a changed order, off or wrapup ids, changed settings). `sprint approve` no longer prints a Build model line once the close has started (t-4025)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-4025)
+
 ## [0.91.62] - 2026-12-07
 
 - Fixed: on the desktop window, Settings › Project › Pipeline snapped the project picker back to the old project (the chip showed the new one); a pick now holds across the select, the chip, the header and the pipeline shown. Picking a model preset in the New task composer no longer undoes model-tier edits made in Settings meanwhile: it re-reads the saved settings before it writes (t-6276)
