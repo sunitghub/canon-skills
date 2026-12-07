@@ -8584,6 +8584,36 @@ func TestAFailedScratchNoteLeavesTheClaimForALaterEnd(t *testing.T) {
 	}
 }
 
+// t-b0e8: protects the session spawn (main.go c.Env): a core started by the desktop app has no TERM or COLORTERM, and every
+// session kind must still get the pane's (xterm-256color, truecolor); a non-empty value core has is kept, each name alone.
+func TestSessionEnvTerminalDefaults(t *testing.T) {
+	cases := []struct {
+		name, term, colorterm string
+		environ               []string
+	}{
+		{"unset", "xterm-256color", "truecolor", []string{"PATH=/bin", "HOME=/h"}},
+		{"empty", "xterm-256color", "truecolor", []string{"PATH=/bin", "TERM=", "COLORTERM="}},
+		{"both set", "xterm-ghostty", "24bit", []string{"TERM=xterm-ghostty", "PATH=/bin", "COLORTERM=24bit"}},
+		{"TERM alone", "screen", "truecolor", []string{"TERM=screen", "PATH=/bin"}},
+	}
+	for _, c := range cases {
+		for _, kind := range []string{"claude", "copilot", "pi", "term"} {
+			env := sessionEnv(kind, "t-ab12", "sid1", c.environ, nil)
+			for name, want := range map[string]string{"TERM": c.term, "COLORTERM": c.colorterm} {
+				var got []string
+				for _, kv := range env {
+					if strings.HasPrefix(kv, name+"=") {
+						got = append(got, kv)
+					}
+				}
+				if len(got) != 1 || got[0] != name+"="+want {
+					t.Errorf("%s/%s: %s entries %q, want exactly [%s=%s]", c.name, kind, name, got, name, want)
+				}
+			}
+		}
+	}
+}
+
 // t-57ab: a term session runs the restricted prompt, not an agent. Its argv is fixed, its environment has none of the
 // daemon's COCKPIT_* settings (the su shell inherits it), and /session/start refuses it for a ticket.
 func TestTermSessionShape(t *testing.T) {

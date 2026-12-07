@@ -63,7 +63,8 @@ var inherited = []string{
 // Opted out (ga nil), a claude session's env is exactly the pre-t-393e one: the daemon env, COCKPIT_*, prompt suggestions off.
 func TestSessionEnvGitHubOptedOutUnchanged(t *testing.T) {
 	got := sessionEnv("claude", "t-ab12", "sid1", inherited, nil)
-	want := append(append([]string{}, inherited...), "COCKPIT_TICKET=t-ab12", "COCKPIT_AGENT=claude", "COCKPIT_SESSION=sid1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false")
+	want := append(append([]string{}, inherited...), "COCKPIT_TICKET=t-ab12", "COCKPIT_AGENT=claude", "COCKPIT_SESSION=sid1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false",
+		"TERM=xterm-256color", "COLORTERM=truecolor") // t-b0e8: inherited has neither
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("opted-out env changed:\n got %q\nwant %q", got, want)
 	}

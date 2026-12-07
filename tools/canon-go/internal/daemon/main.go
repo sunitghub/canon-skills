@@ -869,7 +869,7 @@ const promptSuggestionEnv = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
 // pi, copilot and term never do (their own rows on the ticket).
 func sessionEnv(kind, ticket, sid string, environ []string, ga *githubAccess) []string {
 	if kind == "term" {
-		return termEnv(environ)
+		return withTerminalDefaults(termEnv(environ))
 	}
 	claude := kind != "pi" && kind != "copilot"
 	env := make([]string, 0, len(environ)+4)
@@ -890,6 +890,30 @@ func sessionEnv(kind, ticket, sid string, environ []string, ga *githubAccess) []
 		if ga != nil {
 			env = githubEnv(env, ga)
 		}
+	}
+	return withTerminalDefaults(env)
+}
+
+// terminalDefaults describe the Cockpit pane (xterm.js: 256 colours and truecolor). t-b0e8: a core started by the desktop
+// app (launchd) has no TERM or COLORTERM, and Claude Code then draws no colour; a value core already has is kept.
+var terminalDefaults = [][2]string{{"TERM", "xterm-256color"}, {"COLORTERM", "truecolor"}}
+
+// withTerminalDefaults sets each of terminalDefaults that env lacks or holds empty (the empty entry is dropped).
+func withTerminalDefaults(env []string) []string {
+	for _, d := range terminalDefaults {
+		prefix, set := d[0]+"=", false
+		out := env[:0:0]
+		for _, kv := range env {
+			if kv == prefix {
+				continue
+			}
+			set = set || strings.HasPrefix(kv, prefix)
+			out = append(out, kv)
+		}
+		if !set {
+			out = append(out, prefix+d[1])
+		}
+		env = out
 	}
 	return env
 }
