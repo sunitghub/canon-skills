@@ -58,10 +58,15 @@ const tally = (counts) => ({ runs: counts.length, passed: counts.filter((c) => c
 function verdict(t, branch, base, baseRef) {
   if (!branch.isolated) return { candidate: false, text: `not isolated: the solo runs on the branch matched ${branch.ran.join(',')} tests (expected 1 each)` };
   if (t.kind !== 'timeout') return { candidate: false, text: `likely regression: ${t.kind === 'assertion' ? 'an assertion failed' : 'it failed with an error, not a timeout'}` };
-  if (branch.passed < branch.runs) return { candidate: false, text: `likely regression: failed alone on the branch (passed ${branch.passed}/${branch.runs})` };
-  if (!base) return { candidate: false, text: 'no entry: pass --base <ref> to check the base too' };
+  // t-4481: with a base, compare the two sides before calling a solo failure a regression: one that fails alone on the base
+  // too is not from the branch.
+  const branchFails = branch.passed < branch.runs;
+  if (!base) return { candidate: false, text: branchFails ? `likely regression: failed alone on the branch (passed ${branch.passed}/${branch.runs})` : 'no entry: pass --base <ref> to check the base too' };
   if (!base.isolated) return { candidate: false, text: `not isolated: the solo runs on ${baseRef} matched ${base.ran.join(',')} tests (expected 1 each; missing on the base?)` };
-  if (base.passed < base.runs) return { candidate: false, text: `likely regression: failed alone on ${baseRef} too (passed ${base.passed}/${base.runs})` };
+  const baseFails = base.passed < base.runs;
+  if (branchFails && baseFails) return { candidate: false, text: `pre-existing: failed alone on the branch (passed ${branch.passed}/${branch.runs}) and on ${baseRef} (passed ${base.passed}/${base.runs}): not from this branch, no entry` };
+  if (branchFails) return { candidate: false, text: `likely regression: failed alone on the branch (passed ${branch.passed}/${branch.runs})` };
+  if (baseFails) return { candidate: false, text: `not from the branch: passed alone here, failed alone on ${baseRef} (passed ${base.passed}/${base.runs}); no entry` };
   return { candidate: true, text: 'baseline candidate: a load timeout that passes alone on both' };
 }
 

@@ -85,7 +85,17 @@ const none = tally([{ ran: 0, passed: false }, { ran: 0, passed: false }, { ran:
   const fb = verdict(T, fail1, pass3, 'main');
   ok('a solo failure on the branch is a likely regression', !fb.candidate && /^likely regression: failed alone on the branch \(passed 2\/3\)/.test(fb.text), fb);
   const fbase = verdict(T, pass3, fail1, 'main');
-  ok('a solo failure on the base is a likely regression', !fbase.candidate && /^likely regression: failed alone on main too/.test(fbase.text), fbase);
+  ok('a solo failure on the base only is not from the branch (t-4481)', !fbase.candidate && !/likely regression/.test(fbase.text) && /^not from the branch: passed alone here, failed alone on main \(passed 2\/3\)/.test(fbase.text), fbase);
+  // t-4481: t-4bbd's case, one solo run that failed on each side, is pre-existing, not a regression
+  const fail0 = tally([{ ran: 1, passed: false }]);
+  const both = verdict(T, fail0, fail0, 'main');
+  ok('a solo failure on both sides is pre-existing (t-4481)', !both.candidate && /^pre-existing: failed alone on the branch \(passed 0\/1\) and on main \(passed 0\/1\)/.test(both.text), both);
+  const bothFew = verdict(T, fail1, tally([{ ran: 1, passed: false }, { ran: 1, passed: false }, { ran: 1, passed: true }]), 'main');
+  ok('pre-existing names each side\'s own count (t-4481)', /branch \(passed 2\/3\) and on main \(passed 1\/3\)/.test(bothFew.text), bothFew);
+  const fnib = verdict(T, fail0, none, 'main');
+  ok('a branch failure with a non-isolated base is not isolated on the base (t-4481)', !fnib.candidate && /^not isolated: the solo runs on main matched/.test(fnib.text), fnib);
+  const fnb = verdict(T, fail1, null, undefined);
+  ok('a branch failure with no --base stays a likely regression', !fnb.candidate && /^likely regression: failed alone on the branch \(passed 2\/3\)/.test(fnb.text), fnb);
   const nb = verdict(T, pass3, null, undefined);
   ok('no --base gives no entry and says to pass --base', !nb.candidate && /^no entry: pass --base/.test(nb.text), nb);
   const ni = verdict(T, wide, pass3, 'main');
@@ -152,8 +162,12 @@ const none = tally([{ ran: 0, passed: false }, { ran: 0, passed: false }, { ran:
     const b = caseDir(`branch-fails-run${k}`, 'branch', k);
     ok(`a branch failure in solo run ${k} of 3 is a likely regression with no entry`, /-- webkit: g > load @webkit\n[^]*?alone on the branch: passed 2\/3; alone on the base: passed 3\/3\n   verdict: likely regression: failed alone on the branch \(passed 2\/3\)/.test(b.stdout) && !/"ticket"/.test(b.stdout), b.stdout);
     const a = caseDir(`base-fails-run${k}`, 'base', k);
-    ok(`a base failure in solo run ${k} of 3 is a likely regression with no entry`, /-- webkit: g > load @webkit\n[^]*?alone on the branch: passed 3\/3; alone on the base: passed 2\/3\n   verdict: likely regression: failed alone on main too \(passed 2\/3\)/.test(a.stdout) && !/"ticket"/.test(a.stdout), a.stdout);
+    ok(`a base failure in solo run ${k} of 3 is not from the branch, with no entry (t-4481)`, /-- webkit: g > load @webkit\n[^]*?alone on the branch: passed 3\/3; alone on the base: passed 2\/3\n   verdict: not from the branch: passed alone here, failed alone on main \(passed 2\/3\); no entry/.test(a.stdout) && !/likely regression: failed alone on main/.test(a.stdout) && !/"ticket"/.test(a.stdout), a.stdout);
   }
+  // t-4481: one solo run per side, failed on both (t-4bbd's spec:228 case): pre-existing, no entry
+  for (const side of ['branch', 'base']) { w(`both-fail/${side}-1-run1.json`, pass('assert')); w(`both-fail/${side}-2-run1.json`, flop('load @webkit')); }
+  const bf = cli('report', '--baseline', baselineFile, '--solo', path.join(dir, 'both-fail'), '--solo-runs', '1', '--head', 'abc1234', '--base-ref', 'main', '--base-sha', 'def5678', ...fullRun);
+  ok('a failure alone on the branch and on the base is pre-existing with no entry (t-4481)', bf.status === 0 && /-- webkit: g > load @webkit\n[^]*?alone on the branch: passed 0\/1; alone on the base: passed 0\/1\n   verdict: pre-existing: failed alone on the branch \(passed 0\/1\) and on main \(passed 0\/1\)/.test(bf.stdout) && /== no baseline candidates/.test(bf.stdout) && !/"ticket"/.test(bf.stdout), bf.stdout);
   // the branch solo runs for test 2 (g > load) matched a second test too: not isolated, no entry
   for (const k of [1, 2, 3]) w(`wide/branch-1-run${k}.json`, report({ assert: rec('expected', [{ status: 'passed' }]) }));
   for (const k of [1, 2, 3]) w(`wide/branch-2-run${k}.json`, report({ 'load @webkit': rec('expected', [{ status: 'passed' }]), 'load more': rec('expected', [{ status: 'passed' }]) }));
