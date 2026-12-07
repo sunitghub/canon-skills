@@ -594,12 +594,13 @@ _gate_plan_signoff() {
     echo "Add the Sign-off section and check the approval box before closing."
     return 1
   fi
-  if _acceptance_section "Sign-off" "$plan" | grep -qE '^[[:space:]]*[-*] \[ \]'; then
+  local signoff; signoff="$(_acceptance_section "Sign-off" "$plan")"   # t-4025: read once; grep -q on a pipe races SIGPIPE under pipefail when a Sign-off line is long
+  if grep -qE '^[[:space:]]*[-*] \[ \]' <<< "$signoff"; then
     echo "Sprint $id cannot close: plan.md ## Sign-off has unchecked items."
     echo "Check the approval box in plan.md before closing."
     return 1
   fi
-  if ! _acceptance_section "Sign-off" "$plan" | grep -qE '^[[:space:]]*[-*] \[[xX]\]'; then
+  if ! grep -qE '^[[:space:]]*[-*] \[[xX]\]' <<< "$signoff"; then
     echo "Sprint $id cannot close: plan.md ## Sign-off has no checked approval."
     echo "Check the approval box in plan.md before closing."
     return 1
