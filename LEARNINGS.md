@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-07-2026 04:05
+learnings-sweep last run: 12-07-2026 08:06
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-07 | [t-b0e8](.tickets/t-b0e8/learnings.md) | Screenshots that "colours show" did not test the fix: the Mac core had been started from Ghostty (TERM set) and the build was the pre-fix release; check the running process's own environment (`ps -E`) before taking a manual check as proof, and prove an env fix with a fix-vs-base pair under `env -i` | UNPROMOTED |
 | 2026-12-07 | [t-4bbd](.tickets/t-4bbd/learnings.md) | A desktop-only change in a module the browser Cockpit shares (the rail's project card, the scratch chip) leaked to `/cockpit` with every desktop spec green; the reviewer caught it: gate it on `DESKTOP` and add a spec that loads the page without `?desktop` | UNPROMOTED |
 | 2026-12-05 | [t-8b11](.tickets/t-8b11/learnings.md) | After a Go merge, `sprint rule-audit` ran the installed canon-go (06ce5b65, pre-merge) and printed a full table with no `bash big` column and no warning: check a merged Go change with a binary built from the merged source, since an old binary looks like a clean result | UNPROMOTED |
 | 2026-12-05 | [t-ac13](.tickets/t-ac13/learnings.md) | A shell region a poll redraws (here every 5 s) must skip the redraw when its markup is unchanged, or keyboard focus, a selection and a "Copied" label are wiped each poll; the reviewer caught it, all 12 specs had passed (desktop-shell.js setHTML) | UNPROMOTED |
@@ -80,7 +81,6 @@ learnings-sweep last run: 12-07-2026 04:05
 | 2026-11-25 | [t-2bfe](.tickets/t-2bfe/learnings.md) | A verdict parser that only reported before becomes a gate once approval reads it: `spec.verdict` took only a bare READY/GAPS word, so a ran check written `GAPS: three findings` was refused as "has not run" (reviewer catch, fixed e8606065) — when a lax reader starts blocking, re-check the shapes real reports use. | `promoted → standards/efficiency-notes.md` |
 | 2026-11-25 | [t-ef9c](.tickets/t-ef9c/learnings.md) | A two-way pin was claimed but only one way was checked: the runner-text label parse was "pinned equal to `--list`" while the test only asserted every `--list` label is parsed (superset), so an invented label would pass (reviewer, low; wording fixed) — say which direction a parity pin checks. | `promoted → standards/efficiency-notes.md` |
 | 2026-11-25 | [t-c2de](.tickets/t-c2de/learnings.md) | A Go reader of a line the shell also parses must trim as the shell does: `strings.TrimSpace` is Unicode-aware, so `status: open<NBSP>` validated ok while the shell's exact compare reads a different value (evaluator attempt 1 fail; fixed with an ASCII-only trim); the reviewer also caught `filepath.Base` of a relative path naming the folder `.`. | `promoted → standards/efficiency-notes.md` |
-| 2026-11-24 | [t-ffa8](.tickets/t-ffa8/learnings.md) | A test that compares a CLI's output with the same printer it calls cannot catch what the printer drops: deleting the intro/footer prints and the wrap-boundary change survived until rows were asserted from the data independently | `promoted → standards/efficiency-notes.md` |
 | 2026-11-24 | [t-47b3](.tickets/t-47b3/learnings.md) | A harness that moves a subagent's command to the background after a fixed cap cannot follow a rule to wait in the foreground: the rule must say end the turn and resume; the probe, not the doc, proved it. A pre-commit integrity check that compares gate files to the tagged release blocks the first gate-file commit made on that tag. | `dismissed (covered: skills/sprint/reference/shared-gate-protocol.md)` |
 | 2026-11-24 | [t-280d](.tickets/t-280d/learnings.md) | A suite that reads the shared event log must pin its own CANON_HOME: under scripts/test.sh another suite's `sprint.started` landed first, and the proof is a foreign-writer harness plus a revert that fails quoting the foreign event. | `dismissed (covered: standards/efficiency-notes.md)` |
 <!-- canon:learnings:END -->
