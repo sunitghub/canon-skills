@@ -157,6 +157,11 @@ sum_before="$(cksum < "$inj/AGENTS.md")"
 out="$("$SKILLS" refresh "$inj" 2>&1)"
 assert_eq "$sum_before" "$(cksum < "$inj/AGENTS.md")"
 [[ "$out" != *"added the platforms line"* ]] || fail "CRLF: a refresh of a block that has the line claimed to add it"
+# t-a844: a CRLF block's pre-t-a844 note (naming skills.sh) is rewritten once to the current note, still CRLF-ended
+sed -i.bak 's/^> Managed by `sprint skills`/> Managed by `skills.sh`/' "$inj/AGENTS.md" && rm -f "$inj/AGENTS.md.bak"
+[ "$(grep -c '^> Managed by `skills.sh`' "$inj/AGENTS.md")" -eq 1 ] || fail "CRLF: the old note was not planted"
+"$SKILLS" refresh "$inj" >/dev/null 2>&1
+[ "$(grep -c '^> Managed by `sprint skills`.*'$'\r$' "$inj/AGENTS.md")" -eq 1 ] || fail "CRLF: the migrated note is missing, duplicated or not CRLF-ended"
 
 
 # --- t-6541: a project copied from elsewhere: its AGENTS.md row names a copy that is gone, .claude/skills is a real folder without
