@@ -5,7 +5,7 @@ import { withBusy } from './busy.js';
 import { activeTab, isProjectTab, openProject } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
-import { loadPipeline, syncPipelineProject } from './cockpit-pipeline.js';
+import { loadPipeline } from './cockpit-pipeline.js';
 
 // ── Doctor cache ─────────────────────────────────────────────────────────
 // `tkt github-doctor --json` via GET /api/github/doctor, the one readiness source (t-90a3). gh runs per check, so each
@@ -44,22 +44,37 @@ function refreshCardRow(pid){
   if(el) fillCardFactory(pid,el);
 }
 
+// ── The Factory project (t-6276) ─────────────────────────────────────────
+// One owner for the project Factory's GitHub and Pipeline tabs (and desktop Settings' Project tab) show. Both selects are views:
+// their change handlers call the setter, and the canon-factory-project subscribers write .value back from the getter.
+let facPid='';
+export function factoryProject(){   // an empty or deregistered value falls back to the active project tab, else the first project
+  const projects=getProjects();
+  if(!projects.some(p=>p.id===facPid)) facPid=(isProjectTab(activeTab)&&projects.some(p=>p.id===activeTab)?activeTab:(projects[0]&&projects[0].id))||'';
+  return facPid;
+}
+export function setFactoryProject(pid){   // the only writer: refuses an unknown or unchanged id; the event carries no data, readers call the getter
+  if(pid===factoryProject()||!getProjects().some(p=>p.id===pid)) return false;
+  facPid=pid;
+  document.dispatchEvent(new CustomEvent('canon-factory-project'));
+  return true;
+}
+const shown=id=>{ const el=document.getElementById(id); return !!el&&el.offsetParent!==null; };   // rendered: desktop Settings keeps hidden=false inside a hidden page
+
 // ── Factory > GitHub ─────────────────────────────────────────────────────
-let ghPid=null, ghDoctor=null, ghGen=0, ghWant='';
+let ghPid=null, ghDoctor=null, ghGen=0;
 // t-24b1: a board's "GitHub · set up first" row, or a Projects card's Factory row, asks for that project's checks.
-export function openFactoryGithub(pid){ ghWant=pid; ghPid=null; facTab('gh'); showView('factory'); }
+export function openFactoryGithub(pid){ ghPid=null; setFactoryProject(pid); facTab('gh'); showView('factory'); }   // ghPid first: one fresh read, whether or not the project changed
 export function loadFactory(){   // opening the Factory page loads the tab that is showing
   const a=document.querySelector('[data-fac-tab][aria-selected="true"]'), w=a&&a.dataset.facTab;
   if(w==='pipe') loadPipeline(true); else if(w!=='line') ghLoad(false);
 }
 export function ghPickProject(){   // t-4bbd: desktop Settings' Project picker is this select, moved
 
-  const sel=document.getElementById('fac-gh-project'), projects=getProjects();
-  const want=ghWant||sel.value||(isProjectTab(activeTab)?activeTab:'')||(projects[0]&&projects[0].id)||'';
-  ghWant='';
+  const sel=document.getElementById('fac-gh-project'), projects=getProjects(), pid=factoryProject();
   sel.innerHTML=projects.map(p=>`<option value="${escAttr(p.id)}">${esc(p.name)}</option>`).join('');
-  if(projects.some(p=>p.id===want)) sel.value=want;
-  const p=projects.find(x=>x.id===sel.value);
+  sel.value=pid;
+  const p=projects.find(x=>x.id===pid);
   document.getElementById('fac-gh-proj').innerHTML=p?`Project <b>${esc(p.name)}</b> · <code>${esc(p.path)}</code><span class="fac-proj-note">These settings apply to this project only.</span>`:'No project registered.';
   return sel.value;
 }
@@ -209,13 +224,19 @@ document.addEventListener('DOMContentLoaded',()=>{
       facTab(next.dataset.facTab); next.focus();
     });
   });
-  document.getElementById('fac-gh-project').addEventListener('change',()=>{ syncPipelineProject(document.getElementById('fac-gh-project').value); ghLoad(false); });
+  document.getElementById('fac-gh-project').addEventListener('change',e=>setFactoryProject(e.target.value));
+  document.addEventListener('canon-factory-project',()=>{   // t-6276: both selects follow the owner; only a panel on screen reloads
+    const pid=factoryProject();
+    for(const id of ['fac-gh-project','fac-pipe-project']){ const sel=document.getElementById(id); if(sel&&[...sel.options].some(o=>o.value===pid)) sel.value=pid; }
+    if(shown('fac-gh')) ghLoad(false);
+    if(shown('fac-pipe')) loadPipeline(false);
+  });
   document.getElementById('fac-gh-recheck').addEventListener('click',()=>ghLoad(true));
   document.getElementById('fac-gh-checks').addEventListener('click',e=>{ const b=e.target.closest('[data-gh-copy]'); if(b) ghCopy(b.dataset.ghCopy); });
   document.getElementById('fac-gh-copy-domains').addEventListener('click',()=>ghCopy(((ghDoctor&&ghDoctor.cloud&&ghDoctor.cloud.domains)||[]).join('\n')));
   document.getElementById('fac-gh-copy-script').addEventListener('click',()=>ghCopy((ghDoctor&&ghDoctor.cloud&&ghDoctor.cloud.setup_script)||''));
   document.getElementById('fac-in-board').addEventListener('click',()=>{
-    const p=getProjects().find(x=>x.id===document.getElementById('fac-gh-project').value);
+    const p=getProjects().find(x=>x.id===factoryProject());
     if(p) openProject(p.id,p.name);
   });
 });

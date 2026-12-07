@@ -25159,6 +25159,116 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#view-factory #fac-gh-project')).toHaveCount(1);
     });
 
+    // t-6276: the Factory project has one owner (cockpit-factory.js factoryProject/setFactoryProject); Settings' picker is a view of it.
+    // Before the fix a pick on the Pipeline page snapped back: Settings' change listener ran first and pipePick wrote the hidden
+    // Pipeline select's old value into the picker.
+    async function settingsProject(page) {
+      const reqs = [];
+      page.on('request', r => { const u = new URL(r.url()); if (/^\/api\/(pipeline|skills-health)$/.test(u.pathname)) reqs.push(u.pathname.slice(5) + ':' + u.searchParams.get('project')); });
+      await page.route(/\/api\/pipeline\?/, r => r.fulfill({ json: { ok: false, error: 'stub pipeline' } }));
+      await page.route('**/api/github/doctor**', r => r.fulfill({ json: { ok: true, exit_code: 0, output: '', doctor: { checks: [], cloud: { domains: [], setup_script: '' } } } }));
+      await page.route('**/api/skills-health**', r => r.fulfill({ json: { ok: true, skills: [{ name: 'sprint', problems: [] }], issues: 0 } }));
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      const s = page.locator('#dk-settings');
+      await s.locator('[data-sttab="project"]').click();
+      return { s, reqs, page_: id => s.locator(`.st-page[data-stsec="${id}"]`) };
+    }
+
+    test('desktop Settings › Pipeline: a project pick holds (t-6276)', async ({ page }) => {
+      const { s, reqs, page_ } = await settingsProject(page);
+      await s.locator('.st-ni[data-stpage="pipeline"]').click();
+      await expect(page_('pipeline').locator('#fac-pipe-proj')).toContainText('/tmp/proj-a');
+      await expect.poll(() => reqs.filter(x => x.startsWith('pipeline:'))).toEqual(['pipeline:proj-a']);
+      await s.locator('#fac-gh-project').selectOption('proj-b');
+      await expect(s.locator('#fac-gh-project')).toHaveValue('proj-b');
+      await expect(s.locator('#st-pchip')).toHaveText('proj-b');
+      await expect(page_('pipeline').locator('#fac-pipe-proj')).toContainText('/tmp/proj-b');
+      await expect.poll(() => reqs.filter(x => x.startsWith('pipeline:'))).toEqual(['pipeline:proj-a', 'pipeline:proj-b']);   // one read for the pick
+      await s.locator('.st-ni[data-stpage="github"]').click();
+      await expect(page_('github').locator('#fac-gh-proj')).toContainText('/tmp/proj-b');
+      await s.locator('.st-ni[data-stpage="skills"]').click();
+      await expect(page_('skills')).toContainText('installed in proj-b');
+      await expect(s.locator('#fac-gh-project')).toHaveValue('proj-b');
+    });
+
+    test('Settings › Skills pick sends no pipeline read (t-6276)', async ({ page }) => {
+      const { s, reqs, page_ } = await settingsProject(page);
+      await s.locator('.st-ni[data-stpage="pipeline"]').click();
+      await expect.poll(() => reqs.filter(x => x.startsWith('pipeline:'))).toEqual(['pipeline:proj-a']);
+      await s.locator('.st-ni[data-stpage="skills"]').click();
+      await expect(page_('skills')).toContainText('installed in proj-a');
+      await s.locator('#fac-gh-project').selectOption('proj-b');
+      await expect(page_('skills')).toContainText('installed in proj-b');
+      await expect.poll(() => reqs.includes('skills-health:proj-b')).toBe(true);
+      // a reload of the unseen Pipeline panel would be requested in the same change, before Skills' own read
+      expect(reqs.filter(x => x.startsWith('pipeline:'))).toEqual(['pipeline:proj-a']);
+    });
+
+    test('Factory project owner refuses an unknown id (t-6276)', async ({ page }) => {
+      await settingsProject(page);
+      const r = await page.evaluate(async () => {
+        const m = await import('/static/cockpit-factory.js');   // the page's own instance: same URL as its imports
+        const seen = []; document.addEventListener('canon-factory-project', e => seen.push(e.detail));
+        const before = m.factoryProject();
+        const bad = m.setFactoryProject('no-such-id');
+        const afterBad = m.factoryProject(), seenBad = seen.length;
+        const same = m.setFactoryProject(before);
+        const good = m.setFactoryProject(before === 'proj-a' ? 'proj-b' : 'proj-a');
+        return { before, bad, afterBad, seenBad, same, good, after: m.factoryProject(), seen };
+      });
+      expect(r.before).toBe('proj-a');
+      expect(r).toMatchObject({ bad: false, afterBad: 'proj-a', seenBad: 0, same: false, good: true, after: 'proj-b' });
+      expect(r.seen).toEqual([null]);   // exactly one event, with no payload
+      await expect(page.locator('#st-pchip')).toHaveText('proj-b');
+      await expect(page.locator('#fac-gh-project')).toHaveValue('proj-b');
+    });
+
+    // t-6276 (was t-a491): the composer saved a preset from the copy it read when it opened, so a Settings edit made meanwhile was lost
+    async function composerTiers(page) {
+      const tiers = { defaults: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } }, models: {}, sources: [], my_presets: [] };
+      const presets = [{ id: 'balanced', name: 'Balanced', desc: '', source: 'canon', picks: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } } },
+        { id: 'max', name: 'Max quality', desc: '', source: 'canon', picks: { build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } } }];
+      const st = { saved: [], failRead: false };
+      await page.route('**/api/admin/model-tiers/options', r => r.fulfill({ json: { agents: [{ id: 'claude' }], presets, steps: [], options: {} } }));
+      await page.route('**/api/admin/copilot-models', r => r.fulfill({ json: { models: [], source: 'fallback', read_at: '' } }));
+      await page.route('**/api/admin/model-tiers', r => {
+        if (r.request().method() === 'POST') { const b = r.request().postDataJSON(); st.saved.push(b); for (const k of Object.keys(tiers)) delete tiers[k]; Object.assign(tiers, b); return r.fulfill({ json: { ok: true } }); }
+        return st.failRead ? r.fulfill({ status: 500, body: 'boom' }) : r.fulfill({ json: tiers });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#cx-mod')).toHaveText('Models: Balanced ▾');
+      return st;
+    }
+
+    test('composer preset keeps a Settings registry edit (t-6276)', async ({ page }) => {
+      const st = await composerTiers(page);
+      // Settings › Model tiers through the composer's own link: add a source there (Admin's save), then come back
+      await page.locator('#cx-mod').click();
+      await page.locator('#cx-tiers').click();
+      await page.locator('#mt-src-url').fill('https://example.com/models');
+      await page.locator('.mt-src-addbtn').click();
+      await expect.poll(() => st.saved.length).toBe(1);
+      await page.locator('#dk-back').click();
+      await expect(page.locator('#cx-mod')).toBeVisible();
+      if (await page.locator('#cx-mod').getAttribute('aria-expanded') !== 'true') await page.locator('#cx-mod').click();   // the menu may still be open from before
+      await page.locator('[data-cxpreset="max"]').click();
+      await expect(page.locator('#cx-mod')).toHaveText('Models: Max quality ▾');
+      expect(st.saved).toHaveLength(2);
+      expect(st.saved[1].sources).toEqual([{ url: 'https://example.com/models', kind: 'docs', provider: 'anthropic' }]);   // Settings' edit kept
+      expect(st.saved[1].defaults).toEqual({ build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } });   // the preset's picks
+    });
+
+    test('composer preset reports a failed tiers read (t-6276)', async ({ page }) => {
+      const st = await composerTiers(page);
+      st.failRead = true;
+      await page.locator('#cx-mod').click();
+      await page.locator('[data-cxpreset="max"]').click();
+      await expect(page.locator('.dk-cxerr')).toContainText("Couldn't change the preset");
+      expect(st.saved).toHaveLength(0);
+    });
+
     test('Settings, Add a project and the composer render in light and dark with no console errors', async ({ page }) => {
       const errors = [];
       page.on('pageerror', e => errors.push(String(e)));

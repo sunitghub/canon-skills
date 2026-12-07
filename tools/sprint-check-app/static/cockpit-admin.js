@@ -267,6 +267,16 @@ export function presetMatches(p,defaults,agents){
 export function applyPresetPicks(defaults,picks,agents){
   for(const [st,per] of Object.entries(picks||{})) for(const ag of agents) if(ag in per){ defaults[st]=defaults[st]||{}; defaults[st][ag]=per[ag]; }
 }
+// t-6276: a writer outside this page (the desktop composer) changes the saved document here, on a fresh read, never from a copy it
+// kept: a copy read when it opened lost what Settings saved meanwhile. Returns the route's answer, or {ok:false, error}; no POST after a failed read.
+export async function saveTierPicks(mutate){
+  let data;
+  try{ const r=await fetch('/api/admin/model-tiers'); if(!r.ok) return {ok:false,error:'the board answered '+r.status}; data=await r.json(); }
+  catch(e){ return {ok:false,error:"the board server didn't answer"}; }
+  mutate(data);
+  try{ const r=await fetch('/api/admin/model-tiers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}); return (await r.json().catch(()=>null))||{ok:false,error:'the board answered '+r.status}; }
+  catch(e){ return {ok:false,error:"the board server didn't answer"}; }
+}
 function mtPresetMatches(p){ return presetMatches(p,mtData.defaults,mtAgentsListed()); }
 // t-3a9c: the pickers that change from one set of picks to another, for the listed agents: [label, from model, to model]
 function mtPickChanges(fromPicks,toPicks){

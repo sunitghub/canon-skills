@@ -5,7 +5,7 @@
 import { esc, escAttr } from './cockpit-core.js';
 import { getProjects, refreshSkills, dereg, registerSkill } from './cockpit-projects.js';
 import { showAdminPanel, loadAdmin, fmtUptime } from './cockpit-admin.js';
-import { facTab, ghPickProject } from './cockpit-factory.js';
+import { facTab, ghPickProject, factoryProject, setFactoryProject } from './cockpit-factory.js';
 import { sessionView, ageShort } from './cockpit-sessions.js';
 
 const ic = d => `<span class="st-ic"><svg viewBox="0 0 16 16"><path d="${d}"/></svg></span>`;
@@ -39,8 +39,7 @@ let ctx = null;               // from desktop-shell.js: {core(), setHTML(el, htm
 let tab = 'canon', page = { canon: 'core', project: 'github' };
 const $ = id => document.getElementById(id);
 const pagesOf = t => PAGES.filter(p => p.tab === t);
-const projectId = () => ($('fac-gh-project') || {}).value || '';
-const project = () => getProjects().find(p => p.id === projectId()) || null;
+const project = () => getProjects().find(p => p.id === factoryProject()) || null;
 
 function build(box) {
   box.innerHTML = `<div class="st-win">
@@ -48,7 +47,7 @@ function build(box) {
       `<button type="button" class="st-tab" role="tab" data-sttab="${t}"><svg viewBox="0 0 16 16"><path d="${TAB_ICON[t]}"/></svg>${t === 'canon' ? 'canon' : 'Project'}${t === 'project' ? '<span class="st-pchip" id="st-pchip"></span>' : ''}</button>`).join('')}</div></div>
     <div class="st-main"><nav class="st-nav" id="st-nav" aria-label="Settings pages"><div class="st-proj" id="st-proj" hidden><div class="st-plabel">Project</div><div class="st-prow" id="st-prow"><button type="button" class="st-padd" id="st-padd" title="Add a project" aria-label="Add a project">+</button></div></div><div id="st-list"></div></nav>
       <div class="st-body" id="st-body">${PAGES.map(p => `<section class="st-page${p.wide ? ' st-wide' : ''}" data-stsec="${p.id}" hidden></section>`).join('')}</div></div></div>`;
-  // Factory's own project picker moves into the nav: its change listener already makes GitHub and Pipeline follow it
+  // Factory's own project picker moves into the nav: it is a view of factoryProject(), which GitHub and Pipeline also follow (t-6276)
   const sel = $('fac-gh-project'); if (sel) $('st-prow').prepend(sel);
   box.addEventListener('click', ev => {
     const b = ev.target.closest('button'); if (!b || !box.contains(b)) return;
@@ -59,7 +58,12 @@ function build(box) {
     if (b.id === 'st-skrefresh') { const p = project(); if (p) refreshSkills(p.id, p.name, p.path, b).then(loadSkills); return; }
     if (b.id === 'st-dereg') { const p = project(); if (p) dereg(p.id, p.name); return; }
   });
-  if (sel) sel.addEventListener('change', () => { drawChip(); if (tab === 'project') showPage(); });
+  // t-6276: Factory refreshes its own panels (GitHub, Pipeline); Settings redraws the chip and its own project pages
+  document.addEventListener('canon-factory-project', () => {
+    drawChip();
+    const p = PAGES.find(x => x.id === page[tab]);
+    if (tab === 'project' && p && !p.node && $('dk-settings')?.offsetParent !== null) showPage();
+  });
 }
 
 function drawChip() { const c = $('st-pchip'), p = project(); if (c) { c.textContent = p ? p.name : ''; c.hidden = !p; } }
@@ -147,7 +151,6 @@ export function initSettings(box, context) { ctx = context; build(box); }
 export function openSettings(to, pid) {   // pid: a project's ⋯ › Project settings opens on that project
   if (to) { const p = PAGES.find(x => x.id === to); if (p) { tab = p.tab; page[tab] = p.id; } }
   draw();
-  const sel = $('fac-gh-project');
-  if (pid && sel && sel.value !== pid && [...sel.options].some(o => o.value === pid)) { sel.value = pid; sel.dispatchEvent(new Event('change')); }   // Factory's own listener follows it
+  if (pid) setFactoryProject(pid);   // refuses an unregistered id
 }
 export function projectsChanged() { if ($('st-list') && $('dk-settings')?.offsetParent !== null) draw(); }

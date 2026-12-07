@@ -6,6 +6,7 @@ import { esc, escAttr, toast, cockpitConfirm } from './cockpit-core.js';
 import { withBusy } from './busy.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
+import { factoryProject, setFactoryProject } from './cockpit-factory.js';
 import { TAG, MODES, label, progressCardHtml, skippedBy } from './sprint-progress-card.js';
 
 const INLINE = new Set(['code-simplifier', 'code-reviewer', 'security-review', 'doc-audit']);   // run in your session, on its model
@@ -18,24 +19,16 @@ const prevManual = () => pipePrev === 'manual' || pipePrev === 'both';
 
 const $ = id => document.getElementById(id);
 
-// the dropdown follows the Factory page's project (the GitHub tab's select is the other half; both hold the same value)
+// the dropdown is a view of the Factory project (cockpit-factory.js owns it, t-6276)
 function pipePick() {
-  const sel = $('fac-pipe-project'), gh = $('fac-gh-project'), projects = getProjects();
-  const want = sel.value || (gh && gh.value) || (projects[0] && projects[0].id) || '';
+  const sel = $('fac-pipe-project'), projects = getProjects(), pid = factoryProject();
   sel.innerHTML = projects.map(p => `<option value="${escAttr(p.id)}">${esc(p.name)}</option>`).join('');
-  if (projects.some(p => p.id === want)) sel.value = want;
-  const p = projects.find(x => x.id === sel.value);
+  sel.value = pid;
+  const p = projects.find(x => x.id === pid);
   $('fac-pipe-proj').innerHTML = p
     ? `Project <b>${esc(p.name)}</b> · <code>${esc(p.path)}</code><span class="fac-proj-note">Any change to canon's defaults is saved in canon-config/ at the project root.</span>`
     : 'No projects yet. Add one from the Projects page.';
-  if (gh && sel.value && gh.value !== sel.value) gh.value = sel.value;
-  return sel.value;
-}
-
-// the GitHub tab changed project: this tab follows (its next load reads the new value)
-export function syncPipelineProject(pid) {
-  const sel = $('fac-pipe-project');
-  if (sel && pid && [...sel.options].some(o => o.value === pid)) sel.value = pid;
+  return pid;
 }
 
 export async function loadPipeline(force) {
@@ -212,7 +205,7 @@ const STEPS_KEY = 'canon-pipeline-steps-open';   // t-323f: the section's open s
 let stepsForced = false;   // the page opened it to show an error: that toggle is not stored (reviewer, t-323f)
 export function initPipeline() {
   document.addEventListener('DOMContentLoaded', () => {
-    $('fac-pipe-project').addEventListener('change', () => loadPipeline(false));
+    $('fac-pipe-project').addEventListener('change', e => setFactoryProject(e.target.value));
     try { $('fac-pipe-steps').open = localStorage.getItem(STEPS_KEY) === '1'; } catch {}
     $('fac-pipe-steps').addEventListener('toggle', () => {
       if (stepsForced) { stepsForced = false; return; }
