@@ -184,7 +184,7 @@ func TestAPIv1ResponseKeysMatchPublishedSchema(t *testing.T) {
 	root := setupTestProject(t)
 	t.Setenv("CANON_HOME", t.TempDir())
 	writeFile(t, filepath.Join(root, ".tickets", "t-aaaa", "ticket.md"), "---\nid: t-aaaa\nstatus: open\n---\n# A\n")
-	for route, target := range map[string]string{"/api/v1/tickets": "/api/v1/tickets", "/api/v1/tickets/{id}": "/api/v1/tickets/t-aaaa", "/api/v1/sprint/{ticket}": "/api/v1/sprint/t-aaaa", "/api/v1/sessions": "/api/v1/sessions", "/api/v1/sessions/{id}/state": "/api/v1/sessions/t-aaaa/state"} {
+	for route, target := range map[string]string{"/api/v1/tickets": "/api/v1/tickets", "/api/v1/tickets/{id}": "/api/v1/tickets/t-aaaa", "/api/v1/sprint/{ticket}": "/api/v1/sprint/t-aaaa", "/api/v1/sessions": "/api/v1/sessions", "/api/v1/sessions/{id}/state": "/api/v1/sessions/t-aaaa/state", "/api/v1/week": "/api/v1/week?project="} {
 		w := v1Get(t, "GET", target, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", target, w.Code)
