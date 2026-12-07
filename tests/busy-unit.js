@@ -96,6 +96,7 @@ function busySiteGuard() {
     'cockpit-admin.js:mtRefresh': 'ad-hoc (t-7c38): Refresh draws its own spinner',
     'cockpit-admin.js:onDebugToggleChange': 't-7c38: the debug checkbox (disabled while saving)',
     'cockpit-admin.js:lgSave': 't-7c38: the log Keep select and Compress checkbox (disabled while saving)',
+    'cockpit-admin.js:saveTierPicks': 't-6276: the desktop composer\u2019s Models preset pick (desktop-compose.js applyPreset); the menu closes on the pick, no control to spin, as before the move',
     'cockpit-pipeline.js:post': 'covered: confirmWrite runs it as the confirm action or under withBusy on the clicked control',
   };
 
