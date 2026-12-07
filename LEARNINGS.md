@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-07-2026 16:29
+learnings-sweep last run: 12-07-2026 17:10
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-07 | [t-4025](.tickets/t-4025/learnings.md) | No findings against acceptance.md's scope. | UNPROMOTED |
 | 2026-12-07 | [t-6276](.tickets/t-6276/learnings.md) | An insert made as `replace(anchor, new_section)` drops the anchor it was meant to go above (the board guide lost `## Board root redirect`); and a move of code between files can move it into a source-scanning guard's file glob (busy-unit.js caught the composer's POST only once it lived in cockpit-admin.js), which no scoped run selects: diff a doc insert against base for pure additions, and run the source-reading guards on any cross-file move | UNPROMOTED |
 | 2026-12-07 | [t-a844](.tickets/t-a844/learnings.md) | A rename sweep leaves negative assertions on the old wording vacuous (`!= *"skills.sh refresh"*` cannot fail once the text says `sprint skills refresh`), and a verb-list sweep misses unlisted verbs (`link-worktree`): assert absence on the stable part, sweep on the command word, revert-prove with a mutant that keeps the positive checks green | UNPROMOTED |
 | 2026-12-07 | [t-b0e8](.tickets/t-b0e8/learnings.md) | Screenshots that "colours show" did not test the fix: the Mac core had been started from Ghostty (TERM set) and the build was the pre-fix release; check the running process's own environment (`ps -E`) before taking a manual check as proof, and prove an env fix with a fix-vs-base pair under `env -i` | UNPROMOTED |
