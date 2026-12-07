@@ -1193,10 +1193,14 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		// came first, and tkt refuses a reset before the push.
 		switch m[2] {
 		case "finish-push":
-			sendJSON(w, runTkt(eroot, []string{"finish", id, "--push", "--yes"}))
+			res := runTkt(eroot, []string{"finish", id, "--push", "--yes"})
+			dropFinish(eroot, id) // t-4481: the next poll asks tkt again
+			sendJSON(w, res)
 			return
 		case "finish-reset":
-			sendJSON(w, runTkt(eroot, []string{"finish", id, "--reset", "--yes"}))
+			res := runTkt(eroot, []string{"finish", id, "--reset", "--yes"})
+			dropFinish(eroot, id)
+			sendJSON(w, res)
 			return
 		case "finish-dismiss":
 			sendJSON(w, runTkt(eroot, []string{"finish", id, "--dismiss"}))

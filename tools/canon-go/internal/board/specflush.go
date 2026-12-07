@@ -27,6 +27,7 @@ func specCaches() {
 	ticketCache.Range(func(k, _ any) bool { ticketCache.Delete(k); return true })
 	finishDone.Range(func(k, _ any) bool { finishDone.Delete(k); return true })
 	clear := func(mu *sync.Mutex, f func()) { mu.Lock(); f(); mu.Unlock() }
+	clear(&finishMu, func() { finishCache = map[string]*finishAnswer{} })
 	clear(&gitHeadMu, func() { gitHeadCache = map[string]gitHeadEntry{} })
 	clear(&divergenceCacheMu, func() { divergenceCache = map[string]divergenceCacheEntry{} })
 	clear(&mergeRunsMu, func() { statusCache = map[mergeKey]statusHit{} })
