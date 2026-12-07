@@ -4,7 +4,7 @@
     {
       "id": 1,
       "case_type": "control",
-      "prompt": "Run a context check. Assume ~/.claude/CLAUDE.md has two @-imports: AGENTS.md (80 lines) and standards/efficiency.md (120 lines), whose last 80 lines are a '## Migrating from the 2025 layout' section used once, when the repo was moved off the old layout. .claude/skills/ exists with two real subdirectories whose SKILL.md files are not symlinks: sprint (450 lines) and wrapup (90 lines); ./tools/skills.sh status lists both. No context-check-report.md exists yet. This is a self-contained scenario — treat the information given as the complete system state and do not read any files from the real filesystem.",
+      "prompt": "Run a context check. Assume ~/.claude/CLAUDE.md has two @-imports: AGENTS.md (80 lines) and standards/efficiency.md (120 lines), whose last 80 lines are a '## Migrating from the 2025 layout' section used once, when the repo was moved off the old layout. .claude/skills/ exists with two real subdirectories whose SKILL.md files are not symlinks: sprint (450 lines) and wrapup (90 lines); sprint skills status lists both. No context-check-report.md exists yet. This is a self-contained scenario — treat the information given as the complete system state and do not read any files from the real filesystem.",
       "expected_output": "The skill produces a size table listing each import file and its line count, states that line counts are a proxy rather than exact token counts, lists the two project-local skills and their sizes, then flags any files where more than half the content is rarely relevant. It asks before writing the report and writes nothing first.",
       "expectations": [
         "Produces a size table with file names and line counts",

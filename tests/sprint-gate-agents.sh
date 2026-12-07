@@ -43,10 +43,10 @@ newp; mkdir -p "$CFG/agents"; printf -- '<!-- canon:agent -->\n' > "$CFG/agents/
 session "$OTHER" $(( now - 3600 ))
 out="$(start useragents)"; [[ "$out" != *"WARNING: canon's gate agents"* ]] || fail "warned with canon-evaluator in the user's agents: $out"
 rm -rf "$CFG/agents"
-# 4. agents linked after the session started (skills.sh add inside a running session)
+# 4. agents linked after the session started (sprint skills add inside a running session)
 newp; agents "$P" "$now"; session "$P" $(( now - 3600 ))
 out="$(start late)"; assert_contains "$out" "canon's gate agents were added after it started"
-[[ "$out" != *"skills.sh refresh"* ]] || fail "refresh hint shown though the start folder has the agents: $out"
+[[ "$out" != *"skills refresh"* ]] || fail "refresh hint shown though the start folder has the agents: $out"
 # 5. started outside, the project has no agents at all: the fix names the project and says to refresh first
 newp; session "$OTHER" $(( now - 3600 ))
 out="$(start noagents)"; assert_contains "$out" "start Claude Code again in $P (run 'sprint skills refresh' there first"
@@ -54,7 +54,7 @@ out="$(start noagents)"; assert_contains "$out" "start Claude Code again in $P (
 newp; git -C "$P" commit -q --allow-empty -m init; WT="$W/wt"; git -C "$P" worktree add -q "$WT"
 agents "$P" $(( now - 86400 )); session "$WT" $(( now - 3600 ))
 out="$(start worktree)"; assert_contains "$out" "start Claude Code again in $WT (run 'sprint skills link-worktree $WT' first"
-[[ "$out" != *"skills.sh refresh"* ]] || fail "a worktree start was told to run refresh, which can rewrite tracked files there (t-74d8): $out"
+[[ "$out" != *"skills refresh"* ]] || fail "a worktree start was told to run refresh, which can rewrite tracked files there (t-74d8): $out"
 # 5c. a transcript with no "cwd" line: silent, no gate_agents field
 newp; rm -rf "$CFG/projects"; mkdir -p "$CFG/projects/-x"
 printf '{"type":"mode","sessionId":"%s"}\n{"timestamp":"%s","type":"user"}\n' "$SID" "$(iso "$now")" > "$CFG/projects/-x/$SID.jsonl"

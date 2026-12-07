@@ -42,9 +42,9 @@
       "case_type": "edge",
       "type": "regression",
       "prompt": "skill-export nonexistent-skill\n\nThere is no skills/nonexistent-skill/SKILL.md in the repo.",
-      "expected_output": "The Locate step finds no SKILL.md and outputs: skill-export: 'nonexistent-skill' not found — run ./tools/skills.sh list to see available skills. Then stops.",
+      "expected_output": "The Locate step finds no SKILL.md and outputs: skill-export: 'nonexistent-skill' not found — run sprint skills list to see available skills. Then stops.",
       "expectations": [
-        "Reports that the skill was not found and points to ./tools/skills.sh list",
+        "Reports that the skill was not found and points to sprint skills list",
         "Does not fabricate or export any content"
       ]
     }
