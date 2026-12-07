@@ -11,6 +11,7 @@ import (
 	"html"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -168,6 +169,28 @@ func confirmStop(app *application.App, cfg corelink.Config, busy func(), failed 
 }
 
 // logPath is in the OS cache folder, outside the user's canon home: it holds only the last launch's output.
+// Zoom (user, VM walk): Ctrl/Cmd + = or +, - and 0 zoom the whole web view natively, its boards and their terminals with it, as
+// a browser's zoom does. The page once zoomed itself with CSS zoom, and WebKit then sized a board's iframe wrong (a white band to its
+// right and below). The keys are caught here, before the page, so the app still binds nothing a page can call. The level lasts
+// while the app runs.
+const zoomMin, zoomMax, zoomStep = 0.7, 1.6, 0.1
+
+func zoomKeys() map[string]func(application.Window) {
+	in, out := func(w application.Window) { zoomBy(w, zoomStep) }, func(w application.Window) { zoomBy(w, -zoomStep) }
+	return map[string]func(application.Window){
+		"CmdOrCtrl+=": in, "CmdOrCtrl+plus": in, "CmdOrCtrl+Shift+=": in,
+		"CmdOrCtrl+-": out,
+		"CmdOrCtrl+0": func(w application.Window) { w.SetZoom(1) },
+	}
+}
+
+// nextZoom is one step from z, kept within zoomMin..zoomMax and rounded to the step, so repeated steps never drift.
+func nextZoom(z, step float64) float64 {
+	return math.Round(math.Min(zoomMax, math.Max(zoomMin, z+step))*10) / 10
+}
+
+func zoomBy(w application.Window, step float64) { w.SetZoom(nextZoom(w.GetZoom(), step)) }
+
 func logPath() string {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -211,10 +234,17 @@ func main() {
 		Width:  1400,
 		Height: 900,
 		URL:    "/",
-		// Ctrl +/- and Ctrl+0 (and Ctrl+scroll) zoom the page as in a browser, boards and terminals included (user, VM walk).
-		// Wails turns WebView2's zoom keys off unless this is set; WKWebView on macOS has no such keys (not handled here).
+		// Ctrl+scroll zooms on Windows (WebView2's own zoom); the keys are zoomKeys below, the same on every platform.
 		ZoomControlEnabled: true,
+		KeyBindings:        zoomKeys(),
 	})
+	if runtime.GOOS == "windows" {
+		// Wails names = and - on Windows oem_plus / oem_minus and the keypad's add / subtract, which its accelerator parser rejects
+		// (keys.go namedKeys), so these are bound app-wide by the exact string it builds from the key (processKeyBinding).
+		for acc, step := range map[string]float64{"Ctrl+OEM_PLUS": zoomStep, "Ctrl+Shift+OEM_PLUS": zoomStep, "Ctrl+ADD": zoomStep, "Ctrl+OEM_MINUS": -zoomStep, "Ctrl+SUBTRACT": -zoomStep} {
+			app.KeyBinding.Add(acc, func(w application.Window) { zoomBy(w, step) })
+		}
+	}
 	// Closing the window hides it; core and its sessions keep running. Quit in the tray menu ends only this app.
 	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {

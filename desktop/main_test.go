@@ -72,3 +72,17 @@ func TestCheckPagesAndRetry(t *testing.T) {
 		t.Error("Open canon would start a second check while one is running")
 	}
 }
+
+// Ctrl/Cmd + and - step the native zoom (zoomKeys): 0.1 a press, rounded so steps never drift, held within 0.7..1.6.
+func TestNextZoomStepsAndClamps(t *testing.T) {
+	for _, c := range []struct{ z, step, want float64 }{
+		{1, zoomStep, 1.1}, {1, -zoomStep, 0.9}, {0.9, zoomStep, 1}, {1.6, zoomStep, 1.6}, {0.7, -zoomStep, 0.7}, {1.2000000001, zoomStep, 1.3},
+	} {
+		if got := nextZoom(c.z, c.step); got != c.want {
+			t.Errorf("nextZoom(%v, %v) = %v, want %v", c.z, c.step, got, c.want)
+		}
+	}
+	if len(zoomKeys()) != 5 {
+		t.Errorf("zoomKeys binds %d keys, want = plus Shift+= - 0", len(zoomKeys()))
+	}
+}
