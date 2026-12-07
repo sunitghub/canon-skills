@@ -183,6 +183,11 @@ func zoomKeys() map[string]func(application.Window) {
 	}
 }
 
+// windowsZoomSteps are the Windows names for zoomKeys' = and - (main binds them app-wide there), with each one's step.
+func windowsZoomSteps() map[string]float64 {
+	return map[string]float64{"Ctrl+OEM_PLUS": zoomStep, "Ctrl+Shift+OEM_PLUS": zoomStep, "Ctrl+ADD": zoomStep, "Ctrl+OEM_MINUS": -zoomStep, "Ctrl+SUBTRACT": -zoomStep}
+}
+
 // nextZoom is one step from z, kept within zoomMin..zoomMax and rounded to the step, so repeated steps never drift.
 func nextZoom(z, step float64) float64 {
 	return math.Round(math.Min(zoomMax, math.Max(zoomMin, z+step))*10) / 10
@@ -241,7 +246,7 @@ func main() {
 	if runtime.GOOS == "windows" {
 		// Wails names = and - on Windows oem_plus / oem_minus and the keypad's add / subtract, which its accelerator parser rejects
 		// (keys.go namedKeys), so these are bound app-wide by the exact string it builds from the key (processKeyBinding).
-		for acc, step := range map[string]float64{"Ctrl+OEM_PLUS": zoomStep, "Ctrl+Shift+OEM_PLUS": zoomStep, "Ctrl+ADD": zoomStep, "Ctrl+OEM_MINUS": -zoomStep, "Ctrl+SUBTRACT": -zoomStep} {
+		for acc, step := range windowsZoomSteps() {
 			app.KeyBinding.Add(acc, func(w application.Window) { zoomBy(w, step) })
 		}
 	}

@@ -115,13 +115,19 @@ func TestAPIv1WeekProjectScope(t *testing.T) {
 		return giEv(now.Add(-time.Hour).Format("2006-01-02T15:04:05.000Z"), "mac", project, "sprint.completed", "sprint", map[string]string{"ticket": ticket})
 	}
 	f.append(now.Format("2006-01-02"), done(f.proj, "t-aaaa")+done(f.proj+"-worktrees/sprint-t-cccc", "t-cccc")+done("/elsewhere/app", "t-bbbb"))
+	// outside the window on either side, so neither counts: 9 days old (in a file the window opens), and an hour ahead of now
+	at := func(ts time.Time, ticket string) string {
+		return giEv(ts.Format("2006-01-02T15:04:05.000Z"), "mac", f.proj, "sprint.completed", "sprint", map[string]string{"ticket": ticket})
+	}
+	f.append(now.Format("2006-01-02"), at(now.Add(-9*24*time.Hour), "t-old1"))
+	f.append(now.Format("2006-01-02"), at(now.Add(time.Hour), "t-fut1"))
 	if b := v1Body(t, v1Get(t, "GET", "/api/v1/week", "")); b["closed"] != float64(3) {
 		t.Errorf("every project: %v, want closed 3", b)
 	}
 	if b := v1Body(t, v1Get(t, "GET", "/api/v1/week?project=", "")); b["closed"] != float64(2) || b["project"] != "" {
 		t.Errorf("the board's project: %v, want closed 2 (its root and its worktree, not /elsewhere/app)", b)
 	}
-	if w := v1Get(t, "GET", "/api/v1/week?project=nope", ""); w.Code != 400 {
-		t.Errorf("unknown project: status %d, want 400", w.Code)
+	if w := v1Get(t, "GET", "/api/v1/week?project=nope", ""); w.Code != 400 || strings.Contains(w.Body.String(), "closed") {
+		t.Errorf("unknown project: status %d body %s, want 400 and no summary", w.Code, w.Body.String())
 	}
 }

@@ -4,8 +4,10 @@ package main
 // so a page in the window cannot call the built-in native runtime methods.
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -82,7 +84,17 @@ func TestNextZoomStepsAndClamps(t *testing.T) {
 			t.Errorf("nextZoom(%v, %v) = %v, want %v", c.z, c.step, got, c.want)
 		}
 	}
-	if len(zoomKeys()) != 5 {
-		t.Errorf("zoomKeys binds %d keys, want = plus Shift+= - 0", len(zoomKeys()))
+	var keys []string
+	for k := range zoomKeys() {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if got := strings.Join(keys, " "); got != "CmdOrCtrl+- CmdOrCtrl+0 CmdOrCtrl+= CmdOrCtrl+Shift+= CmdOrCtrl+plus" {
+		t.Errorf("zoomKeys binds %q, want = plus Shift+= - 0", got)
+	}
+	// Windows: the same keys by the names Wails builds there (OEM_PLUS, keypad ADD...), in, in, in, out, out (VM check owed)
+	want := map[string]float64{"Ctrl+OEM_PLUS": zoomStep, "Ctrl+Shift+OEM_PLUS": zoomStep, "Ctrl+ADD": zoomStep, "Ctrl+OEM_MINUS": -zoomStep, "Ctrl+SUBTRACT": -zoomStep}
+	if got := windowsZoomSteps(); !maps.Equal(got, want) {
+		t.Errorf("windowsZoomSteps = %v, want %v", got, want)
 	}
 }
