@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.61] - 2026-12-07
+
+- Fixed: agents on Windows got "skills: command not found" in Git Bash (Claude Code's shell), and a clean Mac/Linux install has no bare `skills` either: agents now run `sprint skills …` and `sprint pipeline …`, one name in every shell (checked on Mac; Windows Git Bash and PowerShell on t-a01c). canon's messages and each project's AGENTS.md note say the same after `canon update`. `skills.sh` and `skills.cmd` still work (t-a844)
+
 ## [0.91.60] - 2026-12-07
 
 - Fixed: agent and Terminal sessions show colour when the desktop app started canon's core: a session gets TERM=xterm-256color and COLORTERM=truecolor when core has none (a value core already has is kept) (t-b0e8)
