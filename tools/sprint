@@ -684,7 +684,7 @@ PIPELINE_ADDED_NODES="" # t-4025: set by _gate_pipeline: the nodes canon added s
 # so this prints nothing and refuses nothing. Locked nodes (the resolver refuses them), a malformed file and a malformed pin are refused.
 _gate_pipeline() {
   local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup pin_nodes now_off now_wrapup now_nodes changed="" n
-  local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c
+  local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c unknown_old=""
   local -a offs
   PIPELINE_OFF_NODES=""; PIPELINE_ADDED_NODES=""
   state="$(_pipeline_state "$root")" || rc=$?
@@ -724,7 +724,7 @@ _gate_pipeline() {
   elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ ]]; then
     echo "Sprint $id cannot close: plan.md's 'Pipeline:' pin is malformed; show the user, then run sprint approve $id."
     return 1
-  elif [[ "$pin" != "$state" ]]; then
+  elif [[ "$pin" != "$state" && "$pin" != "${state% nodes=*}" ]]; then   # a pin from before nodes= still passes when nothing changed
     pin_digest="${pin%% *}"
     pin_nodes=""; [[ "$pin" == *" nodes="* ]] && pin_nodes="${pin##* nodes=}"
     pin_off="${pin#* off=}"; pin_off="${pin_off%% wrapup=*}"
@@ -740,18 +740,16 @@ _gate_pipeline() {
         for (i = 1; i <= na; i++) if (pos[A[i]] != i) printf "%s%s", (k++ ? "," : ""), A[i] }')"   # ids that sit elsewhere in the run order now
     else
       added="$(_pipeline_old_pin_removed "$plain" "$pin_digest")"; added="${added//[$'\n']/}"
-      if [[ -z "$added" ]]; then
-        echo "Sprint $id cannot close: the pipeline changed after approval (approved before canon recorded node lists; run sprint approve $id)."
-        echo "Restore canon-config/pipeline.yaml (or undo the canon update), or show the user the change and run sprint approve $id."
-        return 1
-      fi
+      [[ -n "$added" ]] || unknown_old=1
     fi
     for n in $(printf '%s\n%s\n' "${pin_off//,/ }" "${now_off//,/ }" | tr ' ' '\n' | grep -v '^-$' | sort | uniq -u); do changed+="${changed:+, }$n"; done
     cur_wrapup="$(_pipeline_ids_minus "$now_wrapup" "$added")"
     [[ "$pin_wrapup" == "$cur_wrapup" ]] || changed+="${changed:+, }wrapup order"
     [[ -z "$removed" ]] || changed+="${changed:+, }canon update removed $removed"
     [[ -z "$reordered" ]] || changed+="${changed:+, }order changed: $reordered"
-    if [[ -z "$changed" ]]; then
+    if [[ -z "$changed" && -n "$unknown_old" ]]; then
+      changed="approved before canon recorded node lists; run sprint approve $id"
+    elif [[ -z "$changed" ]]; then
       if [[ -n "$added" && "$(_pipeline_digest_without "$plain" "$added")" == "$pin_digest" ]]; then
         PIPELINE_ADDED_NODES="$added"
         echo "[sprint] notice: canon update added $added since approval; they run in this close."
