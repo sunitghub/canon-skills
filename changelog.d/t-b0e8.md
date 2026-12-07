@@ -1,2 +1,0 @@
-- Fixed: agent and Terminal sessions show colour when the desktop app started canon's core: a session gets TERM=xterm-256color and COLORTERM=truecolor when core has none (a value core already has is kept) (t-b0e8)
-- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-b0e8)

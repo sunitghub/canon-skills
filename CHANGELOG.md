@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.60] - 2026-12-07
+
+- Fixed: agent and Terminal sessions show colour when the desktop app started canon's core: a session gets TERM=xterm-256color and COLORTERM=truecolor when core has none (a value core already has is kept) (t-b0e8)
+- The Cockpit daemon changed: after `canon update`, restart it (Settings › Core process › **Restart core**, or Admin's **Restart Daemon**) (t-b0e8)
+
 ## [0.91.59] - 2026-12-07
 
 - Changed: in the desktop window a selected sidebar footer button (Settings, Theme, Keyboard, Help) is filled with the accent and a white icon, the same look as the Settings page's current item; the version beside the canon name sits on its baseline (t-4bbd)
