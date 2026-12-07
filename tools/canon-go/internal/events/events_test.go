@@ -209,7 +209,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"ticket.status_changed": {"ticket", "from", "to"},
 		"ticket.closed":         {"ticket"},
 		"sprint.started":        {"ticket", "gate_agents", "run_preset", "run_agent", "run_pipeline", "base"}, // t-7a51 base
-		"sprint.completed":      {"ticket", "door", "door_why"},                                               // t-7932
+		"sprint.completed":      {"ticket", "door", "door_why", "pipeline_added"},                             // t-7932
 		"gate.started":          {"ticket", "role", "attempt", "docs", "model"},                               // t-e7f6
 		"gate.finished":         {"ticket", "role", "verdict", "model", "tokens", "minutes", "tier", "agent", "act_on"},
 		"evidence.stamped":      {"ticket", "name", "exit", "seconds"},                                                                      // t-9113

@@ -631,7 +631,7 @@ _approach_digest() {
 # Exit 0 and the line; exit 2 and the resolver's own one-line message (a locked node, a bad file); exit 3 and nothing when this install
 # has no pipeline.sh (the gate then skips). tools/pipeline.sh is the one reader (t-00e0): nothing here parses the YAML.
 _pipeline_state() {
-  local root="$1" plain full rc=0 digest off wrapup
+  local root="$1" plain full rc=0 digest off wrapup nodes
   [[ -x "$SCRIPT_DIR/pipeline.sh" ]] || return 3
   plain="$("$SCRIPT_DIR/pipeline.sh" resolve --project "$root" 2>&1)" || rc=$?
   if (( rc != 0 )); then printf '%s\n' "$plain"; return 2; fi
@@ -639,11 +639,43 @@ _pipeline_state() {
   digest="$(printf '%s\n' "$plain" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12)"
   off="$(printf '%s\n' "$plain" | awk '$4 == "off" { printf "%s%s", (n++ ? "," : ""), $2 }')"
   wrapup="$(printf '%s\n' "$full" | awk -F'\t' '$6 == "wrapup" { printf "%s%s", (n++ ? "," : ""), $2 }')"
-  printf '%s off=%s wrapup=%s\n' "$digest" "${off:--}" "${wrapup:--}"
+  nodes="$(printf '%s\n' "$plain" | awk '{ printf "%s%s", (n++ ? "," : ""), $2 }')"   # t-4025: every node id in run order, so a close can name what canon added
+  printf '%s off=%s wrapup=%s nodes=%s\n' "$digest" "${off:--}" "${wrapup:--}" "$nodes"
+}
+
+# _pipeline_ids_minus <comma ids or -> <comma ids> — t-4025: the first list, in its order, without the ids of the second; "-" when none is left.
+_pipeline_ids_minus() {
+  awk -v a="$1" -v b="$2" 'BEGIN { nb = split(b, B, ","); for (i = 1; i <= nb; i++) drop[B[i]] = 1
+    na = split(a, A, ","); for (i = 1; i <= na; i++) if (A[i] != "-" && !(A[i] in drop)) printf "%s%s", (n++ ? "," : ""), A[i]
+    if (!n) printf "-" }'
+}
+
+# _pipeline_digest_without <plain table> <comma ids or -> — t-4025: the 12 hex of the table with the lines of those ids removed (the same
+# digest form _pipeline_state writes), to prove the nodes canon added are the only difference.
+_pipeline_digest_without() {
+  printf '%s\n' "$1" | awk -v b="$2" 'BEGIN { nb = split(b, B, ","); for (i = 1; i <= nb; i++) drop[B[i]] = 1 } !($2 in drop)' \
+    | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12
+}
+
+# _pipeline_old_pin_removed <plain table> <12 hex> — t-4025: a pin from before nodes= recorded: the ids of the one or two table lines whose
+# removal gives that digest, in run order. One process hashes every candidate (16 + 120 files, Git Bash starts a process slowly, t-1f16).
+# Prints nothing unless exactly one candidate matches.
+_pipeline_old_pin_removed() {
+  local plain="$1" want="$2" dir hits
+  dir="$(mktemp -d)" || return 0
+  printf '%s\n' "$plain" | awk -v dir="$dir" '{ l[NR] = $0; id[NR] = $2 }
+    END { for (i = 1; i <= NR; i++) {
+            f = dir "/" id[i]; for (k = 1; k <= NR; k++) if (k != i) print l[k] > f; close(f)
+            for (j = i + 1; j <= NR; j++) { f = dir "/" id[i] "," id[j]; for (k = 1; k <= NR; k++) if (k != i && k != j) print l[k] > f; close(f) } } }'
+  hits="$(cd "$dir" && { sha256sum * 2>/dev/null || shasum -a 256 *; } | awk -v w="$want" 'substr($1, 1, 12) == w { print $2 }')"
+  rm -rf "$dir"
+  [[ -n "$hits" && "$(printf '%s\n' "$hits" | wc -l | tr -d ' ')" == 1 ]] && printf '%s' "$hits"
+  return 0
 }
 
 PIPELINE_REMOVED_PHRASE="removed in this project's pipeline"
 PIPELINE_OFF_NODES=""   # set by _gate_pipeline: the removed nodes of a close that passed it, for the events written after the close
+PIPELINE_ADDED_NODES="" # t-4025: set by _gate_pipeline: the nodes canon added since approval (the close accepted them), for sprint.completed
 
 # _gate_pipeline <id> <ticket dir> <acceptance.md> <project root> — t-7e76: sprint complete reads the project's pipeline. A node the
 # project removed must be visible: its Wrapup Gates row (skipped, reason containing the phrase above) and a `Pipeline: removed <ids>` line
@@ -651,9 +683,10 @@ PIPELINE_OFF_NODES=""   # set by _gate_pipeline: the removed nodes of a close th
 # refused naming what changed, and a ticket approved before the pin only gets a notice. A project with no override has no removed node,
 # so this prints nothing and refuses nothing. Locked nodes (the resolver refuses them), a malformed file and a malformed pin are refused.
 _gate_pipeline() {
-  local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup now_off now_wrapup changed="" n
+  local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup pin_nodes now_off now_wrapup now_nodes changed="" n
+  local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c
   local -a offs
-  PIPELINE_OFF_NODES=""
+  PIPELINE_OFF_NODES=""; PIPELINE_ADDED_NODES=""
   state="$(_pipeline_state "$root")" || rc=$?
   case "$rc" in
     0) ;;
@@ -688,15 +721,51 @@ _gate_pipeline() {
   pin="$(_acceptance_section "Sign-off" "$tdir/plan.md" 2>/dev/null | sed -n 's/^[[:space:]]*Pipeline:[[:space:]]*sha256:\(.*\)$/\1/p' | sed 's/[[:space:]]*$//' | tail -1)"
   if [[ -z "$pin" ]]; then
     echo "[sprint] notice: plan.md has no 'Pipeline:' pin (approved before it), so pipeline drift is unchecked; run sprint approve $id to pin it."
-  elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+$ ]]; then
+  elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ ]]; then
     echo "Sprint $id cannot close: plan.md's 'Pipeline:' pin is malformed; show the user, then run sprint approve $id."
     return 1
   elif [[ "$pin" != "$state" ]]; then
-    pin_off="${pin#* off=}"; pin_off="${pin_off%% wrapup=*}"; pin_wrapup="${pin##* wrapup=}"
-    now_off="$off"; now_wrapup="${state##* wrapup=}"
+    pin_digest="${pin%% *}"
+    pin_nodes=""; [[ "$pin" == *" nodes="* ]] && pin_nodes="${pin##* nodes=}"
+    pin_off="${pin#* off=}"; pin_off="${pin_off%% wrapup=*}"
+    pin_wrapup="${pin#* wrapup=}"; pin_wrapup="${pin_wrapup%% nodes=*}"; pin_wrapup="${pin_wrapup% }"
+    now_off="$off"; now_wrapup="${state#* wrapup=}"; now_wrapup="${now_wrapup%% nodes=*}"; now_wrapup="${now_wrapup% }"
+    now_nodes="${state##* nodes=}"
+    plain="$("$SCRIPT_DIR/pipeline.sh" resolve --project "$root" 2>/dev/null)" || plain=""
+    if [[ -n "$pin_nodes" ]]; then
+      for n in ${now_nodes//,/ }; do [[ ",$pin_nodes," == *",$n,"* ]] || added+="${added:+,}$n"; done
+      for n in ${pin_nodes//,/ }; do [[ ",$now_nodes," == *",$n,"* ]] || removed+="${removed:+,}$n"; done
+      p_c="$(_pipeline_ids_minus "$pin_nodes" "$removed,$pin_wrapup")"; n_c="$(_pipeline_ids_minus "$now_nodes" "$added,$pin_wrapup")"   # the wrapup group's own order is reported as "wrapup order"
+      if [[ "$p_c" != "$n_c" ]]; then
+        for n in ${p_c//,/ }; do
+          [[ "$(printf '%s' ",$p_c," | sed "s/,$n,.*//" | tr -cd ,)" == "$(printf '%s' ",$n_c," | sed "s/,$n,.*//" | tr -cd ,)" ]] || reordered+="${reordered:+,}$n"
+        done
+        [[ -n "$reordered" ]] || reordered="$p_c"
+      fi
+    else
+      added="$(_pipeline_old_pin_removed "$plain" "$pin_digest")"; added="${added//[$'\n']/}"
+      if [[ -z "$added" ]]; then
+        echo "Sprint $id cannot close: the pipeline changed after approval (approved before canon recorded node lists; run sprint approve $id)."
+        echo "Restore canon-config/pipeline.yaml (or undo the canon update), or show the user the change and run sprint approve $id."
+        return 1
+      fi
+    fi
     for n in $(printf '%s\n%s\n' "${pin_off//,/ }" "${now_off//,/ }" | tr ' ' '\n' | grep -v '^-$' | sort | uniq -u); do changed+="${changed:+, }$n"; done
-    [[ "$pin_wrapup" == "$now_wrapup" ]] || changed+="${changed:+, }wrapup order"
-    [[ -n "$changed" ]] || changed="the resolved order (a canon default or a node order changed)"
+    cur_wrapup="$(_pipeline_ids_minus "$now_wrapup" "$added")"
+    [[ "$pin_wrapup" == "$cur_wrapup" ]] || changed+="${changed:+, }wrapup order"
+    [[ -z "$removed" ]] || changed+="${changed:+, }canon update removed $removed"
+    [[ -z "$reordered" ]] || changed+="${changed:+, }order changed: $reordered"
+    if [[ -z "$changed" ]]; then
+      if [[ -n "$added" && "$(_pipeline_digest_without "$plain" "$added")" == "$pin_digest" ]]; then
+        PIPELINE_ADDED_NODES="$added"
+        echo "[sprint] notice: canon update added $added since approval; they run in this close."
+        PIPELINE_OFF_NODES="$off"
+        return 0
+      fi
+      changed="canon update changed a node's settings; run sprint approve $id"
+    elif [[ -n "$added" && -n "$pin_nodes" ]]; then
+      changed+=", canon update added $added"
+    fi
     echo "Sprint $id cannot close: the pipeline changed after approval ($changed)."
     echo "Restore canon-config/pipeline.yaml (or undo the canon update), or show the user the change and run sprint approve $id."
     return 1
@@ -908,7 +977,7 @@ cmd_approve() {
   rm -f "$tmp"
   echo "Approved $id: pinned ## Approach as sha256:${digest:0:12} at $stamp"
   _approve_echo "$id" "$plan" "$root/.tickets/$id/acceptance.md"
-  _stage_model_line build "$plan"
+  close_started_since_start "$id" || _stage_model_line build "$plan"   # t-4025: mid-close the session already runs the Close model; no line, no "end your turn now"
   # t-2a21: the Models line again (the Sign-off is filled now); a preset changed since start is recorded
   local run_agent run_summary run_preset ticket="$root/.tickets/$id/ticket.md" started
   run_agent="$(_run_agent)"
@@ -1813,6 +1882,7 @@ cmd_complete() {
   _door="$(_door_block --ticket "$id" 2>/dev/null)" || _door=$'door: one-way\n  doubt: this install\'s canon-go has no door'
   _door_kv=("door=$(sed -n '1s/^door: //p' <<< "$_door")")
   [[ "${_door_kv[0]}" == door=one-way ]] && _door_kv+=("door_why=$(sed -n '2s/^  //p' <<< "$_door")")
+  [[ -z "$PIPELINE_ADDED_NODES" ]] || _door_kv+=("pipeline_added=$PIPELINE_ADDED_NODES")   # t-4025: canon-added nodes the close accepted
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close

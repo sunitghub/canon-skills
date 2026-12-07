@@ -64,7 +64,7 @@ assert_eq "pipeline: ok (16 nodes)" "$out"
   spec_verdict ".tickets/$id"
   SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$BIN" "$SPRINT" approve "$id" >/dev/null
   pin="$(sed -n 's/^Pipeline: sha256:[0-9a-f]* //p' ".tickets/$id/plan.md")"
-  [[ "$pin" == "off=mutation-test wrapup=doc-audit,code-reviewer,code-simplifier" ]] || { echo "FAIL: pipeline-api: sprint approve pinned: $pin" >&2; exit 1; }
+  [[ "$pin" == "off=mutation-test wrapup=doc-audit,code-reviewer,code-simplifier nodes="* ]] || { echo "FAIL: pipeline-api: sprint approve pinned: $pin" >&2; exit 1; }
 ) || fail "pipeline-api: sprint approve did not pin what the tab wrote"
 
 # ── refusals leave the file byte for byte ──

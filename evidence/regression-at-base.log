@@ -1,0 +1,4 @@
+== at base (old tools/sprint), t-4d32 old-pin regression: expect a refusal
+close refused: HANDOFF.md: Current Focus is empty; the wrapup step "refresh HANDOFF.md" fills it (this never blocks the close)
+Sprint t-74a4 cannot close: plan.md's 'Pipeline:' pin is malformed; show the user, then run sprint approve t-74a4.
+exit 1

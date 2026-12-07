@@ -42,7 +42,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    `sprint approve` pins the resolved pipeline (a `Pipeline:` line under `Approved:`) and refuses a file the resolver refuses. `sprint complete`
    then refuses unless each removed node has its Wrapup Gates row `| <node> | skipped | removed in this project's pipeline |` and summary.md has a
    `Pipeline: removed <ids> (canon-config/pipeline.yaml)` line naming it, and refuses a pipeline that differs from the pin (restore the file, or
-   show the user and run `sprint approve` again); a ticket approved before the pin only gets a notice. A passing close writes one
+   show the user and run `sprint approve` again; the refusal names what changed). The one exception is a node canon's default added after approval (t-4025): the pin lists `nodes=`, and a close that differs only by added nodes goes on with a notice and `pipeline_added=` on `sprint.completed`. A ticket approved before the pin only gets a notice. A passing close writes one
    `wrapup.gate_finished` event with `result=removed` per removed node. A removed node is a user-elected reduction, the same class as Lite and
    `eval_override`: the evaluator floor stays, and headless/CI ignores the file as it ignores `demo`. The refusals print the exact row or line to add.
    Factory › Pipeline's picker writes two named templates (t-2087): Lean close (`off: [reviewer]`) and Trimmed close (`off: [code-simplifier, skill-eval]`); each is an ordinary project pipeline here, and `docs/wrapup-gates.md` compares them with Lite, the default and the bugfix tier.
