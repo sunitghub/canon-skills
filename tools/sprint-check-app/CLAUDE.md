@@ -58,7 +58,17 @@ Any change to `app.html` or `static/` requires Playwright verification — not j
 - A WebKit run on a Mac whose display is asleep stalls: after about 64 pages in one browser Playwright's WebKit never navigates again, so a stall hit every ~64th test (a plain `webkit.launch()` loop stalls at page 64 with the display off, never with it on). The spec's WebKit `beforeAll` runs `caffeinate -d -u -w <worker pid>`. A retry and a looser guard had hidden it, so measure the cause before adding either (`t-8627`).
 - A new permanent spec writes its screenshots to a folder it owns, not `.tickets/<id>/visuals/`: that ties shared test output to whichever ticket last edited the spec (`t-67ab`, then `t-0e8b`).
 
-## Board root redirect (t-5716)
+## Shared values in a page (t-6276, t-7872)
+
+A value more than one module shows (the Factory project, and later the slices in `.tickets/t-7872/research.md` §5) follows three rules. Example: `factoryProject()` / `setFactoryProject()` in `static/cockpit-factory.js`.
+
+1. **One owner.** The value is an unexported `let` in one module, read through a getter and changed only through one setter (the getter may fill an empty or stale value, with no event). The setter refuses an invalid or unchanged value and dispatches a data-less `canon-<value>` event; a renderer never emits it. Subscribers read the getter, so their order cannot matter (t-6276: two `change` listeners on one select, and the first rewrote the value the second read).
+2. **A DOM control is a view.** Its `change` handler calls the setter and nothing else; a subscriber writes `.value` back from the getter. No module reads another module's control or listens on it, even one it moved into its own page (desktop Settings' Project picker).
+3. **Subscribers register in `init<File>()`** and refresh only their own views; a panel reloads only when it is rendered (`offsetParent !== null`, since a moved panel keeps `hidden=false` inside a hidden page).
+
+A document the server owns (`model-tiers`) is written by re-reading it, changing it and posting it in one owner function (`saveTierPicks` in `static/cockpit-admin.js`), never from a copy read when a page opened.
+
+
 
 A top-level browser visit to `/` (`Sec-Fetch-Dest: document`) redirects to `/cockpit` (`/cockpit#open=<id>` with `?project=`). The spec's `beforeEach` route adds `?standalone=1` to top-level `/` navigations so existing tests reach the board; set `realLanding = true` in a test that needs the real redirect. iframes and header-less clients (curl) are served the board as before.
 
