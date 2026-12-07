@@ -166,7 +166,7 @@ F="$WORK/refresh-proj"; mkdir -p "$F"; git -C "$F" init -q
 printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F/AGENTS.md"
 git -C "$F" add -A; git -C "$F" commit -qm init
 RH="$WORK/refresh-home"; mkdir -p "$RH/tmp"
-env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t \
   bash "$ROOT/tools/skills.sh" refresh "$F" </dev/null >"$WORK/refresh.out" 2>&1 || fail "refresh: skills.sh refresh failed: $(tail -n 3 "$WORK/refresh.out")"
 want_ver="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 [[ "$(git -C "$F" log -1 --format=%s)" == "chore: canon $want_ver install update" ]] || fail "refresh call site: expected 'chore: canon $want_ver install update', got '$(git -C "$F" log -1 --format=%s)'"
@@ -180,7 +180,7 @@ grep -q "canon: committed" "$WORK/refresh.out" || fail "refresh call site: the c
 F2="$WORK/refresh-dirty"; mkdir -p "$F2"; git -C "$F2" init -q
 printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F2/AGENTS.md"
 git -C "$F2" add -A; git -C "$F2" commit -qm init; printf 'node_modules/\n' > "$F2/.gitignore"   # the user's own file, a path canon would own
-env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t \
   bash "$ROOT/tools/skills.sh" refresh "$F2" </dev/null >"$WORK/refresh2.out" 2>&1 || fail "refresh (dirty): skills.sh refresh failed: $(tail -n 3 "$WORK/refresh2.out")"
 [[ "$(git -C "$F2" log -1 --format=%s)" == init ]] || fail "refresh call site: committed on a tree with the user's own file"
 grep -q "not committed" "$WORK/refresh2.out" || fail "refresh call site: the refusal is not named: $(cat "$WORK/refresh2.out")"
@@ -192,7 +192,7 @@ F3="$WORK/refresh-close"; mkdir -p "$F3/.tickets/t-e2e0" "$F3/.tickets/old"; git
 printf '# Agents\n\n@/nowhere/standards/efficiency.md\n\n\n<!-- AI-SKILLS:BEGIN -->\n<!-- AI-SKILLS:END -->\n' > "$F3/AGENTS.md"
 printf -- '---\nid: t-e2e0\nstatus: in_progress\n---\n# e2e\n' > "$F3/.tickets/t-e2e0/ticket.md"; printf 'a\n' > "$F3/.tickets/old/evid.log"
 git -C "$F3" add -A; git -C "$F3" commit -qm init
-env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 \
+env -i PATH="$PATH" HOME="$RH" TMPDIR="$RH/tmp" CANON_HOME="$RH/.canon" XDG_CONFIG_HOME="$RH/.config" SKILLS_SH_NO_TTY=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t \
   bash "$ROOT/tools/skills.sh" refresh "$F3" </dev/null >"$WORK/refresh3.out" 2>&1 || fail "update+close: skills.sh refresh failed: $(tail -n 3 "$WORK/refresh3.out")"
 canon_own_snapshot "$F3" > "$WORK/b-f3"
 rm "$F3/.tickets/old/evid.log"; printf 'tgz\n' > "$F3/.tickets/old/evidence.tgz"
