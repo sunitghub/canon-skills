@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-05-2026 19:01
+learnings-sweep last run: 12-07-2026 04:05
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-07 | [t-4bbd](.tickets/t-4bbd/learnings.md) | A desktop-only change in a module the browser Cockpit shares (the rail's project card, the scratch chip) leaked to `/cockpit` with every desktop spec green; the reviewer caught it: gate it on `DESKTOP` and add a spec that loads the page without `?desktop` | UNPROMOTED |
 | 2026-12-05 | [t-8b11](.tickets/t-8b11/learnings.md) | After a Go merge, `sprint rule-audit` ran the installed canon-go (06ce5b65, pre-merge) and printed a full table with no `bash big` column and no warning: check a merged Go change with a binary built from the merged source, since an old binary looks like a clean result | UNPROMOTED |
 | 2026-12-05 | [t-ac13](.tickets/t-ac13/learnings.md) | A shell region a poll redraws (here every 5 s) must skip the redraw when its markup is unchanged, or keyboard focus, a selection and a "Copied" label are wiped each poll; the reviewer caught it, all 12 specs had passed (desktop-shell.js setHTML) | UNPROMOTED |
 | 2026-12-05 | [t-deff](.tickets/t-deff/learnings.md) | A full board spec run from a worktree is not evidence until its copy holds the tickets the spec reads and the board can serve them in time: with one ticket, 8 base failures and a skipped serial group; with ~1,950 tickets, timeouts; and a --classify "passes on base" verdict was wrong against a clean-checkout run. | UNPROMOTED |
