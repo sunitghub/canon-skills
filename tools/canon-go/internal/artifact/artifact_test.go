@@ -96,6 +96,18 @@ func TestValidArtifactsHaveNoFindings(t *testing.T) {
 	}
 }
 
+// t-4025: sprint approve now ends the Pipeline stamp with nodes=<ids>; plan.pipeline-stamp must accept it beside the older form.
+func TestPipelineStampAcceptsNodesList(t *testing.T) {
+	old := "Pipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier\n"
+	if !strings.Contains(valid["plan.md"], old) {
+		t.Fatal("fixture lost its Pipeline stamp")
+	}
+	body := strings.Replace(valid["plan.md"], old, "Pipeline: sha256:1de8c9fc6b17 off=- wrapup=code-simplifier nodes=start,plan,code-simplifier,close\n", 1)
+	if fs := Check("plan.md", []byte(body), "t-abcd"); len(fs) != 0 {
+		t.Errorf("a Pipeline stamp with nodes=: want no finding, got %v", fs)
+	}
+}
+
 func TestEachRuleRefusesItsBrokenLine(t *testing.T) {
 	covered := map[string]bool{}
 	for _, r := range refusals {

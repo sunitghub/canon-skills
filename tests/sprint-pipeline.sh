@@ -43,8 +43,8 @@ ROW_BI='| break-it | skipped | removed in this project'"'"'s pipeline |\n'
 # ── no override: the pin is written, and the close is unchanged ──
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
-assert_eq "$(printf '%s' "$(pin_of)" | cut -c14-)" "off=- wrapup=$DEFAULT_WRAPUP"
-[[ "$(pin_of)" =~ ^[0-9a-f]{12}\ off=-\ wrapup=$DEFAULT_WRAPUP$ ]] || fail "sprint approve wrote a malformed Pipeline pin: $(pin_of)"
+assert_eq "$(printf '%s' "$(pin_of)" | cut -c14- | sed 's/ nodes=.*//')" "off=- wrapup=$DEFAULT_WRAPUP"
+[[ "$(pin_of)" =~ ^[0-9a-f]{12}\ off=-\ wrapup=$DEFAULT_WRAPUP\ nodes=[a-z0-9,-]+$ ]] || fail "sprint approve wrote a malformed Pipeline pin: $(pin_of)"
 [[ "$(grep -c '^Pipeline: sha256:' ".tickets/$ID/plan.md")" == 1 ]] || fail "sprint approve wrote more than one Pipeline pin"
 "$SPRINT" approve "$ID" >/dev/null   # approving again replaces the pin, never stacks one
 [[ "$(grep -c '^Pipeline: sha256:' ".tickets/$ID/plan.md")" == 1 ]] || fail "a second sprint approve stacked a second Pipeline pin"
@@ -58,7 +58,7 @@ assert_contains "$out" "Sprint completed: $ID"
 # ── removed nodes: row, summary line, event; each refusal says what to add; a refusal writes nothing ──
 new_project; override 'extends: canon-default\noff: [mutation-test, break-it]\n'; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
-assert_eq "off=break-it,mutation-test wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2-)"
+assert_eq "off=break-it,mutation-test wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2- | sed 's/ nodes=.*//')"
 close_docs '' ''
 before="$(fingerprint)"
 out="$(confirm_active; run_fail "$SPRINT" complete)"
@@ -110,7 +110,7 @@ new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 override 'extends: canon-default\noff: [skill-eval]\n'
 "$SPRINT" approve "$ID" >/dev/null
-assert_eq "off=skill-eval wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2-)"
+assert_eq "off=skill-eval wrapup=$DEFAULT_WRAPUP" "$(pin_of | cut -d' ' -f2- | sed 's/ nodes=.*//')"
 close_docs '| skill-eval | skipped | removed in this project'"'"'s pipeline |\n' 'Pipeline: removed skill-eval\n'
 assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: $ID"
 
@@ -153,7 +153,9 @@ assert_contains "$(confirm_active; "$SPRINT" complete 2>&1)" "Sprint completed: 
 
 # ── malformed-input run (before the gates): hostile and wrong-shaped pins end in a one-line refusal or a pass, never a shell error or a write ──
 pins=('' 'x' 'zzzzzzzzzzzz off=- wrapup=a' '000000000000 off=$(touch EXECUTED) wrapup=a' '000000000000 off=- wrapup=a b' 'aaaaaaaaaaaa off=a,b,c wrapup=code-simplifier,code-reviewer,doc-audit'
-  "$(printf 'a%.0s' $(seq 1 5000))" $'000000000000 off=-\r wrapup=x' '`touch EXECUTED`' '000000000000 off=- wrapup=-; touch EXECUTED')
+  "$(printf 'a%.0s' $(seq 1 5000))" $'000000000000 off=-\r wrapup=x' '`touch EXECUTED`' '000000000000 off=- wrapup=-; touch EXECUTED'
+  '000000000000 off=- wrapup=a nodes=$(touch EXECUTED)' '000000000000 off=- wrapup=a nodes=A,B' '000000000000 off=- wrapup=a nodes=a b'
+  "000000000000 off=- wrapup=a nodes=$(printf 'a,%.0s' $(seq 1 2500))a")
 for pin in "${pins[@]}"; do
   new_project; new_sprint
   printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$pin" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"   # t-2bfe: approval is the pin
@@ -163,7 +165,7 @@ for pin in "${pins[@]}"; do
   if (( rc != 0 )); then
     assert_eq "$before" "$(fingerprint)"
     [[ "$out" == *"cannot close"* && "$out" != *"syntax error"* && "$out" != *"unbound variable"* ]] || fail "a bad pin ended in a shell error: $out"
-    if [[ "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+$ ]]; then
+    if [[ "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ && ${#pin} -le 4096 ]]; then
       [[ "$out" == *"changed after approval"* ]] || fail "a well-shaped pin that differs did not say the pipeline changed: $out"
     else
       [[ "$out" == *"'Pipeline:' pin is malformed"* ]] || fail "a malformed pin did not say so: $pin -> $out"
@@ -236,7 +238,7 @@ new_project; new_sprint
 sed -i.bak 's/order: 90$/order: 91/' "$T3/skills/sprint/pipeline.yaml"; rm -f "$T3/skills/sprint/pipeline.yaml.bak"
 close_docs '' ''
 out="$(confirm_active; run_fail "$SPRINT" complete)"
-assert_contains "$out" "the pipeline changed after approval (the resolved order (a canon default or a node order changed))"
+assert_contains "$out" "the pipeline changed after approval (canon update changed a node's settings; run sprint approve $ID)"
 SPRINT="$SPRINT_REAL_ALL"
 # approve touches only the Sign-off: a Pipeline: line elsewhere in plan.md stays, and the pins sit right under the box
 new_project; new_sprint
@@ -275,6 +277,56 @@ close_docs '' ''
 out="$(confirm_active; "$SPRINT" complete 2>&1)"
 assert_contains "$out" "Sprint completed: $ID"
 SPRINT="$SPRINT_REAL"
+
+# ── t-4025: canon's default gained nodes after approval: accepted with a notice and an audit field; every other change refuses by name ──
+sprint_events() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F "\"ticket\":\"$ID\"" | grep -F "\"kind\":\"$1\"" || true; }
+live_plain() { "$ROOT/tools/pipeline.sh" resolve --project "$PWD"; }
+digest_minus() { live_plain | awk -v b="$1" 'BEGIN { n = split(b, B, ","); for (i = 1; i <= n; i++) d[B[i]] = 1 } !($2 in d)' | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12; }
+nodes_minus() { live_plain | awk -v b="$1" 'BEGIN { n = split(b, B, ","); for (i = 1; i <= n; i++) d[B[i]] = 1 } !($2 in d) { printf "%s%s", (k++ ? "," : ""), $2 }'; }
+write_pin() { printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$1" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"; }
+new_project; new_sprint
+"$SPRINT" approve "$ID" >/dev/null
+pinned="$(pin_of)"; assert_eq "$(live_plain | awk '{ printf "%s%s", (n++ ? "," : ""), $2 }')" "${pinned##* nodes=}"   # approve pins every node id in run order
+new_project; new_sprint; close_docs '' ''
+write_pin "$(digest_minus fast-evidence) off=- wrapup=$DEFAULT_WRAPUP nodes=$(nodes_minus fast-evidence)"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
+assert_contains "$out" "[sprint] notice: canon update added fast-evidence since approval; they run in this close."
+assert_contains "$out" "Sprint completed: $ID"
+assert_contains "$(sprint_events sprint.completed)" '"pipeline_added":"fast-evidence"'
+new_project; new_sprint; close_docs '' ''   # t-4d32: a pin from before nodes= recorded, two nodes canon added since
+write_pin "$(digest_minus fast-evidence,test-stamp) off=- wrapup=$DEFAULT_WRAPUP"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
+assert_contains "$out" "canon update added fast-evidence,test-stamp since approval"
+assert_contains "$(sprint_events sprint.completed)" '"pipeline_added":"fast-evidence,test-stamp"'
+new_project; new_sprint; close_docs '' ''   # an old pin, one node canon added since
+write_pin "$(digest_minus fast-evidence) off=- wrapup=$DEFAULT_WRAPUP"
+out="$(confirm_active; "$SPRINT" complete 2>&1)"
+assert_contains "$out" "canon update added fast-evidence since approval"
+assert_contains "$(sprint_events sprint.completed)" '"pipeline_added":"fast-evidence"'
+refuses() {   # refuses <what the refusal must say>: the close ends 1 and writes no sprint.completed
+  local out; out="$(confirm_active; run_fail "$SPRINT" complete)"
+  assert_contains "$out" "Sprint $ID cannot close: the pipeline changed after approval ($1"
+  [[ -z "$(sprint_events sprint.completed)" ]] || fail "a refused pipeline wrote sprint.completed ($1)"
+  [[ "$out" != *"a canon default or a node order changed"* ]] || fail "the vague refusal came back: $out"
+}
+full_nodes="$(live_plain | awk '{ printf "%s%s", (n++ ? "," : ""), $2 }')"
+new_project; new_sprint; close_docs "$ROW_MT" 'Pipeline: removed mutation-test\n'
+write_pin "$(digest_minus '') off=- wrapup=$DEFAULT_WRAPUP nodes=$full_nodes"; override 'extends: canon-default\noff: [mutation-test]\n'
+refuses "mutation-test"                                                            # a project off: change
+write_pin "$(digest_minus fast-evidence) off=- wrapup=$DEFAULT_WRAPUP nodes=$(nodes_minus fast-evidence)"
+refuses "mutation-test, canon update added fast-evidence"                          # off: change together with an added node
+rm -r canon-config
+write_pin "$(digest_minus '') off=- wrapup=$DEFAULT_WRAPUP nodes=$full_nodes,gone-node"
+refuses "canon update removed gone-node"
+write_pin "$(digest_minus '') off=- wrapup=$DEFAULT_WRAPUP nodes=$(printf '%s' "$full_nodes" | sed 's/,mutation-test,fast-evidence,/,fast-evidence,mutation-test,/')"
+refuses "order changed: "
+write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP nodes=$full_nodes"
+refuses "canon update changed a node's settings; run sprint approve $ID"
+write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP nodes=$(nodes_minus fast-evidence)"
+refuses "canon update changed a node's settings; run sprint approve $ID"   # an added node must not carry a changed existing node in with it
+write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP"
+refuses "approved before canon recorded node lists; run sprint approve $ID"
+[[ "$(grep -c 'a canon default or a node order changed' "$ROOT/tools/sprint")" == 0 ]] || fail "tools/sprint still has the vague refusal text"
 
 # ── the docs say it ──
 grep -qF -- 'Project pipeline (t-7e76)' "$ROOT/skills/sprint/reference/complete.md" || fail "complete.md lost its 'Project pipeline (t-7e76)' paragraph"

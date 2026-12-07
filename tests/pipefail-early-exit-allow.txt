@@ -25,8 +25,6 @@ tools/sprint	if ! _acceptance_section "Criteria" "$acceptance" | grep -qE '^[[:s
 tools/sprint	if ! _acceptance_section "Test Plan" "$acceptance" | grep -qE '^[[:space:]]*[-*] \[[ xX]\][[:space:]]+\S'; then	writer is one section of a ticket doc (kept under ~500 words)
 tools/sprint	if ! printf '%s\n' "$data_rows" | grep -qE '^\|[^|]+\|[[:space:]]*ran[[:space:]]*\|'; then	writer is the Wrapup Gates table rows of one acceptance.md (tens of lines)
 tools/sprint	if _acceptance_section "Sign-off" "$plan" 2>/dev/null | sed 's/\*//g' | grep -qiE '^[[:space:]]*tier[[:space:]]*:[[:space:]]*trivial\b'; then	writer is the Sign-off section of plan.md (a few lines)
-tools/sprint	if _acceptance_section "Sign-off" "$plan" | grep -qE '^[[:space:]]*[-*] \[ \]'; then	writer is the Sign-off section of plan.md (a few lines)
-tools/sprint	if ! _acceptance_section "Sign-off" "$plan" | grep -qE '^[[:space:]]*[-*] \[[xX]\]'; then	writer is the Sign-off section of plan.md (a few lines)
 tools/sprint	run_id="$(grep -E '^evaluator-run-id:[[:space:]]+\S' "$report" | head -1 | sed 's/^evaluator-run-id:[[:space:]]*//')"	grep prints only the evaluator-run-id header lines (one or two)
 tools/sprint	run_id="$(grep -E '^evaluator-run-id:[[:space:]]+\S' "$report" | head -1 | sed 's/^evaluator-run-id:[[:space:]]*//; s/[[:space:]]*$//')"	grep prints only the evaluator-run-id header lines (one or two)
 tools/sprint	grep -E '^(pass|fail):' "$report" | head -1 || echo "(no verdict line found)"	grep prints only the pass:/fail: verdict lines and the line ends `|| echo`
