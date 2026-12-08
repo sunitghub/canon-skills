@@ -115,7 +115,7 @@ func finishStub(t *testing.T, sleep string) (string, func(string), func() int) {
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "tkt")
 	// It reads its answer first and sleeps after, like a slow real check: a call in flight holds the answer from when it started.
-	script := "#!/bin/sh\nout=$(cat \"" + dir + "/answer\" 2>/dev/null)\necho s >> \"" + dir + "/started\"\nsleep " + sleep + "\necho ran >> \"" + dir + "/ran\"\n[ -f \"" + dir + "/fail\" ] && { echo boom; exit 1; }\nprintf '%s\\n' \"$out\"\n"
+	script := "#!/bin/sh\nout=$(cat \"" + dir + "/answer\" 2>/dev/null)\necho s >> \"" + dir + "/started\"\necho \"$*\" >> \"" + dir + "/argv\"\nsleep " + sleep + "\necho ran >> \"" + dir + "/ran\"\n[ -f \"" + dir + "/fail\" ] && { echo boom; exit 1; }\nprintf '%s\\n' \"$out\"\n"
 	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +135,11 @@ const (
 	finishPushDone  = "finish: push: main is already on origin\n"
 	finishResetTodo = "finish: reset: /w is still on feat/x; tkt worktree-reset there starts the next ticket\n"
 )
+
+func startedCount(dir string) int {
+	b, _ := os.ReadFile(filepath.Join(dir, "started"))
+	return strings.Count(string(b), "s\n")
+}
 
 func finishTicket(id string) ticket {
 	return ticket{"id": id, "status": "closed", "merged": "abc1234", "merged_into": "main", "merged_branch": "feat/x"}
@@ -184,10 +189,13 @@ func finishIdle() bool {
 // so a slow `tkt finish --check` (3.5 s on canon's tree) no longer holds every 8 s poll open.
 func TestFinishCachedWithinWindow(t *testing.T) {
 	root := t.TempDir()
-	_, answer, ran := finishStub(t, "1")
+	dir, answer, ran := finishStub(t, "1")
 	answer(finishPushTodo + finishResetTodo)
 	if f, _ := annotateOne(root, "t-aaaa"); f == nil || f["push_done"] != false {
 		t.Fatalf("first poll: finish = %v", f)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "argv")); string(b) != "finish t-aaaa --check\n" {
+		t.Fatalf("tkt ran with %q; want \"finish t-aaaa --check\"", b)
 	}
 	f, took := annotateOne(root, "t-aaaa")
 	if f == nil || f["push_done"] != false || f["reset_done"] != false {
@@ -205,7 +213,7 @@ func TestFinishCachedWithinWindow(t *testing.T) {
 // background check replaces it.
 func TestFinishStaleServedThenRefreshed(t *testing.T) {
 	root := t.TempDir()
-	_, answer, ran := finishStub(t, "1")
+	dir, answer, ran := finishStub(t, "1")
 	answer(finishPushTodo + finishResetTodo)
 	annotateOne(root, "t-aaaa")
 	ageFinish()
@@ -218,6 +226,10 @@ func TestFinishStaleServedThenRefreshed(t *testing.T) {
 		if took >= 100*time.Millisecond {
 			t.Fatalf("stale poll %d took %v; want under 100 ms", i, took)
 		}
+	}
+	time.Sleep(300 * time.Millisecond) // a second refresh, if the polls above started one, has begun by now
+	if n := startedCount(dir); n != 2 {
+		t.Fatalf("tkt started %d times after 3 stale polls; want 2 (the first check and one refresh)", n)
 	}
 	waitFinish(t, "the background refresh", func() bool { return ran() == 2 && finishIdle() })
 	if f, _ := annotateOne(root, "t-aaaa"); f == nil || f["push_done"] != true {
@@ -294,7 +306,7 @@ func TestFinishPushResetDropCache(t *testing.T) {
 		t.Fatal("no effective root")
 	}
 	for _, action := range []string{"finish-push", "finish-reset"} {
-		_, answer, ran := finishStub(t, "0")
+		dir, answer, ran := finishStub(t, "0")
 		answer(finishPushTodo + finishResetTodo)
 		annotateOne(root, "t-ab12")
 		annotateOne(root, "t-cd34")
@@ -308,6 +320,9 @@ func TestFinishPushResetDropCache(t *testing.T) {
 			t.Fatalf("%s: %d %v", action, rec.Code, out)
 		}
 		afterRoute := ran()
+		if b, _ := os.ReadFile(filepath.Join(dir, "argv")); !strings.HasSuffix(string(b), "finish t-ab12 --"+strings.TrimPrefix(action, "finish-")+" --yes\n") {
+			t.Fatalf("%s: tkt ran with %q; want finish t-ab12 --%s --yes last", action, b, strings.TrimPrefix(action, "finish-"))
+		}
 		answer(finishPushDone + finishResetTodo)
 		if f, _ := annotateOne(root, "t-ab12"); f == nil || f["push_done"] != true {
 			t.Fatalf("%s: next poll finish = %v; want tkt asked again (push_done true)", action, f)
@@ -344,5 +359,32 @@ func TestFinishRefreshInFlightDoesNotRestoreDropped(t *testing.T) {
 	}
 	if n := ran(); n != 2 {
 		t.Fatalf("tkt ran %d times; want 2 (the poll after the old refresh used the newer answer)", n)
+	}
+}
+
+// t-4481: protects the first poll with more merged tickets than finishSlots: every one gets its answer (a slot never released would
+// hold the poll, and the board page with it, forever).
+func TestFinishManyFirstChecksAllAnswered(t *testing.T) {
+	root := t.TempDir()
+	_, answer, ran := finishStub(t, "0")
+	answer(finishPushTodo + finishResetTodo)
+	var tks []ticket
+	for _, id := range []string{"t-bbb1", "t-bbb2", "t-bbb3", "t-bbb4", "t-bbb5", "t-bbb6"} {
+		tks = append(tks, finishTicket(id))
+	}
+	done := make(chan struct{})
+	go func() { annotateWorktreeFinish(tks, root); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("6 first checks did not finish in 5 s: a check slot was not released")
+	}
+	for _, tk := range tks {
+		if tk["finish"] == nil {
+			t.Fatalf("%v got no finish", tk["id"])
+		}
+	}
+	if n := ran(); n != 6 {
+		t.Fatalf("tkt ran %d times; want 6", n)
 	}
 }

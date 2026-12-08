@@ -125,7 +125,9 @@ assert_contains "$(run_fail "$TKT" show q-body-only)" "no ticket matching 'q-bod
 assert_contains "$(run_fail "$TKT" show q-lookup)" "ambiguous ID 'q-lookup' — 2 matches"
 assert_contains "$(run_fail "$TKT" show q-pre-fm)" "no ticket matching 'q-pre-fm'"
 assert_contains "$("$TKT" show q-in-fm)" "q-in-fm"
-rm -rf .tickets/zz-folder .tickets/zz-crlf .tickets/zz-flat.md .tickets/zz-pre
+mkdir -p .tickets/zz-second; printf -- '---\nstatus: open\nid: q-second-line\n---\n# the id line is not the first frontmatter line\n' > .tickets/zz-second/ticket.md
+assert_contains "$("$TKT" show q-second-line)" "q-second-line"
+rm -rf .tickets/zz-folder .tickets/zz-crlf .tickets/zz-flat.md .tickets/zz-pre .tickets/zz-second
 
 mkdir -p nested/deeper
 (
