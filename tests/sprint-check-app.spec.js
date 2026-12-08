@@ -155,6 +155,10 @@ test.beforeEach(async ({ context }) => {
   const ghStub = r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, exit_code: 1, output: 'stubbed: no GitHub in tests' }) });
   await context.route('**/api/ticket/*/github/**', ghStub);
   await context.route('**/api/github/**', ghStub);
+  // t-65ed: the sidebar reads every project's setup on load; by default every project is healthy. Context level, like ghStub, so a reload
+  // is answered by one handler; a test's own page route wins.
+  await context.route('**/api/skills-health*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: [] }] }) }));
+  await context.route('**/api/github/doctor*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }], cloud: { domains: [], setup_script: '' } } }) }));
   // t-5ef8: the Cockpit rail's Sprint progress card reads the public API; no test reads this machine's pipeline or activity log. Defaults:
   // canon's node list (SPC_NODES), no sprint events. A test that needs other answers routes them itself (a page route wins).
   await context.route('**/api/v1/pipeline**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, nodes: SPC_NODES }) }));
@@ -24242,11 +24246,6 @@ test.describe('desktop shell (t-ac13)', () => {
     if (projects.length) await expect(page.locator('.dk-tk').first()).toBeVisible();
     return shellHits;
   }
-  // t-65ed: the sidebar reads every project's setup; the two projects are not real, so by default both answer healthy. Registered first, so a test's own stub wins.
-  test.beforeEach(async ({ page }) => {
-    await page.route('**/api/skills-health*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: [] }] }) }));
-    await page.route('**/api/github/doctor*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }], cloud: { domains: [], setup_script: '' } } }) }));
-  });
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
   const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"][data-id]').evaluateAll(els => els.map(e => e.dataset.id));
 
