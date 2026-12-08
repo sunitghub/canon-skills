@@ -41,6 +41,17 @@ const ok = (name, cond, detail) => { if (cond) console.log('  ok   ' + name); el
   ok('invalidateHealth notifies with the id and the next read asks again', seen && seen.type === 'canon-project-health' && seen.detail.pid === 'a');
   await H.projectHealth('a');
   ok('after invalidate the doctor is asked again', calls.doctor === 4, calls);
+  // the doctor runs gh: it is cached for DOCTOR_TTL (5 min), the skills check only for HEALTH_TTL (30 s); Refresh skills keeps the doctor entry
+  const realNow = Date.now; let t0 = realNow();
+  Date.now = () => t0;
+  await H.projectHealth('t'); const d0 = calls.doctor, s0 = calls.skills;
+  t0 += 60000; await H.projectHealth('t');
+  ok('after 60 s skills are read again, the doctor is not (gh is slow)', calls.skills === s0 + 1 && calls.doctor === d0, calls);
+  t0 += 5 * 60000; await H.projectHealth('t');
+  ok('after 5 min the doctor is read again', calls.doctor === d0 + 1, calls);
+  H.invalidateHealth('t', true); await H.projectHealth('t');
+  ok('invalidateHealth(pid, true) keeps the doctor entry', calls.doctor === d0 + 1, calls);
+  Date.now = realNow;
   global.fetch = async () => { throw new Error('offline'); };
   const h = await H.projectHealth('z');
   ok('offline: both unknown, no alert', h.skills.state === 'unknown' && h.github.state === 'unknown' && !H.healthIssues(h).length, h);

@@ -459,7 +459,7 @@ function wire() {
   });
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
-  document.addEventListener('canon-project-health', ev => loadHealth(false, ev.detail && ev.detail.pid));   // t-65ed: Refresh skills, Register, Check again
+  document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again
 }
 
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)

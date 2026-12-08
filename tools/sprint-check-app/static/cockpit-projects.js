@@ -259,7 +259,7 @@ export async function registerSkill(id,name,path,skill,btn){
     };
     const res=await (btn ? withBusy(btn,'Adding '+skill+'…',call) : call());
     restore();
-    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); invalidateHealth(id, true); load(); return; }
+    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); load(); return; }
     if(res&&res.unsupported){ restore(); await cockpitConfirm({title:'Register '+skill+' manually', body:'This host can’t run it — run this in a terminal, then reopen the project:', code: res.cmd||('skills.sh add '+skill+' '+path), okOnly:true, okLabel:'Done'}); return; }
     toast((res&&res.error)?('Could not register: '+res.error):('Could not register '+skill));
   }catch(e){ toast('Request failed'); }

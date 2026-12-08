@@ -24825,6 +24825,24 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(g.locator('#s-proj-skills')).not.toHaveClass(/proj-bad/);
     });
 
+    // Prod path: Factory > GitHub "Check again" (shipped UI): the sidebar alert AND the open board's rail Factory row follow, not 5 minutes later.
+    test('Check again in Factory > GitHub clears the sidebar alert and refreshes the open board rail (t-65ed)', async ({ page }) => {
+      const health = { 'proj-a': { doctor: [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'bad' }] } };
+      await openDesktop(page, { realBoardTickets: false, health });
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveCount(1);
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const f = page.frameLocator('#view-proj-a iframe');
+      await expect(f.locator('#s-proj-fac')).toHaveAttribute('data-state', 'notset');
+      delete health['proj-a'];   // the user fixed the remote; the next doctor read is healthy
+      if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();   // the rail starts collapsed
+      await f.locator('#s-proj-fac').click();   // opens Factory > GitHub in the shell
+      await page.locator('#fac-gh-recheck').click();
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveCount(0);
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await expect(f.locator('#s-proj-fac')).toHaveAttribute('data-state', 'ready');
+    });
+
+
     // ── VM walk 2026-12-06 (user's findings on v0.91.44) ──
     const pmenu = async (page, pid) => { await page.locator(`.dk-proj[data-pid="${pid}"]`).hover(); await page.locator(`[data-pmenu="${pid}"]`).click(); return page.locator('.dk-pmenu'); };
     test('the project ⋯ menu offers the board header\'s actions and the project pages; Escape and an outside click close it', async ({ page }) => {

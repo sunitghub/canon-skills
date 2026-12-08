@@ -1023,7 +1023,9 @@ function toShell(type, extra) {
   if (window.parent === window) return;   // a standalone board has no shell (and no Project panel)
   window.parent.postMessage({ source: 'canon-board', type, tab: SHELL_TAB, ...extra }, location.origin);
 }
-export async function fillProjectSetup(pid) {
+let setupPid = null;   // the project the rail shows, so the shell's health message can refill it
+export async function fillProjectSetup(pid, force) {
+  setupPid = pid;
   const learn = document.getElementById('s-proj-learn'), fac = document.getElementById('s-proj-fac'), sk = document.getElementById('s-proj-skills');
   if (!learn.dataset.bound) {
     learn.dataset.bound = '1';
@@ -1034,7 +1036,7 @@ export async function fillProjectSetup(pid) {
   fetch('/api/logbook?project=' + encodeURIComponent(pid) + '&files=learnings').then(r => r.ok ? r.json() : null).catch(() => null)
     .then(lb => { learn.textContent = lb ? learningsText(lb) : '—'; });
   try {
-    const h = await projectHealth(pid);
+    const h = await projectHealth(pid, force);
     const bad = h.skills.state === 'bad';
     sk.classList.toggle('proj-bad', bad); sk.title = bad ? h.skills.problems.join('\n') : '';
     if (bad) sk.textContent = '\u26a0\ufe0e ' + h.skills.problems.join('; ');
@@ -1042,3 +1044,8 @@ export async function fillProjectSetup(pid) {
     setText('s-proj-fac-t', FAC_TEXT[h.github.state]);
   } catch (e) { /* keep what is shown */ }
 }
+// The shell tells the board a project's setup changed (Check again, Refresh skills, Register): this frame has its own health cache, so read afresh.
+window.addEventListener('message', ev => {
+  const d = ev.data;
+  if (ev.origin === location.origin && d && d.source === 'canon-cockpit-shell' && d.type === 'project-health' && setupPid) fillProjectSetup(setupPid, true);
+});
