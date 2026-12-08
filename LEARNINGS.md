@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-08-2026 12:40
+learnings-sweep last run: 12-08-2026 12:59
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-08 | [t-65ed](.tickets/t-65ed/learnings.md) | A default stub added to every test (a 'ready' GitHub doctor, a page-level health stub beside a context-level one) changed other specs' world (the Start panel's GitHub row, a reload answered twice) and only the full board spec and the evaluator saw it; and a failing spec called a flake after one sample was a real regression (re-run it alone and on base first). A frame with its own module cache needs a message, not a shared event. | UNPROMOTED |
 | 2026-12-08 | [t-89a5](.tickets/t-89a5/learnings.md) | A spec that stubs a route with fields the real route drops passes while the feature is dead (the sidebar cloud row; `/api/v1/tickets` serves nine fields): read the real route's fields before writing the fixture, and have a Go test pin them. | UNPROMOTED |
 | 2026-12-08 | [t-7b14](.tickets/t-7b14/learnings.md) | A guard-removed mutant survived because the test left the panel by a path that detaches its DOM; use a takeover by a later call (the t-8627 Sent-panel pattern) with a MutationObserver, and revert-prove every guard test. | UNPROMOTED |
 | 2026-12-08 | [t-4481](.tickets/t-4481/learnings.md) | A cache with two write paths needs the same stale-write guard on both: the refresh path refused to restore an answer dropped mid-check, the first-check path did not (reviewer, low); and a slow request on the poll's path (3.5 s per ticket x 3 under an 8 s poll) kept the page from ever reaching networkidle. | UNPROMOTED |
@@ -80,7 +81,4 @@ learnings-sweep last run: 12-08-2026 12:40
 | 2026-11-26 | [t-8ce6](.tickets/t-8ce6/learnings.md) | Moving a path out of the release zip needs a sweep of every shipped relative link to it, README too: the docs/plugins.md samples link was fixed but README.md:81 stayed dead in a zip install until the reviewer grepped | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-26 | [t-9bc6](.tickets/t-9bc6/learnings.md) | A scripted replace appended a `// comment` mid-line in a dense one-liner and swallowed the `toast()` after it; 44/44 specs stayed green because none asserted the toast, and only the evaluator caught it: end a one-line edit by checking every statement after the insertion point is still code | `promoted → standards/efficiency-notes.md` |
 | 2026-11-26 | [t-1f4a](.tickets/t-1f4a/learnings.md) | In the Claude cloud container eight suites (pipeline, sprint, canon-cli, canon-uninstall, …) fail on clean main too, so a cloud close cannot stamp test-sh: land it (`tkt land`) and stamp on the Mac; and an exit code read through `\| tail` is tail's, which once reported a failed `npm test` as passing | UNPROMOTED |
-| 2026-11-26 | [t-f8e9](.tickets/t-f8e9/learnings.md) | In a `tkt land` worktree a close step has two roots: the ticket folder is the main checkout's (`project_root`), the commit under review is the worktree's; a HEAD read or Repo line taken after `cd "$root"` grades main, so every stamped log read stale and the evaluator was refused on every land close since v0.89.0 | `promoted → standards/efficiency-notes.md` |
-| 2026-11-25 | [t-1775](.tickets/t-1775/learnings.md) | To test a write deadline, remove the buffer: over loopback TCP the cut's timing was the OS's (green on the Mac, red 4/4 on Linux CI), and a 1 KB send-buffer cap still dripped writes inside the deadline (0.17-2.2 s, 1/20 timed out); `net.Pipe` cut at 0.11 s 30/30. | `promoted → standards/efficiency-notes.md` |
-| 2026-11-25 | [t-a4e8](.tickets/t-a4e8/learnings.md) | A walker rule that reads a field must read the same occurrence its owner does: `review.done` took `Tier: bugfix` from any `## Sign-off`, so a second Sign-off released the evaluator with no review, while `plan.tier` reads only the first (break-it catch, fixed f410ae7d). The reviewer also noted that `eval.verdict` holds on a `fail:` line; `sprint complete` still refuses it. | `promoted → standards/efficiency-notes.md` |
 <!-- canon:learnings:END -->
