@@ -114,7 +114,8 @@ func finishStub(t *testing.T, sleep string) (string, func(string), func() int) {
 	t.Cleanup(func() { resetFinishCache(t) })
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "tkt")
-	script := "#!/bin/sh\nsleep " + sleep + "\necho ran >> \"" + dir + "/ran\"\n[ -f \"" + dir + "/fail\" ] && { echo boom; exit 1; }\ncat \"" + dir + "/answer\"\n"
+	// It reads its answer first and sleeps after, like a slow real check: a call in flight holds the answer from when it started.
+	script := "#!/bin/sh\nout=$(cat \"" + dir + "/answer\" 2>/dev/null)\necho s >> \"" + dir + "/started\"\nsleep " + sleep + "\necho ran >> \"" + dir + "/ran\"\n[ -f \"" + dir + "/fail\" ] && { echo boom; exit 1; }\nprintf '%s\\n' \"$out\"\n"
 	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -317,5 +318,31 @@ func TestFinishPushResetDropCache(t *testing.T) {
 		if f, _ := annotateOne(root, "t-cd34"); f == nil || f["push_done"] != false {
 			t.Fatalf("%s: another ticket lost its cached answer: %v", action, f)
 		}
+	}
+}
+
+// t-4481: protects the Finish dialog's result from a refresh already in flight: a background check that started before finish-push
+// or finish-reset must not put its pre-change answer back once the next poll has asked tkt again.
+func TestFinishRefreshInFlightDoesNotRestoreDropped(t *testing.T) {
+	root := t.TempDir()
+	dir, answer, ran := finishStub(t, "1")
+	started := func() int { b, _ := os.ReadFile(filepath.Join(dir, "started")); return strings.Count(string(b), "s\n") }
+	answer(finishPushTodo + finishResetTodo)
+	annotateOne(root, "t-aaaa")
+	ageFinish()
+	annotateOne(root, "t-aaaa") // starts the 1 s background refresh
+	waitFinish(t, "the refresh to read its answer", func() bool { return started() == 2 })
+	dropFinish(root, "t-aaaa") // finish-push ran meanwhile
+	// the next poll asked tkt again and stored a newer answer while the old refresh was still running
+	finishMu.Lock()
+	finishCache[root+"|t-aaaa|abc1234"] = &finishAnswer{ok: true, push: true, at: time.Now()}
+	finishMu.Unlock()
+	waitFinish(t, "the old refresh to end", func() bool { return ran() == 2 })
+	time.Sleep(100 * time.Millisecond) // its write-back, if it would make one
+	if f, _ := annotateOne(root, "t-aaaa"); f == nil || f["push_done"] != true {
+		t.Fatalf("after the old refresh ended: finish = %v; want the newer push_done true kept", f)
+	}
+	if n := ran(); n != 2 {
+		t.Fatalf("tkt ran %d times; want 2 (the poll after the old refresh used the newer answer)", n)
 	}
 }

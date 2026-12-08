@@ -41,14 +41,14 @@ func checkFinish(root, id string) finishAnswer {
 	return finishAnswer{ok: true, push: push, reset: reset, at: time.Now()}
 }
 
-// refreshFinish replaces a stale answer in the background. A failed check keeps the previous answer for another window; an answer
-// dropped meanwhile (finish-push/reset) is not put back, so the next poll asks tkt.
-func refreshFinish(root, id, key string) {
+// refreshFinish replaces the stale answer old in the background. A failed check keeps old for another window; when old was dropped
+// meanwhile (finish-push/reset), even for a newer answer, this one is from before the change and is not put back.
+func refreshFinish(root, id, key string, old *finishAnswer) {
 	a := checkFinish(root, id)
 	finishMu.Lock()
 	defer finishMu.Unlock()
 	cur := finishCache[key]
-	if cur == nil {
+	if cur != old {
 		return
 	}
 	if !a.ok {
@@ -103,7 +103,7 @@ func annotateWorktreeFinish(tickets []ticket, root string) {
 		a := finishCache[key]
 		if a != nil && !a.refreshing && time.Since(a.at) >= finishTTL {
 			a.refreshing = true
-			go refreshFinish(root, id, key)
+			go refreshFinish(root, id, key, a)
 		}
 		finishMu.Unlock()
 		if a == nil {
