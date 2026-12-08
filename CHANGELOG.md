@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.67] - 2026-12-08
+
+- Improved: the desktop sidebar shows a warning beside a project whose skills or GitHub setup has a problem (hover names it, click opens the page that fixes it); the board's Project panel gains Learnings and Factory rows and a red Skills row; the GitHub workflow stepper and the board's Current Focus are gone; Tab from a new task's title lands on the template's first hint; sidebar rows have a little more room.
+
 ## [0.91.66] - 2026-12-08
 
 - Improved: the desktop window: Stop core and Restart core sit apart at their own width; the composer's Save ticket and Start are full size; project child rows are indented and spaced; the week line is centred in the footer; the core status reads what was fetched (running, stopped, not answering) and refreshes after Stop or Restart; "This week", its Logbook and + New task follow the project on screen; and a ticket opens with the Main checkout already selected.
