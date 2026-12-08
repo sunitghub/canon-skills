@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.65] - 2026-12-08
+
+- Improved: the Send to GitHub panel shows its first step sooner when a ticket has uncommitted files: the Commit and push list is now asked for together with the issue preview instead of after it (about 1.9 s down to 1.1 s on a Mac; the Windows numbers are still to be measured).
+
 ## [0.91.64] - 2026-12-08
 
 - Fixed: the board page could take 10 s or more to load (and never settle) once a few worktree tickets were merged: every refresh ran `tkt finish --check` for each, serially. The board now keeps each answer for a minute, and `tkt` looks up a ticket id in one pass, so `tkt <command> <id>` is about 3 s faster on a project with ~2,000 tickets. The board-spec triage also stops calling a failure that is the same on the base branch a regression.
