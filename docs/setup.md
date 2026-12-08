@@ -170,6 +170,10 @@ script's Go block:
     else
       echo "setup: could not fetch origin/$b in $r; sprint base-ref may not resolve there" >&2
     fi
+    # canon's sprint skills are a gitignored local link in a project, so a cloud checkout has none: without .claude/skills/sprint/reference/eval.md
+    # the evaluator reports the gate unbound (t-783c). link-worktree links them to the installed canon and gitignores the links; a failure only warns.
+    bash "$HOME/.canon/tools/skills.sh" link-worktree "$r" >/dev/null 2>&1 \
+      || echo "setup: could not link canon's skills into $r; the close's evaluator may report the gate unbound there" >&2
   done
   ```
   The wrappers put the tools on the session's `PATH`; the installer only suggests a shell profile line. The close

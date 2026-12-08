@@ -63,7 +63,7 @@ assert_eq "bad|GitHub CLI (gh) is not installed||https://github.com/cli/cli" "$(
 assert_eq "bad|Could not check GitHub for the repository|nofix" "$(check "$out" repo)"
 assert_eq "bad|No git remote named origin|nofix" "$(check "$out" origin)"   # no signed-in owner: a pasted command would carry <owner>, so there is none
 assert_contains "$(field "$out" "[c for c in d['checks'] if c['id']=='origin'][0]['detail']")" "Sign in first (step 1)"
-assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional" "$(grp "$out")"   # the order is the order to do them in; the test command is optional
+assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional,skills:-:optional" "$(grp "$out")"   # the order is the order to do them in; the test command and the skills advice are optional
 case "$(field "$out" "[c for c in d['checks'] if c['id']=='origin'][0]['detail']")" in *"run from the project root"*) fail "a check with no command to paste says where to run it" ;; esac
 assert_contains "$(field "$out" "[c for c in d['checks'] if c['id']=='tests'][0]['detail']")" "make it executable (chmod +x)"
 nochain "$out"
@@ -79,14 +79,14 @@ for odd in "my project" 'dollar$name' 'bad`id`' 'bad"q' 'bad\slash' 'bad!x' $'ba
 done
 # an inherited GD_GROUP / GD_OPT must not mark checks (the board would count zero required checks)
 lk="$(PATH="$W/bin:$PATH" GD_GROUP=x GD_OPT=1 doctor)"
-assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional" "$(grp "$lk")"
+assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional,skills:-:optional" "$(grp "$lk")"
 # Signed in, no origin at all: 2.1 creates the repo when GitHub has none (the repo only: no --source, no --push), 2.2 adds origin; an existing repo
 # needs only 2.2; an existing EMPTY repo with origin set needs the first push (2.3).
 no="$W/noorigin"; mkdir -p "$no"; git -C "$no" init -q
 om="$(cd "$no" && PATH="$W/bin:$PATH" STUB_REPO=missing "$TKT" github-doctor --json)"
 assert_eq "bad|No repository on GitHub yet|gh repo create \"noorigin\" --private|" "$(check "$om" repo)"
 assert_eq "bad|No git remote named origin|git remote add origin https://github.com/octo/noorigin.git|" "$(check "$om" origin)"
-assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional" "$(grp "$om")"
+assert_eq "gh:-,repo:repo-setup,origin:repo-setup,tests:-:optional,skills:-:optional" "$(grp "$om")"
 nochain "$om"
 oe="$(cd "$no" && PATH="$W/bin:$PATH" STUB_REPO=exists "$TKT" github-doctor --json)"
 assert_eq "ok|Repository found on GitHub|nofix" "$(check "$oe" repo)"
@@ -97,7 +97,7 @@ git -C "$no" remote add origin https://github.com/octo/noorigin.git
 op="$(cd "$no" && PATH="$W/bin:$PATH" STUB_REPO=exists STUB_EMPTY=true "$TKT" github-doctor --json)"
 assert_eq "ok|origin points at it|nofix" "$(check "$op" origin)"
 assert_eq "bad|First push|git push -u origin HEAD|" "$(check "$op" push)"
-assert_eq "gh:-,repo:repo-setup,origin:repo-setup,push:repo-setup,tests:-:optional" "$(grp "$op")"
+assert_eq "gh:-,repo:repo-setup,origin:repo-setup,push:repo-setup,tests:-:optional,skills:-:optional" "$(grp "$op")"
 nochain "$op"
 on="$(cd "$no" && PATH="$W/bin:$PATH" STUB_REPO=exists STUB_EMPTY=false "$TKT" github-doctor --json)"
 assert_eq "" "$(check "$on" push)"   # a populated repo has no push sub-step
@@ -134,6 +134,8 @@ assert_contains "$(field "$outw" "[c for c in d['checks'] if c['id']=='origin'][
 assert_contains "$(field "$out" "[c for c in d['checks'] if c['id']=='tests'][0]['detail']")" "make it executable (chmod +x)"
 assert_contains "$(field "$outw" "[c for c in d['checks'] if c['id']=='tests'][0]['detail']")" "git update-index --chmod=+x scripts/test.sh; Git Bash runs it without the bit"
 assert_eq "warn|No test command (optional)|nofix" "$(check "$out" tests)"
+# t-783c: the cloud checkout's skills: not registered here = advice; a local link (untracked) = advice naming the setup script; tracked in git = ok. Never bad.
+assert_eq "warn|Sprint skills are not registered in this project|nofix" "$(check "$out" skills)"
 git -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 assert_contains "$(field "$out" "[c for c in d['checks'] if c['id']=='tests'][0]['detail']")" "merges on the gates alone"
 assert_contains "$(field "$out" "[c for c in d['checks'] if c['id']=='tests'][0]['detail']")" 'run tkt merge-pr <id> --test "<your test command>"'   # t-9641: both ways to add one
@@ -205,4 +207,13 @@ rc=0; plain="$(PATH="$NOGH_PATH" "$TKT" github-doctor)" || rc=$?
 assert_eq 0 "$rc"; assert_contains "$plain" "fix: https://github.com/cli/cli"
 assert_contains "$plain" "bad   1. GitHub CLI (gh) is not installed — Every GitHub step runs gh as you."
 rc=0; "$TKT" github-doctor --jsn >/dev/null 2>&1 || rc=$?; assert_eq 1 "$rc"
+# t-783c: a project with the sprint skills linked locally (untracked) and one with them committed
+mkdir -p "$project/.claude/skills/sprint" && : > "$project/.claude/skills/sprint/SKILL.md"
+out="$(PATH="$W/bin:$PATH" doctor)"
+assert_eq "warn|Sprint skills reach a cloud session through the setup script|nofix" "$(check "$out" skills)"
+assert_contains "$(field "$out" "[c['detail'] for c in d['checks'] if c['id']=='skills'][0]")" "gate unbound"
+git -C "$project" add -f .claude/skills/sprint/SKILL.md
+out="$(PATH="$W/bin:$PATH" doctor)"
+assert_eq "ok|Sprint skills are in the repository|nofix" "$(check "$out" skills)"
+git -C "$project" rm -q -f --cached .claude/skills/sprint/SKILL.md; rm -rf "$project/.claude"
 echo "tkt-github-doctor: ok"

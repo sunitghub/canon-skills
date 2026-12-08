@@ -499,10 +499,14 @@ function oneProgressLine(text) {
 async function importResults(t, pr) {
   // t-a1f8: the cloud's evaluator failed on these results: say so first (importing a fail is also how a close finishes here, so it asks, not blocks)
   if (stageOf(t).results_verdict === 'fail') {
+    // t-783c: an unbound gate (the cloud checkout had no eval.md) is not a failed evaluation, and asking the cloud session to run it again cannot fix it
+    const unbound = stageOf(t).results_unbound === true;
     const c = await openDialog({
-      title: `Import failing results for ${t.id}?`,
-      body: 'The cloud evaluator failed on these results. Usually you ask the cloud session to fix it and run its evaluator again, then import. Importing now brings the failing report here; the card then offers Continue here to finish the close on this machine.',
-      ok: 'Import anyway', cancel: 'Cancel', escape: true,
+      title: unbound ? `Import ${t.id}'s results?` : `Import failing results for ${t.id}?`,
+      body: unbound
+        ? 'The cloud evaluator could not bind: the cloud checkout has no sprint skills (no eval.md), so it graded nothing. Asking the cloud session to run it again will not help. Import the results, then Continue here: the evaluator on this machine binds and is the one that counts.'
+        : 'The cloud evaluator failed on these results. Usually you ask the cloud session to fix it and run its evaluator again, then import. Importing now brings the failing report here; the card then offers Continue here to finish the close on this machine.',
+      ok: unbound ? 'Import' : 'Import anyway', cancel: 'Cancel', escape: true,
     });
     if (!c || !c.ok) return;
   }

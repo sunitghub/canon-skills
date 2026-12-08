@@ -75,7 +75,11 @@ rm -rf "$fh"
 fetch_run() { # $1 = folder holding the checkouts (sets rc, err)
   local f; f="$(sed -n '/^for r in \. \*\/; do$/,/^done$/p' <<< "$base")"
   [[ -n "$f" ]] || fail "the setup script has no default-branch fetch loop"
-  rc=0; err="$(cd "$1" && bash -c "set -e; $f" 2>&1 >/dev/null)" || rc=$?
+  # t-783c: the loop also links canon's skills into each repo; a stub skills.sh under a stub HOME records the calls (SKILLS_FAIL=1 makes it fail)
+  mkdir -p "$1/.stubhome/.canon/tools"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$STUB_LINKS"\n[ -z "${SKILLS_FAIL:-}" ]\n' > "$1/.stubhome/.canon/tools/skills.sh"
+  STUB_LINKS="$1/.links"; : > "$STUB_LINKS"
+  rc=0; err="$(cd "$1" && HOME="$1/.stubhome" STUB_LINKS="$STUB_LINKS" bash -c "set -e; $f" 2>&1 >/dev/null)" || rc=$?
 }
 fw="$(mktemp -d)"; fid=(-c user.email=t@t -c user.name=t)
 git init -q -b trunk "$fw/seed"; for i in 1 2 3; do git -C "$fw/seed" "${fid[@]}" commit -q --allow-empty -m "c$i"; done
@@ -88,6 +92,10 @@ rc=0; (cd "$fw/box/app" && "$SPRINT" base-ref >/dev/null 2>&1) || rc=$?; [[ "$rc
 fetch_run "$fw/box"; assert_eq 0 "$rc"; assert_eq "" "$err"
 assert_eq "origin/trunk" "$(git -C "$fw/box/app" symbolic-ref -q --short refs/remotes/origin/HEAD)"
 assert_eq "false" "$(git -C "$fw/box/app" rev-parse --is-shallow-repository)"
+# t-783c: the cloud checkout gets canon's skills linked in (a gitignored link otherwise missing there: the evaluator reported the gate unbound)
+assert_eq "link-worktree app/" "$(cat "$fw/box/.links")"
+SKILLS_FAIL=1 fetch_run "$fw/box"; assert_eq 0 "$rc"
+assert_contains "$err" "setup: could not link canon's skills into app/"; assert_contains "$err" "gate unbound"
 assert_eq "$(git -C "$fw/seed" rev-parse trunk)" "$(cd "$fw/box/app" && "$SPRINT" base-ref)"
 # origin's HEAD names no branch: `remote show` says "(unknown)", and the loop falls back to main (not a fetch of "(unknown)")
 git -C "$fw/origin.git" symbolic-ref HEAD refs/heads/nope

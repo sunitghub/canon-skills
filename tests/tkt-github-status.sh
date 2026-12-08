@@ -207,6 +207,14 @@ assert_eq none "$(rv)"
 printf 'evaluator-run-id: 1-1\ngraded-head: %s\nfail: createdAt test cannot fail\n' "$TR" > "$W/c/.tickets/$id/eval-report.md"
 git -C "$W/c" add -f ".tickets/$id/eval-report.md"; git -C "$W/c" commit -qm "eval fail"; TF="$(git -C "$W/c" rev-parse HEAD)"; git -C "$W/c" push -q origin "+$TF:refs/pull/24/head"
 printf '24\tOPEN\t%s\n' "$TF" > "$W/prs";       assert_eq fail "$(rv)"
+# t-783c: a fail whose verdict line says the gate was not bound (the cloud checkout had no eval.md) is flagged, so the card's import dialog does not say
+# the evaluator failed the work; an ordinary fail is not flagged. Protects the Import results dialog's wording.
+ub() { "$TKT" github-status "$id" --json | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0,"utf8")).results_unbound))'; }
+assert_eq false "$(ub)"
+printf 'evaluator-run-id: 1-1\ngraded-head: %s\nfail: the gate is not bound: .claude/skills/sprint/reference/eval.md does not exist\n' "$TR" > "$W/c/.tickets/$id/eval-report.md"
+git -C "$W/c" add -f ".tickets/$id/eval-report.md"; git -C "$W/c" commit -qm "eval unbound"; TU="$(git -C "$W/c" rev-parse HEAD)"; git -C "$W/c" push -q origin "+$TU:refs/pull/24/head"
+printf '24\tOPEN\t%s\n' "$TU" > "$W/prs";       assert_eq fail "$(rv)"; assert_eq true "$(ub)"
+printf '24\tOPEN\t%s\n' "$TF" > "$W/prs"
 printf 'evaluator-run-id: 1-1\ngraded-head: %s\npass: all met\n' "$TR" > "$W/c/.tickets/$id/eval-report.md"
 git -C "$W/c" commit -qam "eval pass"; TP="$(git -C "$W/c" rev-parse HEAD)"; git -C "$W/c" push -q origin "+$TP:refs/pull/24/head"
 printf '24\tOPEN\t%s\n' "$TP" > "$W/prs";       assert_eq pass "$(rv)"

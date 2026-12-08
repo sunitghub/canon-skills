@@ -19364,6 +19364,29 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(page.locator('#gh-dialog-title')).not.toHaveText(`Import failing results for ${id}?`);
   });
 
+  // Prod path: the card's Import results dialog (t-783c): a report that says the gate was not bound (the cloud checkout had no eval.md) is not
+  // "the evaluator failed": the dialog says it could not bind and that the local evaluator counts; an ordinary fail keeps the old wording.
+  test('an unbound cloud gate reads "could not bind" in the Import dialog, not "failed" (t-783c)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gha3');
+    ghTicket(id, { github: 'acme/app#57' });
+    const st = await routeStatus(page, id, { stage: 'results-ready', pr: 58, results_verdict: 'fail', results_unbound: true });
+    let imports = 0;
+    await page.route(`**/api/ticket/${id}/github/import`, r => { imports++; return json(r, { ok: true, exit_code: 0, output: 'import-results: 10 files' }); });
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    await expect(page.locator('#gh-dialog-title')).toHaveText(`Import ${id}'s results?`);
+    await expect(page.locator('#gh-dialog-body')).toContainText('could not bind');
+    await expect(page.locator('#gh-dialog-body')).toContainText('evaluator on this machine binds');
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Import');
+    await page.locator('#gh-dialog-cancel').click();
+    expect(imports).toBe(0);
+    st.status = { stage: 'results-ready', pr: 58, results_verdict: 'fail', results_unbound: false };
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    await expect(page.locator('#gh-dialog-title')).toHaveText(`Import failing results for ${id}?`);
+    await expect(page.locator('#gh-dialog-body')).toContainText('The cloud evaluator failed');
+  });
+
   // Prod path: the Send panel's Commit and push list (t-a1f8): canon's own setup (tkt's `canon:` lines) is one collapsed, unticked group left
   // out of the counts, and the button follows the ticks and tkt's `ahead:` count; a preview without those lines keeps today's form.
   test('Send panel groups canon\'s setup files unticked and the button follows what is left to send (t-a1f8)', async ({ page }) => {

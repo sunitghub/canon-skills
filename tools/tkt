@@ -2028,6 +2028,17 @@ cmd_github_doctor() {
     _doctor_windows && mkexec="make it executable (git update-index --chmod=+x scripts/test.sh; Git Bash runs it without the bit)"
     GD_OPT=1 _gd tests warn "No test command (optional)" "Check & merge can run your tests on main and the PR before it merges. This project has no executable scripts/test.sh, so it merges on the gates alone. To test first, either add scripts/test.sh and ${mkexec}, or run tkt merge-pr <id> --test \"<your test command>\"."
   fi
+  # t-783c: a cloud checkout has canon's sprint skills only if the repo tracks them or the environment's setup script links them (it does now:
+  # skills.sh link-worktree). canon cannot read the saved environment, so an untracked link is advice (optional warn), never a blocker.
+  if ! git -C "$root" ls-files --error-unmatch -- .claude/skills/sprint/SKILL.md >/dev/null 2>&1; then
+    if [[ -e "$root/.claude/skills" ]]; then
+      GD_OPT=1 _gd skills warn "Sprint skills reach a cloud session through the setup script" "canon's skills are a local link here, not in the repository, so a cloud checkout has none: its evaluator reports the gate unbound. The current setup script links them: copy it again into the cloud environment (Copy setup script below)."
+    else
+      GD_OPT=1 _gd skills warn "Sprint skills are not registered in this project" "Register the sprint skill (Settings > Skills) so a cloud session can run the sprint; the setup script then links it there."
+    fi
+  else
+    GD_OPT=1 _gd skills ok "Sprint skills are in the repository" "A cloud checkout carries them."
+  fi
   local i n=${#ids[@]}
   if ! $json; then
     local top=0 sub=0 lastg="" label
@@ -3480,7 +3491,7 @@ cmd_github_status() {
   else stage=sent; fi
   # t-a1f8: the cloud evaluator's verdict in the results import-results would bring back (canon-results/<id> first, else the PR head), so
   # the card can say "eval failed" before the import. A results tip is fetched once per new sha; no report or any failed read = none.
-  local rv=none rrev="" rsha
+  local rv=none rrev="" rsha rvl="" runb=false   # t-783c: runb = the report says the gate was not bound (not that the work failed)
   if [[ "$stage" == results-ready ]]; then
     if $branch; then
       rsha="${err%%[[:space:]]*}"   # ls-remote's first field
@@ -3491,9 +3502,11 @@ cmd_github_status() {
       fi
     elif $trk; then rrev="$phead"; fi
     if [[ -n "$rrev" ]]; then
-      case "$(git -C "$root" show "$rrev:.tickets/$id/eval-report.md" 2>/dev/null | grep -m1 -E '^(pass|fail):' | cut -d: -f1 || true)" in
+      rvl="$(git -C "$root" show "$rrev:.tickets/$id/eval-report.md" 2>/dev/null | grep -m1 -E '^(pass|fail):' || true)"
+      case "${rvl%%:*}" in
         pass) rv=pass ;; fail) rv=fail ;;
       esac
+      [[ "$rv" == fail ]] && grep -qiE "unbound|not bound|isn.t bound|gate is not bound" <<< "$rvl" && runb=true
     fi
   fi
   # t-24b1: no PR and no results branch yet: did the session push a branch and stop short of a PR (#41)?
@@ -3548,7 +3561,7 @@ cmd_github_status() {
   mirrors="$(git -C "$root" config --get-all canon.mirror 2>/dev/null || true)"
   while IFS= read -r m; do [[ -n "$m" ]] && { mj+="$sep$(json_str "$m")"; sep=,; }; done <<< "$mirrors"
   if $json; then
-    printf '{"id":%s,"issue":%s,"stage":%s,"pr":%s,"pr_state":%s,"pr_head":%s,"results_branch":%s,"branch":%s,"mirrors":[%s],"verdict":%s,"graded_head":%s,"graded_matches_pr":%s,"merged":%s,"land":%s,"close_here":%s,"landed":%s,"issue_updated":%s,"started":%s,"launched":%s,"pr_pushed":%s,"results_verdict":%s,"warning":%s}\n' \
+    printf '{"id":%s,"issue":%s,"stage":%s,"pr":%s,"pr_state":%s,"pr_head":%s,"results_branch":%s,"branch":%s,"mirrors":[%s],"verdict":%s,"graded_head":%s,"graded_matches_pr":%s,"merged":%s,"land":%s,"close_here":%s,"landed":%s,"issue_updated":%s,"started":%s,"launched":%s,"pr_pushed":%s,"results_verdict":%s,"results_unbound":%s,"warning":%s}\n' \
       "$(json_str "$id")" "$(json_str "$gh")" "$(json_str "$stage")" "$(json_num "$pr" null)" \
       "$([[ -n "$pst" ]] && json_str "$pst" || echo null)" "$([[ -n "$phead" ]] && json_str "$phead" || echo null)" "$branch" \
       "$([[ -n "$sb" ]] && json_str "$sb" || echo null)" "$mj" \
@@ -3556,7 +3569,7 @@ cmd_github_status() {
       "$([[ -n "$merged" ]] && json_str "$merged" || echo null)" "$land" "$close_here" \
       "$([[ -n "$landed" ]] && json_str "$landed" || echo null)" "$([[ -n "$iupd" ]] && json_str "$iupd" || echo null)" \
       "$([[ -n "$started" ]] && json_str "$started" || echo null)" "$([[ -n "$launched" ]] && json_str "$launched" || echo null)" \
-      "$([[ -n "$ppush" ]] && json_str "$ppush" || echo null)" "$(json_str "$rv")" "$([[ -n "$warn" ]] && json_str "$warn" || echo null)"
+      "$([[ -n "$ppush" ]] && json_str "$ppush" || echo null)" "$(json_str "$rv")" "$runb" "$([[ -n "$warn" ]] && json_str "$warn" || echo null)"
   else
     echo "$id · $gh · $stage"
     [[ -n "$pr" ]] && echo "  PR #$pr ($pst) head $phead"
