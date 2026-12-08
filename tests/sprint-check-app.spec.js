@@ -19676,6 +19676,30 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(page.locator(`.card[data-id="${open}"] .card-gh-btn`, { hasText: 'Create PR' })).toHaveCount(1);
   });
 
+  // t-1dfb: a ticket closed on this machine whose PR is not merged yet (the VM walk's t-vqsd): the card's chip and the rail's panel must not say the
+  // cloud is working or that it is out on GitHub; an open ticket with the same trail keeps both. Prod path: the card's GitHub chip and the GitHub panel.
+  test('a ticket closed here with its PR open reads "closed here, not merged", not cloud working or out on GitHub (t-1dfb)', async ({ page }) => {
+    const closed = newTicketId(PROJECT_ROOT, 'gh1dfc'), open = newTicketId(PROJECT_ROOT, 'gh1dfo');
+    ghTicket(closed, { github: 'acme/app#43', status: 'closed' });
+    ghTicket(open, { github: 'acme/app#44' });
+    const ago = m => new Date(Date.now() - m * 60000).toISOString().replace(/\.\d+Z$/, 'Z');
+    const trail = { stage: 'pr-open', pr: 2, land: true, close_here: true, started: ago(180), pr_pushed: ago(12) };
+    await routeStatus(page, closed, trail);
+    await routeStatus(page, open, trail);
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await openBoard(page, closed);
+    await expect(page.locator(`.card[data-id="${closed}"] .card-gh-chip`)).toHaveText('GitHub #43 · PR #2 · closed here, not merged');
+    await page.evaluate(async (tid) => {
+      const { cockpitState } = await import('/static/board-cockpit.js');
+      const t = (await import('/static/board-core.js')).state.tickets.find(x => x.id === tid);
+      await (await import('/static/board-github.js')).showGithubPanel(t, cockpitState);
+    }, closed);
+    await expect(page.locator('#ck-gh-panel')).toContainText(`${closed} is closed here`);
+    await expect(page.locator('#ck-gh-panel')).not.toContainText('out on GitHub');
+    await openBoard(page, open);
+    await expect(page.locator(`.card[data-id="${open}"] .card-gh-chip`)).toContainText('cloud working');
+  });
+
   // t-2560: on Windows To Claude Cloud copies the command; its tooltip says so (the card's and the panel's).
   test('on Windows the card\'s To Claude Cloud tooltip says it copies the command (t-2560)', async ({ page }) => {
     await page.addInitScript(() => {   // isWindowsBrowser reads userAgentData first (Chromium), then platform

@@ -1,0 +1,1 @@
+- Fixed: a ticket closed on this machine whose PR is not merged yet no longer reads `cloud working` on its card or `out on GitHub, take it back` in the rail; both say it is closed here and point at Finish, then Check & merge (t-1dfb)

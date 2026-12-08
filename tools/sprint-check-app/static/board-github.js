@@ -119,6 +119,9 @@ export function ghChipHTML(t) {
   if (closedHere(t, st)) { text += ' · closed here'; title = `Closed here; nothing is open on GitHub (tkt take-back ${t.id} clears this)`; }   // t-1148
   else if (st.stage === 'sent' && cloudStarting(st)) { text += ' · starting'; title = 'A cloud session was launched; it has not pushed its branch yet'; }   // t-a7e0
   else if (st.stage === 'sent') text += ' · sent';
+  else if (st.stage === 'pr-open' && t.status === 'closed') {   // t-1dfb: closed on this machine (Finish, then Check & merge are next): the cloud is not working on it
+    text += `${prOf(st) ? ` · PR #${prOf(st)}` : ' · PR open'} · closed here, not merged`; title = `Closed on this machine; the PR is not merged yet. Its card shows the next step (Finish, then Check & merge).`;
+  }
   else if (st.stage === 'pr-open' && st.land && !st.close_here) { text += `${prOf(st) ? ` · PR #${prOf(st)}` : ' · PR open'} · imported, sprint did not finish`; title = `Results are imported but the cloud sprint did not finish: Continue here (tkt land ${t.id})`; }   // t-b99b
   else if (st.stage === 'pr-open' && cloudWorking(st)) {   // t-cd57
     text += `${prOf(st) ? ` · PR #${prOf(st)}` : ' · PR open'} · cloud working · last push ${agoMin(cloudLastActivity(st))}`;
@@ -886,7 +889,11 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   if (sent) return showSent(panel, t, tab);   // kept across tab switches until dismissed
   if (ghOut(t)) {
     const p = ghParts(t);
-    panel.innerHTML = `<div class="ck-gh-box"><h3>${esc(t.id)} is out on GitHub${p ? ` as issue #${esc(p.issue)}` : ''}</h3>
+    // t-1dfb: closed on this machine, PR not merged: nothing is working there and there is nothing to take back
+    panel.innerHTML = t.status === 'closed'
+      ? `<div class="ck-gh-box"><h3>${esc(t.id)} is closed here</h3>
+      <p>Its pull request${p ? ` (issue #${esc(p.issue)})` : ''} is not merged yet. Its card shows the next step: Finish, then Check &amp; merge.</p></div>`
+      : `<div class="ck-gh-box"><h3>${esc(t.id)} is out on GitHub${p ? ` as issue #${esc(p.issue)}` : ''}</h3>
       <p>A cloud agent works it there; this ticket does not run here until you take it back. Its card shows the next step.</p></div>`;
     return;
   }
