@@ -27,6 +27,8 @@ tests/board-spec-baseline.json            @named                         # t-e39
 tools/cockpit-daemon.sha256               @named                         # t-e398: the release manifest; the release and fetch suites read it
 tools/covering-suites.sh                  @named tests/git-precommit-hook.sh tests/evidence.sh   # t-e398: the selector itself
 tests/board-spec-scope.js                 tests/board-spec-scope-unit.js   # t-d997: the spec map selector
+tests/board-spec-classify.js              tests/board-spec-classify-unit.js   # t-4481: run-board-spec --classify's verdicts
+tests/board-spec-classify-unit.js         tests/board-spec-classify-unit.js
 tests/board-spec-scope-unit.js            tests/board-spec-scope-unit.js
 tests/board-spec-record.js                tests/board-spec-scope-unit.js   # the recorder: only its wiring runs outside a recording
 tests/board-spec-funcs.go                 tests/board-spec-scope-unit.js
