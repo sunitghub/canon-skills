@@ -92,9 +92,9 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-th:hover{background:var(--surface-hover);color:var(--text)}
 .dk-th small{margin-left:auto;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}
 .dk-needrow{color:var(--text)}
-.dk-tk{margin-left:10px;width:calc(100% - 10px);padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
+.dk-tk{margin-left:24px;width:calc(100% - 24px);margin-bottom:2px;padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
-.dk-more,.dk-log{margin-left:10px;width:calc(100% - 10px);padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
+.dk-more,.dk-log{margin-left:24px;width:calc(100% - 24px);margin-bottom:2px;padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
 .dk-agi .scr-ico{width:15px;height:15px}   /* a Terminal leaf's icon (a scratch leaf is its agent's mark: it says Scratch already) */
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */
@@ -116,6 +116,8 @@ html.dk-side-off .dk-brand{width:auto}
 @keyframes dkspin{to{transform:rotate(360deg)}}
 .dk-need{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--st-ink);background:var(--amber);border-radius:5px;padding:1px 6px}
 .dk-okdot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.dk-cloud svg{width:14px;height:14px;fill:none;stroke:var(--text-muted);stroke-width:1.4;stroke-linejoin:round;display:block}
+.dk-cloudi svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.4}
 .dk-pause{width:8px;height:9px;border-left:2.5px solid var(--text-muted);border-right:2.5px solid var(--text-muted)}
 .dk-dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim);flex:none}
 .dk-dot.run{background:var(--amber);animation:dkpulse 1.6s ease-in-out infinite}
@@ -132,7 +134,7 @@ html.dk-side-off .dk-brand{width:auto}
 html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the sidebar's footer buttons, free to overlap the main area */
 
 /* status bar (elements.md 2.5) */
-.dk-sbar{display:flex;align-items:center;gap:12px;flex-wrap:nowrap;overflow:hidden;padding:5px 12px;border-top:1px solid var(--border);background:var(--panel);font-size:12.5px;color:var(--text-muted)}   /* the bar's one size and colour: its items inherit both (VM walk: 11 px was small) */
+.dk-sbar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;flex-wrap:nowrap;overflow:hidden;padding:5px 12px;border-top:1px solid var(--border);background:var(--panel);font-size:12.5px;color:var(--text-muted)}   /* the bar's one size and colour: its items inherit both (VM walk: 11 px was small) */
 .dk-sbar-agents{display:flex;align-items:center;gap:12px}
 .dk-meter2{display:flex;align-items:center;gap:5px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0}
 .dk-meter2+.dk-meter2{border-left:1px solid var(--border);padding-left:12px}
@@ -140,10 +142,12 @@ html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the si
 .dk-meter2:hover .ag{color:var(--accent)}
 .dk-meter2 b,.dk-wk b{font-family:var(--mono);font-weight:600;color:var(--text)}
 .dk-sdot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
-.dk-wk{margin-left:auto;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.dk-wkc{justify-self:center}
+.dk-wk{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .dk-wk:hover{color:var(--accent)}
-.dk-sbar .core{margin-left:auto;flex:none;display:flex;align-items:center;gap:6px}
-.dk-wk:not([hidden])+.core{margin-left:12px}
+.dk-sbar .core{justify-self:end;flex:none;display:flex;align-items:center;gap:6px}
+.dk-sdot.bad{background:var(--col-discarded)}
+.dk-sdot.off{background:var(--text-muted)}
 
 /* Settings › Core process (elements.md 3) */
 /* fills the window (user, VM walk: "use more of the screen"); clip, not hidden: hidden makes the frame a scroll container and the
@@ -210,14 +214,16 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .cv-r code{color:var(--st-acc);font-family:var(--mono)}
 .cv-hash{color:var(--text-muted);font-weight:400}
 .cv-note{font-size:11.5px;color:var(--text-muted);margin:4px 0 10px}
-.cv-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cv-btns{display:flex;flex-wrap:wrap;gap:12px}   /* t-89a5: side by side with room between, each as wide as its text (they were stretched 1fr 1fr) */
 /* one button size for the desktop window: the shared .btn base (buttons.css) reads it, and so does .dk-b, so a moved Cockpit panel's
    buttons match the window's own (user, VM walk: "DRY base btns"; the shell's 9px 15px / 13px came out larger again under Settings' zoom) */
 html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   /* --dk-num: the sidebar's numbers (ages, the project count; VM walk: 10 px was tiny) */
 .dk-b{font-size:var(--btn-fs);border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:var(--btn-radius);padding:var(--btn-pad);cursor:pointer}
 .dk-b:hover{border-color:var(--accent)}
 .dk-b.p{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
-.cv-btns .dk-b{padding:8px 12px;font-weight:600}
+.cv-btns .dk-b{padding:8px 16px;font-weight:600}
+.cv-st.bad::before{background:var(--col-discarded)}
+.cv-st.off::before{background:var(--text-muted)}
 .cv-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .cv-t{border:1px solid var(--border);border-radius:12px;background:var(--surface-raised);padding:12px 16px;display:flex;align-items:baseline;gap:10px;font-size:12.5px;color:var(--text-body)}
 .cv-t b{font:600 24px/1 var(--mono)}
@@ -266,7 +272,8 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   
 .dk-clbl{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}   /* the box under the title is the ticket's description (user, VM walk) */
 .dk-comp textarea{font:inherit;font-size:13px;line-height:1.55;color:var(--text);background:transparent;border:0;resize:vertical;min-height:52px;outline:none}
 .dk-comp .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)}
-.dk-comp .send{margin-left:auto;display:inline-flex;gap:6px}
+.dk-comp .send{margin-left:auto;display:inline-flex;gap:8px}
+.dk-comp .send .dk-b{padding:8px 16px;min-height:32px;font-weight:600}   /* t-89a5: the buttons are the normal size, not smaller than the chips beside them */
 .dk-chip{border:1px solid var(--border);border-radius:999px;padding:1px 9px;white-space:nowrap}
 .dk-chipb{font:inherit;font-size:11.5px;color:var(--text-body);background:var(--surface);cursor:pointer}
 .dk-chipb:hover,.dk-chipb[aria-expanded="true"]{border-color:var(--accent);color:var(--accent)}

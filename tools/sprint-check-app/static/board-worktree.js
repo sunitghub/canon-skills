@@ -5,7 +5,7 @@ import { paneHostId, paneTabId } from './board-pane.js';
 import { activeIframe, activeTabId, cockpitState, cockpitTabs, missingTicketMessage, requestPreview, setTermMessage } from './board-cockpit.js';
 import { withBusy } from './busy.js';
 import { closeCockpit, openCockpitDetails } from './board-cockpit-rail.js';
-import { bindGithubPickerRows, ghClosingHere, ghRailShown, githubPickerRowsHTML, hideGithubPanel, showGithubPanel } from './board-github.js';
+import { bindGithubPickerRows, ghClosingHere, ghOut, ghRailShown, githubPickerRowsHTML, hideGithubPanel, showGithubPanel } from './board-github.js';
 
 // t-ccd6: promise-returning confirm/notice in the board's own style. okOnly = a
 // notice (resolves true on OK, false on Escape). Escape cancels, Enter confirms
@@ -190,7 +190,10 @@ export async function renderCockpitWorktree(t) {
   // t-19d1: the main checkout is the only worktree — there's no real choice to
   // protect (t-cd06/t-470d's explicit pick guards against the WRONG checkout), so preselect Main.
   // A GitHub pick (t-718b) leaves worktreeCwd null on purpose: that is not "nothing picked yet".
-  if (!lock.locked && mainEntry && others.length === 0 && tab.worktreeCwd === null && !tab.ghPick) {
+  // t-bbfc (t-89a5): in the desktop window Main is preselected too, with other worktrees listed (a scratch session already runs in Main);
+  // a ticket out on GitHub keeps its GitHub place. The browser board still waits for an explicit pick.
+  const desktopMain = document.documentElement.classList.contains('desktop') && !ghOut(t);
+  if (!lock.locked && mainEntry && (others.length === 0 || desktopMain) && tab.worktreeCwd === null && !tab.ghPick) {
     tab.worktreeCwd = '';
   }
 

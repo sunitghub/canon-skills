@@ -96,7 +96,7 @@ function noProjects() {
 // ── Core process ─────────────────────────────────────────────────────────────
 export function renderCore() {
   const sec = document.querySelector('.st-page[data-stsec="core"]'); if (!sec || !ctx) return;
-  const { hello = {}, cockpit = {}, sessions = [], appVersion = '', windows = false } = ctx.core();
+  const { hello = {}, cockpit = {}, sessions = [], appVersion = '', windows = false, state = { cls: '', label: 'Running' } } = ctx.core();
   const n = sessions.length;
   const rows = sessions.map(s => {
     const v = sessionView(s);
@@ -108,7 +108,7 @@ export function renderCore() {
     <div class="cv-card">
       <span class="st-orb cv-orb" aria-hidden="true"><i class="o1"></i><i class="o2"></i><b></b><u></u></span>
       <div class="cv-main">
-        <div class="cv-h"><b>canon core</b><span class="cv-st">Running</span></div>
+        <div class="cv-h"><b>canon core</b><span class="cv-st ${state.cls}">${state.label}</span></div>
         <div class="cv-r"><span>Desktop app</span><b id="dk-app-ver">${esc(appVersion || '—')}</b></div>
         <div class="cv-r"><span>Core</span><b>canon-go ${esc(hello.version || '—')} <span class="cv-hash" title="Build of core and its board; also in Copy diagnostics">(${esc(hello.commit || '—')})</span></b></div>
         <div class="cv-r"><span>Address</span><b><code>${esc(location.host)}</code> · ${windows ? 'this PC only' : 'this Mac only'}</b></div>

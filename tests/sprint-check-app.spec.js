@@ -24399,12 +24399,12 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(board.locator('#ck-scratch-kind')).toHaveText('SCRATCH');
   });
 
-  test('New task follows the selected row project, else the first project, not the open tab', async ({ page }) => {
+  test('New task follows the selected row project, else the project on screen, else the first (t-89a5)', async ({ page }) => {
     await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
-    // no row selected, proj-b's board open: the criterion's fallback is the first project
+    // no row selected, proj-b's board open: the project on screen (t-89a5; it was the first project)
     await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'proj-b'));
     await newScratch(page);
-    await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
+    await expect(page.frameLocator('#view-proj-b iframe').locator('#ck-scratch-kind')).toBeVisible();
     // a proj-b row selected: New task starts there
     await page.locator('.dk-tk[data-pid="proj-b"][data-id="t-bb01"]').click();
     await newScratch(page);
@@ -24502,6 +24502,107 @@ test.describe('desktop shell (t-ac13)', () => {
     await openDesktop(page, { sessions: [], week: { schema: 1, days: 7, closed: 4, evaluated: 0, first_pass: 0 } });
     await expect(page.locator('#dk-week')).toHaveText('This week: 4 closed');
     await expect(page.locator('.dk-meter2')).toHaveCount(0);
+  });
+
+  // t-89a5. Protects the desktop window's Settings page, composer, sidebar rows, footer and core status (static/desktop-*.js, desktop-shell.css).
+  const box = (page, sel) => page.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, fs: getComputedStyle(e).fontSize }; });
+  test('Settings: Stop core and Restart core have room between them and are not stretched (t-89a5)', async ({ page }) => {
+    await openDesktop(page);
+    await page.locator('#dk-gear').click();
+    const stop = await box(page, '#dk-stop'), restart = await box(page, '#dk-restart'), card = await box(page, '.cv-card');
+    expect(restart.x - (stop.x + stop.w)).toBeGreaterThanOrEqual(12);
+    expect(stop.w).toBeLessThan(card.w / 2); expect(restart.w).toBeLessThan(card.w / 2);
+  });
+  test('the composer\'s Save ticket and Start are the normal button size, not smaller than the chips (t-89a5)', async ({ page }) => {
+    await openDesktop(page);
+    await page.locator('#dk-new').click();
+    const chip = await box(page, '#cx-det'), save = await box(page, '#cx-save'), start = await box(page, '#cx-start');
+    for (const b of [save, start]) { expect(b.h).toBeGreaterThanOrEqual(30); expect(b.h).toBeGreaterThanOrEqual(chip.h); }
+    await page.locator('#dk-gear').click();
+    expect(start.fs).toBe((await box(page, '#dk-diag')).fs);
+  });
+  test('child rows under a project sit further right and apart (t-89a5)', async ({ page }) => {
+    await openDesktop(page);
+    const proj = await box(page, '.dk-proj[data-pid="proj-a"]');
+    const rows = await page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { x: r.x, top: r.y, bottom: r.y + r.height }; }));
+    expect(rows.length).toBeGreaterThan(2);
+    for (const r of rows) expect(r.x - proj.x).toBeGreaterThanOrEqual(14);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].top - rows[i - 1].bottom).toBeGreaterThanOrEqual(2);
+    const log = await box(page, '.dk-log[data-log="proj-a"]'), more = await box(page, '.dk-more[data-board="proj-a"]');
+    expect(log.x - proj.x).toBeGreaterThanOrEqual(14); expect(more.x - proj.x).toBeGreaterThanOrEqual(14);
+  });
+  test('the footer: agents left, the week line centred in the bar, core right (t-89a5)', async ({ page }) => {
+    await openDesktop(page);
+    await expect(page.locator('#dk-week')).toBeVisible();
+    const bar = await box(page, '.dk-sbar'), ag = await box(page, '#dk-sbar-agents'), wk = await box(page, '#dk-week'), core = await box(page, '#dk-core');
+    expect(Math.abs((wk.x + wk.w / 2) - (bar.x + bar.w / 2))).toBeLessThanOrEqual(24);
+    expect(ag.x + ag.w).toBeLessThanOrEqual(wk.x); expect(core.x).toBeGreaterThanOrEqual(wk.x + wk.w);
+    expect(core.x + core.w).toBeGreaterThan(bar.x + bar.w - 40);   // the core status is at the right edge
+  });
+  test('the core status reads what was fetched: not answering, stopped, running (t-89a5)', async ({ page }) => {
+    await openDesktop(page);
+    await expect(page.locator('#dk-core')).toHaveText('core running');
+    await page.route('**/api/cockpit', r => r.fulfill({ status: 500, body: 'down' }));
+    await page.locator('#dk-gear').click();   // opening Settings re-reads it at once
+    await expect(page.locator('#dk-core')).toHaveText('core not answering');
+    await expect(page.locator('.cv-st')).toHaveText('Not answering');
+    let stopped = false;
+    await page.route('**/api/cockpit', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: !stopped, addr: FAKE_DAEMON_ADDR, launched: true, shell_uptime_secs: 5 }) }));
+    await page.route('**/api/cockpit-stop', r => { stopped = true; return r.fulfill({ status: 200, contentType: 'application/json', body: '{"stopped":true}' }); });
+    await page.locator('#dk-stop').click();
+    await page.locator('#cc-ok').click();
+    await expect(page.locator('#dk-core')).toHaveText('core stopped', { timeout: 3000 });   // re-read after the stop, not at the 60 s timer
+    await expect(page.locator('.cv-st')).toHaveText('Stopped');
+  });
+  test('the week line, its click and + New task name the project on screen, a selected row first (t-89a5)', async ({ page }) => {
+    await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
+    await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'proj-b'));
+    await expect(page.locator('#dk-week')).toContainText('This week proj-b');
+    const fr = await (await page.locator('#view-proj-b iframe').elementHandle()).contentFrame();
+    await fr.evaluate(() => { window.__lb = 0; addEventListener('message', e => { if (e.data && e.data.type === 'open-logbook') window.__lb++; }); });
+    await page.locator('#dk-week').click();
+    await expect.poll(() => fr.evaluate(() => window.__lb)).toBeGreaterThan(0);   // proj-b's Logbook, not proj-a's
+    await page.locator('.dk-tk[data-pid="proj-a"][data-id="t-ps04"]').click();   // a selected row's project wins
+    await newScratch(page);
+    await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
+  });
+  test('a ticket sent to GitHub has a cloud row that never says Paused, and a click opens its card (t-89a5)', async ({ page }) => {
+    // what tkt send-issue writes: status open, runs: github, github: org/repo#n, no merged:
+    await page.route('**/api/ticket/t-cl01/github/status*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, status: { stage: 'pr-open', pr: 58 } }) }));
+    await openDesktop(page, { sessions: [], boardTickets: [v1t('t-cl01', 'open', { runs: 'github', github: 'acme/app#57' }), v1t('t-pa02', 'in_progress')] });
+    const row = page.locator('.dk-tk[data-id="t-cl01"]');
+    await expect(row).toBeVisible();
+    await expect(row.locator('.dk-cloud')).toHaveAttribute('title', 'On GitHub (acme/app#57): PR #58 open');
+    await expect(row.locator('.dk-cloudi')).toHaveCount(1);
+    await expect(row.locator('.dk-pause')).toHaveCount(0);
+    await expect(page.locator('.dk-tk[data-id="t-pa02"] .dk-pause')).toHaveAttribute('title', 'Paused: needs resume');   // a real paused ticket still does
+    await row.click();
+    await expect(row).toHaveClass(/\bon\b/);
+  });
+  test('Quick preselects Main for a fresh ticket; a ticket out on GitHub keeps its place (t-89a5)', async ({ page }) => {
+    test.setTimeout(120000);   // the board in the iframe reads this repo's tickets first (t-30ec)
+    const id = claimTicketId(PROJECT_ROOT, 't-dk7b'), gid = claimTicketId(PROJECT_ROOT, 't-dk7c');
+    for (const [i, extra] of [[id, []], [gid, ['runs: github', 'github: acme/app#9']]]) {
+      const dir = path.join(PROJECT_ROOT, '.tickets', i);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${i}`, 'status: open', 'type: feature', 'priority: 2', 'created: 2026-12-01T00:00:00Z', ...extra, '---', '', `# Desktop ticket ${i}`, ''].join('\n'));
+    }
+    try {
+      await openDesktop(page, { sessions: [], boardTickets: [v1t(id, 'open', { tags: 'now' }), v1t(gid, 'open', { tags: 'now', runs: 'github', github: 'acme/app#9' })] });
+      // after openDesktop: its own /api/worktrees route (the real list) would win over one registered before it
+      await page.route('**/api/worktrees**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }, { path: PROJECT_ROOT + '/wt-other', branch: 'feat/x', is_main: false, tickets_visible: true }]) }));
+      await page.locator(`.dk-tk[data-id="${id}"]`).click();
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/, { timeout: 45000 });
+      await expect(board.locator('#ck-worktree .ck-worktree-row.selected')).toHaveCount(1);   // Main, with another worktree listed
+      await expect(board.locator('#ck-worktree .ck-worktree-row.selected .ck-worktree-label')).toContainText('Main');
+      await board.locator('details.ck-worktree-others:not([open]) > summary').first().click();   // the other worktrees are folded away
+      await board.locator('#ck-worktree .ck-worktree-row:not(.selected)').first().click({ timeout: 5000 });   // another worktree still works
+      await expect(board.locator('#ck-worktree .ck-worktree-row.selected')).not.toContainText('Main');
+      await page.locator(`.dk-tk[data-id="${gid}"]`).click();   // out on GitHub: no local place is preselected
+      await expect(board.locator('#ck-worktree .ck-worktree-row.selected .ck-worktree-label')).toHaveCount(0, { timeout: 15000 });
+    } finally { removeTestTicket(PROJECT_ROOT, id); removeTestTicket(PROJECT_ROOT, gid); }
   });
 
   test('light and dark both render from the board tokens, with no console errors', async ({ page }) => {
