@@ -52,14 +52,11 @@ async function loadTickets() {
     catch (e) { if (!tickets.has(p.id)) tickets.set(p.id, []); }
   }));
   renderSidebar();
-  if (getProjects().some(p => (tickets.get(p.id) || []).some(isCloud))) {   // the few tickets out on GitHub: their stage, then the rows again
-    await Promise.all(getProjects().map(p => loadCloud(p.id, tickets.get(p.id) || [])));
-    renderSidebar();
-  }
 }
 // t-89a5: what the last reads say, never a constant: a failed read is "not answering", running:false is "stopped".
 export function coreState() {
   const ck = coreInfo.cockpit;
+  if (!coreInfo.read) return { cls: 'off', word: 'checking', label: 'Checking' };   // the first read has not come back: not a failure yet
   if (!coreInfo.hello || !ck) return { cls: 'bad', word: 'not answering', label: 'Not answering' };
   if (ck.running === false) return { cls: 'off', word: 'stopped', label: 'Stopped' };
   return { cls: '', word: 'running', label: 'Running' };
@@ -67,6 +64,7 @@ export function coreState() {
 async function loadCore() {
   try { coreInfo.hello = await getJSON('/api/v1/hello'); } catch (e) { coreInfo.hello = null; }
   try { coreInfo.cockpit = await getJSON('/api/cockpit'); } catch (e) { coreInfo.cockpit = null; }
+  coreInfo.read = true;
   renderTitle(); renderStatus(); if (mainPage === 'settings') renderCore();
 }
 // The footer's week is the project on screen's (user, VM walk: "per project"); with none, every project's. The newest ask wins, and a
@@ -86,18 +84,15 @@ const liveFor = pid => {
 };
 const createdMs = t => { const ms = Date.parse(t.created); return isNaN(ms) ? 0 : ms; };
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
-// t-89a5: out on GitHub is stored open + runs: github + github: (tkt send-issue), no merged: (the board's ghOut / effectiveStatus)
-export const isCloud = t => !!(t && t.status === 'open' && t.runs === 'github' && t.github && !t.merged);
 export function rowsFor(pid, list, live, seenSet, nowMs) {
   const byTicket = new Map(live.filter(s => /^t-[a-z0-9]{4}$/.test(String(s.ticket || ''))).map(s => [s.ticket, s]));
   const newest = (a, b) => createdMs(b) - createdMs(a);
   const liveRows = list.filter(t => byTicket.has(t.id)).sort(newest);
   const doneRows = list.filter(t => t.status === 'closed' && !byTicket.has(t.id) && !seenSet.has(tkey(pid, t.id))
     && nowMs - (Date.parse(t.closed) || 0) < 24 * 3600e3).sort(newest);
-  const cloud = list.filter(t => isCloud(t) && !byTicket.has(t.id)).sort(newest);
   const paused = list.filter(t => t.status === 'in_progress' && !byTicket.has(t.id)).sort(newest);
-  const nowOpen = list.filter(t => t.status === 'open' && hasTag(t, 'now') && !isCloud(t) && !byTicket.has(t.id)).sort(newest);
-  const shown = [...liveRows, ...cloud, ...doneRows, ...paused, ...nowOpen].slice(0, ROWS_PER_PROJECT);
+  const nowOpen = list.filter(t => t.status === 'open' && hasTag(t, 'now') && !byTicket.has(t.id)).sort(newest);
+  const shown = [...liveRows, ...doneRows, ...paused, ...nowOpen].slice(0, ROWS_PER_PROJECT);
   const ids = new Set(shown.map(t => t.id));
   const left = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id));
   const open = left.filter(t => t.status === 'open').length;
@@ -110,23 +105,9 @@ function stateSlot(t, s, pid) {   // t is null for a scratch session
     if (st === 'working' || st === 'running') return '<i class="dk-spin" title="Working"></i>';
     return '';
   }
-  if (isCloud(t)) { const c = cloudText(pid, t); return `<i class="dk-cloud" title="${escAttr(c)}">${CLOUD_ICON}</i>`; }
   if (t.status === 'closed' && !seen.has(tkey(pid, t.id))) return '<i class="dk-okdot" title="Done, not seen yet"></i>';
   if (t.status === 'in_progress') return '<i class="dk-pause" title="Paused: needs resume"></i>';
   return '';
-}
-const CLOUD_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 12.5a3 3 0 0 1-.4-5.97A4 4 0 0 1 11.9 6.2 3.15 3.15 0 0 1 11.5 12.5z"/></svg>';
-const cloudStage = new Map();   // pid|id -> github-status {stage, pr}, read for the few tickets out on GitHub (the server caches each 30 s)
-function cloudText(pid, t) {
-  const st = cloudStage.get(tkey(pid, t.id)) || {}, pr = /^[0-9]+$/.test(String(st.pr ?? '')) ? ' #' + st.pr : '';
-  const word = st.stage === 'pr-open' ? 'PR' + pr + ' open' : st.stage === 'results-ready' ? 'results ready' : 'sent';
-  return 'On GitHub (' + String(t.github) + '): ' + word;
-}
-async function loadCloud(pid, list) {
-  await Promise.all(list.filter(isCloud).map(async t => {
-    try { const r = await getJSON('/api/ticket/' + encodeURIComponent(t.id) + '/github/status?project=' + encodeURIComponent(pid)); cloudStage.set(tkey(pid, t.id), r && r.status || {}); }
-    catch (e) { /* the row still shows: "sent" */ }
-  }));
 }
 function rowAge(t, s, nowMs) {
   if (s && typeof s.state_secs === 'number') return ageShort(s.state_secs);
@@ -172,7 +153,7 @@ function renderSidebar() {
       const on = selected && selected.pid === p.id && selected.id === t.id;
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
-        + (isCloud(t) && !s ? `<span class="dk-agi dk-cloudi" title="Out on GitHub">${CLOUD_ICON}</span>${esc(t.id)}` : `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`)
+        + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
     }
     // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its

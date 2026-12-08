@@ -24566,19 +24566,6 @@ test.describe('desktop shell (t-ac13)', () => {
     await newScratch(page);
     await expect(page.frameLocator('#view-proj-a iframe').locator('#ck-scratch-kind')).toBeVisible();
   });
-  test('a ticket sent to GitHub has a cloud row that never says Paused, and a click opens its card (t-89a5)', async ({ page }) => {
-    // what tkt send-issue writes: status open, runs: github, github: org/repo#n, no merged:
-    await page.route('**/api/ticket/t-cl01/github/status*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, status: { stage: 'pr-open', pr: 58 } }) }));
-    await openDesktop(page, { sessions: [], boardTickets: [v1t('t-cl01', 'open', { runs: 'github', github: 'acme/app#57' }), v1t('t-pa02', 'in_progress')] });
-    const row = page.locator('.dk-tk[data-id="t-cl01"]');
-    await expect(row).toBeVisible();
-    await expect(row.locator('.dk-cloud')).toHaveAttribute('title', 'On GitHub (acme/app#57): PR #58 open');
-    await expect(row.locator('.dk-cloudi')).toHaveCount(1);
-    await expect(row.locator('.dk-pause')).toHaveCount(0);
-    await expect(page.locator('.dk-tk[data-id="t-pa02"] .dk-pause')).toHaveAttribute('title', 'Paused: needs resume');   // a real paused ticket still does
-    await row.click();
-    await expect(row).toHaveClass(/\bon\b/);
-  });
   test('Quick preselects Main for a fresh ticket; a ticket out on GitHub keeps its place (t-89a5)', async ({ page }) => {
     test.setTimeout(120000);   // the board in the iframe reads this repo's tickets first (t-30ec)
     const id = claimTicketId(PROJECT_ROOT, 't-dk7b'), gid = claimTicketId(PROJECT_ROOT, 't-dk7c');
