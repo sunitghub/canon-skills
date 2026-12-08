@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.69] - 2026-12-08
+
+- Fixed: a cloud session now has canon's sprint skills: the setup script links them into each cloned repo, so its evaluator no longer reports the gate unbound; Factory > GitHub warns when a project's skills are a local link only (copy the setup script again), and the Import dialog says an unbound gate "could not bind" instead of "failed" (t-783c)
+
 ## [0.91.68] - 2026-12-08
 
 - Fixed: a ticket closed on this machine whose PR is not merged yet no longer reads `cloud working` on its card or `out on GitHub, take it back` in the rail; both say it is closed here and point at Finish, then Check & merge (t-1dfb)
