@@ -1045,7 +1045,7 @@ export async function fillProjectSetup(pid, force) {
   } catch (e) { /* keep what is shown */ }
 }
 // The shell tells the board a project's setup changed (Check again, Refresh skills, Register): this frame has its own health cache, so read afresh.
-window.addEventListener('message', ev => {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('message', ev => {   // (the node suites import this file with no window)
   const d = ev.data;
   if (ev.origin === location.origin && d && d.source === 'canon-cockpit-shell' && d.type === 'project-health' && setupPid) fillProjectSetup(setupPid, true);
 });
