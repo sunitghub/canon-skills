@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.68] - 2026-12-08
+
+- Fixed: a ticket closed on this machine whose PR is not merged yet no longer reads `cloud working` on its card or `out on GitHub, take it back` in the rail; both say it is closed here and point at Finish, then Check & merge (t-1dfb)
+
 ## [0.91.67] - 2026-12-08
 
 - Improved: the desktop sidebar shows a warning beside a project whose skills or GitHub setup has a problem (hover names it, click opens the page that fixes it); the board's Project panel gains Learnings and Factory rows and a red Skills row; the GitHub workflow stepper and the board's Current Focus are gone; Tab from a new task's title lands on the template's first hint; sidebar rows have a little more room.
