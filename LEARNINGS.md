@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-08-2026 12:59
+learnings-sweep last run: 12-08-2026 14:40
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-08 | [t-1dfb](.tickets/t-1dfb/learnings.md) | A gate report is only valid for 300 s: record `gate-done` the moment the evaluator hands back (its interim notice is not the final one) or the run-id skew check discards it and costs a re-dispatch. A display rule keyed on one flag (ghOut) goes stale when a later state (closed) supersedes it: add the branch for the later state, do not change the shared predicate. | UNPROMOTED |
 | 2026-12-08 | [t-65ed](.tickets/t-65ed/learnings.md) | A default stub added to every test (a 'ready' GitHub doctor, a page-level health stub beside a context-level one) changed other specs' world (the Start panel's GitHub row, a reload answered twice) and only the full board spec and the evaluator saw it; and a failing spec called a flake after one sample was a real regression (re-run it alone and on base first). A frame with its own module cache needs a message, not a shared event. | UNPROMOTED |
 | 2026-12-08 | [t-89a5](.tickets/t-89a5/learnings.md) | A spec that stubs a route with fields the real route drops passes while the feature is dead (the sidebar cloud row; `/api/v1/tickets` serves nine fields): read the real route's fields before writing the fixture, and have a Go test pin them. | UNPROMOTED |
 | 2026-12-08 | [t-7b14](.tickets/t-7b14/learnings.md) | A guard-removed mutant survived because the test left the panel by a path that detaches its DOM; use a takeover by a later call (the t-8627 Sent-panel pattern) with a MutationObserver, and revert-prove every guard test. | UNPROMOTED |
@@ -79,6 +80,5 @@ learnings-sweep last run: 12-08-2026 12:59
 | 2026-11-26 | [t-ecf8](.tickets/t-ecf8/learnings.md) | The full suite was stamped as `full-suite`, but test-stamp accepts only `test-sh.log`: check-evidence said ok and gate-prompt refused, forcing a second ~9 min run. One rule should own "is this the full suite" (t-b5a6) | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-26 | [t-1386](.tickets/t-1386/learnings.md) | A capped doc at its limit (start-checklist.md, 900 words) makes every new rule cost a trim elsewhere; the trims dropped wording no plan listed, so record each dropped phrase in plan.md Deviations before the gates (the reviewer found three) | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-26 | [t-8ce6](.tickets/t-8ce6/learnings.md) | Moving a path out of the release zip needs a sweep of every shipped relative link to it, README too: the docs/plugins.md samples link was fixed but README.md:81 stayed dead in a zip install until the reviewer grepped | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-26 | [t-9bc6](.tickets/t-9bc6/learnings.md) | A scripted replace appended a `// comment` mid-line in a dense one-liner and swallowed the `toast()` after it; 44/44 specs stayed green because none asserted the toast, and only the evaluator caught it: end a one-line edit by checking every statement after the insertion point is still code | `promoted → standards/efficiency-notes.md` |
 | 2026-11-26 | [t-1f4a](.tickets/t-1f4a/learnings.md) | In the Claude cloud container eight suites (pipeline, sprint, canon-cli, canon-uninstall, …) fail on clean main too, so a cloud close cannot stamp test-sh: land it (`tkt land`) and stamp on the Mac; and an exit code read through `\| tail` is tail's, which once reported a failed `npm test` as passing | UNPROMOTED |
 <!-- canon:learnings:END -->
