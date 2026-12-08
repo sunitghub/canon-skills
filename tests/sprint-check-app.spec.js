@@ -25276,7 +25276,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(s.locator('.st-ni', { hasText: 'Agents' })).toHaveCount(0);
     });
 
-    test('Core process: Stop and Restart split the row, the tiles lead with a large numeral, Stop core asks first @webkit', async ({ page }) => {
+    test('Core process: Stop and Restart sit side by side (t-89a5: no longer a 50/50 split), the tiles lead with a large numeral, Stop core asks first @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
       const row = await page.locator('.cv-btns').evaluate(e => {
@@ -25284,7 +25284,7 @@ test.describe('desktop shell (t-ac13)', () => {
         return [...e.querySelectorAll('button')].map(b => ({ share: b.getBoundingClientRect().width / w, text: b.textContent }));
       });
       expect(row.map(b => b.text)).toEqual(['■ Stop core', '↻ Restart core']);
-      for (const b of row) expect(Math.abs(b.share - 0.5)).toBeLessThanOrEqual(4 / 300 + 0.01);
+      expect(await page.locator('#dk-stop').evaluate((e, o) => Math.abs(e.getBoundingClientRect().y - o.getBoundingClientRect().y) < 2, await page.locator('#dk-restart').elementHandle())).toBe(true);   // one row
       for (const t of await page.locator('.cv-t').all()) {
         const f = await t.evaluate(e => ({ n: parseFloat(getComputedStyle(e.querySelector('b')).fontSize), l: parseFloat(getComputedStyle(e).fontSize) }));
         expect(f.n).toBeGreaterThanOrEqual(20); expect(f.n).toBeGreaterThan(f.l);
