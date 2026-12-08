@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.64] - 2026-12-08
+
+- Fixed: the board page could take 10 s or more to load (and never settle) once a few worktree tickets were merged: every refresh ran `tkt finish --check` for each, serially. The board now keeps each answer for a minute, and `tkt` looks up a ticket id in one pass, so `tkt <command> <id>` is about 3 s faster on a project with ~2,000 tickets. The board-spec triage also stops calling a failure that is the same on the base branch a regression.
+
 ## [0.91.63] - 2026-12-07
 
 - Fixed: after a `canon update` that added a default pipeline node, `sprint complete` refused a plan approved earlier with a vague reason. A pin that differs only by nodes canon added now closes, and says which nodes it added; any other difference is refused by name (a removed node, a changed order, off or wrapup ids, changed settings). `sprint approve` no longer prints a Build model line once the close has started (t-4025)
