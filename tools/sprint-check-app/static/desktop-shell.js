@@ -127,8 +127,9 @@ function alertIcon(p) {
   return `<button type="button" class="dk-alert" data-alert="${escAttr(p.id)}" title="${escAttr(lines.join('\n'))}" aria-label="${escAttr(p.name + ' setup: ' + lines.join('; '))}">\u26a0</button>`;
 }
 // one project at a time (the doctor runs gh; project-health.js queues it too); the sidebar redraws once per project
-async function loadHealth(force) {
+async function loadHealth(force, only) {
   for (const p of getProjects()) {
+    if (only && p.id !== only) continue;
     try { health.set(p.id, await projectHealth(p.id, force)); } catch { /* keep what is shown */ }
     renderSidebar();
   }
@@ -458,7 +459,7 @@ function wire() {
   });
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
-  document.addEventListener('canon-project-health', () => loadHealth(true));   // t-65ed: Refresh skills, Register, Check again
+  document.addEventListener('canon-project-health', ev => loadHealth(false, ev.detail && ev.detail.pid));   // t-65ed: Refresh skills, Register, Check again
 }
 
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
