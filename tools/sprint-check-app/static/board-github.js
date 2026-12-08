@@ -895,6 +895,9 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   let pv;
   // t-e790: a Manual ticket goes only on purpose: the preview is the --manual-after-merge issue, and Create waits for the checkbox
   const manual = String(t.manual) === 'true';
+  // t-7b14: the Commit and push list starts with the preview, not after it, so Step 1 waits for the slower of the two, not their sum;
+  // a clean tree never awaits it (a late reply is dropped) and the catch keeps a refused request from going unhandled.
+  const cpP = getJSON(ghApi(t.id, 'commit-push-preview')).catch(() => ({ ok: false }));
   try { pv = await getJSON(ghApi(t.id, 'send-preview') + (manual ? '?manual_after_merge=1' : '')); }
   catch (e) { pv = { ok: false, output: String(e.message || e) }; }
   if (gen !== ghPanelGen) return;   // a later call (the Sent panel, a tab switch) or a hide owns the panel now
@@ -917,9 +920,7 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   // copy and Check & merge could not update the folder). The kinds come from the same list the Commit and push form shows; unreadable = tracked.
   let kinds = { tracked: 0, untracked: 0 };
   if (localChanges) {
-    let cp;
-    try { cp = await getJSON(ghApi(t.id, 'commit-push-preview')); }
-    catch (e) { cp = { ok: false }; }
+    const cp = await cpP;
     if (gen !== ghPanelGen) return;
     if (tab && (tab !== cockpitState || !tab.ghPick)) return;
     const cpLines = cp.ok ? String(cp.output || '').split(/\r?\n/) : [];

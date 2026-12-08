@@ -19428,6 +19428,85 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await page.locator('#ck-gh-skip').check(); await expect(page.locator('#ck-gh-create')).toBeEnabled();
   });
 
+  // t-7b14. Protects the Send panel's load path (GET .../send-preview and .../commit-push-preview): the two previews run together,
+  // so Step 1 waits for the slower, not the sum; a clean tree never waits for the Commit and push list; leaving the panel drops its reply.
+  const SEND_DIRTY = 'send-issue: warning: 1 file(s) in /w have uncommitted or untracked changes; the cloud session will not see them\nrepo: acme/app (PRIVATE)';
+  const CP_LIST = id => `commit-push: ${id} in /w\nbranch: main -> origin/main (0 commit(s) to push)\nfile:  M src/app.js`;
+  const slow = (page, route, ms, body, log) => page.route(route, async r => { log.push(Date.now()); await new Promise(res => setTimeout(res, ms)); return json(r, body); });
+  test('Send panel starts the Commit and push list with the preview: Step 1 after the slower, not the sum (t-7b14)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh7b');
+    ghTicket(id);
+    const sendAt = [], cpAt = [];
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
+    await slow(page, `**/api/ticket/${id}/github/send-preview`, 1000, { ok: true, exit_code: 0, output: SEND_DIRTY }, sendAt);
+    await slow(page, `**/api/ticket/${id}/github/commit-push-preview`, 1000, { ok: true, exit_code: 0, output: CP_LIST(id) }, cpAt);
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+    const t0 = Date.now();
+    await page.locator('#ck-worktree .ck-gh-row').click();
+    await expect(page.locator('#ck-gh-step1')).toBeVisible({ timeout: 5000 });
+    expect(Date.now() - t0).toBeLessThan(1700);
+    expect(cpAt.length).toBe(1);
+    expect(cpAt[0]).toBeLessThan(sendAt[0] + 1000);   // the list was asked for before the preview answered
+  });
+
+  test('Send panel on a clean tree shows at once and ignores the late Commit and push list (t-7b14)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh7c');
+    ghTicket(id);
+    const cpAt = [];
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
+    await page.route(`**/api/ticket/${id}/github/send-preview`, r => json(r, { ok: true, exit_code: 0, output: 'repo: acme/app (PRIVATE)' }));
+    await slow(page, `**/api/ticket/${id}/github/commit-push-preview`, 3000, { ok: true, exit_code: 0, output: CP_LIST(id) }, cpAt);
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+    const t0 = Date.now();
+    await page.locator('#ck-worktree .ck-gh-row').click();
+    await expect(page.locator('#ck-gh-preview')).toBeVisible({ timeout: 5000 });
+    expect(Date.now() - t0).toBeLessThan(1700);
+    expect(cpAt.length).toBe(1);
+    const shown = await page.locator('#ck-gh-send, [data-gh-send]').first().innerText();
+    await page.waitForTimeout(3300);   // its reply has landed by now
+    expect(await page.locator('[data-gh-send]').first().innerText()).toBe(shown);
+    await expect(page.locator('#ck-gh-step1')).toHaveCount(0);
+    await expect(page.locator('#ck-gh-cp-open')).toHaveCount(0);
+  });
+
+  test('Send panel: the Sent panel taking over before the Commit and push list returns is not redrawn over (t-7b14)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh7d');
+    ghTicket(id);
+    let release; const held = new Promise(res => { release = res; });
+    let cpAsked = false, cpReplied = false;
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
+    await page.route(`**/api/ticket/${id}/github/send-preview`, r => json(r, { ok: true, exit_code: 0, output: SEND_DIRTY }));
+    await page.route(`**/api/ticket/${id}/github/commit-push-preview`, async r => { cpAsked = true; await held; await json(r, { ok: true, exit_code: 0, output: CP_LIST(id) }); cpReplied = true; });
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await page.locator('#ck-worktree .ck-gh-row').click();
+    await expect.poll(() => cpAsked).toBe(true);
+    await page.evaluate(async (tid) => {   // the send landed meanwhile: the Sent panel takes the panel (a later call owns it)
+      const { cockpitState } = await import('/static/board-cockpit.js');
+      const t = (await import('/static/board-core.js')).state.tickets.find(x => x.id === tid);
+      cockpitState.ghSent = { id: tid, n: '57', url: '', line: 'Work on Issue#57' };
+      await (await import('/static/board-github.js')).showGithubPanel(t, cockpitState);
+    }, id);
+    await expect(page.locator('#ck-gh-prompt')).toHaveText('Work on Issue#57');
+    await page.evaluate(() => {   // an observer, not an expect: a brief overwrite could be put back by a later render
+      window.__sawStep1 = false;
+      new MutationObserver(() => { if (document.getElementById('ck-gh-step1')) window.__sawStep1 = true; })
+        .observe(document.getElementById('ck-gh-panel'), { childList: true, subtree: true });
+    });
+    release();
+    await expect.poll(() => cpReplied).toBe(true);
+    await page.waitForTimeout(500);   // the page has had the reply by now
+    expect(await page.evaluate(() => window.__sawStep1)).toBe(false);
+    await expect(page.locator('#ck-gh-prompt')).toHaveText('Work on Issue#57');
+  });
+
   test('an import whose PR head does not match still points to the close here (t-718b)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'gh21');
     ghTicket(id, { github: 'acme/app#57' });
