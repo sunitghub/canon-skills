@@ -17364,9 +17364,6 @@ test.describe('board header and card footer (t-7723)', () => {
     await page.goto(`${BASE}?sbdefault=1&project=other-project`);
     await expect(page.locator('#sidebar')).toHaveClass(/collapsed/);                        // another project has its own choice
     await page.goto(`${BASE}?sbdefault=1`);
-    await page.evaluate(() => { const f = document.getElementById('s-focus'); f.textContent = 'word '.repeat(300); });
-    const r = await page.locator('#s-focus').evaluate(el => ({ h: el.getBoundingClientRect().height, lh: parseFloat(getComputedStyle(el).lineHeight) }));
-    expect(r.h).toBeLessThanOrEqual(r.lh * 3 + 1);
   });
 
 });
@@ -20187,53 +20184,18 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
 
   // t-a811: Factory › GitHub's workflow is a looping flowchart: Next lights each box in turn and wraps Merge → Send, Back goes the other
   // way, All steps shows the list, and Play moves one stage every 3 s (counting down) until any other control stops it.
-  test('Factory GitHub workflow: a looping flowchart with Next, Back, All steps and Play (t-a811) @webkit', async ({ page }) => {
+  // Prod path: Settings > GitHub and the browser Cockpit's Factory page (t-65ed): the workflow stepper is gone, Checks stays and carries the Guard caveat.
+  test('Factory GitHub has no workflow stepper; Checks keeps the Guard caveat (t-65ed) @webkit', async ({ page }) => {
     const projects = [{ id: 'proj-a', path: '/tmp/proj-a', name: 'proj-a', description: '', added: '2026-09-26' }];
     await page.route('**/api/projects', r => json(r, projects));
     await page.route('**/api/github/doctor**', r => json(r, { ok: true, exit_code: 0, output: '', doctor: { checks: [], cloud: { domains: [], setup_script: '' } } }));
-    await page.clock.install({ time: new Date('2026-11-17T10:00:00Z') });
     await page.goto(BASE + '/cockpit');
     await page.waitForLoadState('networkidle');
     await page.evaluate(async () => { const m = await import('/static/cockpit-tabs.js'); await m.openProject('proj-a', 'proj-a'); });
     await page.locator('#nav-factory').click();
-    const lit = page.locator('#gh-flow .gh-flow-box.on'), note = page.locator('#gh-flow-note'), next = page.locator('#gh-flow-next');
-    const order = ['Send', 'Work', 'Guard', 'Return', 'Merge'];
-    await expect(page.locator('#gh-flow .gh-flow-box')).toHaveText(order);
-    await expect(page.locator('#gh-flow')).toHaveAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 5; i++) {
-      await expect(lit).toHaveText(order[i]);
-      await expect(note).toContainText(`${i + 1} of 5`);
-      await expect(note).toContainText(order[i] + '.');
-      await next.click();
-    }
-    await expect(lit).toHaveText('Send');                                         // wrapped from Merge
-    await page.locator('#gh-flow-back').click();
-    await expect(lit).toHaveText('Merge');                                        // and back the other way
-    await expect(page.locator('#gh-steps')).toBeHidden();
-    await page.locator('#gh-flow-all').click();
-    await expect(page.locator('#gh-steps > li')).toHaveCount(5);
-    await expect(page.locator('#gh-steps')).toBeVisible();
-    await page.locator('#gh-flow-all').click();
-    // Play: one stage per 3 s (user, 2026-11-17), counting down, looping; Next stops it
-    const play = page.locator('#gh-flow-play');
-    // the secondary controls take the accent hover (t-45b1 fold-in): the border changes from its resting colour
-    const rest = await play.evaluate(el => getComputedStyle(el).borderColor);
-    await play.hover(); await expect.poll(() => play.evaluate(el => getComputedStyle(el).borderColor)).not.toBe(rest);
-    await expect(play).toHaveClass(/\bb-accent\b/); await expect(page.locator('#gh-flow-back')).toHaveClass(/\bb-accent\b/); await expect(page.locator('#gh-flow-all')).toHaveClass(/\bb-accent\b/);
-    await page.clock.pauseAt(new Date('2026-11-17T10:30:00Z'));   // paused: only runFor moves time, so each read below is exact
-    await play.click();
-    // read once, never retried: a retrying toHaveText would wait out a 5 s countdown until it reads 3 (evaluator, t-45b1)
-    expect(await play.textContent()).toBe('❚❚ Pause · 3s');
-    await page.clock.runFor(1000); expect(await play.textContent()).toBe('❚❚ Pause · 2s');
-    await page.clock.runFor(2000); await expect(lit).toHaveText('Send');      // Merge → Send after 3 s
-    await page.clock.runFor(3000); await expect(lit).toHaveText('Work');
-    await next.click();
-    await expect(play).toHaveText('▶ Play');
-    await expect(lit).toHaveText('Guard');
-    await page.clock.runFor(10000); await expect(lit).toHaveText('Guard');   // stopped: nothing moves
-    // narrow: the chart wraps, no sideways scroll
-    await page.setViewportSize({ width: 380, height: 900 });
-    expect(await page.locator('#fac-gh .gh-card').first().evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await expect(page.locator('#fac-gh-checks')).toBeAttached();
+    for (const id of ['gh-flow', 'gh-flow-note', 'gh-flow-next', 'gh-steps']) await expect(page.locator('#' + id)).toHaveCount(0);
+    await expect(page.locator('#fac-gh-count').locator('xpath=following-sibling::*[1]')).toContainText('cannot enforce that with a branch rule, so this text is the only guard.');
   });
 
   // Prod path: Factory › GitHub (t-d287): the doctor's repo-setup group renders as sub-steps 2.1, 2.2, 2.3, each with its own Copy,
@@ -24248,10 +24210,13 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true } = {}) {
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true, health = {} } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
+    // t-65ed: the sidebar reads each project's setup; a test names a project's answer in `health` ({ 'proj-a': { skills: [...problems], doctor: [...checks] | 500 } }), the rest are healthy
+    await page.route('**/api/skills-health*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: (h && h.skills) || [] }] }) }); });
+    await page.route('**/api/github/doctor*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; if (h && h.doctor === 500) return r.fulfill({ status: 500, body: '' }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: (h && h.doctor) || [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }] , cloud: { domains: [], setup_script: '' } } }) }); });
     await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
     await page.route(/\/api\/v1\/tickets\?project=/, r => {
       const pid = new URL(r.request().url()).searchParams.get('project');
@@ -24527,7 +24492,7 @@ test.describe('desktop shell (t-ac13)', () => {
     const rows = await page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return { x: r.x, top: r.y, bottom: r.y + r.height }; }));
     expect(rows.length).toBeGreaterThan(2);
     for (const r of rows) expect(r.x - proj.x).toBeGreaterThanOrEqual(14);
-    for (let i = 1; i < rows.length; i++) expect(rows[i].top - rows[i - 1].bottom).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].top - rows[i - 1].bottom).toBeGreaterThanOrEqual(3);
     const log = await box(page, '.dk-log[data-log="proj-a"]'), more = await box(page, '.dk-more[data-board="proj-a"]');
     expect(log.x - proj.x).toBeGreaterThanOrEqual(14); expect(more.x - proj.x).toBeGreaterThanOrEqual(14);
   });
@@ -24775,6 +24740,66 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-text')).toHaveAttribute('placeholder', 'Ask or try anything. No ticket and no gates; promote it to a ticket when it turns into work.');
       await expect(page.locator('#cx-det, #cx-pipe, #cx-mod, #cx-save, .dk-det')).toHaveCount(0);
       await expect(page.locator('#cx-start')).toBeVisible();
+    });
+
+    // ── t-65ed: setup health in the sidebar and the board rail ──
+    // Prod path: the desktop sidebar's project rows (shipped UI).
+    test('a project with a skills problem or no GitHub origin shows an alert naming each; a click opens the page that fixes it; an unread or healthy project shows none (t-65ed)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { skills: ['missing link .claude/skills'], doctor: [{ id: 'origin', status: 'bad' }] }, 'proj-b': { doctor: 500 } } });
+      const a = page.locator('.dk-alert[data-alert="proj-a"]');
+      await expect(a).toHaveAttribute('title', 'Skills: sprint: missing link .claude/skills\nGitHub: not set up');
+      await expect(page.locator('.dk-alert[data-alert="proj-b"]')).toHaveCount(0);   // a doctor that could not run is not a problem
+      await a.click();
+      await expect(page.locator('#dk-settings h3', { hasText: 'Skills' })).toBeVisible();   // skills first when both are bad
+    });
+    test('a GitHub-only problem opens Settings on GitHub (t-65ed)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { doctor: [{ id: 'gh', status: 'bad' }] } } });
+      const a = page.locator('.dk-alert[data-alert="proj-a"]');
+      await expect(a).toHaveAttribute('title', 'GitHub: needs setup');
+      await a.click();
+      await expect(page.locator('#fac-gh-checks')).toBeVisible();
+    });
+    test('when the project\'s health is invalidated the alert re-reads and clears without a reload (t-65ed)', async ({ page }) => {
+      const health = { 'proj-a': { skills: ['missing link .claude/skills'] } };
+      await openDesktop(page, { realBoardTickets: false, health });
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveCount(1);
+      delete health['proj-a'];   // Refresh fixed it
+      await page.evaluate(async () => (await import('/static/project-health.js')).invalidateHealth('proj-a'));
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveCount(0);
+    });
+    // Prod path: the desktop New task composer (shipped UI): Tab from the title into the untouched template.
+    test('Tab from the title lands on the template\'s first hint (Problem), not at the end on Open questions; typed text keeps its caret (t-65ed)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('#cx-title').fill('Add Timestamp to Todos');
+      await page.keyboard.press('Tab');
+      await expect(page.locator('#cx-text')).toBeFocused();
+      expect(await page.locator('#cx-text').evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd))).toBe('<!-- What is wrong or missing, and for whom? -->');
+      await page.keyboard.type('Dates are missing.');   // replaces the hint
+      expect(await page.locator('#cx-text').inputValue()).toContain('## Problem\nDates are missing.\n\n## Outcome');
+      await page.locator('#cx-title').focus(); await page.keyboard.press('Tab');
+      expect(await page.locator('#cx-text').evaluate(e => e.selectionEnd - e.selectionStart)).toBe(0);   // now the user's text: no selection forced
+    });
+    // Prod path: the project board's rail Project panel on the desktop (shipped UI).
+    test('the rail Project panel shows Learnings and a Factory row (green ready, red not set up) and a red Skills row that opens Settings (t-65ed)', async ({ page }) => {
+      await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: ['sprint'] }) }));
+      await page.route(/\/api\/logbook\?.*files=learnings/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ learnings: { missing: true } }) }));
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { skills: ['missing link .claude/skills'], doctor: [{ id: 'origin', status: 'bad' }] } } });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const f = page.frameLocator('#view-proj-a iframe');
+      await expect(f.locator('#s-proj-learn')).toHaveText('Not needed yet');
+      await expect(f.locator('#s-proj-fac-t')).toHaveText('Not set up');
+      await expect(f.locator('#s-proj-fac')).toHaveAttribute('data-state', 'notset');
+      expect(await f.locator('#s-proj-fac .gh-dot').evaluate(e => getComputedStyle(e).color)).not.toBe(await f.locator('#s-proj-added').evaluate(e => getComputedStyle(e).color));   // not the plain text colour
+      await expect(f.locator('#s-proj-skills')).toHaveClass(/proj-bad/);
+      await expect(f.locator('#s-proj-skills')).toContainText('missing link .claude/skills');
+      if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();   // the rail starts collapsed on a board in a tab
+      await f.locator('#s-proj-skills').click();
+      await expect(page.locator('#dk-settings h3', { hasText: 'Skills' })).toBeVisible();
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      const g = page.frameLocator('#view-proj-b iframe');
+      await expect(g.locator('#s-proj-fac')).toHaveAttribute('data-state', 'ready');
+      await expect(g.locator('#s-proj-skills')).not.toHaveClass(/proj-bad/);
     });
 
     // ── VM walk 2026-12-06 (user's findings on v0.91.44) ──
@@ -25104,9 +25129,8 @@ test.describe('desktop shell (t-ac13)', () => {
       // one button size (user: "DRY base btns"): a moved Cockpit panel's .btn has the window's own .dk-b size, not the Cockpit's 9px 15px
       await page.locator('#st-tabs [data-tab="project"], .st-tab:has-text("Project")').first().click();
       const size = sel => page.locator(sel).first().evaluate(e => { const c = getComputedStyle(e); return c.padding + ' ' + c.fontSize; });
-      await expect(page.locator('#gh-flow-next')).toBeVisible();
-      expect(await size('#gh-flow-next')).toBe('5px 12px 12px');
-      expect(await size('#fac-gh-recheck')).toBe(await size('#gh-flow-next'));
+      await expect(page.locator('#fac-gh-recheck')).toBeVisible();
+      expect(await size('#fac-gh-recheck')).toBe('5px 12px 12px');
     });
 
     // prod path: the browser Cockpit's project tab (/?project=, no ?desktop) keeps its rail and scratch chip as before t-4bbd (reviewer)
@@ -25116,7 +25140,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA]) }));
       await page.route(/\/api\/(tickets|handoff|git|worktrees)\?project=proj-a/, r => r.fulfill({ status: 200, contentType: 'application/json', body: new URL(r.request().url()).pathname === '/api/tickets' ? '[]' : '{}' }));
       await page.goto(BASE + '/?project=proj-a');
-      await expect(page.locator('#s-focus')).not.toHaveText('');   // render() ran, and with it fillProjectInfo
+      await page.waitForLoadState('networkidle');   // the board's first render() has run, and with it fillProjectInfo
       await page.waitForTimeout(800);
       expect(stats).toBe(0);
       await expect(page.locator('#s-proj')).toBeHidden();

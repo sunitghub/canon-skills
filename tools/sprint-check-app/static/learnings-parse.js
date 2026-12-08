@@ -68,3 +68,14 @@ export function learningsSummary(text) {
   return { rows: rows.length, pending: rows.filter(r => r.kind === 'un').length, swept: m ? `${m[3]}-${m[1]}-${m[2]}` : '' };
 }
 
+
+// t-65ed: the card's and the board rail's Learnings row text (moved from cockpit-projects.js; one owner). `lb` is GET /api/logbook?files=learnings.
+const sweptWhen=d=>{ if(!d) return ''; const t=new Date(), today=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; return ' \u00b7 swept '+(d===today?'today':d.slice(5)); };
+export function learningsText(lb){
+  const f=lb&&lb.learnings;
+  if(!f||f.error) return '\u2014';
+  if(f.missing) return 'Not needed yet';
+  const s=learningsSummary(f.text);
+  if(!s.rows) return 'Not needed yet';
+  return (s.pending?s.pending+' to promote':'None to promote')+sweptWhen(s.swept);
+}

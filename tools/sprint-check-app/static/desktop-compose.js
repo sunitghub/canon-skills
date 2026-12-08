@@ -112,6 +112,13 @@ function render() {
   const ta = document.getElementById('cx-text');
   ta.value = st.text;
   ta.addEventListener('input', () => { st.text = ta.value; if (!st.type) redrawDetails(); });
+  // t-65ed: Tab from the title into an untouched template lands on its first hint (selected, so typing answers it), not at the end of the text
+  // where setting .value left the caret: that was the Open questions line. Once any line is the user's own, the caret stays where it was.
+  ta.addEventListener('focus', () => {
+    if (st.scratch || !ta.value.split('\n').every(isSkel)) return;
+    const a = ta.value.search(/<!--.*-->/);
+    if (a >= 0) ta.setSelectionRange(a, a + ta.value.slice(a).match(/^<!--.*?-->/)[0].length);
+  });
   const ti = document.getElementById('cx-title');
   if (ti) { ti.value = st.title; ti.addEventListener('input', () => { st.title = ti.value; if (!st.type) redrawDetails(); }); }
 }

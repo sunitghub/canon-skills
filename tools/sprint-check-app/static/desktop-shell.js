@@ -13,6 +13,7 @@ import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
 import { initCompose, openCompose } from './desktop-compose.js';
+import { projectHealth, healthIssues } from './project-health.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
@@ -25,6 +26,7 @@ let pmenu = '';                // the project whose ⋯ menu is open
 let mainPage = null;           // what the main area shows over the board: null | 'settings' | 'add' | 'compose'
 let sessions = [];
 const tickets = new Map();     // pid -> [v1 ticket]
+const health = new Map();      // pid -> projectHealth() answer (t-65ed); an unread project has none and shows no alert
 let seen = new Set(), folded = new Set();
 let projectsFolded = false;
 let coreInfo = { hello: null, cockpit: null };
@@ -119,6 +121,18 @@ function rowAge(t, s, nowMs) {
 // One fold caret for every foldable row (the Projects header, each project): a chevron in a hit box, turned when folded (.fold)
 const LOG_ICON = '<svg class="scr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z"/><path d="M6 3.5v17M9.5 8h5.5M9.5 11.5h5.5"/></svg>';
 const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></span>';
+// t-65ed: an alert beside a project whose skills or GitHub setup has a proven problem; it names each, and a click opens the page to fix
+function alertIcon(p) {
+  const lines = healthIssues(health.get(p.id)); if (!lines.length) return '';
+  return `<button type="button" class="dk-alert" data-alert="${escAttr(p.id)}" title="${escAttr(lines.join('\n'))}" aria-label="${escAttr(p.name + ' setup: ' + lines.join('; '))}">\u26a0</button>`;
+}
+// one project at a time (the doctor runs gh; project-health.js queues it too); the sidebar redraws once per project
+async function loadHealth(force) {
+  for (const p of getProjects()) {
+    try { health.set(p.id, await projectHealth(p.id, force)); } catch { /* keep what is shown */ }
+    renderSidebar();
+  }
+}
 function renderSidebar() {
   const side = $('dk-side'); if (!side) return;
   const projects = getProjects(), now = Date.now();
@@ -145,6 +159,7 @@ function renderSidebar() {
       // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the
       // row's right, in the column of the Projects header's count caret (user, VM walk)
       + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
+      + alertIcon(p)
       + `<span class="pcnt" title="${list.length} ticket${list.length === 1 ? '' : 's'}">${list.length}</span>`
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
     if (pmenu === p.id) h += projectMenu(p);
@@ -389,6 +404,7 @@ function wire() {
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
     if (t.dataset.mode && t.closest('.dk-mode')) { showPage(null); setMode(t.dataset.mode); return; }   // the theme picker's Mode buttons carry data-mode too
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
+    if (t.dataset.alert) { const h = health.get(t.dataset.alert); showSettings(true, h && h.skills.state === 'bad' ? 'skills' : 'github', t.dataset.alert); return; }
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
@@ -440,7 +456,9 @@ function wire() {
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
     else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
-  document.addEventListener('canon-projects', () => { loadTickets(); projectsChanged(); });
+  document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
+  document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
+  document.addEventListener('canon-project-health', () => loadHealth(true));   // t-65ed: Refresh skills, Register, Check again
 }
 
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
@@ -456,8 +474,9 @@ export function initDesktop() {
   mode = load(MODE_KEY, 'quick') === 'deep' ? 'deep' : 'quick';
   build(); wire();
   renderTitle(); renderStatus(); renderSidebar();
-  loadCore(); loadTickets(); loadWeek();
+  loadCore(); loadTickets(); loadWeek(); loadHealth(false);
   setInterval(loadTickets, 30000);
   setInterval(loadWeek, 300000);
   setInterval(loadCore, 60000);
+  setInterval(() => loadHealth(false), 60000);
 }

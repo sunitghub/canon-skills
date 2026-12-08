@@ -135,13 +135,3 @@
   .pl-yaml{margin:8px 0 0;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);font:11.5px/1.5 'JetBrains Mono','Fira Code',ui-monospace,monospace;white-space:pre;overflow:auto;max-height:230px}
   .pl-link{font:inherit;font-size:11px;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
   .pl-file summary{cursor:pointer}
-  /* t-a811: the GitHub workflow flowchart (Factory › GitHub): boxes in a wrapping row, the lit one like the Pipeline view's current node */
-  .gh-flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-  .gh-flow-box{padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);color:var(--text-muted);font-size:13px}
-  .gh-flow-box b{font-weight:600}
-  .gh-flow-box.on{border-color:var(--accent);background:var(--accent-dim);color:var(--text);box-shadow:0 0 0 2px var(--accent-dim)}
-  .gh-flow-arrow{color:var(--text-muted)}
-  .gh-flow-loop{flex-basis:100%;font-size:11.5px;color:var(--text-muted)}
-  .gh-flow-note{font-size:13px;color:var(--text-body);min-height:3.2em}
-  .gh-flow-note .gh-flow-n{font-size:11px;color:var(--text-muted);margin-right:6px}
-  .gh-flow-ctl{display:flex;flex-wrap:wrap;gap:8px}

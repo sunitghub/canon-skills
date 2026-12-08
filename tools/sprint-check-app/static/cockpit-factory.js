@@ -6,25 +6,11 @@ import { activeTab, isProjectTab, openProject } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
 import { loadPipeline } from './cockpit-pipeline.js';
+import { fetchDoctor, checksOf, notifyHealth } from './project-health.js';
 
 // ── Doctor cache ─────────────────────────────────────────────────────────
-// `tkt github-doctor --json` via GET /api/github/doctor, the one readiness source (t-90a3). gh runs per check, so each
-// project's answer is fetched once per shell load (the Projects card and this page share it) and again only on
-// Check again, never on a poll.
-const doctors=new Map();   // project id -> Promise<{ok, doctor?, output?}>
-let doctorQueue=Promise.resolve();   // one doctor at a time: a page of cards never starts N gh runs at once
-function fetchDoctor(pid, force){
-  if(force || !doctors.has(pid)){
-    const run=()=>fetch('/api/github/doctor?project='+encodeURIComponent(pid))
-      .then(r=>r.ok?r.json():{ok:false,output:'HTTP '+r.status}, e=>({ok:false,output:String(e.message||e)}));
-    const p=doctorQueue.then(run,run)
-      .then(res=>{ if(!(res&&res.ok&&res.doctor)) doctors.delete(pid); return res; });   // a failed read is tried again next time
-    doctors.set(pid,p); doctorQueue=p;
-    return p;
-  }
-  return doctors.get(pid);
-}
-function checksOf(res){ return res&&res.ok&&res.doctor&&Array.isArray(res.doctor.checks)?res.doctor.checks:null; }
+// `tkt github-doctor --json` via GET /api/github/doctor, the one readiness source (t-90a3). The cache and the one-at-a-time queue live in
+// project-health.js (t-65ed), shared with the sidebar's alert icon; Check again forces a read.
 
 // The Projects card's Factory row (t-9641): "GitHub ready · agentic off ›", "GitHub needs setup · …", or muted
 // "Not set up" when the project has no GitHub origin. The agentic line is not built yet, so it always reads off.
@@ -88,7 +74,7 @@ async function ghLoad(force){
   intakeWaiting('Checking…');
   const res=await withBusy(again,'Checking…',()=>fetchDoctor(pid,force));
   if(gen!==ghGen) return;
-  if(force) refreshCardRow(pid);
+  if(force){ refreshCardRow(pid); notifyHealth(pid); }   // t-65ed: Check again clears the sidebar's alert too
   ghDoctor=res.ok&&res.doctor?res.doctor:null;
   if(!ghDoctor) ghPid=null;   // a failed read is tried again the next time Factory opens
   ghRender(res);
@@ -171,49 +157,9 @@ export function facTab(which){
   if(which==='pipe') loadPipeline(true);   // t-c543: Admin's model and the file are read again on every visit
 }
 
-// t-a811: Factory › GitHub's workflow as a looping flowchart: one box lit, its text below, Next/Back, and Play (one stage every
-// FLOW_STEP_MS, looping) that any other control stops. The step text comes from the list (#gh-steps), which stays in the DOM.
-export const FLOW_STEP_MS=3000;   // user, 2026-11-17: 3 s per stage
-let flowAt=0, flowPlay=0, flowLeft=0;
-function flowSteps(){ return [...document.querySelectorAll('#gh-steps > li')]; }
-function flowRender(){
-  const steps=flowSteps(), flow=document.getElementById('gh-flow'), note=document.getElementById('gh-flow-note');
-  if(!steps.length || !flow || !note) return;
-  flow.innerHTML=steps.map((li,i)=>`<span class="gh-flow-box${i===flowAt?' on':''}" data-i="${i}"><b>${esc((li.querySelector('b')||li).textContent.replace(/\.$/,''))}</b></span>`+(i<steps.length-1?'<span class="gh-flow-arrow">&rarr;</span>':'')).join('')
-    +'<span class="gh-flow-loop" title="and back to the first step">&#8635; back to '+esc((steps[0].querySelector('b')||steps[0]).textContent.replace(/\.$/,''))+'</span>';
-  note.innerHTML=`<span class="gh-flow-n">${flowAt+1} of ${steps.length}</span> `+steps[flowAt].innerHTML;
-  flowPlayLabel();
-}
-// the Play button's own label: the tick changes only this, so the aria-live step note is not re-announced every second
-function flowPlayLabel(){
-  const play=document.getElementById('gh-flow-play'); if(!play) return;
-  play.textContent=flowPlay ? `❚❚ Pause · ${flowLeft}s` : '▶ Play'; play.setAttribute('aria-pressed',String(!!flowPlay));
-}
-export function flowGo(d){ const n=flowSteps().length; if(!n) return; flowAt=((flowAt+d)%n+n)%n; flowRender(); }
-function flowStop(){ if(flowPlay){ clearInterval(flowPlay); flowPlay=0; } flowRender(); }
-function flowToggle(){
-  if(flowPlay){ flowStop(); return; }
-  flowLeft=FLOW_STEP_MS/1000;
-  flowPlay=setInterval(()=>{
-    if(!document.getElementById('gh-flow')?.offsetParent){ flowStop(); return; }   // the Factory tab left: Play stops, it never runs unseen
-    flowLeft--; if(flowLeft<=0){ flowLeft=FLOW_STEP_MS/1000; flowGo(1); } else flowPlayLabel();
-  },1000);
-  flowRender();
-}
-function initFlow(){
-  const by=id=>document.getElementById(id);
-  if(!by('gh-flow')) return;
-  by('gh-flow-next').addEventListener('click',()=>{ flowStop(); flowGo(1); });
-  by('gh-flow-back').addEventListener('click',()=>{ flowStop(); flowGo(-1); });
-  by('gh-flow-play').addEventListener('click',flowToggle);
-  by('gh-flow-all').addEventListener('click',()=>{ flowStop(); const ol=by('gh-steps'), open=ol.hidden; ol.hidden=!open; by('gh-flow-all').setAttribute('aria-expanded',String(open)); by('gh-flow-all').textContent=open?'Hide steps':'All steps'; });
-  flowRender();
-}
-
 // t-9641: factory's load-time code, run once at the end.
 export function initFactory(){
 document.addEventListener('DOMContentLoaded',()=>{
-  initFlow();
   document.querySelectorAll('[data-fac-tab]').forEach(t=>{
     t.addEventListener('click',()=>facTab(t.dataset.facTab));
     t.addEventListener('keydown',e=>{   // Left and Right walk the tabs in order and wrap (t-3a58: three of them now)

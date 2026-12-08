@@ -78,7 +78,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-noproj{font-size:12px;color:var(--text-muted);padding:6px 8px}
 .st-ic{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;border:1px solid var(--border);background:var(--surface);color:var(--st-acc);flex:none}
 .st-ic svg,.st-tab svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.dk-proj{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;padding:4px;border-radius:6px;margin-left:10px}
+.dk-proj{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;padding:6px 4px;border-radius:6px;margin-left:10px}
 .dk-proj:hover{background:var(--surface-hover)}
 .dk-pc{border:0;background:transparent;padding:0;cursor:pointer;color:var(--text-muted)}
 /* the one fold caret (user, VM walk: "tiny"; DRY: the Projects header and each project use it): 22 px hit box, 12 px chevron */
@@ -86,15 +86,16 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-caret svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
 :is(.dk-sech2,.dk-pc):hover .dk-caret{color:var(--text);background:var(--surface-hover)}
 :is(.dk-sech2.fold,.dk-proj.fold .dk-pc) .dk-caret svg{transform:rotate(-90deg)}
+.dk-alert{border:0;background:transparent;color:var(--warn-ink);cursor:pointer;padding:0 2px;font-size:13px;line-height:18px}
 .dk-pname{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
 .dk-proj .pcnt{margin-left:auto;width:22px;flex:none;text-align:center;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}   /* the caret's 22 px box, so the two line up */
 .dk-th{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:6px;padding:4px 6px;color:var(--text-muted);font-size:12px}
 .dk-th:hover{background:var(--surface-hover);color:var(--text)}
 .dk-th small{margin-left:auto;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}
 .dk-needrow{color:var(--text)}
-.dk-tk{margin-left:24px;width:calc(100% - 24px);margin-bottom:2px;padding:4px 6px 4px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
+.dk-tk{margin-left:24px;width:calc(100% - 24px);margin-bottom:3px;padding:6px 6px 6px 12px;border-left:3px solid transparent;border-radius:0 6px 6px 0;font-family:var(--mono);font-weight:600;white-space:nowrap;color:var(--text-body)}
 .dk-tk.on{background:var(--accent-dim);border-left-color:var(--accent);color:var(--text)}
-.dk-more,.dk-log{margin-left:24px;width:calc(100% - 24px);margin-bottom:2px;padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
+.dk-more,.dk-log{margin-left:24px;width:calc(100% - 24px);margin-bottom:3px;padding-top:6px;padding-bottom:6px;padding-left:15px}   /* a project's leaves under its rows: "+n on the board" and Logbook start where the rows' icons do (user, VM walk) */
 .dk-agi .scr-ico{width:15px;height:15px}   /* a Terminal leaf's icon (a scratch leaf is its agent's mark: it says Scratch already) */
 .dk-scr{font-family:inherit;font-weight:500;overflow:hidden;text-overflow:ellipsis}
 /* the project ⋯ menu (mockup): shown on hover or focus, always while its menu is open */

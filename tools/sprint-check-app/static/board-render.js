@@ -9,6 +9,8 @@ import { cockpitForwardSlash, fetchWorktreeLock } from './board-worktree.js';
 import { openCommitPanel } from './board-panels.js';
 import { applySearch, setText } from './board-ui.js';
 import { fetchSessions } from './sessions-api.js';
+import { projectHealth } from './project-health.js';
+import { learningsText } from './learnings-parse.js';
 import { bindGithubCardButtons, ensureGithubStatus, ghButtonHTML, ghChipHTML, ghOut, ghTestClose, openDialog, wtFinish, wtMerge } from './board-github.js';
 
 // ── Render ────────────────────────────────────────────────────────────────
@@ -161,7 +163,7 @@ export function renderHeader() {
 }
 
 export function renderSidebar() {
-  const { handoff, git, tickets } = state;
+  const { git, tickets } = state;
 
   // Now Working On
   const wip    = tickets.filter(t => effectiveStatus(t) === 'in_progress');
@@ -198,9 +200,7 @@ export function renderSidebar() {
     wipEl.classList.remove('has-items');
   }
 
-  setText('s-focus', handoff?.focus || 'No HANDOFF.md Current Focus found.');
   fillProjectInfo();
-  document.getElementById('s-focus').title = handoff?.focus || '';
 
   const commitsTotalEl = document.getElementById('s-commits-total');
   if (typeof git?.total_commits === 'number') { commitsTotalEl.textContent = git.total_commits; commitsTotalEl.style.display = ''; }
@@ -1012,5 +1012,33 @@ async function fillProjectInfo() {
     const skills = st && Array.isArray(st.skills) ? st.skills : [];
     setText('s-proj-skills', skills.length ? skills.join(', ') : '—');   // as the card shows them
     document.getElementById('s-proj').hidden = false;
+    fillProjectSetup(pid);
+  } catch (e) { /* keep what is shown */ }
+}
+
+// t-65ed: the rail's Learnings, Factory and Skills-problem rows, from the same owners as the Projects card (learningsText, project-health.js).
+// Each read fails alone: an unknown state is muted, never red. A click asks the shell to open the page that fixes it.
+const FAC_TEXT = { ready: 'GitHub ready', needs: 'GitHub needs setup', notset: 'Not set up', unknown: 'Could not check' };
+function toShell(type, extra) {
+  if (window.parent === window) return;   // a standalone board has no shell (and no Project panel)
+  window.parent.postMessage({ source: 'canon-board', type, tab: SHELL_TAB, ...extra }, location.origin);
+}
+export async function fillProjectSetup(pid) {
+  const learn = document.getElementById('s-proj-learn'), fac = document.getElementById('s-proj-fac'), sk = document.getElementById('s-proj-skills');
+  if (!learn.dataset.bound) {
+    learn.dataset.bound = '1';
+    learn.addEventListener('click', () => document.getElementById('btn-logbook')?.click());
+    fac.addEventListener('click', () => toShell('open-factory-github'));
+    sk.addEventListener('click', () => { if (sk.classList.contains('proj-bad')) toShell('open-settings', { page: 'skills' }); });
+  }
+  fetch('/api/logbook?project=' + encodeURIComponent(pid) + '&files=learnings').then(r => r.ok ? r.json() : null).catch(() => null)
+    .then(lb => { learn.textContent = lb ? learningsText(lb) : '—'; });
+  try {
+    const h = await projectHealth(pid);
+    const bad = h.skills.state === 'bad';
+    sk.classList.toggle('proj-bad', bad); sk.title = bad ? h.skills.problems.join('\n') : '';
+    if (bad) sk.textContent = '\u26a0 ' + h.skills.problems.join('; ');
+    fac.dataset.state = h.github.state;
+    setText('s-proj-fac-t', FAC_TEXT[h.github.state]);
   } catch (e) { /* keep what is shown */ }
 }

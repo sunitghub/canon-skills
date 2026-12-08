@@ -175,6 +175,12 @@
     .proj-meta dt { color: var(--text-muted); }
     .proj-meta dd { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
     #s-proj[hidden], #s-proj-desc[hidden] { display: none; }
+    .proj-link { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; padding: 0; cursor: pointer; text-align: left; }
+    .proj-link:hover, #s-proj-skills.proj-bad:hover { text-decoration: underline; }
+    #s-proj-skills.proj-bad { color: var(--bad-ink); cursor: pointer; }
+    #s-proj-fac[data-state="ready"] .gh-dot { color: var(--ok); }
+    #s-proj-fac:is([data-state="needs"], [data-state="notset"]) .gh-dot { color: var(--bad-ink); }
+    #s-proj-fac[data-state="unknown"] .gh-dot { color: var(--text-muted); }
     .focus-text { font-size: 13px; color: var(--text); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .commit-list { display: flex; flex-direction: column; gap: 7px; }
     .commit-item {

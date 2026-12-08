@@ -7,8 +7,9 @@ import { showView } from './cockpit-views.js';
 import { openSkillEvalFor } from './cockpit-skill-eval.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { LOGBOOK_ICON } from './logbook-icon.js';
-import { learningsSummary } from './learnings-parse.js';
+import { learningsText } from './learnings-parse.js';
 import { fillCardFactory, openFactoryGithub } from './cockpit-factory.js';
+import { invalidateHealth } from './project-health.js';
 import { closeTab, openProject, openTabs, restoreTabs, updateActiveCount } from './cockpit-tabs.js';
 
 // t-96c3: the "important" onboarding skills the card offers to register, in
@@ -91,15 +92,6 @@ export async function load(){
 
 // t-8381: the card's Learnings row, from the project's LEARNINGS.md (one parser, learnings-parse.js). It says whether lessons wait for
 // /promote-learnings and when the sweep last ran; a failed read shows "—", never a count. A failed refresh keeps what is shown.
-const sweptWhen=d=>{ if(!d) return ''; const t=new Date(), today=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; return ' \u00b7 swept '+(d===today?'today':d.slice(5)); };
-function learningsText(lb){
-  const f=lb&&lb.learnings;
-  if(!f||f.error) return '\u2014';
-  if(f.missing) return 'Not needed yet';
-  const s=learningsSummary(f.text);
-  if(!s.rows) return 'Not needed yet';
-  return (s.pending?s.pending+' to promote':'None to promote')+sweptWhen(s.swept);
-}
 async function fillCardLearnings(id,el,refresh){
   const v=el.querySelector('[data-f="learnings"]');
   try{
@@ -232,6 +224,7 @@ export async function refreshSkills(id,name,path,btn){
   }catch(e){ toast('Request failed'); }
   finally{
     _refreshBusy.delete(id);
+    invalidateHealth(id);   // t-65ed: the sidebar's alert re-reads
     fillCardStats(id,true);
   }
 }
@@ -266,7 +259,7 @@ export async function registerSkill(id,name,path,skill,btn){
     };
     const res=await (btn ? withBusy(btn,'Adding '+skill+'…',call) : call());
     restore();
-    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); load(); return; }
+    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); invalidateHealth(id); load(); return; }
     if(res&&res.unsupported){ restore(); await cockpitConfirm({title:'Register '+skill+' manually', body:'This host can’t run it — run this in a terminal, then reopen the project:', code: res.cmd||('skills.sh add '+skill+' '+path), okOnly:true, okLabel:'Done'}); return; }
     toast((res&&res.error)?('Could not register: '+res.error):('Could not register '+skill));
   }catch(e){ toast('Request failed'); }
