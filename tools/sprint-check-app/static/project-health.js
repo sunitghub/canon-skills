@@ -2,15 +2,16 @@
 // (GET /api/github/doctor). The desktop sidebar's alert icon, the board rail's Project panel, the Projects card and Factory read it; nothing
 // copies the rule. A read that could not run is `unknown`, never a problem (no false alarm). The doctor runs `gh` per check, so its runs are
 // serialised: a sidebar of N projects never starts N at once. No imports: the board and the Cockpit shell both load this file.
-export const HEALTH_TTL = 30000;
+export const HEALTH_TTL = 30000;          // the skills check
+export const DOCTOR_TTL = 5 * 60000;     // the GitHub doctor runs gh per check: the 60 s poll must not re-run it
 const doctors = new Map();   // project id -> { at, p: Promise<{ok, doctor?, output?}> }
 const skills = new Map();    // project id -> { at, p: Promise<json|null> }
 let doctorQueue = Promise.resolve();
-const fresh = (e, force) => e && !force && Date.now() - e.at < HEALTH_TTL;
+const fresh = (e, force, ttl = HEALTH_TTL) => e && !force && Date.now() - e.at < ttl;
 
 export function fetchDoctor(pid, force) {
   const e = doctors.get(pid);
-  if (fresh(e, force)) return e.p;
+  if (fresh(e, force, DOCTOR_TTL)) return e.p;
   const run = () => fetch('/api/github/doctor?project=' + encodeURIComponent(pid))
     .then(r => r.ok ? r.json() : { ok: false, output: 'HTTP ' + r.status }, err => ({ ok: false, output: String(err.message || err) }))
     .catch(() => ({ ok: false, output: 'bad answer' }));
@@ -55,5 +56,5 @@ export function healthIssues(h) {
 export function notifyHealth(pid) {
   if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('canon-project-health', { detail: { pid } }));
 }
-// Drop both entries (the next read asks again) and notify.
-export function invalidateHealth(pid) { doctors.delete(pid); skills.delete(pid); notifyHealth(pid); }
+// Drop the entries (the next read asks again) and notify; `keepDoctor` for an action that cannot change GitHub's answer (Refresh skills).
+export function invalidateHealth(pid, keepDoctor) { if (!keepDoctor) doctors.delete(pid); skills.delete(pid); notifyHealth(pid); }

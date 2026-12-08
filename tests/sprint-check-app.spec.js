@@ -24214,9 +24214,11 @@ test.describe('desktop shell (t-ac13)', () => {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
-    // t-65ed: the sidebar reads each project's setup; a test names a project's answer in `health` ({ 'proj-a': { skills: [...problems], doctor: [...checks] | 500 } }), the rest are healthy
-    await page.route('**/api/skills-health*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: (h && h.skills) || [] }] }) }); });
-    await page.route('**/api/github/doctor*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; if (h && h.doctor === 500) return r.fulfill({ status: 500, body: '' }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: (h && h.doctor) || [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }] , cloud: { domains: [], setup_script: '' } } }) }); });
+    // t-65ed: a test names a project's setup answer in `health` ({ 'proj-a': { skills: [...problems], doctor: [...checks] | 500 } }); the rest are healthy (beforeEach below)
+    if (Object.keys(health).length) {
+      await page.route('**/api/skills-health*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: (h && h.skills) || [] }] }) }); });
+      await page.route('**/api/github/doctor*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; if (h && h.doctor === 500) return r.fulfill({ status: 500, body: '' }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: (h && h.doctor) || [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }], cloud: { domains: [], setup_script: '' } } }) }); });
+    }
     await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
     await page.route(/\/api\/v1\/tickets\?project=/, r => {
       const pid = new URL(r.request().url()).searchParams.get('project');
@@ -24240,6 +24242,11 @@ test.describe('desktop shell (t-ac13)', () => {
     if (projects.length) await expect(page.locator('.dk-tk').first()).toBeVisible();
     return shellHits;
   }
+  // t-65ed: the sidebar reads every project's setup; the two projects are not real, so by default both answer healthy. Registered first, so a test's own stub wins.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/skills-health*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: [] }] }) }));
+    await page.route('**/api/github/doctor*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }], cloud: { domains: [], setup_script: '' } } }) }));
+  });
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
   const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"][data-id]').evaluateAll(els => els.map(e => e.dataset.id));
 
@@ -24780,6 +24787,15 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('#cx-title').focus(); await page.keyboard.press('Tab');
       expect(await page.locator('#cx-text').evaluate(e => e.selectionEnd - e.selectionStart)).toBe(0);   // now the user's text: no selection forced
     });
+    // Prod path: Settings > Skills Refresh and Register sprint (shipped UI): the sidebar alert clears when the action finishes.
+    test('Refresh skills in Settings clears the sidebar alert without a reload (t-65ed)', async ({ page }) => {
+      const health = { 'proj-a': { skills: ['missing link .claude/skills'] } };
+      await page.route('**/api/skills-refresh*', r => { delete health['proj-a']; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) }); });
+      await openDesktop(page, { realBoardTickets: false, health });
+      await page.locator('.dk-alert[data-alert="proj-a"]').click();
+      await page.locator('#st-skrefresh').click();
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveCount(0);
+    });
     // Prod path: the project board's rail Project panel on the desktop (shipped UI).
     test('the rail Project panel shows Learnings and a Factory row (green ready, red not set up) and a red Skills row that opens Settings (t-65ed)', async ({ page }) => {
       await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: ['sprint'] }) }));
@@ -24793,6 +24809,13 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await f.locator('#s-proj-fac .gh-dot').evaluate(e => getComputedStyle(e).color)).not.toBe(await f.locator('#s-proj-added').evaluate(e => getComputedStyle(e).color));   // not the plain text colour
       await expect(f.locator('#s-proj-skills')).toHaveClass(/proj-bad/);
       await expect(f.locator('#s-proj-skills')).toContainText('missing link .claude/skills');
+      if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();
+      await f.locator('#s-proj-learn').click();
+      await expect(f.locator('#logbook-modal')).toBeVisible();   // Learnings opens the Logbook
+      await page.keyboard.press('Escape');
+      await f.locator('#s-proj-fac').click();
+      await expect(page.locator('#fac-gh')).toBeVisible();   // Factory opens Factory > GitHub in the shell
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
       if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();   // the rail starts collapsed on a board in a tab
       await f.locator('#s-proj-skills').click();
       await expect(page.locator('#dk-settings h3', { hasText: 'Skills' })).toBeVisible();

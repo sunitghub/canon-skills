@@ -112,15 +112,16 @@ function render() {
   const ta = document.getElementById('cx-text');
   ta.value = st.text;
   ta.addEventListener('input', () => { st.text = ta.value; if (!st.type) redrawDetails(); });
-  // t-65ed: Tab from the title into an untouched template lands on its first hint (selected, so typing answers it), not at the end of the text
-  // where setting .value left the caret: that was the Open questions line. Once any line is the user's own, the caret stays where it was.
-  ta.addEventListener('focus', () => {
-    if (st.scratch || !ta.value.split('\n').every(isSkel)) return;
-    const a = ta.value.search(/<!--.*-->/);
-    if (a >= 0) ta.setSelectionRange(a, a + ta.value.slice(a).match(/^<!--.*?-->/)[0].length);
-  });
   const ti = document.getElementById('cx-title');
   if (ti) { ti.value = st.title; ti.addEventListener('input', () => { st.title = ti.value; if (!st.type) redrawDetails(); }); }
+  // t-65ed: Tab from the title into an untouched template lands on its first hint (selected, so typing answers it), not at the end of the
+  // text where setting .value left the caret: that was the Open questions line. Only the Tab key does this; once any line is the user's own,
+  // the browser's own focus move stays.
+  if (ti) ti.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !ta.value.split('\n').every(isSkel)) return;
+    const m = /<!--.*?-->/.exec(ta.value); if (!m) return;
+    e.preventDefault(); ta.focus(); ta.setSelectionRange(m.index, m.index + m[0].length);
+  });
 }
 // typing re-infers the type: update the two places that show it without redrawing the text box (focus and caret stay)
 function redrawDetails() {

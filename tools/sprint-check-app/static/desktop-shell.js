@@ -124,7 +124,7 @@ const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12
 // t-65ed: an alert beside a project whose skills or GitHub setup has a proven problem; it names each, and a click opens the page to fix
 function alertIcon(p) {
   const lines = healthIssues(health.get(p.id)); if (!lines.length) return '';
-  return `<button type="button" class="dk-alert" data-alert="${escAttr(p.id)}" title="${escAttr(lines.join('\n'))}" aria-label="${escAttr(p.name + ' setup: ' + lines.join('; '))}">\u26a0</button>`;
+  return `<button type="button" class="dk-alert" data-alert="${escAttr(p.id)}" title="${escAttr(lines.join('\n'))}" aria-label="${escAttr(p.name + ' setup: ' + lines.join('; '))}">\u26a0\ufe0e</button>`;
 }
 // one project at a time (the doctor runs gh; project-health.js queues it too); the sidebar redraws once per project
 async function loadHealth(force, only) {

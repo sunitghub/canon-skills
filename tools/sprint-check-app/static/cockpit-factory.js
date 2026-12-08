@@ -6,7 +6,7 @@ import { activeTab, isProjectTab, openProject } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
 import { loadPipeline } from './cockpit-pipeline.js';
-import { fetchDoctor, checksOf, notifyHealth } from './project-health.js';
+import { fetchDoctor, githubState, notifyHealth } from './project-health.js';
 
 // ── Doctor cache ─────────────────────────────────────────────────────────
 // `tkt github-doctor --json` via GET /api/github/doctor, the one readiness source (t-90a3). The cache and the one-at-a-time queue live in
@@ -15,10 +15,10 @@ import { fetchDoctor, checksOf, notifyHealth } from './project-health.js';
 // The Projects card's Factory row (t-9641): "GitHub ready · agentic off ›", "GitHub needs setup · …", or muted
 // "Not set up" when the project has no GitHub origin. The agentic line is not built yet, so it always reads off.
 function factoryRow(res){
-  const checks=checksOf(res);
-  if(!checks) return {text:'GitHub · could not check ›', muted:true};
-  if(checks.some(c=>(c.id==='origin'||c.id==='repo')&&c.status==='bad')) return {text:'Not set up', muted:true};
-  return {text:(checks.some(c=>c.status==='bad')?'GitHub needs setup':'GitHub ready')+' · agentic off ›', muted:false};
+  const st=githubState(res);   // t-65ed: the one rule lives in project-health.js
+  if(st==='unknown') return {text:'GitHub · could not check ›', muted:true};
+  if(st==='notset') return {text:'Not set up', muted:true};
+  return {text:(st==='needs'?'GitHub needs setup':'GitHub ready')+' · agentic off ›', muted:false};
 }
 export function fillCardFactory(pid, el){
   const v=el.querySelector('[data-f="factory"]');

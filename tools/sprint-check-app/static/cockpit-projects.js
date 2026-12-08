@@ -224,7 +224,7 @@ export async function refreshSkills(id,name,path,btn){
   }catch(e){ toast('Request failed'); }
   finally{
     _refreshBusy.delete(id);
-    invalidateHealth(id);   // t-65ed: the sidebar's alert re-reads
+    invalidateHealth(id, true);   // t-65ed: the sidebar's alert re-reads (skills only: Refresh cannot change GitHub's answer)
     fillCardStats(id,true);
   }
 }
@@ -259,7 +259,7 @@ export async function registerSkill(id,name,path,skill,btn){
     };
     const res=await (btn ? withBusy(btn,'Adding '+skill+'…',call) : call());
     restore();
-    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); invalidateHealth(id); load(); return; }
+    if(res&&res.ok){ toast('✓ Registered '+skill+' in '+name); invalidateHealth(id, true); load(); return; }
     if(res&&res.unsupported){ restore(); await cockpitConfirm({title:'Register '+skill+' manually', body:'This host can’t run it — run this in a terminal, then reopen the project:', code: res.cmd||('skills.sh add '+skill+' '+path), okOnly:true, okLabel:'Done'}); return; }
     toast((res&&res.error)?('Could not register: '+res.error):('Could not register '+skill));
   }catch(e){ toast('Request failed'); }

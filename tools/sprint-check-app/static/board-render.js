@@ -1037,7 +1037,7 @@ export async function fillProjectSetup(pid) {
     const h = await projectHealth(pid);
     const bad = h.skills.state === 'bad';
     sk.classList.toggle('proj-bad', bad); sk.title = bad ? h.skills.problems.join('\n') : '';
-    if (bad) sk.textContent = '\u26a0 ' + h.skills.problems.join('; ');
+    if (bad) sk.textContent = '\u26a0\ufe0e ' + h.skills.problems.join('; ');
     fac.dataset.state = h.github.state;
     setText('s-proj-fac-t', FAC_TEXT[h.github.state]);
   } catch (e) { /* keep what is shown */ }
