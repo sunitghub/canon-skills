@@ -21073,6 +21073,40 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     expect(bodies).toEqual([{ finish: true }]);
   });
 
+  // Prod path: the card's Finish dialog on the shared steps runner (t-acb7): the run shows its step with a progress count, ends on "Closed here"
+  // with tkt's output folded under Details; a failing tkt land shows the failed step with its raw output open, never a normal result.
+  test('Finish runs on the steps runner: one step, progress, output under Details; a failure shows the failed step (t-acb7)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh34');
+    ghTicket(id, { github: 'acme/app#57', status: 'closed' });
+    await routeStatus(page, id, { stage: 'pr-open', pr: 58, land: false, landed: `/w/land-${id}` });
+    let fail = false, release;
+    const gate = new Promise(r => { release = r; });
+    await page.route(`**/api/ticket/${id}/github/land`, async r => {
+      await gate;
+      return json(r, fail ? { ok: false, exit_code: 1, output: 'land: cannot remove /w: dirty worktree' } : { ok: true, exit_code: 0, output: `land: ${id} closed here` });
+    });
+    await openBoard(page, id);
+    const btn = page.locator(`.card[data-id="${id}"] .card-gh-btn`);
+    await btn.click(); await page.locator('#gh-dialog-ok').click();
+    const run = page.locator('#gh-dialog-table .gh-run');
+    await expect(run.locator('.gh-run-count')).toHaveText('0/1');
+    await expect(run.locator('.gh-run-step.gh-run-running')).toContainText('Run tkt land');
+    release();
+    await expect(page.locator('#gh-dialog-title')).toHaveText('Closed here');
+    await expect(run.locator('.gh-run-count')).toHaveText('1/1');
+    await expect(run.locator('.gh-run-step.gh-run-done')).toHaveCount(1);
+    await expect(run.locator('details pre')).toHaveText(`land: ${id} closed here`);
+    await page.locator('#gh-dialog-cancel').click();
+    fail = true;
+    await openBoard(page, id);
+    await btn.click(); await page.locator('#gh-dialog-ok').click();
+    await expect(page.locator('#gh-dialog-title')).toHaveText('Nothing was changed');
+    await expect(run.locator('.gh-run-count')).toHaveText('0/1');
+    await expect(run.locator('.gh-run-step.gh-run-failed')).toContainText('Run tkt land');
+    await expect(run.locator('details')).toHaveAttribute('open', '');
+    await expect(run.locator('details pre')).toHaveText('land: cannot remove /w: dirty worktree');
+  });
+
   test('Fix here: offered only after a suite failure in Check & merge, and posts fix with the PR (t-6623)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'gh33');
     ghTicket(id, { github: 'acme/app#57' });

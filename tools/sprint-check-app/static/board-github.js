@@ -11,6 +11,7 @@ import { boardHidden, loadData, SHELL_TAB } from './board-core.js';
 import { resetPanelDrag, resetPanelResize } from './board-panels.js';
 import { openModal, activateDoc, renderModalDocs } from './board-modal.js';
 import { activateGhost, renderModalBody } from './board-docs.js';
+import { runSteps, stepsNode } from './steps-dialog.js';
 
 const POLL_MS = 120000;          // github-status per card out on GitHub; the server caches each for 30 s
 const FAST_POLL_MS = 30000;      // t-d0ed: a card still waiting for its cloud session's first push or PR is checked this often (the server caches 30 s)
@@ -351,16 +352,21 @@ function closeStepsNode({ path = '', merge = '', fix = false, continueFirst = fa
 }
 
 async function landRun(t, body, doing, done) {
-  const run = openDialog({ title: `${doing} ${t.id}…`, pre: 'Running tkt land…', cancel: 'Close', escape: false });
+  // t-acb7: the run is a one-step job on the shared runner (progress, the step, tkt's output under Details); a successful Continue here
+  // then swaps in its own numbered steps (the path and what to do next), which already fold the same output.
+  const run = openDialog({ title: `${doing} ${t.id}…`, cancel: 'Close', escape: false });
   let res;
-  try { res = await postJSON(ghApi(t.id, 'land'), body); }
-  catch (e) { res = { ok: false, output: String(e.message || e) }; }
+  const out = await runSteps({ steps: [{ title: 'Run tkt land', run: async () => {
+    try { res = await postJSON(ghApi(t.id, 'land'), body); }
+    catch (e) { res = { ok: false, output: String(e.message || e) }; }
+    return { ok: !!res.ok, detail: res.output || '' };
+  } }] }, { update: st => updateDialog({ table: stepsNode(st) }, run.gen), ask: async () => true, stopped: () => false });
   if (res.ok && !body.finish) {
-    const out = res.output || '';
-    const path = (out.match(/^\s*worktree: (.+?)(?: \(branch [^)]*\))?\s*$/m) || [])[1] || '';
-    const merge = (out.match(/git merge (origin\/\S+?),? /) || [])[1] || '';
-    updateDialog({ title: done, body: '', pre: '', table: closeStepsNode({ path, merge, fix: !!body.fix, manual: String(t.manual) === 'true', id: t.id, raw: out }), escape: true }, run.gen);
-  } else updateDialog({ title: res.ok ? done : 'Nothing was changed', body: '', pre: res.output || '', escape: true }, run.gen);
+    const text = res.output || '';
+    const path = (text.match(/^\s*worktree: (.+?)(?: \(branch [^)]*\))?\s*$/m) || [])[1] || '';
+    const merge = (text.match(/git merge (origin\/\S+?),? /) || [])[1] || '';
+    updateDialog({ title: done, body: '', pre: '', table: closeStepsNode({ path, merge, fix: !!body.fix, manual: String(t.manual) === 'true', id: t.id, raw: text }), escape: true }, run.gen);
+  } else updateDialog({ title: res.ok ? done : 'Nothing was changed', body: '', pre: '', table: stepsNode(out), escape: true }, run.gen);
   statusById.delete(t.id);
   await loadData();
 }
