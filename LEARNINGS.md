@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-08-2026 10:35
+learnings-sweep last run: 12-08-2026 12:40
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-08 | [t-89a5](.tickets/t-89a5/learnings.md) | A spec that stubs a route with fields the real route drops passes while the feature is dead (the sidebar cloud row; `/api/v1/tickets` serves nine fields): read the real route's fields before writing the fixture, and have a Go test pin them. | UNPROMOTED |
 | 2026-12-08 | [t-7b14](.tickets/t-7b14/learnings.md) | A guard-removed mutant survived because the test left the panel by a path that detaches its DOM; use a takeover by a later call (the t-8627 Sent-panel pattern) with a MutationObserver, and revert-prove every guard test. | UNPROMOTED |
 | 2026-12-08 | [t-4481](.tickets/t-4481/learnings.md) | A cache with two write paths needs the same stale-write guard on both: the refresh path refused to restore an answer dropped mid-check, the first-check path did not (reviewer, low); and a slow request on the poll's path (3.5 s per ticket x 3 under an 8 s poll) kept the page from ever reaching networkidle. | UNPROMOTED |
 | 2026-12-07 | [t-4025](.tickets/t-4025/learnings.md) | No findings against acceptance.md's scope. | UNPROMOTED |
@@ -82,5 +83,4 @@ learnings-sweep last run: 12-08-2026 10:35
 | 2026-11-26 | [t-f8e9](.tickets/t-f8e9/learnings.md) | In a `tkt land` worktree a close step has two roots: the ticket folder is the main checkout's (`project_root`), the commit under review is the worktree's; a HEAD read or Repo line taken after `cd "$root"` grades main, so every stamped log read stale and the evaluator was refused on every land close since v0.89.0 | `promoted → standards/efficiency-notes.md` |
 | 2026-11-25 | [t-1775](.tickets/t-1775/learnings.md) | To test a write deadline, remove the buffer: over loopback TCP the cut's timing was the OS's (green on the Mac, red 4/4 on Linux CI), and a 1 KB send-buffer cap still dripped writes inside the deadline (0.17-2.2 s, 1/20 timed out); `net.Pipe` cut at 0.11 s 30/30. | `promoted → standards/efficiency-notes.md` |
 | 2026-11-25 | [t-a4e8](.tickets/t-a4e8/learnings.md) | A walker rule that reads a field must read the same occurrence its owner does: `review.done` took `Tier: bugfix` from any `## Sign-off`, so a second Sign-off released the evaluator with no review, while `plan.tier` reads only the first (break-it catch, fixed f410ae7d). The reviewer also noted that `eval.verdict` holds on a `fail:` line; `sprint complete` still refuses it. | `promoted → standards/efficiency-notes.md` |
-| 2026-11-25 | [t-2bfe](.tickets/t-2bfe/learnings.md) | A verdict parser that only reported before becomes a gate once approval reads it: `spec.verdict` took only a bare READY/GAPS word, so a ran check written `GAPS: three findings` was refused as "has not run" (reviewer catch, fixed e8606065) — when a lax reader starts blocking, re-check the shapes real reports use. | `promoted → standards/efficiency-notes.md` |
 <!-- canon:learnings:END -->
