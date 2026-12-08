@@ -100,12 +100,20 @@ find_ticket() {
   dir="$(tickets_dir)"
   [[ ! -d "$dir" ]] && { echo "Error: no .tickets directory found" >&2; exit 1; }
 
-  local matches=()
-  while IFS= read -r file; do
-    local file_id
-    file_id="$(get_field "$file" id)"
+  # t-4481: one awk reads every ticket's id (get_field's rule: the first "id: " in the first --- block, CR stripped), not one
+  # get_field per ticket (1,970 forks, ~3.5 s on canon's tree). The list comes on stdin, so no argument-length limit applies.
+  local matches=() file file_id
+  while IFS=$'\t' read -r file file_id; do
     [[ "$file_id" == *"$query"* ]] && matches+=("$file")
-  done < <(ticket_files "$dir")
+  done < <(ticket_files "$dir" | awk '{
+    f = $0; fm = 0; id = ""
+    while ((getline line < f) > 0) {
+      sub(/\r$/, "", line)
+      if (line == "---") { if (++fm > 1) break; continue }
+      if (fm == 1 && index(line, "id: ") == 1) { id = substr(line, 5); break }
+    }
+    close(f); print f "\t" id
+  }')
 
   case ${#matches[@]} in
     0) echo "Error: no ticket matching '$query'" >&2; exit 1 ;;

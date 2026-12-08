@@ -110,6 +110,23 @@ assert_grep "^status: open$" ".tickets/$id/ticket.md"
 missing_output="$(run_fail "$TKT" show does-not-exist)"
 assert_contains "$missing_output" "Error: no ticket matching 'does-not-exist'"
 
+# t-4481: find_ticket reads every id in one awk; the lookup rules stay get_field's: the id is the first "id: " in the frontmatter
+# (CR stripped), not the folder name; a flat .tickets/<name>.md ticket counts; a partial id matches; two matches are ambiguous.
+mkdir -p .tickets/zz-folder .tickets/zz-crlf
+printf -- '---\nid: q-lookup1\nstatus: open\n---\n# by its id, not its folder\nid: q-body-only\n' > .tickets/zz-folder/ticket.md
+printf -- '---\r\nid: q-lookup2\r\nstatus: open\r\n---\r\n# crlf\r\n' > .tickets/zz-crlf/ticket.md
+printf -- '---\nid: q-flat3\nstatus: open\n---\n# flat\n' > .tickets/zz-flat.md
+mkdir -p .tickets/zz-pre; printf -- 'id: q-pre-fm\n---\nid: q-in-fm\n---\n# an id line before the frontmatter is not the id\n' > .tickets/zz-pre/ticket.md
+assert_contains "$("$TKT" show q-lookup1)" "q-lookup1"
+assert_contains "$("$TKT" show lookup2)" "q-lookup2"
+assert_contains "$("$TKT" show q-flat3)" "q-flat3"
+assert_contains "$(run_fail "$TKT" show zz-folder)" "no ticket matching 'zz-folder'"
+assert_contains "$(run_fail "$TKT" show q-body-only)" "no ticket matching 'q-body-only'"
+assert_contains "$(run_fail "$TKT" show q-lookup)" "ambiguous ID 'q-lookup' — 2 matches"
+assert_contains "$(run_fail "$TKT" show q-pre-fm)" "no ticket matching 'q-pre-fm'"
+assert_contains "$("$TKT" show q-in-fm)" "q-in-fm"
+rm -rf .tickets/zz-folder .tickets/zz-crlf .tickets/zz-flat.md .tickets/zz-pre
+
 mkdir -p nested/deeper
 (
   cd nested/deeper
