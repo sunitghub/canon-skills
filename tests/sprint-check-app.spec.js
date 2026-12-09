@@ -25669,6 +25669,9 @@ test.describe('desktop shell (t-ac13)', () => {
       for (const s of ['.dk-frames [data-frame="t-wk01"]', '.dk-side .dk-pname', '.dk-sbar', '.dk-tb .dk-app']) expect(await shownOverSelection(s), s).toBe(false);
       await page.evaluate(() => { const i = document.createElement('input'); i.id = 'zz-in'; i.value = 'word'; document.body.append(i); });
       expect(await page.evaluate(() => { const i = document.getElementById('zz-in'); i.select(); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); i.dispatchEvent(e); return !e.defaultPrevented; })).toBe(true);
+      const frame = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();   // the board and the Terminal live in iframes: their own documents keep the menu in a field with a selection
+      await expect.poll(() => frame.evaluate(() => document.documentElement.classList.contains('desktop'))).toBe(true);
+      expect(await frame.evaluate(() => { const i = document.querySelector('input'); i.focus(); i.select(); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); i.dispatchEvent(e); return !e.defaultPrevented; })).toBe(true);
     });
     test('t-df0a: with no project on screen the week line opens the first project\'s Logbook, not a stale selected row', async ({ page }) => {
       await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
