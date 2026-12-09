@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.74] - 2026-12-09
+
+- Changed: in the desktop app, the x on a frame (and `Ctrl+. x`) asks first when its session is live (the End dialog, or the Terminal's own confirm) and closes a finished tab at once; `Ctrl+. x` on the Board or a page no longer closes the project; the strip buttons show hover, focus and pressed states (t-01e9)
+
 ## [0.91.73] - 2026-12-09
 
 - Changed: in the desktop app `Ctrl+.` then `n`/`b`/`f`/`l` move between the project's frames (they used to step onto a hidden Projects view and leave a blank pane), the frame tabs are folder tabs with the x inside and the selected one outlined like a project tab, and Settings fills the pane (t-af32)
