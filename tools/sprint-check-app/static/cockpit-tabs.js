@@ -4,7 +4,7 @@ import { bindSplitHandle, clampRatio as clampBy, validRatio } from './split-hand
 import { IS_DESKTOP, esc, toast } from './cockpit-core.js';
 import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, cloudTabsChanged, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
 import { ensureGit, getProjects, registerSkill } from './cockpit-projects.js';
-import { forgetProject, lastProject, setActiveFrame, setLastProject } from './cockpit-frames.js';
+import { forgetProject, lastProject, setActiveFrame, setFrames, setLastProject } from './cockpit-frames.js';
 
 // ── Tabs (t-a55a) ────────────────────────────────────────────────────────
 // Pinned Projects tab + closable, folder-named project tabs. Each project tab
@@ -42,6 +42,7 @@ export function onActiveSession(d,pid){
   const id=d.id;
   if(typeof id!=='string' || (id && !SCRATCH_ID_RE.test(id) && !TICKET_ID_RE.test(id))) return;   // malformed: change nothing
   if(id) boardActive.set(pid,id); else boardActive.delete(pid);
+  if(Array.isArray(d.tabs)) setFrames(pid,d.tabs.filter(t=>typeof t==='string'&&(SCRATCH_ID_RE.test(t)||TICKET_ID_RE.test(t))).slice(0,20));   // t-6f1d: the board's open tabs are the project's frames
   if(id||pid===activeTab) setActiveFrame(pid,id);   // t-138a: the frame model keeps what each board has in view; a hidden board's '' is not 'the Board alone'
   renderSessionSurfaces();
 }

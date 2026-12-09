@@ -1,13 +1,12 @@
 // t-ac13: the desktop app's window (mockup tab 22). /desktop serves cockpit.html; on that path this module turns the
-// Cockpit shell into the mockup's layout: title bar (canon, version, ‹, Quick | Deep), the sidebar (New task, Needs you,
-// Projects with their tickets and scratch sessions, each project's ⋯ menu, the footer buttons), the main area (a project's board: Quick opens a ticket's
-// page, Deep shows the board), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
+// Cockpit shell into the mockup's layout: title bar (canon, version, ‹, the frame strip), the sidebar (New task, Needs you,
+// Projects with their tickets and scratch sessions, each project's ⋯ menu, the footer buttons), the main area (a project's board, or one of its session tabs), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
-import { activeFrame } from './cockpit-frames.js';
+import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -18,10 +17,8 @@ import { projectHealth, healthIssues } from './project-health.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
-const MODE_KEY = 'canon-desktop-mode';
 const FOLD_KEY = 'canon-desktop-folded';
 
-let mode = 'quick';            // 'quick' | 'deep'
 let selected = null;           // {pid, id} (a ticket) or {pid, scratch} (a scratch session)
 let pmenu = '';                // the project whose ⋯ menu is open
 let mainPage = null;           // what the main area shows over the board: null | 'settings' | 'add' | 'compose'
@@ -228,13 +225,21 @@ function projectAction(act, pid) {
 function renderTitle() {
   const v = $('dk-ver'); if (v) v.textContent = coreInfo.hello && coreInfo.hello.version ? 'v' + coreInfo.hello.version : '';
   const u = $('dk-unsplit'); if (u) u.hidden = !split;   // the Cockpit's "Close split" lives on its tab strip, which the desktop hides
-  // Quick (the ticket's own page) / Deep (the ticket on its board) switches how a ticket or session shows: offered only while one is
-  // on screen (user, VM walk: on a board or a page it did nothing)
-  const mg = document.querySelector('.dk-mode'); if (mg) mg.hidden = !!mainPage || !selected;
-  for (const b of document.querySelectorAll('.dk-mode button')) {
-    const on = b.dataset.mode === mode;
-    b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-  }
+  renderFrames();
+}
+// t-6f1d: the frame strip: the Board, then each session tab the project's board has open (cockpit-frames.js; the board reports them).
+// Board is always there and has no x; a session tab's x is the board's own plain close (it ends nothing).
+function frameProject() { return selected ? selected.pid : isProjectTab(activeTab) ? activeTab : ''; }
+function renderFrames() {
+  const box = $('dk-frames'); if (!box) return;
+  const pid = frameProject();
+  box.hidden = !!mainPage || !pid || !getProjects().some(p => p.id === pid);
+  if (box.hidden) return;
+  const cur = activeFrame(pid), tab = (id, label, on, title) => `<button type="button" role="tab" class="dk-ft${on ? ' on' : ''}" data-frame="${escAttr(id)}" aria-selected="${on}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>`;
+  setHTML(box, tab('board', 'Board', cur === 'board') + frames(pid).map(id => {
+    const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
+    return `<span class="dk-fw">${tab(id, id, cur === id, row && row.label ? row.label : '')}<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)} (the session keeps running)">×</button></span>`;
+  }).join(''));
 }
 function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
@@ -299,37 +304,23 @@ function openTicket(pid, id) {
   if (mainPage) showPage(null);
   selected = { pid, id };
   seen.add(tkey(pid, id)); save(SEEN_KEY, [...seen]);
-  const live = liveFor(pid).some(s => sessionView(s).ticket === id);   // t-d239: a running agent's row opens its session in Deep too; the card is for a row with no local session
-  openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' && !live });
+  openSessionInTab({ proot: proj.path, ticket: id });
   renderSidebar(); renderTitle();
 }
 function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
   selected = { pid, scratch: id };
-  if (mode !== 'quick') { mode = 'quick'; save(MODE_KEY, mode); renderTitle(); }   // not setMode: that reopens the selection
   openSessionInTab({ proot: proj.path, scratch: id });
   renderSidebar(); renderTitle();
 }
 function openBoard(pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
-  setMode('deep');
-  selected = null;   // the board alone: no ticket on screen, so Quick / Deep has nothing to switch
+  selected = null;   // the board alone: no ticket on screen
   openProject(proj.id, proj.name, { quiet: true });
   post(pid, { type: 'show-board' });
   renderSidebar(); renderTitle();
-}
-function setMode(m) {
-  if (m === mode) { renderTitle(); return; }
-  mode = m; save(MODE_KEY, m);
-  renderTitle();
-  if (mainPage) return;
-  const pid = selected ? selected.pid : activeTab;
-  if (!getProjects().some(p => p.id === pid)) return;
-  if (m === 'deep') post(pid, { type: 'show-board' });
-  else if (selected && selected.scratch) openScratchRow(selected.pid, selected.scratch);
-  else if (selected) openTicket(selected.pid, selected.id);
 }
 function selectedProject() {
   const ps = getProjects();
@@ -347,7 +338,7 @@ function build() {
   tb.innerHTML = '<div class="dk-brand">'
     + '<span class="dk-name"><span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span></span>'
     + '<button type="button" class="dk-coll" id="dk-coll" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button></div>'
-    + '<div class="dk-mode" role="group" aria-label="Flow"><button type="button" data-mode="quick">Quick</button><button type="button" data-mode="deep">Deep</button></div>'
+    + '<nav class="dk-frames" id="dk-frames" role="tablist" aria-label="Frames" hidden></nav>'
     + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>'
     + '<button type="button" class="dk-b dk-unsplit" id="dk-unsplit" hidden title="Show one project again">× Close split</button>';
   const logo = document.querySelector('.side .brand .logo');   // the Cockpit's logo, moved (user, VM walk: as the Cockpit's, saying canon)
@@ -371,9 +362,9 @@ function build() {
   app.prepend(tb); app.append(sbar);
   document.querySelector('.main').append(settings, addproj, compose);
   initCompose(compose, {
-    openTicket: (pid, id) => { setMode('quick'); loadTickets().then(() => openTicket(pid, id)); },
+    openTicket: (pid, id) => { loadTickets().then(() => openTicket(pid, id)); },
     openBoard, refresh: () => loadTickets(),
-    startScratch: (pid, text) => { showPage(null); setMode('quick'); startScratch(pid, text); },
+    startScratch: (pid, text) => { showPage(null); startScratch(pid, text); },
     selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
   });
   initSettings(settings, {
@@ -411,7 +402,15 @@ function wire() {
       return;
     }
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
-    if (t.dataset.mode && t.closest('.dk-mode')) { showPage(null); setMode(t.dataset.mode); return; }   // the theme picker's Mode buttons carry data-mode too
+    if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
+      const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
+      if (t.dataset.fclose) {
+        if (selected && selected.pid === pid && (selected.id === id || selected.scratch === id)) selected = null;
+        post(pid, { type: 'close-tab', id }); renderSidebar(); renderFrames(); return;
+      }
+      if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id);
+      return;
+    }
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
     if (t.dataset.alert) { const h = health.get(t.dataset.alert); showSettings(true, h && h.skills.state === 'bad' ? 'skills' : 'github', t.dataset.alert); return; }
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
@@ -443,7 +442,7 @@ function wire() {
   });
   document.addEventListener('canon-sessions', ev => {
     sessions = (ev.detail && ev.detail.rows) || [];
-    renderSidebar(); renderStatus(); if (mainPage === 'settings') renderCore();
+    renderSidebar(); renderStatus(); renderFrames(); if (mainPage === 'settings') renderCore();
   });
   // the project marked in the sidebar and Close split follow the tab and split state at once; a page over the boards (Settings, New
   // task, Add a project) closes only when the tab really changes (a prefix key), as renderTabs also runs on every sessions poll
@@ -465,7 +464,7 @@ function wire() {
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
     else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
-  document.addEventListener('canon-frames', renderSidebar);   // t-138a: a board reported its frame in view
+  document.addEventListener('canon-frames', () => { renderSidebar(); renderFrames(); });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again
@@ -481,7 +480,6 @@ export function initDesktop() {
   if (!IS_DESKTOP) return;
   addEventListener('contextmenu', keepEditMenu);   // on window: after the document's own menus (a leaf's), which win
   seen = new Set(load(SEEN_KEY, [])); folded = new Set(load(FOLD_KEY, []));
-  mode = load(MODE_KEY, 'quick') === 'deep' ? 'deep' : 'quick';
   build(); wire();
   renderTitle(); renderStatus(); renderSidebar();
   loadCore(); loadTickets(); loadWeek(); loadHealth(false);

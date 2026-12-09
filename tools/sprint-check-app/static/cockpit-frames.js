@@ -6,7 +6,7 @@ const LS = 'canon-frames';
 const FRAME_ID_RE = /^(board|[ts]-[a-z0-9]{4})$/;
 let lastPid = '';
 let active = {};   // pid -> frame id
-let list = {};     // pid -> live session ids the project has (the board is always first, so it is not stored)
+let list = {};     // pid -> the session tabs its board has open, in its order (the board is always first, so it is not stored)
 let loaded = false;
 
 function load() {
@@ -25,6 +25,7 @@ function commit() {
 
 export function lastProject() { load(); return lastPid; }
 export function activeFrame(pid) { load(); return active[pid] || 'board'; }
+export function frames(pid) { return (list[pid] || []).slice(); }
 
 export function setLastProject(pid) {
   load();
@@ -39,7 +40,8 @@ export function setActiveFrame(pid, id) {
   if (id === 'board') delete active[pid]; else active[pid] = id;
   commit(); return true;
 }
-// The live sessions a project has now (from the session poll). A stored active frame that is gone falls back to the Board.
+// The session tabs a project's board reports open (t-6f1d: a plain-closed tab is still a live session, so the poll cannot say). A
+// stored active frame that is not among them falls back to the Board.
 export function setFrames(pid, ids) {
   load();
   const next = [...new Set(ids.filter(id => FRAME_ID_RE.test(id) && id !== 'board'))];

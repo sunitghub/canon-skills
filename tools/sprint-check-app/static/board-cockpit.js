@@ -63,11 +63,12 @@ export function activeIframe() {
 }
 
 // t-7456: tell the shell which session the user is looking at, so its Agents list marks that row: the open tab's id while the
-// cockpit is showing, '' when the Board alone is.
+// cockpit is showing, '' when the Board alone is. t-6f1d: `tabs` is every session tab open here (the shell's frame strip), in order.
 export function announceActiveSession() {
   if (window.parent === window) return;
   const open = document.getElementById('cockpit-overlay').classList.contains('open');
-  try { window.parent.postMessage({ source: 'canon-board', type: 'active-session', tab: SHELL_TAB, id: open && activeTabId ? activeTabId : '' }, location.origin); } catch {}
+  const tabs = Object.keys(cockpitTabs).filter(id => COCKPIT_TICKET_ID.test(id) || SCRATCH_ID.test(id)).slice(0, 20);
+  try { window.parent.postMessage({ source: 'canon-board', type: 'active-session', tab: SHELL_TAB, id: open && activeTabId ? activeTabId : '', tabs }, location.origin); } catch {}
 }
 
 // Switches which tab is "active": reassigns cockpitState to point at it,
@@ -504,6 +505,7 @@ export function unmountTab(id) {
     }
   } else {
     applyPane(activeTabId, document.getElementById('cockpit-overlay').classList.contains('open'), cockpitTabs);   // t-ccf5: the pane's other tab is now alone
+    announceActiveSession();   // t-6f1d: a background tab went too, and the shell's frame strip must drop it
   }
   renderTabStrip();
 }
@@ -868,6 +870,10 @@ export function initCockpit() {
     }
     if (d.type === 'close-scratch') {                      // t-3c9a (user): Kill / Save & End ended this scratch session from the shell; close its chip. closeTab never ends or contacts the daemon
       if (typeof d.id === 'string' && SCRATCH_ID.test(d.id) && cockpitTabs[d.id]) closeTab(d.id);
+      return;
+    }
+    if (d.type === 'close-tab') {                          // t-6f1d: the shell's frame strip x: the same plain close as this board's chip x, ends nothing
+      if (typeof d.id === 'string' && (COCKPIT_TICKET_ID.test(d.id) || SCRATCH_ID.test(d.id)) && cockpitTabs[d.id]) closeTab(d.id);
       return;
     }
     if (d.type === 'close-terminal-request') {             // t-57ab: prefix then x. A live Terminal asks first; another open session tab closes alone; with none open the shell closes the project tab

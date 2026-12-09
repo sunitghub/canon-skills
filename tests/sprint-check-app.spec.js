@@ -24278,7 +24278,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
 });
 
 // t-ac13: the desktop app's window (/desktop, mockup tab 22). Protects what the desktop app shows: the sidebar's rows and states from
-// the v1 routes, New task, Quick (the board's ticket page laid out for the desktop), Deep, Settings › Core process and the status bar.
+// the v1 routes, New task, the ticket page laid out for the desktop, the frame strip (t-6f1d), Settings › Core process and the status bar.
 test.describe('desktop shell (t-ac13)', () => {
   const PA = { id: 'proj-a', path: '/tmp/proj-a', name: 'proj-a', description: '', added: '2026-09-26' };
   const PB = { id: 'proj-b', path: '/tmp/proj-b', name: 'proj-b', description: '', added: '2026-09-26' };
@@ -24378,23 +24378,16 @@ test.describe('desktop shell (t-ac13)', () => {
     expect(Math.round(await left('.dk-more[data-board="proj-a"]'))).toBe(Math.round(await left('.dk-log[data-log="proj-a"]')));
   });
 
-  test('title bar: canon, version, collapse, and the Quick | Deep switch', async ({ page }) => {
+  test('title bar: canon, version, collapse, and the frame strip in place of Quick | Deep (t-6f1d)', async ({ page }) => {
     await openDesktop(page);
     await expect(page.locator('.dk-app')).toHaveText('canon');
-    await expect(page.locator('.dk-mode')).toBeHidden();   // nothing on screen to switch: no ticket open (VM walk)
-    await page.locator('.dk-side .dk-tk[data-id]').first().click();
-    await expect(page.locator('.dk-mode')).toBeVisible();
-    await expect(page.locator('.dk-mode button')).toHaveText(['Quick', 'Deep']);
-    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('.dk-mode button[data-mode="deep"]').click();
-    await expect(page.locator('.dk-mode button[data-mode="deep"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.dk-mode, [data-mode="quick"], [data-mode="deep"]')).toHaveCount(0);   // the toggle is gone
+    await expect(page.locator('.dk-frames')).toBeVisible();   // the launch project's board: the Board tab alone
+    await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board']);
     await page.locator('#dk-gear').click();
-    await expect(page.locator('.dk-mode')).toBeHidden();   // a page (Settings) is on screen, not the ticket
+    await expect(page.locator('.dk-frames')).toBeHidden();   // a page (Settings) is on screen, not a project
     await page.locator('#dk-back').click();
-    await expect(page.locator('.dk-mode')).toBeVisible();
-    await page.locator('.dk-pname').first().click();
-    await expect(page.locator('.dk-mode')).toBeHidden();   // the project board alone
+    await expect(page.locator('.dk-frames')).toBeVisible();
     await page.locator('#dk-coll').click();
     await expect(page.locator('.dk-side')).toBeHidden();
     await expect(page.locator('#dk-coll')).toHaveText('›');
@@ -24402,15 +24395,18 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('.dk-side')).toBeVisible();
   });
 
-  test('Quick opens a ticket as the desktop ticket page (agent and Build model on the card); Deep shows the board', async ({ page }) => {
+  test('a ticket row opens the desktop ticket page (agent and Build model on the card); the frame strip lists it and its x closes it without ending anything (t-6f1d)', async ({ page }) => {
     const id = claimTicketId(PROJECT_ROOT, 't-dk7a');   // a real t-xxxx id: the shell and the board open only those
-    const dir = path.join(PROJECT_ROOT, '.tickets', id);
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: open', 'type: feature', 'priority: 2', 'created: 2026-12-01T00:00:00Z', 'run_agent: claude', '---', '', `# Desktop ticket ${id}`, ''].join('\n'));
+    const id2 = claimTicketId(PROJECT_ROOT, 't-dk7b');   // t-6f1d: a second tab, to close one that is not on screen
+    for (const x of [id, id2]) {
+      const dir = path.join(PROJECT_ROOT, '.tickets', x);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${x}`, 'status: open', 'type: feature', 'priority: 2', 'created: 2026-12-01T00:00:00Z', 'run_agent: claude', '---', '', `# Desktop ticket ${x}`, ''].join('\n'));
+    }
     try {
       await page.route('**/api/admin/model-tiers', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         defaults: { build: { claude: 'claude-opus-5-5' } }, models: { anthropic: [{ id: 'claude-opus-5-5', alias: 'opus', name: 'Claude Opus 5.5' }] }, copilot_models: [], sources: [] }) }));
-      await openDesktop(page, { sessions: [], boardTickets: [v1t(id, 'open', { tags: 'now', agent: 'claude' })] });
+      await openDesktop(page, { sessions: [], boardTickets: [v1t(id, 'open', { tags: 'now', agent: 'claude' }), v1t(id2, 'open', { tags: 'now', agent: 'claude' })] });
       await page.locator(`.dk-tk[data-id="${id}"]`).click();
       await expect(page.locator(`.dk-tk[data-id="${id}"]`)).toHaveClass(/\bon\b/);
       const board = page.frameLocator('#view-proj-a iframe');
@@ -24427,12 +24423,29 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(board.locator('.ck-loopbar')).toBeHidden();
       const railWidth = await board.locator('.ck-rail').evaluate(e => e.getBoundingClientRect().width);
       expect(railWidth).toBe(270);
-      await page.locator('.dk-mode button[data-mode="deep"]').click();
-      await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);   // Deep: the board, the session tab still held
-      await page.locator('.dk-mode button[data-mode="quick"]').click();
+      // t-6f1d: the real board reported its open tab, so the strip lists it, marked
+      const strip = page.locator('.dk-frames [data-frame]');
+      await expect(strip).toHaveText(['Board', id]);
+      await expect(page.locator(`.dk-frames [data-frame="${id}"]`)).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.dk-frames [data-fclose]')).toHaveCount(1);   // the Board tab has no x
+      await page.locator('.dk-frames [data-frame="board"]').click();
+      await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);   // the Board frame: the session tab still held
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
+      await page.locator(`.dk-frames [data-frame="${id}"]`).click();
       await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+      await page.locator(`.dk-tk[data-id="${id2}"]`).click();   // a second tab; it is the one on screen
+      await expect(strip).toHaveText(['Board', id, id2]);
+      await expect(page.locator(`.dk-frames [data-frame="${id2}"]`)).toHaveAttribute('aria-selected', 'true');
+      await page.locator(`.dk-frames [data-fclose="${id}"]`).click();   // the x on a tab that is not on screen: it goes, the open one stays marked
+      await expect(strip).toHaveText(['Board', id2]);
+      await expect(page.locator(`.dk-frames [data-frame="${id2}"]`)).toHaveAttribute('aria-selected', 'true');
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+      await page.locator(`.dk-frames [data-fclose="${id2}"]`).click();   // the last tab: the board alone
+      await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);
+      await expect(strip).toHaveText(['Board']);
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
     } finally {
-      removeTestTicket(PROJECT_ROOT, id);
+      removeTestTicket(PROJECT_ROOT, id); removeTestTicket(PROJECT_ROOT, id2);
     }
   });
 
@@ -24661,7 +24674,6 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.locator('#theme-pop [data-mode="light"]').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', /light/);
     await expect.poll(bg).not.toBe(dark);
-    await expect(page.locator('.dk-mode button[data-mode="quick"]')).toHaveAttribute('aria-pressed', 'true');   // picking a theme mode leaves Quick | Deep alone
     await page.locator('#theme-pop [data-mode="dark"]').click();
     await expect.poll(bg).toBe(dark);
     expect(errors).toEqual([]);
@@ -24674,10 +24686,10 @@ test.describe('desktop shell (t-ac13)', () => {
 
     test('collapse keeps the title bar, the mode switch and the status bar in the window, and › brings the sidebar back @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
-      await page.locator('.dk-side .dk-tk[data-id]').first().click();   // a ticket on screen, so the mode switch shows
+      await page.locator('.dk-side .dk-tk[data-id]').first().click();   // a ticket on screen, so the strip carries its tab
       await page.locator('#dk-coll').click();
       await expect(page.locator('.dk-side')).toBeHidden();
-      for (const sel of ['.dk-tb', '.dk-mode', '.dk-sbar', '#dk-coll']) expect(await inViewport(page.locator(sel)), sel).toBe(true);
+      for (const sel of ['.dk-tb', '.dk-frames', '.dk-sbar', '#dk-coll']) expect(await inViewport(page.locator(sel)), sel).toBe(true);
       const w = await page.evaluate(() => ({ html: document.documentElement.getBoundingClientRect().width, tb: document.querySelector('.dk-tb').getBoundingClientRect().width, vw: innerWidth }));
       expect(w.html).toBe(w.vw); expect(w.tb).toBe(w.vw);   // the 22 px box once sized <html> itself
       await expect(page.locator('html')).not.toHaveClass(/\bdk-coll\b/);
@@ -25351,14 +25363,13 @@ test.describe('desktop shell (t-ac13)', () => {
 
     // t-138a: the shell's frame model (cockpit-frames.js). Each protects the desktop sidebar and its launch (the restore path).
     // the board reports the frame it has in view, with its tab's token (as board-cockpit.js does)
-    const boardReports = (page, pid, id) => page.evaluate(async ([pid, id]) => {
+    const boardReports = (page, pid, id, tabs) => page.evaluate(async ([pid, id, tabs]) => {
       const T = await import('/static/cockpit-tabs.js');
       const tok = [...T.tabTokens].find(([, p]) => p === pid)[0];
-      window.postMessage({ source: 'canon-board', type: 'active-session', tab: tok, id }, location.origin);
-    }, [pid, id]);
+      window.postMessage({ source: 'canon-board', type: 'active-session', tab: tok, id, tabs: tabs || (id ? [id] : []) }, location.origin);
+    }, [pid, id, tabs]);
     const boardReady = (page, pid) => expect(page.frameLocator('#view-' + pid + ' iframe').locator('body')).toBeVisible();
-    test('t-138a, t-d239: in Deep a running agent row opens its session, not the card', async ({ page }) => {
-      await page.addInitScript(() => localStorage.setItem('canon-desktop-mode', '"deep"'));
+    test('t-138a, t-d239, t-6f1d: a running agent row opens its session, not the card (the Deep switch is gone)', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await boardReady(page, 'proj-a');
       await page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
@@ -25390,16 +25401,44 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
     });
 
-    test('t-138a: a frame whose session has ended falls back to the Board at the next session poll', async ({ page }) => {
-      const live = [...SESS];   // the route reads this array on every poll
-      await openDesktop(page, { realBoardTickets: false, sessions: live });
+    test('t-138a, t-6f1d: a frame the board no longer lists falls back to the Board, even from a board that is not on screen', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await boardReady(page, 'proj-b');
+      await boardReports(page, 'proj-b', 't-nd02');
+      expect(await page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-b'))).toBe('t-nd02');
+      await page.locator('.dk-pname[data-board="proj-a"]').click();   // proj-b's board is hidden now: its '' is not "the Board alone"
+      await boardReports(page, 'proj-b', '', []);   // it closed that tab while hidden
+      expect(await page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-b'))).toBe('board');
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('canon-frames')).active['proj-b'])).toBeUndefined();   // the fallback is stored too
+    });
+    test('t-6f1d: the strip lists the board\'s tabs in its order, marks the active one, and its x posts close-tab for that id only', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
       await boardReady(page, 'proj-a');
-      await boardReports(page, 'proj-a', 't-nd02');
-      await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
-      live.splice(live.findIndex(x => x.ticket === 't-nd02'), 1);   // the agent ends
-      await page.evaluate(async () => { await (await import('/static/cockpit-sessions.js')).pollSessions(); });
-      expect(await page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-a'))).toBe('board');
-      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('canon-frames')).active['proj-a'])).toBeUndefined();   // the fallback is stored too
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01', 's-ab12']);
+      const strip = page.locator('.dk-frames [data-frame]');
+      await expect(strip).toHaveText(['Board', 't-wk01', 's-ab12']);
+      await expect(page.locator('.dk-frames [data-frame="t-wk01"]')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'false');
+      await expect(page.locator('.dk-frames [data-fclose]')).toHaveCount(2);
+      await expect(page.locator('.dk-frames [data-fclose="s-ab12"]')).toHaveAttribute('aria-label', 'Close s-ab12');
+      await page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
+      await page.locator('.dk-frames [data-fclose="s-ab12"]').click();   // a background tab
+      const closes = () => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m.filter(m => m && m.type === 'close-tab'));
+      await expect.poll(closes).toEqual([{ source: 'canon-cockpit-shell', type: 'close-tab', id: 's-ab12' }]);
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);   // the board dropped it and reports the rest
+      await expect(strip).toHaveText(['Board', 't-wk01']);
+      await expect(page.locator('.dk-frames [data-frame="t-wk01"]')).toHaveAttribute('aria-selected', 'true');   // a background close leaves the active frame alone
+    });
+    test('t-6f1d: the strip hides under Settings, shows the Board alone for a project whose board has reported nothing, and drops a malformed tab id', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board']);
+      await expect(page.locator('.dk-frames [data-fclose]')).toHaveCount(0);
+      await boardReports(page, 'proj-b', '', ['t-nd02', '../x', 's-ab12']);
+      await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board', 't-nd02', 's-ab12']);
+      await page.locator('#dk-gear').click();
+      await expect(page.locator('.dk-frames')).toBeHidden();
     });
 
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {

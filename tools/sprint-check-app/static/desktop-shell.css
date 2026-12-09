@@ -57,9 +57,12 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-ver{font:10.5px var(--mono);color:var(--text-muted)}
 .dk-coll{margin-left:auto;width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
 .dk-coll:hover{color:var(--accent);border-color:var(--accent)}
-.dk-mode{display:flex;border:1px solid var(--border);border-radius:999px;margin-left:8px;overflow:hidden}
-.dk-mode button{font-size:12px;padding:4px 14px;border:0;background:transparent;color:var(--text-muted);cursor:pointer}
-.dk-mode button.on{background:var(--accent);color:var(--th-on-accent,var(--on-accent))}
+.dk-frames{display:flex;align-items:center;gap:4px;margin-left:8px;min-width:0;overflow-x:auto}
+.dk-ft{font:12px var(--mono);padding:4px 12px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-muted);cursor:pointer;white-space:nowrap}
+.dk-ft.on{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
+.dk-fw{display:inline-flex;align-items:center;gap:2px}
+.dk-fx{width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--text-muted);cursor:pointer;line-height:1}
+.dk-fx:hover{color:var(--accent);background:var(--surface)}
 
 /* sidebar (elements.md 2.3) */
 .dk-side{border-right:1px solid var(--border);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;overflow:auto;min-height:0}
@@ -314,4 +317,4 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px}   
 html.desktop .panebar{display:none!important}
 html.desktop .views.split-h .view.pane2{top:0}
 html.desktop .views.split-v .view.pane2{height:calc((1 - var(--r))*100% - 3px)}
-.dk-mode[hidden]{display:none}
+.dk-frames[hidden]{display:none}

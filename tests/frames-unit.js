@@ -1,5 +1,5 @@
-// t-138a: cockpit-frames.js, the shell's per-project frame model. Protects the desktop sidebar's frame mark and the launch on the
-// last project (the restore path in cockpit-tabs.js / desktop-shell.js).
+// t-138a, t-6f1d: cockpit-frames.js, the shell's per-project frame model. Protects the desktop sidebar's frame mark, the frame strip
+// (t-6f1d) and the launch on the last project (the restore path in cockpit-tabs.js / desktop-shell.js).
 const assert = require('assert');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -17,6 +17,8 @@ const { pathToFileURL } = require('url');
   assert.strictEqual(events, 1); assert.strictEqual(detail, undefined, 'the event carries no data');
 
   assert.ok(F.setFrames('p1', ['t-ab12', 's-cd34', 't-ab12'])); assert.ok(!F.setFrames('p1', ['t-ab12', 's-cd34']), 'same list: no write');
+  assert.deepStrictEqual(F.frames('p1'), ['t-ab12', 's-cd34'], 'the board\'s order, no repeats'); F.frames('p1').push('x'); assert.strictEqual(F.frames('p1').length, 2, 'a copy: the caller cannot edit the list');
+  assert.deepStrictEqual(F.frames('nope'), []);
   assert.ok(F.setActiveFrame('p1', 't-ab12')); assert.strictEqual(F.activeFrame('p1'), 't-ab12');
   for (const bad of ['../x', 't-ab', 'S-cd34', 5, 'x y']) assert.ok(!F.setActiveFrame('p1', bad), 'malformed id changes nothing: ' + bad);
   assert.strictEqual(F.activeFrame('p1'), 't-ab12');
@@ -24,7 +26,7 @@ const { pathToFileURL } = require('url');
   // survives a reload: a new module instance reads what the old one stored
   const R = await fresh();
   assert.strictEqual(R.lastProject(), 'p1'); assert.strictEqual(R.activeFrame('p1'), 't-ab12');
-  // the session is gone after a restart: the first poll that no longer lists it puts the project back on its Board
+  // the session is gone after a restart: the first board report that no longer lists it puts the project back on its Board
   assert.ok(R.setFrames('p1', ['s-cd34'])); assert.strictEqual(R.activeFrame('p1'), 'board');
   assert.strictEqual(JSON.parse(store['canon-frames']).active.p1, undefined, 'the fallback is stored too');
 
