@@ -370,11 +370,13 @@ export function startCloudPolling(){
   pollCloud();
 }
 // t-1148: closed-here (the ticket is closed here and only a branch or a send is left on GitHub) and stalled (7 days without activity) are dim, never "working"; t-b99b: so is unfinished (results imported, the ticket still open)
-export const CLOUD_LABEL={quiet:'no activity for over an hour: the session may have stopped (the card offers Close here)',sent:'sent to GitHub, waiting for a cloud session',starting:'cloud session launched, waiting for its first push',working:'working on GitHub',unfinished:'imported; the cloud sprint did not finish: Continue here (tkt land <id>)','results-ready':'results ready: Import results',imported:'imported: Check & merge','closed-here':'closed here; nothing is open on GitHub (tkt take-back <id> clears this)',stalled:'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'};
+const CLOUD_LABEL={quiet:'no activity for over an hour: the session may have stopped (the card offers Close here)',sent:'sent to GitHub, waiting for a cloud session',starting:'cloud session launched, waiting for its first push',working:'working on GitHub',unfinished:'imported; the cloud sprint did not finish: Continue here (tkt land <id>)','results-ready':'results ready: Import results',imported:'imported: Check & merge','closed-here':'closed here; nothing is open on GitHub (tkt take-back <id> clears this)',stalled:'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'};
+// what a Cloud row's state says in words (the Agents row and the desktop sidebar's cloud row, t-73da)
+export function cloudWhat(r){ return r.state==='unknown' ? (r.pending?'checking GitHub':'GitHub could not be checked') : CLOUD_LABEL[r.state]; }
 function cloudHtml(rows){
   if(!rows.length) return '';
   return `<div class="ag-cloudh"><b>Cloud</b><span>${rows.length}</span></div>`+rows.map(r=>{
-    const what=r.state==='unknown' ? (r.pending?'checking GitHub':'GitHub could not be checked') : CLOUD_LABEL[r.state];
+    const what=cloudWhat(r);
     const at=cloudAt(r);   // t-7d84 (user): no native tooltip: it covered the row's own status line; the aria-label carries the same
     const glyph=r.state==='working'||r.state==='starting' ? '<span class="sdot spin ag-ring"></span>'
       : r.state==='results-ready' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Results ready</span><span class="ag-ps">Results</span></span>'

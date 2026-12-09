@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, CLOUD_LABEL, cloudRowsFor, cloudTabsChanged, markGitHub, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, cloudRowsFor, cloudWhat, cloudTabsChanged, markGitHub, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
@@ -86,6 +86,8 @@ const liveFor = pid => {
   return proj ? sessions.filter(s => _projKey(s.project_root) === _projKey(proj.path)) : [];
 };
 const createdMs = t => { const ms = Date.parse(t.created); return isNaN(ms) ? 0 : ms; };
+// t-73da: the cloud rows the sidebar shows for a project: a ticket with a live session here is its live row instead
+const shownCloud = pid => { const live = new Set(liveFor(pid).map(s => s.ticket)); return cloudRowsFor(pid).filter(r => !live.has(r.id)); };
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
 // t-73da: `cloud` is the project's cloud rows (cockpit-sessions.js polls and owns them). A ticket out on GitHub is a cloud row, outside the
 // five-row cap, and never listed or counted again; a live local session for it wins (its live row only).
@@ -109,16 +111,20 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const open = left.filter(t => t.status === 'open').length;
   return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud: cloudRows, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
 }
-// t-73da: a cloud row's state word; the server owns the states (remoteAgents), and a branch or an open PR are both `working`
+// t-73da: a cloud row's state word; the server owns the states (remoteAgents), and a branch or an open PR are both `working`.
+// Its tone: amber while a session works, green when the next step is the person's, dim otherwise.
 const CLOUD_WORD = { starting: 'starting', working: 'working', sent: 'sent', quiet: 'no activity', stalled: 'no activity', 'results-ready': 'results ready', imported: 'merge ready', unfinished: 'unfinished', 'closed-here': 'closed here' };
-export function cloudWord(r) { return r.state === 'unknown' ? (r.pending ? 'checking' : 'not checked') : CLOUD_WORD[r.state] || ''; }
+const CLOUD_TONE = { starting: ' dk-cw-busy', working: ' dk-cw-busy', 'results-ready': ' dk-cw-go', imported: ' dk-cw-go' };
+function cloudWord(r) {
+  if (r.state !== 'unknown') return CLOUD_WORD[r.state] || '';
+  return r.pending ? 'checking' : 'not checked';
+}
 function cloudRowHTML(pid, r, nowMs, on) {
-  const what = r.state === 'unknown' ? (r.pending ? 'checking GitHub' : 'GitHub could not be checked') : CLOUD_LABEL[r.state] || '';
+  const what = cloudWhat(r) || '';
   const age = r.since === null ? '' : ageShort(Math.max(0, Math.round((nowMs - r.since) / 1000)));
-  const busy = r.state === 'starting' || r.state === 'working', go = r.state === 'results-ready' || r.state === 'imported';
   return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-state="${escAttr(r.state)}" title="${escAttr(r.id + (r.title ? ' · ' + r.title : '') + ' · ' + what + (r.issue ? ' · issue #' + r.issue : ''))}">`
     + `<span class="dk-agi" title="GitHub">${markGitHub()}</span>${esc(r.id)}<small>${esc(age)}</small>`
-    + `<span class="dk-st"><span class="dk-cw${go ? ' dk-cw-go' : busy ? ' dk-cw-busy' : ''}">${esc(cloudWord(r))}</span></span></button>`;
+    + `<span class="dk-st"><span class="dk-cw${CLOUD_TONE[r.state] || ''}">${esc(cloudWord(r))}</span></span></button>`;
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
@@ -281,8 +287,7 @@ function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
   const counts = new Map();
   for (const s of sessions) { const a = String(s.agent || ''); if (a === 'claude' || a === 'copilot') counts.set(a, (counts.get(a) || 0) + 1); }
-  // t-73da: the cloud rows the sidebar shows, every project (a ticket with a live session here is its live row, not a cloud row)
-  const gh = getProjects().reduce((n, p) => { const live = new Set(liveFor(p.id).map(s => s.ticket)); return n + cloudRowsFor(p.id).filter(r => !live.has(r.id)).length; }, 0);
+  const gh = getProjects().reduce((n, p) => n + shownCloud(p.id).length, 0);   // t-73da: the cloud rows the sidebar shows, every project
   setHTML(box, [...counts].map(([a, n]) =>
     `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join('')
     + (gh ? `<button type="button" class="dk-meter2 dk-ag dk-ghc" id="dk-ghc" title="Tickets out on GitHub (cloud sessions). Show them in the sidebar"><span class="ag">GitHub</span><b>${gh}</b></button>` : ''));
@@ -463,7 +468,7 @@ function wire() {
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
     if (t.id === 'dk-ghc') {   // t-73da: the first cloud row; a folded list or project opens first, so focus can land
       if (document.documentElement.classList.contains('dk-side-off')) $('dk-coll')?.click();
-      const pid = getProjects().find(p => cloudRowsFor(p.id).length)?.id;
+      const pid = getProjects().find(p => shownCloud(p.id).length)?.id;
       if (projectsFolded || (pid && folded.has(pid))) { projectsFolded = false; if (pid) { folded.delete(pid); save(FOLD_KEY, [...folded]); } renderSidebar(); }
       document.querySelector('.dk-side .dk-cloud')?.focus(); return;
     }
