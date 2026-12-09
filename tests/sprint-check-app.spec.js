@@ -24397,7 +24397,7 @@ test.describe('desktop shell (t-ac13)', () => {
 
   test('a ticket row opens the desktop ticket page (agent and Build model on the card); the frame strip lists it and its x closes it without ending anything (t-6f1d)', async ({ page }) => {
     const id = claimTicketId(PROJECT_ROOT, 't-dk7a');   // a real t-xxxx id: the shell and the board open only those
-    const id2 = claimTicketId(PROJECT_ROOT, 't-dk7b');   // t-6f1d: a second tab, to close one that is not on screen
+    const id2 = claimTicketId(PROJECT_ROOT, 't-dk7e');   // t-6f1d: a second tab, to close one that is not on screen
     for (const x of [id, id2]) {
       const dir = path.join(PROJECT_ROOT, '.tickets', x);
       fs.mkdirSync(dir, { recursive: true });
@@ -25429,6 +25429,16 @@ test.describe('desktop shell (t-ac13)', () => {
       await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);   // the board dropped it and reports the rest
       await expect(strip).toHaveText(['Board', 't-wk01']);
       await expect(page.locator('.dk-frames [data-frame="t-wk01"]')).toHaveAttribute('aria-selected', 'true');   // a background close leaves the active frame alone
+    });
+    test('t-6f1d: the strip follows the project on screen, not the last ticket row picked (a prefix-key tab switch)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await page.locator('.dk-tk[data-id="t-wk01"]').click();   // selects a row in proj-a
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);
+      await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board', 't-wk01']);
+      await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'B', { quiet: true }));   // a tab switch with no row clicked, as a prefix key does
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board']);   // proj-b's frames, not proj-a's
     });
     test('t-6f1d: the strip hides under Settings, shows the Board alone for a project whose board has reported nothing, and drops a malformed tab id', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
