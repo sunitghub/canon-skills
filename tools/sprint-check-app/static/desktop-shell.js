@@ -391,6 +391,11 @@ function build() {
   if (help) { help.textContent = '?'; help.title = 'Help'; help.setAttribute('aria-label', 'Help'); grid.append(help); }
 }
 function wire() {
+  // t-af32: the shared key sheet says f / l and n / b move between project tabs; in this window they move between the project's frames
+  for (const tr of document.querySelectorAll('#keys-sheet .keys-table tr')) {
+    const k = tr.cells[0] && tr.cells[0].textContent.replace(/\s/g, '');
+    if (k === 'f/l') tr.cells[1].textContent = 'First / last tab of this project'; else if (k === 'n/b') tr.cells[1].textContent = 'Next / previous tab of this project';
+  }
   document.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
     if (t.id === 'dk-new') { showPage('compose'); openCompose(); return; }

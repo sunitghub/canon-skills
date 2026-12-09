@@ -25464,6 +25464,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await boardReady(page, 'proj-a');
       await listenBoard(page);
       for (const k of ['n', 'b', 'f', 'l']) await prefixKey(page, k);   // the Board alone: nothing to move to
+      await expect(page.locator('#keys-sheet')).toContainText('Next / previous tab of this project');   // the sheet says what these keys do in this window
+      await expect(page.locator('#keys-sheet')).toContainText('First / last tab of this project');
       await boardReports(page, 'proj-a', '', ['t-wk01', 's-ab12']);
       const step = async (k, want, active) => {
         await prefixKey(page, k);
@@ -25532,8 +25534,12 @@ test.describe('desktop shell (t-ac13)', () => {
           return { cap: getComputedStyle(pg).maxWidth, l: getComputedStyle(st).paddingLeft, r: getComputedStyle(st).paddingRight, scroll: st.scrollWidth <= st.clientWidth }; });
         expect(s).toEqual({ cap: 'none', l: '16px', r: '16px', scroll: true });
       }
+      const gutter = await page.evaluate(() => { const i = document.createElement('i'); i.style.paddingLeft = 'var(--dk-gutter-x)'; document.querySelector('.main').append(i); const v = getComputedStyle(i).paddingLeft; i.remove(); return v; });
+      expect(gutter).not.toBe('16px');
       await page.locator('#dk-new').click();
-      expect(await page.locator('.dk-compose').evaluate(e => getComputedStyle(e).paddingLeft)).not.toBe('16px');
+      expect(await page.locator('.dk-compose').evaluate(e => getComputedStyle(e).paddingLeft)).toBe(gutter);
+      await page.locator('.dk-padd').first().click();   // Add a project
+      expect(await page.locator('.dk-addproj').evaluate(e => getComputedStyle(e).paddingLeft)).toBe(gutter);
     });
 
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {
