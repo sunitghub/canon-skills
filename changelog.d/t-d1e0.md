@@ -1,0 +1,1 @@
+- Changed: the desktop New task composer opens on Scratch (listed first, Ticket second); the project name, kind toggle and pickers share one 12.5px size; the Ticket description gains the web editor's two Gherkin buttons, whose snippets now live in one shared module (t-d1e0)

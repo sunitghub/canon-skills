@@ -61,6 +61,8 @@
   --radius:    var(--radius-md);
   --sidebar-w: 240px;
   --header-h:  48px;
+
+  --fs-proj-name: 12.5px;   /* t-d1e0: the project name's one size: the board header, the desktop sidebar, the project menu and the composer */
 }
 
 html[data-theme="light"] {

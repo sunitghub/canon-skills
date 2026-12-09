@@ -8,6 +8,7 @@ import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';
 import { applyPresetPicks, presetMatches, saveTierPicks } from './cockpit-admin.js';
 import { openTagMenu, tagLabel } from './tag-menu.js';
+import { SCENARIO_SNIPPET, SCENARIO_FILE_SNIPPET, insertSnippetAtLine } from './editor-snippets.js';
 import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
 
 // Ticket: a title line, then the box holds the ticket skeleton (ticket-kinds' New ticket text): each heading with its hint as a
@@ -30,7 +31,7 @@ let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScrat
 let st = null;        // the composer's state while it is open
 
 const tagChips = () => st.tags.map(t => `<span class="dk-tagc">${esc(tagLabel(t))}</span>`).join('');
-function fresh(pid) { return { pid, scratch: false, title: '', text: skeleton('task'), type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', err: '', saved: null, busy: false }; }
+function fresh(pid) { return { pid, scratch: true, title: '', text: '', type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', err: '', saved: null, busy: false }; }
 const box = () => document.getElementById('dk-compose');
 const project = () => getProjects().find(p => p.id === st.pid) || null;
 // The title is the first line that is not blank, a heading or a <!-- hint -->. Above the first heading it leaves the body; under one
@@ -78,13 +79,13 @@ function render() {
   const el = box(); if (!el || !st) return;
   const p = project(), name = p ? p.name : '—';
   if (st.saved) {
-    el.innerHTML = `<div class="dk-sys">Quick Flow · <b>${esc(name)}</b></div>
+    el.innerHTML = `<div class="dk-sys">Quick Flow · <b class="dk-pn">${esc(name)}</b></div>
       <div class="dk-comp dk-saved"><b>Saved to the backlog</b><span>${esc(st.saved.id)} · ${esc(st.saved.title)} · ${esc(name)} · no sprint started</span>
       <div class="row"><button type="button" class="dk-b" data-cx="open">Open ticket</button><button type="button" class="dk-b" data-cx="deep">Open in Deep (board)</button><button type="button" class="dk-b p" data-cx="again">New task</button></div></div>`;
     return;
   }
-  const sys = st.scratch ? `Scratch · ${esc(name)} · no ticket, no gates`
-    : `Quick Flow · <button type="button" class="dk-chip dk-chipb" id="cx-proj" aria-haspopup="menu" aria-expanded="${st.menu === 'proj'}" title="Project for this task">${esc(name)} ▾</button>`;
+  const sys = st.scratch ? `Scratch · <b class="dk-pn">${esc(name)}</b> · no ticket, no gates`
+    : `Quick Flow · <button type="button" class="dk-chip dk-chipb dk-pn" id="cx-proj" aria-haspopup="menu" aria-expanded="${st.menu === 'proj'}" title="Project for this task">${esc(name)} ▾</button>`;
   const pipe = PIPES.find(x => x.id === st.pipe);
   const pill = (k, v, on, text) => `<button type="button" data-${k}="${escAttr(String(v))}" aria-pressed="${on}">${esc(text)}</button>`;
   const det = st.scratch || !st.det ? '' : `<div class="dk-det" aria-label="Ticket details">
@@ -101,9 +102,9 @@ function render() {
   }
   if (st.menu === 'pipe') menu = `<div class="dk-menu" role="menu"><h6>This task's close</h6>${PIPES.map(x => `<button type="button" data-cxpipe="${x.id}"><span class="tk">${x.id === st.pipe ? '✓' : ''}</span><span><b>${esc(x.label)}</b><small>${esc(x.tip)}</small></span></button>`).join('')}</div>`;
   el.innerHTML = `<div class="dk-sys">${sys}</div>
-    <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off"><label for="cx-text" class="dk-clbl">Description</label>`}
+    <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off"><div class="dk-lrow"><label for="cx-text" class="dk-clbl">Description</label><div class="dk-tools" role="toolbar" aria-label="Description snippets"><button type="button" class="dk-tool" data-cxsnip="scenario" title="Scenario (Gherkin)" aria-label="Add Gherkin scenario"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h9"/><path d="M4 19h13"/><path d="m17 10 3 2-3 2"/></svg></button><button type="button" class="dk-tool" data-cxsnip="scenario-file" title="Scenario from .feature file" aria-label="Reference a Gherkin .feature file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h4"/><path d="M9 17h2"/></svg></button></div></div>`}
       <textarea id="cx-text" aria-label="${st.scratch ? 'Request' : 'Description'}" rows="${st.scratch ? 6 : 13}" spellcheck="true"${st.scratch ? ` placeholder="${escAttr(SCRATCH_PLACEHOLDER)}"` : ''}></textarea>
-      <div class="row"><span class="dk-seg" role="group" aria-label="Kind"><button type="button" data-cxkind="ticket" aria-pressed="${!st.scratch}">Ticket</button><button type="button" data-cxkind="scratch" aria-pressed="${st.scratch}">Scratch, no ticket</button></span>
+      <div class="row"><span class="dk-seg" role="group" aria-label="Kind"><button type="button" data-cxkind="scratch" aria-pressed="${st.scratch}">Scratch, no ticket</button><button type="button" data-cxkind="ticket" aria-pressed="${!st.scratch}">Ticket</button></span>
         ${st.scratch ? '' : `<button type="button" class="dk-chip dk-chipb" id="cx-det" aria-expanded="${st.det}">Details: ${esc(label(typeNow()))} · P${st.pri} ▾</button>
         <button type="button" class="dk-chip dk-chipb" id="cx-pipe" aria-expanded="${st.menu === 'pipe'}" title="${escAttr(pipe.tip)}">Pipeline: ${esc(pipe.label)} ▾</button>
         <button type="button" class="dk-chip dk-chipb" id="cx-mod" aria-haspopup="menu" aria-expanded="${st.menu === 'mod'}" title="Admin's model preset (Settings › Model tiers); it applies when the sprint starts">Models: ${esc(presetLabel())} ▾</button>`}
@@ -156,7 +157,11 @@ function onClick(ev) {
   if (b.dataset.cxkind) {
     const scratch = b.dataset.cxkind === 'scratch';
     if (scratch !== st.scratch && untouched()) st.text = scratch ? st.title.trim() : skeleton(typeNow());   // the skeleton is the Ticket box's; a typed title carries over to Scratch
-    st.scratch = scratch; st.menu = ''; st.err = ''; render(); return;
+    st.scratch = scratch; st.menu = ''; st.err = ''; render(); focusTitle(); return;
+  }
+  if (b.dataset.cxsnip) {   // t-d1e0: the web editor's two Gherkin buttons, the same snippets (editor-snippets.js)
+    const ta = document.getElementById('cx-text'); if (!ta) return;
+    insertSnippetAtLine(ta, b.dataset.cxsnip === 'scenario' ? SCENARIO_SNIPPET : SCENARIO_FILE_SNIPPET); return;
   }
   if (b.id === 'cx-proj') { st.menu = st.menu === 'proj' ? '' : 'proj'; render(); return; }
   if (b.id === 'cx-pipe') { st.menu = st.menu === 'pipe' ? '' : 'pipe'; render(); return; }
@@ -192,7 +197,7 @@ function onClick(ev) {
 export function initCompose(el, context) { ctx = context; el.addEventListener('click', onClick); }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
   st = fresh(opts.pid || ctx.selectedPid());
-  if (opts.scratch) { st.scratch = true; st.text = ''; }
+  if (opts.scratch === false) { st.scratch = false; st.text = skeleton('task'); }   // t-d1e0: Scratch is the default; a project menu's "New task here" asks for Ticket
   render(); focusTitle();
   loadTiers().then(() => { if (st && !st.scratch && !st.saved) { const c = document.getElementById('cx-mod'); if (c) c.textContent = `Models: ${presetLabel()} ▾`; } });
 }

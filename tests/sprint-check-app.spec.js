@@ -3753,6 +3753,7 @@ test.describe('gherkin scenarios in acceptance (t-6e32)', () => {
       await scenarioBtn.click();
 
       const val = await page.locator('#m-edit-area').inputValue();
+      expect(val.startsWith('- [ ] **Scenario name**\n```gherkin\nScenario: Scenario name\n  Given \n  And \n  When \n  Then \n  And \n```\n')).toBe(true);   // t-d1e0: the exact block of the shared snippet module
       expect(val).toContain('```gherkin');
       expect(val).toContain('Scenario: Scenario name');
       expect(val).toMatch(/- \[ \] \*\*Scenario name\*\*/);
@@ -3965,6 +3966,7 @@ test.describe('ticket-scoped feature reference (t-f89a)', () => {
       await page.locator('#m-edit-area').evaluate(el => { el.setSelectionRange(0, 0); });
       await btn.click();
       const val = await page.locator('#m-edit-area').inputValue();
+      expect(val.startsWith('- [ ] **Scenario name**\n```gherkin-file\nfeatures/name.feature\nrunner: python dsl_runner.py\n```\n')).toBe(true);   // t-d1e0: the exact block of the shared snippet module
       expect(val).toContain('```gherkin-file');
       expect(val).toContain('features/name.feature');
       expect(val).toContain('runner: python dsl_runner.py');
@@ -24573,6 +24575,10 @@ test.describe('desktop shell (t-ac13)', () => {
   });
 
   const newScratch = async page => { await page.locator('#dk-new').click(); await page.locator('[data-cxkind="scratch"]').click(); await page.locator('#cx-start').click(); };
+  const GHERKIN_BLOCK = '- [ ] **Scenario name**\n```gherkin\nScenario: Scenario name\n  Given \n  And \n  When \n  Then \n  And \n```\n';
+  const GHERKIN_FILE_BLOCK = '- [ ] **Scenario name**\n```gherkin-file\nfeatures/name.feature\nrunner: python dsl_runner.py\n```\n';
+  // t-d1e0: the composer opens on Scratch; the Ticket specs pick Ticket first
+  const newTicket = async page => { await page.locator('#dk-new').click(); await page.locator('[data-cxkind="ticket"]').click(); };
   test('New task starts a scratch session in the selected project', async ({ page }) => {
     await openDesktop(page);
     await newScratch(page);
@@ -24698,7 +24704,7 @@ test.describe('desktop shell (t-ac13)', () => {
   });
   test('the composer\'s Save ticket and Start are the normal button size, not smaller than the chips (t-89a5)', async ({ page }) => {
     await openDesktop(page);
-    await page.locator('#dk-new').click();
+    await newTicket(page);
     const chip = await box(page, '#cx-det'), save = await box(page, '#cx-save'), start = await box(page, '#cx-start');
     for (const b of [save, start]) { expect(b.h).toBeGreaterThanOrEqual(30); expect(b.h).toBeGreaterThanOrEqual(chip.h); }
     await page.locator('#dk-gear').click();
@@ -24884,7 +24890,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const posts = [];
       await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
         : (posts.push({ url: r.request().url(), body: r.request().postDataJSON() }), r.fulfill({ json: { id: 't-cx01', title: 'x', status: 'open' } })));
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await expect(page.locator('.dk-sys')).toContainText('Quick Flow');
       await expect(page.locator('#cx-title')).toBeFocused();
       await expect(page.locator('#cx-text')).toHaveValue(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);   // the skeleton, to write under
@@ -24928,7 +24934,7 @@ test.describe('desktop shell (t-ac13)', () => {
       let fail = true; const posts = [];
       await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
         : (posts.push(1), fail ? r.fulfill({ status: 500, json: { ok: false, error: 'disk full' } }) : r.fulfill({ json: { id: 't-wk01', title: 'Title t-wk01', status: 'open' } })));
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await page.locator('#cx-start').click();
       await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
       expect(posts).toHaveLength(0);
@@ -24959,6 +24965,78 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-start')).toBeVisible();
     });
 
+    // t-d1e0. Prod path: the desktop New task composer (shipped UI).
+    test('New task opens on Scratch (listed first); Start there starts a scratch session; Ticket shows the title, description and options (t-d1e0)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await expect(page.locator('.dk-seg button')).toHaveText(['Scratch, no ticket', 'Ticket']);
+      await expect(page.locator('[data-cxkind="scratch"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('[data-cxkind="ticket"]')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.locator('#cx-title, #cx-det, #cx-pipe, #cx-mod, #cx-save')).toHaveCount(0);
+      await expect(page.locator('.dk-tools')).toHaveCount(0);   // the snippet buttons belong to the ticket's description
+      await page.locator('[data-cxkind="ticket"]').click();
+      await expect(page.locator('#cx-title')).toBeFocused();
+      await expect(page.locator('#cx-det, #cx-pipe, #cx-mod, #cx-save, .dk-tools')).toHaveCount(5);
+      await page.locator('[data-cxkind="scratch"]').click();
+      await page.locator('#cx-start').click();
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('#ck-scratch-kind')).toHaveText('SCRATCH');
+    });
+
+    // t-d1e0. Prod path: the desktop chrome (sidebar, project menu, composer) in both themes.
+    test('the project name is one size in the composer, the sidebar row and the project menu head; the toggle and pickers match; no wrapping (t-d1e0)', async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 700 });   // narrow: the toggle's labels must still not wrap
+      await openDesktop(page, { realBoardTickets: false });
+      const fs = sel => page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize);
+      await page.locator('.dk-pname').first().click();   // the board loads, its title bar carries the name too
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#h-project')).toBeAttached();
+      for (const mode of ['light', 'dark']) {
+        await page.locator('#dk-fbtns #theme-btn').click();
+        await page.locator(`#theme-pop [data-mode="${mode}"]`).click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', new RegExp(mode));
+        await page.locator('#dk-new').click();
+        await page.locator('[data-cxkind="ticket"]').click();
+        await page.locator('.dk-proj .dk-pmore').first().click();
+        const header = await page.frameLocator('#view-proj-a iframe').locator('#h-project').evaluate(e => getComputedStyle(e).fontSize);   // the board's title bar name, in its own page
+        const sizes = { composerName: await fs('#cx-proj'), sidebar: await fs('.dk-pname'), menuHead: await fs('.dk-pmhead'), boardHeader: header };
+        expect(sizes, mode).toEqual({ composerName: '12.5px', sidebar: '12.5px', menuHead: '12.5px', boardHeader: '12.5px' });
+        await page.keyboard.press('Escape');
+        for (const sel of ['.dk-seg button', '#cx-det', '#cx-pipe', '#cx-mod', '.dk-sys']) expect(await fs(sel), mode + ' ' + sel).toBe('12.5px');
+        await page.locator('[data-cxkind="scratch"]').click();
+        expect(await fs('.dk-sys .dk-pn'), mode + ' scratch name').toBe('12.5px');
+        await page.locator('[data-cxkind="ticket"]').click();
+        const row = await page.locator('.dk-comp .row').evaluate(e => [...e.children].map(c => c.getBoundingClientRect()).filter(r => r.width).map(r => Math.round(r.top)));
+        const seg = await page.locator('.dk-seg button').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)));
+        expect(new Set(seg).size, 'the toggle stays on one line').toBe(1);
+        expect(await page.locator('.dk-seg button').evaluateAll(bs => bs.map(b => b.getBoundingClientRect().height < 32)), 'no label wraps to two lines').toEqual([true, true]);
+        expect(row.length).toBeGreaterThan(3);
+      }
+    });
+
+    // t-d1e0. Prod path: the composer's Gherkin buttons and the web editor's, one snippet module.
+    test('the composer\'s two Gherkin buttons insert the web editor\'s exact blocks at the cursor line, once, and keep focus (t-d1e0)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await newTicket(page);
+      const ta = page.locator('#cx-text');
+      for (const [kind, block] of [['scenario', GHERKIN_BLOCK], ['scenario-file', GHERKIN_FILE_BLOCK]]) {
+        const btn = page.locator(`[data-cxsnip="${kind}"]`);
+        await expect(btn).toBeVisible();
+        await ta.fill('first line\nsecond line');
+        await ta.evaluate(e => e.setSelectionRange(5, 5));   // mid-line: the block starts on a new line
+        await btn.click();
+        await expect(ta).toBeFocused();
+        expect(await ta.inputValue(), kind).toBe('first\n' + block + ' line\nsecond line');
+        await ta.fill('one\n');
+        await ta.evaluate(e => e.setSelectionRange(4, 4));   // at a line start: no extra newline
+        await btn.click();
+        expect(await ta.inputValue(), kind + ' at a line start').toBe('one\n' + block);
+      }
+      await page.locator('[data-cxsnip="scenario"]').focus();
+      await page.keyboard.press('Tab');
+      await expect(page.locator('[data-cxsnip="scenario-file"]')).toBeFocused();
+      await expect(page.locator('[data-cxsnip="scenario-file"]')).toHaveCSS('outline-style', 'solid');   // :focus-visible
+    });
+
     // ── t-65ed: setup health in the sidebar and the board rail ──
     // Prod path: the desktop sidebar's project rows (shipped UI).
     test('a project with a skills problem or no GitHub origin shows an alert naming each; a click opens the page that fixes it; an unread or healthy project shows none (t-65ed)', async ({ page }) => {
@@ -24987,7 +25065,7 @@ test.describe('desktop shell (t-ac13)', () => {
     // Prod path: the desktop New task composer (shipped UI): Tab from the title into the untouched template.
     test('Tab from the title lands on the template\'s first hint (Problem), not at the end on Open questions; typed text keeps its caret (t-65ed)', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await page.locator('#cx-title').fill('Add Timestamp to Todos');
       await page.keyboard.press('Tab');
       await expect(page.locator('#cx-text')).toBeFocused();
@@ -25131,7 +25209,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const posts = [];
       await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
         : (posts.push(r.request().postDataJSON()), r.fulfill({ json: { id: 't-cx02', title: 'x', status: 'open' } })));
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await page.locator('[data-cxtype="bug"]').click();
       await expect(page.locator('#cx-text')).toHaveValue(/## Expected[\s\S]*## Actual/);
       await page.locator('[data-cxtype="task"]').click();
@@ -25142,7 +25220,7 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(posts[0].title).toBe('Add CSV export');
       expect(posts[0].body).toMatch(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);
       // written under a heading with no title line: refused, the title line asked for (VM walk: it had become the title)
-      await page.locator('[data-cx="again"]').click();
+      await page.locator('[data-cx="again"]').click(); await page.locator('[data-cxkind="ticket"]').click();
       await page.locator('#cx-text').fill('## Problem\nExports fail on big files\n');
       await page.locator('#cx-save').click();
       await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
@@ -25165,7 +25243,7 @@ test.describe('desktop shell (t-ac13)', () => {
         return r.fulfill({ json: tiers });
       });
       await openDesktop(page, { realBoardTickets: false });
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await expect(page.locator('#cx-mod')).toHaveText('Models: Balanced ▾');
       await page.locator('#cx-mod').click();
       await expect(page.locator('[data-cxpreset] b')).toHaveText(['Balanced', 'Max quality']);
@@ -25262,7 +25340,7 @@ test.describe('desktop shell (t-ac13)', () => {
     test('Settings opened from New task: the crumb names both and goes back to the task, its text kept', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await expect(page.locator('#dk-crumb')).toBeHidden();
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await expect(page.locator('#dk-crumb')).toHaveText(/Board\s*›\s*New task/);
       await page.locator('#cx-title').fill('Keep this title');
       await page.locator('#dk-gear').click();
@@ -25333,7 +25411,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await prefix('1');
       await expect(page.locator('#dk-settings')).toBeHidden();
       await expect(page.locator('#view-proj-a')).toBeVisible();
-      await prefix('T');
+      await prefix('T'); await page.locator('[data-cxkind="ticket"]').click();
       await expect(page.locator('#cx-title')).toBeVisible();
       await expect(page.locator('label[for="cx-text"]')).toHaveText('Description');   // the box under the title says what it is
       await page.locator('#cx-title').fill('kept while the sessions poll redraws the tabs');
@@ -26139,7 +26217,7 @@ test.describe('desktop shell (t-ac13)', () => {
         return st.failRead ? r.fulfill({ status: 500, body: 'boom' }) : r.fulfill({ json: tiers });
       });
       await openDesktop(page, { realBoardTickets: false });
-      await page.locator('#dk-new').click();
+      await newTicket(page);
       await expect(page.locator('#cx-mod')).toHaveText('Models: Balanced ▾');
       return st;
     }

@@ -33,7 +33,7 @@
                     flex-shrink: 0; overflow: hidden;
                     box-shadow: 0 0 10px 1px rgba(0,255,255,.35), 0 0 2px rgba(0,255,255,.5); }
     .header-sep   { color: var(--border-hover); font-size: 16px; }
-    .header-project { font-size: 13px; color: var(--text-muted); }
+    .header-project { font-size: var(--fs-proj-name); color: var(--text-muted); }
     /* t-416c: in a split view the focused pane reads brighter, and a pane that just took focus pulses until first used */
     html[data-pane="focused"] .header-project { color: var(--text); }
     html[data-pane="focused"] .header-branch { color: var(--text); }
