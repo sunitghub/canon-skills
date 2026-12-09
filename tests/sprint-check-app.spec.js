@@ -4566,6 +4566,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         parent.postMessage({source:'canon-cockpit',type:'status',status:'running'},'*')</script></body></html>`;
       await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: relayPage }));
       await openShell(page, []);
+      await page.evaluate(() => { window.__as = []; addEventListener('message', e => { if (e.data && e.data.source === 'canon-board' && e.data.type === 'active-session') window.__as.push(e.data.id); }); });
       await stubCockpit(page);
       await page.route(/\/api\/cockpit(\?|$)/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true }) }));
       await page.frameLocator('#view-proj-a iframe').locator('body').evaluate(async () => { const { state } = await import('/static/board-core.js'); state.isGitProject = true; });
@@ -4578,13 +4579,19 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect.poll(async () => (await tabs()).length).toBe(1);
       const [id] = await tabs();
       await expect.poll(() => board.locator('body').evaluate(async () => Object.values((await import('/static/board-cockpit.js')).cockpitTabs).map(t => t.status))).toEqual(['running']);
-      const closeX = () => page.evaluate(i => document.querySelector('#view-proj-a iframe').contentWindow.postMessage({ source: 'canon-cockpit-shell', type: 'close-tab', id: i }, location.origin), id);
+      const prefixKey = async k => { await page.keyboard.press('Control+.'); await page.keyboard.press(k); };
+      const ends = [];                                          // any request that would end, kill or stop a session
+      page.on('request', r => { if (r.method() !== 'GET' && /end|kill|stop/i.test(new URL(r.url()).pathname)) ends.push(r.url()); });
+      const closeX = (tab = id) => page.evaluate(i => document.querySelector('#view-proj-a iframe').contentWindow.postMessage({ source: 'canon-cockpit-shell', type: 'close-tab', id: i }, location.origin), tab);
+      const shown = () => page.evaluate(() => window.__as[window.__as.length - 1]);   // the frame the board reports on screen: what the desktop strip marks active
+      const told = () => board.frameLocator('#cockpit-overlay iframe').locator('body').evaluate(() => window.__got.join(','));
       await closeX();
       await expect(board.locator('#ck-leave-confirm')).toHaveClass(/open/);
       await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Save this session as a ticket?');
       expect(await tabs()).toEqual([id]);                       // nothing closed yet
       await board.locator('#ck-leave-confirm-status').evaluate(e => { e.textContent = 'MARK'; });   // opening the dialog again would reset this
-      await closeX();                                           // a second x while it is open: still the one dialog, still the one tab
+      await closeX();                                           // a second strip x while it is open: still the one dialog, still the one tab
+      await prefixKey('x');                                     // and a second Ctrl+. x
       await page.waitForTimeout(300);
       await expect(board.locator('#ck-leave-confirm-status')).toHaveText('MARK');
       await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Save this session as a ticket?');
@@ -4592,6 +4599,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await board.locator('#ck-leave-cancel').click();
       await expect(board.locator('#ck-leave-confirm')).not.toHaveClass(/open/);
       expect(await tabs()).toEqual([id]);                       // Cancel keeps the frame and the agent
+      expect(await told()).not.toMatch(/end|kill/);
+      await expect.poll(shown).toBe(id);
       await board.locator('body').evaluate(async () => { const { state } = await import('/static/board-core.js'); const i = Object.keys((await import('/static/board-cockpit.js')).cockpitTabs)[0]; state.scratch.set(i, { ...(state.scratch.get(i) || {}), term: true }); });
       await closeX();
       await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Close this Terminal?');
@@ -4599,15 +4608,32 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await board.locator('#ck-leave-cancel').click();
       await page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.postMessage({ source: 'canon-cockpit-shell', type: 'show-board' }, location.origin));
       await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);   // the live tab is now a background frame: the Board is on screen
+      await expect.poll(shown).toBe('');                                          // the Board is the frame in view
       await closeX();
       await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);       // its x shows it first, then asks
+      await expect.poll(shown).toBe(id);                                          // and it is the frame reported in view
       await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Close this Terminal?');
       expect(await tabs()).toEqual([id]);
       await board.locator('#ck-leave-cancel').click();
-      await board.locator('body').evaluate(async () => { Object.values((await import('/static/board-cockpit.js')).cockpitTabs).forEach(t => { t.status = 'exited'; }); });   // no longer live
+      // a session waiting on the person is still live: its x asks too
+      await board.locator('body').evaluate(async () => { const { state } = await import('/static/board-core.js'); const t = Object.values((await import('/static/board-cockpit.js')).cockpitTabs)[0]; state.scratch.set(t.id, { ...(state.scratch.get(t.id) || {}), term: false }); t.status = 'needs-you'; });
       await closeX();
-      await expect.poll(tabs).toEqual([]);                      // closed at once, no dialog
-      await expect(board.locator('#ck-leave-confirm')).not.toHaveClass(/open/);
+      await expect(board.locator('#ck-leave-confirm')).toHaveClass(/open/);
+      expect(await tabs()).toEqual([id]);
+      await board.locator('#ck-leave-cancel').click();
+      // not live: finished, or already ending, closes at once with no dialog and no end request
+      for (const patch of [{ status: 'exited' }, { status: 'running', _ending: true }]) {
+        const [cur] = await tabs();
+        await board.locator('body').evaluate(async (_, p) => { Object.values((await import('/static/board-cockpit.js')).cockpitTabs).forEach(t => Object.assign(t, p)); }, patch);
+        await closeX(cur);
+        await expect.poll(tabs).toEqual([]);                    // closed at once, no dialog
+        await expect(board.locator('#ck-leave-confirm')).not.toHaveClass(/open/);
+        if (patch._ending) break;
+        await page.locator('.tab.pinned').click();
+        await page.locator('.scratchbtn[data-scratch="proj-a"]').click();   // a fresh live tab for the next case
+        await expect.poll(async () => (await tabs()).length).toBe(1);
+      }
+      expect(ends).toEqual([]);                                 // nothing above asked the daemon to end or stop anything
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
