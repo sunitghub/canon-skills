@@ -24944,7 +24944,7 @@ test.describe('desktop shell (t-ac13)', () => {
 
     // t-d1e0. Prod path: the desktop chrome (sidebar, project menu, composer) in both themes.
     test('the project name is one size in the composer, the sidebar row and the project menu head; the toggle and pickers match; no wrapping (t-d1e0)', async ({ page }) => {
-      await page.setViewportSize({ width: 900, height: 700 });
+      await page.setViewportSize({ width: 640, height: 700 });   // narrow: the toggle's labels must still not wrap
       await openDesktop(page, { realBoardTickets: false });
       const fs = sel => page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize);
       await page.locator('.dk-pname').first().click();   // the board loads, its title bar carries the name too
@@ -24967,6 +24967,7 @@ test.describe('desktop shell (t-ac13)', () => {
         const row = await page.locator('.dk-comp .row').evaluate(e => [...e.children].map(c => c.getBoundingClientRect()).filter(r => r.width).map(r => Math.round(r.top)));
         const seg = await page.locator('.dk-seg button').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)));
         expect(new Set(seg).size, 'the toggle stays on one line').toBe(1);
+        expect(await page.locator('.dk-seg button').evaluateAll(bs => bs.map(b => b.getBoundingClientRect().height < 32)), 'no label wraps to two lines').toEqual([true, true]);
         expect(row.length).toBeGreaterThan(3);
       }
     });
