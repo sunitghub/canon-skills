@@ -98,12 +98,11 @@ func TestFetchReadsAPublicPageAndSendsNoCookie(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, "<html>claude-haiku-5-5</html>")
 	})
-	o.headers = map[string]string{"x-test-key": "sk-secret"}
 	body, err := guardedGet(context.Background(), "https://ok.test/models", o)
 	if err != nil || string(body) != "<html>claude-haiku-5-5</html>" {
 		t.Fatalf("body = %q, err = %v", body, err)
 	}
-	if seen.Get("User-Agent") != "canon-model-refresh" || seen.Get("Cookie") != "" || seen.Get("X-Test-Key") != "sk-secret" {
+	if seen.Get("User-Agent") != "canon-model-refresh" || seen.Get("Cookie") != "" {
 		t.Errorf("request headers: %v", seen)
 	}
 	if _, err := guardedGet(context.Background(), "https://ok.test/models", o); err != nil || seen.Get("Cookie") != "" { // the jar keeps nothing between requests
@@ -131,14 +130,6 @@ func TestFetchRedirectsAreChecked(t *testing.T) {
 	})
 	if _, err := guardedGet(context.Background(), "https://ok.test/", o); err == nil || !strings.Contains(err.Error(), "more than 3 redirects") || hops != 4 {
 		t.Errorf("a redirect loop: err = %v after %d requests", err, hops)
-	}
-	// a request that carries a key is never redirected, so the key cannot follow a redirect anywhere
-	o = stub(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://ok.test/next", http.StatusFound)
-	})
-	o.noRedirect = true
-	if _, err := guardedGet(context.Background(), "https://ok.test/", o); err == nil || !strings.Contains(err.Error(), "carries a key") {
-		t.Errorf("noRedirect: %v", err)
 	}
 }
 

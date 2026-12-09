@@ -347,13 +347,22 @@ func modelTiersConsistent(data map[string]any) bool {
 	return common.TierDefaultsProblem(data) == ""
 }
 
-// apiHost is the one host a provider's Models API source may name: the key is attached to it and to nothing else.
-var apiHost = map[string]string{"anthropic": "api.anthropic.com", "openai": "api.openai.com"}
-
 func anySlice(v any) []any { l, _ := v.([]any); return l }
 
-// modelSourcesValid: each saved source is an https address of a known kind and provider, and a Models API source can only be the
-// provider's own host (the key is attached to it and to nothing else).
+// retiredSourceKind is what a save answers when a source names the retired Models API kind (t-a324).
+const retiredSourceKind = "kind api is retired: use a docs source"
+
+// hasRetiredSource: the payload lists a source of the retired kind, so the save can say why it is refused.
+func hasRetiredSource(data map[string]any) bool {
+	for _, e := range anySlice(data["sources"]) {
+		if s, ok := e.(map[string]any); ok && s["kind"] == "api" {
+			return true
+		}
+	}
+	return false
+}
+
+// modelSourcesValid: each saved source is an https address of a docs page of a known provider (t-a324: the only kind there is).
 func modelSourcesValid(data map[string]any) bool {
 	raw, has := data["sources"]
 	if !has {
@@ -381,14 +390,10 @@ func modelSourcesValid(data map[string]any) bool {
 			}
 		}
 		kind, prov, raw := fmt.Sprint(s["kind"]), fmt.Sprint(s["provider"]), fmt.Sprint(s["url"])
-		if (kind != "docs" && kind != "api") || (prov != "anthropic" && prov != "openai") {
+		if kind != "docs" || (prov != "anthropic" && prov != "openai") {
 			return false
 		}
-		u, err := checkFetchURL(raw)
-		if err != nil {
-			return false
-		}
-		if kind == "api" && !strings.EqualFold(u.Hostname(), apiHost[prov]) {
+		if _, err := checkFetchURL(raw); err != nil {
 			return false
 		}
 	}

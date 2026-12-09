@@ -4,13 +4,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"canon/internal/common"
 )
 
-// Protects Admin > Model Tiers > Refresh (t-d40b): what a docs page or a Models API yields, how it becomes a proposal against the registry,
+// Protects Admin > Model Tiers > Refresh (t-d40b): what a docs page yields, how it becomes a proposal against the registry,
 // and that Apply adds before it retires.
 
 const docsPage = `<html><style>.x{}</style><table>
@@ -41,16 +45,6 @@ func TestParseDocsPage(t *testing.T) {
 	oa := parseDocsPage("openai", `<p>gpt-6.2-sol $2 and $10</p><p>gpt-6-luna $0.1 $0.5</p>`)
 	if len(oa) != 2 || oa[0].ID != "gpt-6.2-sol" || oa[0].Name != "GPT-6.2 Sol" || oa[1].In != 0.1 {
 		t.Errorf("openai page: %+v", oa)
-	}
-}
-
-func TestParseModelsAPI(t *testing.T) {
-	got, err := parseModelsAPI("anthropic", []byte(`{"data":[{"id":"claude-haiku-5-6","display_name":"Claude Haiku 5.6"},{"id":"claude-sonnet-5-5"},{"id":"not-a-claude"},{"id":"claude-x"}]}`))
-	if err != nil || len(got) != 2 || got[0].Name != "Claude Haiku 5.6" || got[1].Name != "Claude Sonnet 5.5" {
-		t.Errorf("%+v %v", got, err)
-	}
-	if _, err := parseModelsAPI("openai", []byte(`<html>`)); err == nil {
-		t.Error("a page that is not JSON should be refused")
 	}
 }
 
@@ -251,23 +245,22 @@ func TestBuildProposalChainsAddsOfOneLine(t *testing.T) {
 	}
 }
 
-// A saved source is an https address of a known kind and provider; a Models API source can only be the provider's own host.
+// A saved source is an https address of a docs page of a known provider; the Models API kind is retired (t-a324).
 func TestModelSourcesValidation(t *testing.T) {
 	ok := func(src string) bool {
 		var doc map[string]any
 		_ = json.Unmarshal([]byte(`{"defaults":{},"models":{"anthropic":[],"openai":[]},"sources":[`+src+`]}`), &doc)
 		return modelTiersValid(doc)
 	}
-	if !ok(`{"url":"https://example.com/models","kind":"docs","provider":"openai"}`) || !ok(`{"url":"https://api.anthropic.com/v1/models","kind":"api","provider":"anthropic"}`) {
-		t.Error("good sources were refused")
+	if !ok(`{"url":"https://example.com/models","kind":"docs","provider":"openai"}`) {
+		t.Error("a docs source was refused")
 	}
 	for _, bad := range []string{
 		`{"url":"http://example.com/","kind":"docs","provider":"openai"}`,
 		`{"url":"https://127.0.0.1/","kind":"docs","provider":"openai"}`,
 		`{"url":"https://example.com/","kind":"scrape","provider":"openai"}`,
 		`{"url":"https://example.com/","kind":"docs","provider":"acme"}`,
-		`{"url":"https://evil.example/v1/models","kind":"api","provider":"anthropic"}`,
-		`{"url":"https://api.openai.com/v1/models","kind":"api","provider":"anthropic"}`,
+		`{"url":"https://api.anthropic.com/v1/models","kind":"api","provider":"anthropic"}`,
 	} {
 		if ok(bad) {
 			t.Errorf("should be refused: %s", bad)
@@ -275,69 +268,164 @@ func TestModelSourcesValidation(t *testing.T) {
 	}
 }
 
-// The refresh reads only saved sources, reports a refusal as one line, skips a Models API source without its key, and never lets a key out.
-// t-d40b review: the registry file can be written outside the validated save path, so refreshSources re-checks that an api source
-// names the provider's own host before it attaches the key.
-func TestRefreshSourcesKeyOnlyGoesToTheProvidersHost(t *testing.T) {
-	t.Setenv("ANTHROPIC_API_KEY", "sk-test-secret-1234567890")
-	hit := false
-	o := stub(t, func(w http.ResponseWriter, r *http.Request) { hit = true })
-	doc := proposalDoc()
-	doc["sources"] = []any{
-		map[string]any{"url": "https://ok.test/v1/models", "kind": "api", "provider": "anthropic"},
-		map[string]any{"url": "https://api.openai.com/v1/models", "kind": "api", "provider": "anthropic"},
-	}
-	_, st := refreshSources(doc, -1, o)
-	if hit || st[0].OK || st[1].OK || !strings.Contains(st[0].Status, "must be api.anthropic.com") || !strings.Contains(st[1].Status, "must be api.anthropic.com") {
-		t.Errorf("a key must not be sent to another host (hit=%v): %+v", hit, st)
-	}
-}
-
-func TestRefreshSourcesNeverLeaksAKey(t *testing.T) {
+// t-a324. Protects Admin's Refresh (POST /api/admin/model-tiers/refresh): with both provider keys in the environment it sends no key
+// header on any request, and a source of the retired kind is never fetched, even when it reaches refreshSources without the read's drop.
+func TestRefreshSendsNoKeyAndNeverFetchesARetiredSource(t *testing.T) {
 	const key = "sk-test-secret-1234567890"
 	t.Setenv("ANTHROPIC_API_KEY", key)
-	t.Setenv("OPENAI_API_KEY", "")
-	var gotKey, gotVer string
+	t.Setenv("OPENAI_API_KEY", key)
+	var hosts, keyed []string
 	o := stub(t, func(w http.ResponseWriter, r *http.Request) {
-		gotKey, gotVer = r.Header.Get("x-api-key"), r.Header.Get("anthropic-version")
-		if r.URL.Path == "/redir" {
-			http.Redirect(w, r, "https://ok.test/elsewhere", http.StatusFound)
-			return
+		hosts = append(hosts, r.Host)
+		if r.Header.Get("x-api-key") != "" || r.Header.Get("Authorization") != "" {
+			keyed = append(keyed, r.Host)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"data":[{"id":"claude-haiku-5-6","display_name":"Claude Haiku 5.6"}]}`)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, docsPage)
 	})
 	doc := proposalDoc()
 	doc["sources"] = []any{
+		map[string]any{"url": "https://ok.test/models", "kind": "docs", "provider": "anthropic"},
 		map[string]any{"url": "https://api.anthropic.com/v1/models", "kind": "api", "provider": "anthropic"},
-		map[string]any{"url": "https://api.openai.com/v1/models", "kind": "api", "provider": "openai"},   // no OPENAI_API_KEY: skipped
-		map[string]any{"url": "https://evil.test/models", "kind": "docs", "provider": "openai"},          // resolves private: refused
-		map[string]any{"url": "https://api.anthropic.com/redir", "kind": "api", "provider": "anthropic"}, // a redirect on a keyed request: refused
+		map[string]any{"url": "https://api.openai.com/v1/models", "kind": "api", "provider": "openai"},
+		map[string]any{"url": "https://evil.test/models", "kind": "docs", "provider": "openai"}, // resolves private: refused
 	}
 	res, st := refreshSources(doc, -1, o)
-	if gotKey != key || gotVer == "" {
-		t.Errorf("the key should go to the API source: %q %q", gotKey, gotVer)
+	if len(keyed) != 0 || !slices.Equal(hosts, []string{"ok.test"}) {
+		t.Errorf("requests went to %v, with a key to %v; want one keyless request to ok.test", hosts, keyed)
 	}
-	if st[1].OK || st[2].OK || st[3].OK || !st[0].OK {
-		t.Errorf("only the source that was read is ok: %+v", st)
-	}
-	if st[0].Status != "checked just now" || st[0].Found != 1 || st[1].Status != "key not set" || !strings.Contains(st[2].Status, "refused: ") || !strings.Contains(st[3].Status, "carries a key") {
+	if len(st) != 4 || !st[0].OK || st[0].Status != "checked just now" || st[1].OK || st[2].OK || st[3].OK ||
+		st[1].Status != "refused: "+retiredSourceKind || !strings.HasPrefix(st[3].Status, "refused: ") {
 		t.Errorf("statuses: %+v", st)
 	}
-	body, _ := json.Marshal(map[string]any{"proposal": res["proposal"], "sources": st})
-	if strings.Contains(string(body), key) {
+	if body, _ := json.Marshal(map[string]any{"proposal": res["proposal"], "sources": st}); strings.Contains(string(body), key) {
 		t.Errorf("the key appears in the response: %s", body)
-	}
-	if strings.Contains(redactKey("failed with "+key), key) {
-		t.Error("redactKey should remove the key")
 	}
 	if p := res["proposal"].(proposal); len(p.Add) != 1 || p.Add[0].ID != "claude-haiku-5-6" || p.Add[0].Replaces != "claude-haiku-4-5-20251001" {
 		t.Errorf("proposal: %+v", p)
 	}
-	// one source by index
-	_, only := refreshSources(doc, 2, o)
-	if len(only) != 1 || only[0].Index != 2 {
+	if _, only := refreshSources(doc, 3, o); len(only) != 1 || only[0].Index != 3 { // one source by index
 		t.Errorf("a single refresh: %+v", only)
 	}
-	_ = os.Getenv
+}
+
+// legacyTiersFile writes a user model-tiers file as one saved before the Models API kind was retired: a docs source, then the two
+// api sources, with the seed beside it. It returns the user file's path.
+func legacyTiersFile(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CANON_HOME", dir)
+	old := modelTiersPath
+	modelTiersPath = filepath.Join(dir, "seed.json")
+	t.Cleanup(func() { modelTiersPath = old })
+	seed := regDoc()
+	seed["sources"] = []any{map[string]any{"url": "https://seed.example/models", "kind": "docs", "provider": "anthropic"}}
+	raw, _ := json.Marshal(seed)
+	if err := os.WriteFile(modelTiersPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	user := regDoc()
+	user["my_presets"] = []any{}
+	user["sources"] = []any{
+		map[string]any{"url": "https://example.com/models", "kind": "docs", "provider": "openai", "checked_at": "2026-12-01T10:00:00Z", "last_ok": true, "last_status": "checked just now"},
+		map[string]any{"url": "https://api.anthropic.com/v1/models", "kind": "api", "provider": "anthropic"},
+		map[string]any{"url": "https://api.openai.com/v1/models", "kind": "api", "provider": "openai"},
+	}
+	ub, _ := json.Marshal(user)
+	if err := os.MkdirAll(filepath.Dir(modelTiersUserFile()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelTiersUserFile(), ub, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return modelTiersUserFile()
+}
+
+// t-a324. Protects the saved model-tiers file and GET /api/admin/model-tiers: a file that still lists Models API sources reads back
+// with its docs source only and everything else as saved; the GET says how many it left out until a save writes the file without
+// them, and never after.
+func TestLegacyAPISourcesAreDroppedOnReadAndGoneAfterASave(t *testing.T) {
+	file := legacyTiersFile(t)
+	get := func() map[string]any {
+		w := httptest.NewRecorder()
+		handleGet(w, httptest.NewRequest("GET", "/api/admin/model-tiers", nil))
+		var m map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &m)
+		return m
+	}
+	page := get()
+	srcs := anySlice(page["sources"])
+	if len(srcs) != 1 || sourceURL(srcs[0]) != "https://example.com/models" || srcs[0].(map[string]any)["checked_at"] != "2026-12-01T10:00:00Z" {
+		t.Fatalf("sources read back: %v", page["sources"])
+	}
+	if page[retiredSourcesKey] != 2.0 {
+		t.Fatalf("the read should report 2 retired sources, got %v", page[retiredSourcesKey])
+	}
+	if _, kept := page["my_presets"]; !kept || defaultOf(page, "plan", "claude") != "claude-opus-5-5" {
+		t.Errorf("the rest of the file changed: %v", page)
+	}
+	if raw, _ := os.ReadFile(file); !strings.Contains(string(raw), `"api"`) {
+		t.Error("a read must not rewrite the file")
+	}
+	if page2 := get(); page2[retiredSourcesKey] != 2.0 {
+		t.Errorf("until a save, every read reports it: %v", page2[retiredSourcesKey])
+	}
+	if res := saveModelTiers(page); res["ok"] != true { // Admin posts back what it read, count and all
+		t.Fatalf("save: %v", res)
+	}
+	raw, _ := os.ReadFile(file)
+	if strings.Contains(string(raw), `"api"`) || strings.Contains(string(raw), retiredSourcesKey) || !strings.Contains(string(raw), "https://example.com/models") {
+		t.Errorf("the saved file: %s", raw)
+	}
+	if after := get(); len(anySlice(after["sources"])) != 1 || after[retiredSourcesKey] != nil {
+		t.Errorf("after a save: sources %v, count %v", after["sources"], after[retiredSourcesKey])
+	}
+}
+
+// t-a324. Protects the same file when every source it lists is retired: the list reads back empty (the seed's sources are not put
+// back in place of ones the person had), and a file without retired sources reports nothing.
+func TestLegacyFileWithOnlyAPISourcesReadsBackEmpty(t *testing.T) {
+	file := legacyTiersFile(t)
+	var user map[string]any
+	raw, _ := os.ReadFile(file)
+	_ = json.Unmarshal(raw, &user)
+	user["sources"] = anySlice(user["sources"])[1:]
+	raw, _ = json.Marshal(user)
+	_ = os.WriteFile(file, raw, 0o644)
+	doc, dropped := common.LoadModelTiersDropped(file, modelTiersPath)
+	if list, isList := doc["sources"].([]any); !isList || len(list) != 0 || dropped != 2 {
+		t.Errorf("sources %v, dropped %d", doc["sources"], dropped)
+	}
+	if _, dropped := common.LoadModelTiersDropped("", modelTiersPath); dropped != 0 {
+		t.Errorf("the seed has no retired source, got %d", dropped)
+	}
+}
+
+// t-a324. Protects POST /api/admin/model-tiers (Admin's add-source and every save): a source of the retired kind is refused with a
+// message that says what to use, a docs source is saved.
+func TestSaveRouteRefusesTheRetiredSourceKind(t *testing.T) {
+	legacyTiersFile(t)
+	post := func(doc map[string]any) (int, string) {
+		body, _ := json.Marshal(doc)
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/model-tiers", strings.NewReader(string(body)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://127.0.0.1:8423")
+		w := httptest.NewRecorder()
+		handlePost(w, req)
+		var res map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, fmt.Sprint(res["error"])
+	}
+	doc := loadModelTiers()
+	doc["sources"] = append(anySlice(doc["sources"]), map[string]any{"url": "https://api.anthropic.com/v1/models", "kind": "api", "provider": "anthropic"})
+	if code, msg := post(doc); code != http.StatusBadRequest || msg != "kind api is retired: use a docs source" {
+		t.Errorf("an api source: %d %q", code, msg)
+	}
+	doc["sources"] = []any{map[string]any{"url": "https://example.com/other", "kind": "docs", "provider": "anthropic"}}
+	if code, msg := post(doc); code != http.StatusOK {
+		t.Errorf("a docs source: %d %q", code, msg)
+	}
+	if got := anySlice(loadModelTiers()["sources"]); len(got) != 1 || sourceURL(got[0]) != "https://example.com/other" {
+		t.Errorf("saved sources: %v", got)
+	}
 }

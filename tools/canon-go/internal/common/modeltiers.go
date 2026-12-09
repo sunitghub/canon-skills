@@ -295,6 +295,31 @@ func FillNewSteps(doc map[string]any) bool {
 // LoadModelTiers reads the registry: the person's copy (userFile) when it parses, else the seed (seedFile); a copy saved before a
 // key existed gets the seed's (sources, copilot_models), and an old shape is read migrated (written so on its next save). Read-only.
 func LoadModelTiers(userFile, seedFile string) map[string]any {
+	doc, _ := LoadModelTiersDropped(userFile, seedFile)
+	return doc
+}
+
+// dropRetiredSources (t-a324) takes every source of kind "api" out of doc and reports how many went: the Models API
+// kind is retired, and a file saved while it existed still lists it. Everything else in doc is left as it is.
+func dropRetiredSources(doc map[string]any) int {
+	list, ok := doc["sources"].([]any)
+	if !ok {
+		return 0
+	}
+	kept := make([]any, 0, len(list))
+	for _, e := range list {
+		if s, isMap := e.(map[string]any); isMap && s["kind"] == "api" {
+			continue
+		}
+		kept = append(kept, e)
+	}
+	doc["sources"] = kept // still a list, even when empty: the person's file had sources, so the seed's are not put back
+	return len(list) - len(kept)
+}
+
+// LoadModelTiersDropped is LoadModelTiers plus how many retired Models API sources the read left out (t-a324). The file itself is
+// not rewritten here: the next save writes it without them, and until then every read reports the same count.
+func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 	empty := map[string]any{
 		"defaults": map[string]any{"plan": map[string]any{}, "build": map[string]any{}, "close": map[string]any{}, "reviewer": map[string]any{}, "evaluator": map[string]any{}, "light": map[string]any{}},
 		"models":   map[string]any{"anthropic": []any{}, "openai": []any{}},
@@ -311,7 +336,7 @@ func LoadModelTiers(userFile, seedFile string) map[string]any {
 		}
 	}
 	if len(found) == 0 {
-		return empty
+		return empty, 0
 	}
 	// t-d40b: the same for the Refresh sources: a user file saved before they existed gets the seed's list.
 	if _, ok := found[0]["sources"]; !ok && len(found) > 1 {
@@ -330,7 +355,7 @@ func LoadModelTiers(userFile, seedFile string) map[string]any {
 	MigrateTierDefaults(found[0], found[len(found)-1])
 	FillNewSteps(found[0])
 	MigrateCopilotPicks(found[0])
-	return found[0]
+	return found[0], dropRetiredSources(found[0])
 }
 
 // AdminStageModel (t-3425) is Admin's pick for one step and agent, as the agent's --model takes it: Claude Code gets the registry entry's

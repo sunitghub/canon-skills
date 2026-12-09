@@ -944,17 +944,21 @@ d=json.load(sys.stdin); d["sources"]=[{"url":"https://127.0.0.1/models","kind":"
 http_src="$(tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); d["sources"]=[{"url":"http://example.com/models","kind":"docs","provider":"anthropic"}]; print(json.dumps(d))')"
 [[ "$(tiers_post "$http_src")" == 400 ]] || fail "sprint-check-api: an http source was saved"
-keyhost_src="$(tiers_json | python3 -c 'import sys,json
-d=json.load(sys.stdin); d["sources"]=[{"url":"https://example.com/v1/models","kind":"api","provider":"anthropic"}]; print(json.dumps(d))')"
-[[ "$(tiers_post "$keyhost_src")" == 400 ]] || fail "sprint-check-api: a Models API source on another host was saved"
+# t-a324: the Models API kind is retired: a save that names it is refused, and the answer says what to use
+api_src="$(tiers_json | python3 -c 'import sys,json
+d=json.load(sys.stdin); d["sources"]+=[{"url":"https://api.anthropic.com/v1/models","kind":"api","provider":"anthropic"}]; print(json.dumps(d))')"
+[[ "$(tiers_post "$api_src")" == 400 ]] || fail "sprint-check-api: a source of the retired api kind was saved"
+api_why="$(curl -s -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d "$api_src" "$B/api/admin/model-tiers")"
+[[ "$api_why" == *'kind api is retired: use a docs source'* ]] || fail "sprint-check-api: the refusal of an api source does not say what to use: $api_why"
 tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); s=d["sources"]; assert [x["kind"] for x in s]==["docs","docs"], s' || fail "sprint-check-api: the seed's two docs sources are not served (t-4bbd: the models-API sources left the seed)"
-# a person may still add the two Models API sources; the refresh below checks how a keyless one is skipped
-api_src="$(tiers_json | python3 -c 'import sys,json
-d=json.load(sys.stdin); d["sources"]+=[{"url":"https://api.anthropic.com/v1/models","kind":"api","provider":"anthropic"},{"url":"https://api.openai.com/v1/models","kind":"api","provider":"openai"}]; print(json.dumps(d))')"
-[[ "$(tiers_post "$api_src")" == 200 ]] || fail "sprint-check-api: the two Models API sources could not be saved"
-# a request url is ignored: with no keys, the two API sources are skipped and nothing else is fetched when only an index is asked for
-out="$(env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY curl -s -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d '{"index":2,"url":"https://127.0.0.1/x"}' "$B/api/admin/model-tiers/refresh")"
+# two more docs sources on a name that never resolves (.invalid): the refresh below visits one of them without reaching a real site
+more_src="$(tiers_json | python3 -c 'import sys,json
+d=json.load(sys.stdin); d["sources"]+=[{"url":"https://canon-test-a.invalid/models","kind":"docs","provider":"anthropic"},{"url":"https://canon-test-b.invalid/models","kind":"docs","provider":"openai"}]; print(json.dumps(d))')"
+[[ "$(tiers_post "$more_src")" == 200 ]] || fail "sprint-check-api: two more docs sources could not be saved"
+# a request url is ignored: only the source at the index is visited, and it fails as one line (t-a324: with a provider key in the
+# board's environment or not, Refresh reads none)
+out="$(curl -s -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d '{"index":2,"url":"https://127.0.0.1/x"}' "$B/api/admin/model-tiers/refresh")"
 printf '%s' "$out" | python3 -c 'import sys,json
 r=json.load(sys.stdin); assert r["ok"] is True and len(r["sources"])==1 and r["sources"][0]["index"]==2, r
 assert r["proposal"]["add"]==[] and r["proposal"]["retire"], r' || fail "sprint-check-api: refresh with one index answered unexpectedly: $out"
@@ -962,7 +966,7 @@ assert r["proposal"]["add"]==[] and r["proposal"]["retire"], r' || fail "sprint-
 tiers_json | python3 -c 'import sys,json,datetime
 d=json.load(sys.stdin); s=d["sources"]
 assert "checked_at" not in s[0] and "checked_at" not in s[3], s
-assert s[2]["last_ok"] is False and s[2]["last_status"]=="key not set", s[2]
+assert s[2]["last_ok"] is False and s[2]["last_status"].startswith("refused: "), s[2]
 datetime.datetime.strptime(s[2]["checked_at"], "%Y-%m-%dT%H:%M:%SZ")' || fail "sprint-check-api: refresh did not record when the visited source was checked"
 [[ "$(shasum "$SEED_TIERS" | cut -d' ' -f1)" == "$seed_sha" ]] || fail "sprint-check-api: refresh changed the tracked seed"
 printf '%s' "$out" | python3 -c 'import sys,json

@@ -252,17 +252,6 @@ func TestParsersEdgeCases(t *testing.T) {
 	if got := parseDocsPage("anthropic", `claude-opus-5-5&nbsp;4`); len(got) != 1 || got[0].ID != "claude-opus-5-5" {
 		t.Errorf("an entity separates: %+v", got)
 	}
-	api, err := parseModelsAPI("openai", []byte(`{"data":[{"id":"gpt-6.1-sol"},{"id":"claude-opus-5-5"},{"id":"xgpt-6-sol"},{"id":"gpt-6-sol-beta-x"},{"id":"gpt-6-luna","display_name":"Luna"}]}`))
-	if err != nil || len(api) != 2 || api[0].ID != "gpt-6.1-sol" || api[0].Name != "GPT-6.1 Sol" || api[1].Name != "Luna" {
-		t.Errorf("openai list: %+v %v", api, err)
-	}
-	if _, err := parseModelsAPI("anthropic", []byte(`nope`)); err == nil || err.Error() != "the answer is not a model list" {
-		t.Errorf("not JSON: %v", err)
-	}
-	api, _ = parseModelsAPI("anthropic", []byte(`{"data":[{"id":"gpt-6.1-sol"},{"id":"xclaude-opus-5-5"},{"id":"claude-opus-5-5-preview"},{"id":"claude-opus-5-5"}]}`))
-	if len(api) != 1 || api[0].ID != "claude-opus-5-5" {
-		t.Errorf("anthropic ids of another shape: %+v", api)
-	}
 }
 
 func TestBuildProposalOrderLegacyAndCustomEntries(t *testing.T) {
@@ -396,45 +385,30 @@ func sortStrings(s []string) {
 	}
 }
 
-// Refresh: the OpenAI key goes as a Bearer token to the API source only; a docs source never carries a key; a bad answer is a one-line status
-// and does not stop the others; one source by index 0 is fetched alone; a source found twice keeps the priced copy.
-func TestRefreshSourcesProviderPathsAndMerge(t *testing.T) {
-	t.Setenv("OPENAI_API_KEY", "sk-openai-0123456789")
-	t.Setenv("ANTHROPIC_API_KEY", "sk-anthropic-0123456789")
-	var auth, xkey = map[string]string{}, map[string]string{}
+// Refresh (t-d40b): a page that cannot be read is a one-line status and does not stop the others; one source by index 0 is fetched alone;
+// a model found on two pages keeps the priced copy, whichever page came first.
+func TestRefreshSourcesStatusesIndexAndMerge(t *testing.T) {
 	hits := map[string]int{}
 	o := stub(t, func(w http.ResponseWriter, r *http.Request) {
 		hits[r.URL.Path]++
-		auth[r.URL.Path], xkey[r.URL.Path] = r.Header.Get("Authorization"), r.Header.Get("x-api-key")
+		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
-		case "/openai-api":
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"data":[{"id":"gpt-6.2-sol"}]}`))
+		case "/unpriced":
+			w.Write([]byte(`<p>gpt-6.2-sol</p>`))
 		case "/docs":
-			w.Header().Set("Content-Type", "text/html")
 			w.Write([]byte(`<p>gpt-6.2-sol $2 $10</p>`))
-		case "/badjson":
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`not json`))
 		}
 	})
 	doc := proposalDoc()
 	doc["sources"] = []any{
-		map[string]any{"url": "https://api.openai.com/openai-api", "kind": "api", "provider": "openai"},
+		map[string]any{"url": "https://ok.test/unpriced", "kind": "docs", "provider": "openai"},
 		map[string]any{"url": "https://ok.test/docs", "kind": "docs", "provider": "openai"},
-		map[string]any{"url": "https://api.openai.com/badjson", "kind": "api", "provider": "openai"},
+		map[string]any{"url": "https://evil.test/docs", "kind": "docs", "provider": "openai"}, // resolves private: refused
 	}
 	res, st := refreshSources(doc, -1, o)
-	if auth["/openai-api"] != "Bearer sk-openai-0123456789" || xkey["/openai-api"] != "" {
-		t.Errorf("the OpenAI key goes as a Bearer token only: %q %q", auth["/openai-api"], xkey["/openai-api"])
-	}
-	if auth["/docs"] != "" || xkey["/docs"] != "" {
-		t.Errorf("a docs source never carries a key: %q %q", auth["/docs"], xkey["/docs"])
-	}
-	if len(st) != 3 || !st[0].OK || !st[1].OK || st[2].OK || st[2].Status != "the answer is not a model list" || st[0].Found != 1 {
+	if len(st) != 3 || !st[0].OK || !st[1].OK || st[2].OK || !strings.HasPrefix(st[2].Status, "refused: ") || st[0].Found != 1 {
 		t.Errorf("statuses: %+v", st)
 	}
-	// found twice (API without a price, docs with one): the priced copy is kept whichever came first
 	add := res["proposal"].(proposal).Add
 	if len(add) != 1 || !add[0].PriceKnow || add[0].In != 2 || add[0].Replaces != "gpt-6-sol" {
 		t.Errorf("merged find: %+v", add)
@@ -449,17 +423,8 @@ func TestRefreshSourcesProviderPathsAndMerge(t *testing.T) {
 	doc["sources"] = orig
 	hits = map[string]int{}
 	_, only := refreshSources(doc, 0, o)
-	if len(only) != 1 || only[0].Index != 0 || hits["/openai-api"] != 1 || hits["/docs"] != 0 {
+	if len(only) != 1 || only[0].Index != 0 || hits["/unpriced"] != 1 || hits["/docs"] != 0 {
 		t.Errorf("one source by index 0: %+v %v", only, hits)
-	}
-	// redactKey: a six-character key is still removed, either provider's
-	t.Setenv("OPENAI_API_KEY", "abc123")
-	if got := redactKey("bad abc123 and " + os.Getenv("ANTHROPIC_API_KEY")); strings.Contains(got, "abc123") || strings.Contains(got, "sk-anthropic") || !strings.Contains(got, "***") {
-		t.Errorf("redactKey: %q", got)
-	}
-	t.Setenv("OPENAI_API_KEY", "abcde")
-	if got := redactKey("abcde"); got != "abcde" {
-		t.Errorf("a key of fewer than six characters is not worth masking (it would blank ordinary words): %q", got)
 	}
 }
 
@@ -471,13 +436,13 @@ func TestRecordChecksAndSourceBookkeepingFields(t *testing.T) {
 		map[string]any{"url": "https://b.test/", "kind": "docs", "provider": "openai"},
 	}
 	now := time.Date(2026, 10, 22, 14, 5, 9, 0, time.FixedZone("x", 5*3600))
-	recordChecks(doc, []sourceStatus{{Index: 1, Status: "key not set", OK: false}, {Index: 7, Status: "out of range"}, {Index: -1}}, now)
+	recordChecks(doc, []sourceStatus{{Index: 1, Status: "refused: no answer", OK: false}, {Index: 7, Status: "out of range"}, {Index: -1}}, now)
 	first := doc["sources"].([]any)[0].(map[string]any)
 	second := doc["sources"].([]any)[1].(map[string]any)
 	if _, has := first["checked_at"]; has {
 		t.Error("a source Refresh did not visit has no check time")
 	}
-	if second["checked_at"] != "2026-10-22T09:05:09Z" || second["last_ok"] != false || second["last_status"] != "key not set" {
+	if second["checked_at"] != "2026-10-22T09:05:09Z" || second["last_ok"] != false || second["last_status"] != "refused: no answer" {
 		t.Errorf("the visited source: %v", second)
 	}
 	if !modelTiersValid(doc) {

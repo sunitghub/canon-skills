@@ -30,12 +30,10 @@ var fetchOKTypes = []string{"text/html", "application/json"}
 
 // fetchOpts are the seams a test needs; production passes the zero value.
 type fetchOpts struct {
-	resolve    func(ctx context.Context, host string) ([]net.IP, error) // default: the system resolver
-	testDial   string                                                   // tests only: connect here whatever the address says (the address checks still run on the resolved IPs)
-	tlsConfig  *tls.Config                                              // tests only: trusts the stub's certificate
-	timeout    time.Duration                                            // tests only: shortens the 10 s cap
-	headers    map[string]string                                        // set on the first request only; the API sources put a key here
-	noRedirect bool                                                     // a request that carries a key is never redirected
+	resolve   func(ctx context.Context, host string) ([]net.IP, error) // default: the system resolver
+	testDial  string                                                   // tests only: connect here whatever the address says (the address checks still run on the resolved IPs)
+	tlsConfig *tls.Config                                              // tests only: trusts the stub's certificate
+	timeout   time.Duration                                            // tests only: shortens the 10 s cap
 }
 
 var blockedNets = func() []*net.IPNet {
@@ -142,9 +140,6 @@ func guardedGet(ctx context.Context, raw string, o fetchOpts) ([]byte, error) {
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if o.noRedirect {
-				return fmt.Errorf("a redirect on a request that carries a key is refused")
-			}
 			if len(via) > fetchMaxRedirects {
 				return fmt.Errorf("more than %d redirects", fetchMaxRedirects)
 			}
@@ -162,9 +157,6 @@ func guardedGet(ctx context.Context, raw string, o fetchOpts) ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", "canon-model-refresh")
 	req.Header.Set("Accept", "text/html, application/json;q=0.9")
-	for k, v := range o.headers {
-		req.Header.Set(k, v)
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		var ue *url.Error
