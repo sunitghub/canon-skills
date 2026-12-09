@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.77] - 2026-12-09
+
+- Removed: the Models API source kind in Admin > Model tiers. Refresh reads docs pages only and no longer reads `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`; a saved file that still lists Models API sources is read without them (Sources says "Retired the Models API sources (docs pages only now)" until the next save), and saving one is refused with `kind api is retired: use a docs source`. Restart the core after updating (t-a324)
+
 ## [0.91.76] - 2026-12-09
 
 - Desktop: `Ctrl+.` `t` opens a Terminal tab, `Ctrl+.` `d` opens the project menu (the `⋯` now shows on the current project), strip tabs get canon's own right-click menu, and the macOS web-view menu no longer appears over selected text on the window chrome (t-df0a).
