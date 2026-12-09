@@ -1,0 +1,1 @@
+- Desktop: `Ctrl+.` `t` opens a Terminal tab, `Ctrl+.` `d` opens the project menu (the `⋯` now shows on the current project), strip tabs get canon's own right-click menu, and the macOS web-view menu no longer appears over selected text on the window chrome (t-df0a).

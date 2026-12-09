@@ -110,6 +110,7 @@ html.dk-side-off .dk-brand{width:auto}
 /* the row's right end mirrors the Projects header: ⋯ in the + button's 22 px column, the count in the caret's, the same 8 px between */
 .dk-proj{padding-right:0}
 .dk-proj .pcnt{margin-right:2px}
+.dk-proj.cur .dk-pmore{opacity:.7}   /* t-df0a: the current project's menu is always visible */
 .dk-proj:hover .dk-pmore,.dk-pmore:focus-visible,.dk-pmore[aria-expanded="true"]{opacity:1}
 .dk-pmore:hover,.dk-pmore[aria-expanded="true"]{background:var(--surface-hover);color:var(--text)}
 .dk-pmenu{position:absolute;z-index:6;width:calc(var(--sbw) - 34px);margin:2px 0 0 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);padding:5px;display:flex;flex-direction:column;box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent)}

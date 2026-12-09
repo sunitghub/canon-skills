@@ -25575,6 +25575,100 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-frames')).toBeVisible();
       await expect(page.locator('.dk-frames [data-frame]').first()).toHaveText('Board');
     });
+    const spyBoard = (page, pid) => page.evaluate(p => { const w = document.querySelector('#view-' + p + ' iframe').contentWindow; w.__msgs = []; w.addEventListener('message', e => { if (e.data && e.data.source === 'canon-cockpit-shell') w.__msgs.push(e.data); }); }, pid);
+    const msgsOf = (page, pid) => page.evaluate(p => document.querySelector('#view-' + p + ' iframe').contentWindow.__msgs, pid);
+    test('t-df0a: Ctrl+. t opens a Terminal tab in the project on screen, from a page too; the key sheet says so; no project: the toast', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await boardReady(page, 'proj-a'); await spyBoard(page, 'proj-a');
+      await prefixKey(page, 't');
+      await expect.poll(async () => (await msgsOf(page, 'proj-a')).filter(m => m.type === 'open-terminal-request').map(m => m.placement)).toEqual(['']);   // a full tab: no pane placement
+      await page.locator('#dk-gear').click();                                    // over Settings: back to the board first
+      await expect(page.locator('html')).toHaveClass(/dk-settings-on/);
+      await prefixKey(page, 't');
+      await expect(page.locator('html')).not.toHaveClass(/dk-settings-on/);
+      await expect.poll(async () => (await msgsOf(page, 'proj-a')).filter(m => m.type === 'open-terminal-request').length).toBe(2);
+      const row = k => page.locator('#keys-sheet .keys-table tr').filter({ has: page.locator('kbd', { hasText: new RegExp('^' + k + '$') }) });
+      await expect(row('t')).toContainText('Terminal tab in this project');
+      await expect(row('d')).toContainText('⋯ menu of this project');
+    });
+    test('t-df0a: Ctrl+. t with no project registered shows the open-a-project toast', async ({ page }) => {
+      await openDesktop(page, { projects: [], realBoardTickets: false });
+      await prefixKey(page, 't');
+      await expect(page.getByText(/Open a project tab first/).first()).toBeVisible();
+    });
+    test('t-df0a: the ⋯ is visible on the current project only until hover; Ctrl+. d opens its menu, Esc returns focus; Ctrl+. . still opens the key sheet', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await boardReady(page, 'proj-b');
+      await page.mouse.move(900, 600);                                           // off the sidebar: no hover anywhere
+      const op = pid => page.locator(`.dk-pmore[data-pmenu="${pid}"]`).evaluate(e => +getComputedStyle(e).opacity);
+      expect(await op('proj-b')).toBeGreaterThan(0);
+      expect(await op('proj-a')).toBe(0);
+      await page.locator('.dk-proj[data-pid="proj-a"]').hover();
+      await expect.poll(() => op('proj-a')).toBe(1);
+      await page.mouse.move(900, 600);
+      await prefixKey(page, 'd');
+      await expect(page.locator('.dk-pmore[data-pmenu="proj-b"]')).toHaveAttribute('aria-expanded', 'true');
+      await expect(page.locator('.dk-pmenu button').first()).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.dk-pmenu')).toHaveCount(0);
+      await expect(page.locator('.dk-pmore[data-pmenu="proj-b"]')).toBeFocused();
+      await prefixKey(page, '.');
+      await expect(page.locator('#keys-sheet')).toHaveClass(/show/);
+    });
+    test('t-df0a: a strip tab opens canon\'s own menu (Open, Close, Copy id; the Board has no Close), by mouse and by Shift+F10; Close asks the board; Copy id copies', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await boardReady(page, 'proj-a'); await spyBoard(page, 'proj-a');
+      await boardReports(page, 'proj-a', '', ['t-wk01']);
+      await page.evaluate(() => { window.__clip = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__clip = t; } }, configurable: true }); });
+      const items = () => page.locator('#tabmenu:not([hidden]) button').allTextContents();
+      await page.locator('.dk-frames [data-frame="board"]').click({ button: 'right' });
+      expect(await items()).toEqual(['Open', 'Copy id']);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#tabmenu')).toBeHidden();
+      await page.locator('.dk-frames [data-frame="t-wk01"]').focus();
+      await page.keyboard.press('Shift+F10');
+      expect(await items()).toEqual(['Open', 'Close', 'Copy id']);
+      await page.locator('#tabmenu button', { hasText: 'Copy id' }).click();
+      expect(await page.evaluate(() => window.__clip)).toBe('t-wk01');
+      await page.locator('.dk-frames [data-frame="t-wk01"]').click({ button: 'right' });
+      await page.locator('#tabmenu button', { hasText: 'Close' }).click();
+      await expect.poll(async () => (await msgsOf(page, 'proj-a')).filter(m => m.type === 'close-tab').map(m => m.id)).toEqual(['t-wk01']);
+    });
+    test('t-df0a: no web-view menu on the strip, sidebar, status bar or title bar even over selected text; it stays in a field with a selection @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', '', ['t-wk01']);
+      const shownOverSelection = sel => page.evaluate(s => {
+        const el = document.querySelector(s); const r = document.createRange(); r.selectNodeContents(el);
+        const g = getSelection(); g.removeAllRanges(); g.addRange(r);        // macOS selects the word under a right-click
+        const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented;
+      }, sel);
+      for (const s of ['.dk-frames [data-frame="t-wk01"]', '.dk-side .dk-pname', '.dk-sbar', '.dk-tb .dk-app']) expect(await shownOverSelection(s), s).toBe(false);
+      await page.evaluate(() => { const i = document.createElement('input'); i.id = 'zz-in'; i.value = 'word'; document.body.append(i); });
+      expect(await page.evaluate(() => { const i = document.getElementById('zz-in'); i.select(); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); i.dispatchEvent(e); return !e.defaultPrevented; })).toBe(true);
+    });
+    test('t-df0a: with no project on screen the week line opens the first project\'s Logbook, not a stale selected row', async ({ page }) => {
+      await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
+      await page.locator('.dk-tk[data-pid="proj-b"][data-id="t-bb01"]').click();   // proj-b's row is the selected one
+      await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).goTab('projects'));   // no project tab on screen
+      await expect(page.locator('#dk-week')).toBeVisible();
+      await page.locator('#dk-week').click();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');   // the Logbook of the first project, which opens its tab
+    });
+    test('t-df0a: Ctrl+. 1 from a ticket tab leaves no sidebar row selected', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);
+      await expect(page.locator('.dk-tk[data-pid="proj-a"][data-id="t-wk01"]')).toHaveClass(/\bon\b/);
+      await prefixKey(page, '1');
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
+      await expect(page.locator('.dk-side .dk-tk.on')).toHaveCount(0);
+    });
     test('t-e4e8: Ctrl+. 1 lands on the project\'s Board, its session tabs stay in the strip', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();

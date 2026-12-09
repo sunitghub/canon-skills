@@ -4,7 +4,7 @@
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
-import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
+import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
@@ -401,6 +401,10 @@ function wire() {
   for (const tr of document.querySelectorAll('#keys-sheet .keys-table tr')) {
     const k = tr.cells[0] && tr.cells[0].textContent.replace(/\s/g, '');
     if (k === 'f/l') tr.cells[1].textContent = 'First / last tab of this project'; else if (k === 'n/b') tr.cells[1].textContent = 'Next / previous tab of this project';
+    else if (k === 't') {   // t-df0a: a Terminal tab; the project menu gets its own row beside it
+      tr.cells[1].textContent = 'Terminal tab in this project';
+      const d = tr.cloneNode(true); d.cells[0].innerHTML = '<kbd>d</kbd>'; d.cells[1].textContent = 'Open the ⋯ menu of this project'; tr.after(d);
+    }
   }
   document.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
@@ -423,7 +427,7 @@ function wire() {
       copy.then(() => show('Copied'), () => show('Copy failed'));   // a failed copy says so, not a dead click
       return;
     }
-    if (t.id === 'dk-week') { const p = weekProject() || selectedProject(); if (p) openLogbookFor(p.id); return; }
+    if (t.id === 'dk-week') { const p = weekProject() || getProjects()[0]; if (p) openLogbookFor(p.id); return; }   // t-df0a: no project on screen: the first one, never a stale selected row
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
       const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
       if (t.dataset.fclose) { closing = { pid, id }; post(pid, { type: 'close-tab', id }); return; }   // t-01e9: the board closes it by its kind (a live session asks first); canon-frames tells us if it went
@@ -440,6 +444,21 @@ function wire() {
     if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
+  const frameMenu = (b, x, y) => {   // t-df0a: canon's own menu for a strip tab (Open beside / below wait for frame splits, t-be10)
+    const pid = frameProject(), id = b.dataset.frame; if (!pid) return;
+    const items = [{ label: 'Open', fn: () => openFrame(pid, id) }, { label: 'Copy id', fn: () => navigator.clipboard && navigator.clipboard.writeText(id).then(() => toast('Copied ' + id)).catch(() => toast('Could not copy ' + id)) }];
+    if (id !== 'board') items.splice(1, 0, { label: 'Close', fn: () => { closing = { pid, id }; post(pid, { type: 'close-tab', id }); } });
+    openMenu(items, x, y);
+  };
+  document.addEventListener('contextmenu', ev => {
+    const b = ev.target.closest('.dk-frames [data-frame]'); if (!b) return;
+    ev.preventDefault(); frameMenu(b, ev.clientX, ev.clientY);
+  });
+  document.addEventListener('keydown', ev => {   // Shift+F10 or the menu key on a focused strip tab
+    if (!(ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey))) return;
+    const b = ev.target.closest && ev.target.closest('.dk-frames [data-frame]'); if (!b) return;
+    ev.preventDefault(); const r = b.getBoundingClientRect(); frameMenu(b, r.left, r.bottom + 4);
+  });
   document.addEventListener('contextmenu', ev => {   // a project row: its ⋯ menu, as a click on ⋯ opens it (user, VM walk)
     const pr = ev.target.closest('.dk-side .dk-proj'); if (!pr) return;
     ev.preventDefault(); pmenu = pr.dataset.pid; renderSidebar();
@@ -454,7 +473,7 @@ function wire() {
     if (pmenu && !ev.target.closest('.dk-pmenu, [data-pmenu]')) { pmenu = ''; renderSidebar(); }
   });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape' && pmenu) { pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector('[data-pmenu]')?.focus(); }
+    if (ev.key === 'Escape' && pmenu) { const was = pmenu; pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector(`[data-pmenu="${CSS.escape(was)}"]`)?.focus(); }
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
     // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app
     if (ev.key === 'F5' || (/^r$/i.test(ev.key) && (ev.metaKey || ev.ctrlKey) && !ev.altKey && !ev.shiftKey)) { ev.preventDefault(); location.reload(); }
@@ -481,6 +500,17 @@ function wire() {
       (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus();
     }
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
+    else if (k === 't') {   // t-df0a: a Terminal tab in the project on screen (the web window's t is the session menu, which the Close dialog takes over)
+      const pid = frameProject(); if (!pid) return;
+      ev.preventDefault(); if (mainPage) showPage(null); else if (activeTab !== pid) openBoard(pid);
+      post(pid, { type: 'open-terminal-request', placement: '' });
+    }
+    else if (k === 'd') {   // t-df0a: the ⋯ menu of the project on screen; a folded sidebar opens first, as p does
+      const pid = frameProject(); if (!pid) return;
+      ev.preventDefault(); if (mainPage) showPage(null);
+      if (document.documentElement.classList.contains('dk-side-off')) $('dk-coll')?.click();
+      pmenu = pid; renderSidebar(); document.querySelector('.dk-pmenu button')?.focus();
+    }
     else if (k === 'x' && (mainPage || activeFrame(frameProject()) === 'board')) ev.preventDefault();   // t-01e9: the Board and the pages are never closed here: nothing to close
     else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage) showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board
     else if (/^[1-9]$/.test(k)) {   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
@@ -509,7 +539,8 @@ function wire() {
 // The webview's own menu (Back, Refresh, Save as, Print, Inspect): kept only where it edits text, as in a board (board-core.js keepEditMenu)
 function keepEditMenu(e) {
   const t = e.target, sel = String(getSelection() || '');
-  if (e.defaultPrevented || sel || (t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'))) return;
+  if (e.defaultPrevented || (t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"]'))) return;
+  if (sel && !(t.closest && t.closest('.dk-tb, .dk-side, .dk-sbar'))) return;   // t-df0a: macOS selects the word under a right-click, so a selection no longer keeps the native menu on the window's own chrome
   e.preventDefault();
 }
 export function initDesktop() {
