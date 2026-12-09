@@ -26,6 +26,7 @@ tests/sprint-check-app.spec.js            @named                         # t-749
 tests/board-spec-baseline.json            @named                         # t-e398: the guard's flake list; the board spec guard is its gate
 tools/cockpit-daemon.sha256               @named                         # t-e398: the release manifest; the release and fetch suites read it
 tools/covering-suites.sh                  @named tests/git-precommit-hook.sh tests/evidence.sh   # t-e398: the selector itself
+scripts/code-stats.sh                    tests/pipefail-early-exit.sh   # a standalone report script no suite runs; the whole-repo shell pins (pipefail readers, no Python) are its cover, so a commit of it no longer runs the full suite
 tests/board-spec-scope.js                 tests/board-spec-scope-unit.js   # t-d997: the spec map selector
 tests/board-spec-classify.js              tests/board-spec-classify-unit.js   # t-4481: run-board-spec --classify's verdicts
 tests/board-spec-classify-unit.js         tests/board-spec-classify-unit.js
