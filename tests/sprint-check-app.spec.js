@@ -25175,7 +25175,7 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(posts[0].title).toBe('Add CSV export');
       expect(posts[0].body).toMatch(/^## Problem\n<!-- What is wrong or missing, and for whom\? -->\n\n## Outcome/);
       // written under a heading with no title line: refused, the title line asked for (VM walk: it had become the title)
-      await page.locator('[data-cx="again"]').click();
+      await page.locator('[data-cx="again"]').click(); await page.locator('[data-cxkind="ticket"]').click();
       await page.locator('#cx-text').fill('## Problem\nExports fail on big files\n');
       await page.locator('#cx-save').click();
       await expect(page.locator('.dk-cxerr')).toContainText('Write the title line first');
@@ -25366,7 +25366,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await prefix('1');
       await expect(page.locator('#dk-settings')).toBeHidden();
       await expect(page.locator('#view-proj-a')).toBeVisible();
-      await prefix('T');
+      await prefix('T'); await page.locator('[data-cxkind="ticket"]').click();
       await expect(page.locator('#cx-title')).toBeVisible();
       await expect(page.locator('label[for="cx-text"]')).toHaveText('Description');   // the box under the title says what it is
       await page.locator('#cx-title').fill('kept while the sessions poll redraws the tabs');
