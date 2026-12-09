@@ -25641,9 +25641,20 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await bg()).not.toBe(hovered);                                      // pressed: a fill the hovered item lacks
       await page.mouse.up();                                                     // releasing on the item is the click: Copy id
       expect(await page.evaluate(() => window.__clip)).toBe('t-wk01');
+      await page.evaluate(() => { window.__clip = ''; });
+      await page.locator('.dk-frames [data-frame="t-wk01"]').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');   // Open, Close, then Copy id
+      await expect(page.locator('#tabmenu button', { hasText: 'Copy id' })).toBeFocused();
+      await page.keyboard.press('Enter');                                        // Enter activates the focused item
+      expect(await page.evaluate(() => window.__clip)).toBe('t-wk01');
       await page.locator('.dk-frames [data-frame="t-wk01"]').click({ button: 'right' });
       await page.locator('#tabmenu button', { hasText: 'Close' }).click();
       await expect.poll(async () => (await msgsOf(page, 'proj-a')).filter(m => m.type === 'close-tab').map(m => m.id)).toEqual(['t-wk01']);
+      await page.locator('.dk-frames [data-fclose="t-wk01"]').click();           // the strip x posts the same request, so the board's close-by-kind rule (t-01e9 spec) governs both
+      await expect.poll(async () => (await msgsOf(page, 'proj-a')).filter(m => m.type === 'close-tab').length).toBe(2);
+      const closes = (await msgsOf(page, 'proj-a')).filter(m => m.type === 'close-tab');
+      expect(closes[0]).toEqual(closes[1]);
     });
     test('t-df0a: no web-view menu on the strip, sidebar, status bar or title bar even over selected text; it stays in a field with a selection @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
