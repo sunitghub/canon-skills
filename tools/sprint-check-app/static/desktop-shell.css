@@ -64,6 +64,9 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-ft.on{background:var(--bg);color:var(--text);border-color:var(--edge);box-shadow:0 -2px 12px -4px var(--edge),inset 0 2px 0 var(--accent)}
 .dk-fx{width:20px;height:20px;border:0;border-radius:5px;background:transparent;color:var(--text-muted);cursor:pointer;line-height:1}
 .dk-fx:hover{color:var(--accent);background:var(--surface)}
+.dk-fx:active{background:var(--surface-hover);color:var(--text)}
+.dk-fl:focus-visible,.dk-fx:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}   /* t-01e9: a keyboard user sees which tab or x has focus (the tab strip clips outside its own box) */
+.dk-ft:not(.on):hover .dk-fl{color:var(--text)}
 
 /* sidebar (elements.md 2.3) */
 .dk-side{border-right:1px solid var(--border);background:var(--panel);padding:10px;display:flex;flex-direction:column;gap:4px;font-size:12.5px;overflow:auto;min-height:0}

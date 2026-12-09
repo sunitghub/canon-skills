@@ -4560,6 +4560,50 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
+    // t-01e9: the shell's strip x and Ctrl+. x close a frame by its kind: a live session asks first, anything else closes at once
+    test('close by frame kind (t-01e9): a live session\'s strip x opens the End dialog and a live Terminal its own; Cancel keeps the tab; a second x opens no second dialog; a finished one closes at once @webkit', async ({ page }) => {
+      const relayPage = `<!doctype html><html><body><script>window.__got=[]; addEventListener('message',function(e){ var d=e.data; if(d&&d.source==='canon-cockpit') __got.push(d.type); });
+        parent.postMessage({source:'canon-cockpit',type:'status',status:'running'},'*')</script></body></html>`;
+      await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: relayPage }));
+      await openShell(page, []);
+      await stubCockpit(page);
+      await page.route(/\/api\/cockpit(\?|$)/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true }) }));
+      await page.frameLocator('#view-proj-a iframe').locator('body').evaluate(async () => { const { state } = await import('/static/board-core.js'); state.isGitProject = true; });
+      await page.locator('.tab.pinned').click();
+      await page.locator('.scratchbtn[data-scratch="proj-a"]').click();
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/, { timeout: 8000 });
+      await boardsKeyReady(page, ['proj-a']);
+      const tabs = () => board.locator('body').evaluate(async () => Object.keys((await import('/static/board-cockpit.js')).cockpitTabs));
+      await expect.poll(async () => (await tabs()).length).toBe(1);
+      const [id] = await tabs();
+      await expect.poll(() => board.locator('body').evaluate(async () => Object.values((await import('/static/board-cockpit.js')).cockpitTabs).map(t => t.status))).toEqual(['running']);
+      const closeX = () => page.evaluate(i => document.querySelector('#view-proj-a iframe').contentWindow.postMessage({ source: 'canon-cockpit-shell', type: 'close-tab', id: i }, location.origin), id);
+      await closeX();
+      await expect(board.locator('#ck-leave-confirm')).toHaveClass(/open/);
+      await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Save this session as a ticket?');
+      expect(await tabs()).toEqual([id]);                       // nothing closed yet
+      await board.locator('#ck-leave-confirm-status').evaluate(e => { e.textContent = 'MARK'; });   // opening the dialog again would reset this
+      await closeX();                                           // a second x while it is open: still the one dialog, still the one tab
+      await page.waitForTimeout(300);
+      await expect(board.locator('#ck-leave-confirm-status')).toHaveText('MARK');
+      await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Save this session as a ticket?');
+      expect(await tabs()).toEqual([id]);
+      await board.locator('#ck-leave-cancel').click();
+      await expect(board.locator('#ck-leave-confirm')).not.toHaveClass(/open/);
+      expect(await tabs()).toEqual([id]);                       // Cancel keeps the frame and the agent
+      await board.locator('body').evaluate(async () => { const { state } = await import('/static/board-core.js'); const i = Object.keys((await import('/static/board-cockpit.js')).cockpitTabs)[0]; state.scratch.set(i, { ...(state.scratch.get(i) || {}), term: true }); });
+      await closeX();
+      await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Close this Terminal?');
+      expect(await tabs()).toEqual([id]);
+      await board.locator('#ck-leave-cancel').click();
+      await board.locator('body').evaluate(async () => { Object.values((await import('/static/board-cockpit.js')).cockpitTabs).forEach(t => { t.status = 'exited'; }); });   // no longer live
+      await closeX();
+      await expect.poll(tabs).toEqual([]);                      // closed at once, no dialog
+      await expect(board.locator('#ck-leave-confirm')).not.toHaveClass(/open/);
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+
     // ── t-416c: split view — two project panes by CSS placement, never moved in the DOM ──
     const splitTabs = async (page) => {
       await page.evaluate(async () => { const { activateTab, openProject } = await import('/static/cockpit-tabs.js'); openProject('proj-a', 'proj-a'); openProject('proj-x', 'proj-x'); activateTab('proj-a'); });
@@ -25540,6 +25584,53 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await page.locator('.dk-compose').evaluate(e => getComputedStyle(e).paddingLeft)).toBe(gutter);
       await page.locator('.dk-padd').first().click();   // Add a project
       expect(await page.locator('.dk-addproj').evaluate(e => getComputedStyle(e).paddingLeft)).toBe(gutter);
+    });
+
+    test('t-01e9: Ctrl+. x does nothing with the Board on screen or a page over it; the strip x names its frame only', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', '', ['t-wk01']);
+      await expect(page.locator('.dk-frames [data-fclose="t-wk01"]')).toHaveAttribute('title', 'Close t-wk01');
+      await prefixKey(page, 'x');                                // the Board on screen: the project tab is not closed
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
+      await page.locator('#dk-gear').click();
+      await prefixKey(page, 'x');                                // a page over the board: nothing either
+      await expect(page.locator('#dk-settings')).toBeVisible();
+      await expect(page.locator('#view-proj-a')).toHaveCount(1);
+    });
+    test('t-01e9: the strip x leaves the selected sidebar row alone until the board reports the frame gone', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await page.locator('.dk-tk[data-id="t-wk01"]').click();
+      await boardReports(page, 'proj-a', '', ['t-wk01']);        // the person is on the Board; the row stays selected, its frame open behind
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveClass(/\bon\b/);
+      await page.locator('.dk-frames [data-fclose="t-wk01"]').click();   // the board may open a dialog instead: the row stays selected
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveClass(/\bon\b/);
+      await boardReports(page, 'proj-a', '', []);                // the board dropped it
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).not.toHaveClass(/\bon\b/);
+    });
+    test('t-01e9: the strip\'s buttons change on hover, show a focus ring from the keyboard, and the x changes when pressed', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01', 's-ab12']);
+      const idle = page.locator('.dk-frames [data-frame="s-ab12"]'), x = page.locator('.dk-frames [data-fclose="s-ab12"]');
+      const css = (loc, props) => loc.evaluate((e, ps) => Object.fromEntries(ps.map(p => [p, getComputedStyle(e)[p]])), props);
+      const restLabel = (await css(idle, ['color'])).color, restX = await css(x, ['backgroundColor', 'outlineStyle']);
+      await idle.hover();
+      expect((await css(idle, ['color'])).color).not.toBe(restLabel);
+      await x.hover();
+      const hoverX = (await css(x, ['backgroundColor'])).backgroundColor;
+      expect(hoverX).not.toBe(restX.backgroundColor);
+      await page.mouse.down();
+      expect((await css(x, ['backgroundColor'])).backgroundColor).not.toBe(hoverX);   // pressed
+      await page.mouse.up();
+      await page.mouse.move(0, 0);
+      expect(restX.outlineStyle).toBe('none');
+      await page.keyboard.press('Shift'); await idle.focus();
+      await expect.poll(async () => (await css(idle, ['outlineStyle'])).outlineStyle).toBe('solid');
+      await x.focus();
+      await expect.poll(async () => (await css(x, ['outlineStyle'])).outlineStyle).toBe('solid');
     });
 
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {

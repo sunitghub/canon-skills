@@ -19,6 +19,7 @@ const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
 const FOLD_KEY = 'canon-desktop-folded';
 
+let closing = null;            // t-01e9: {pid, id} the strip x asked the board to close, until the board reports it gone
 let selected = null;           // {pid, id} (a ticket) or {pid, scratch} (a scratch session)
 let pmenu = '';                // the project whose ⋯ menu is open
 let mainPage = null;           // what the main area shows over the board: null | 'settings' | 'add' | 'compose'
@@ -236,7 +237,7 @@ function renderFrames() {
   box.hidden = !!mainPage || !pid || !getProjects().some(p => p.id === pid);
   if (box.hidden) return;
   // t-af32: one folder tab per frame (the web Cockpit's .tab look): the label and, for a session, its x live inside it
-  const cur = activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)} (the session keeps running)">×</button>` : ''}</span>`;
+  const cur = activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)}">×</button>` : ''}</span>`;
   setHTML(box, tab('board', 'Board', '', false) + frames(pid).map(id => {
     const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
     return tab(id, id, row && row.label ? row.label : '', true);
@@ -420,10 +421,7 @@ function wire() {
     if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
       const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
-      if (t.dataset.fclose) {
-        if (selected && selected.pid === pid && (selected.id === id || selected.scratch === id)) selected = null;
-        post(pid, { type: 'close-tab', id }); renderSidebar(); renderFrames(); return;
-      }
+      if (t.dataset.fclose) { closing = { pid, id }; post(pid, { type: 'close-tab', id }); return; }   // t-01e9: the board closes it by its kind (a live session asks first); canon-frames tells us if it went
       openFrame(pid, id);
       return;
     }
@@ -478,10 +476,17 @@ function wire() {
       (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus();
     }
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
+    else if (k === 'x' && (mainPage || activeFrame(frameProject()) === 'board')) ev.preventDefault();   // t-01e9: the Board and the pages are never closed here: nothing to close
     else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage) showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board
     else if (mainPage && /^[1-9]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
-  document.addEventListener('canon-frames', () => { renderSidebar(); renderFrames(); });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
+  document.addEventListener('canon-frames', () => {
+    if (closing && !frames(closing.pid).includes(closing.id)) {   // t-01e9: the frame the strip x asked to close is gone: its sidebar row is no longer the selected one
+      if (selected && selected.pid === closing.pid && (selected.id === closing.id || selected.scratch === closing.id)) selected = null;
+      closing = null;
+    }
+    renderSidebar(); renderFrames();
+  });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again

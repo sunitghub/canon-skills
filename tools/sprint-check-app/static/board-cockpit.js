@@ -519,6 +519,22 @@ export function closeTab(id) {
   unmountTab(id);
 }
 
+// t-01e9: close a frame by its kind, for the shell's strip x and Ctrl+. x. A live session asks first, through the End dialog (or the
+// Terminal's own confirm), and closes nothing until the person picks; any other tab closes plainly, as the chip x does. The dialogs act
+// on the tab on screen, so a background frame is shown first. Returns whether this board had the tab.
+export function closeFrame(id) {
+  const tab = cockpitTabs[id];
+  if (!tab) return false;
+  if (document.getElementById('ck-leave-confirm').classList.contains('open')) return true;   // one dialog at a time
+  if (!(tab.status === 'running' || tab.status === 'needs-you') || tab._ending) { closeTab(id); return true; }
+  const show = activeTabId === id && document.getElementById('cockpit-overlay').classList.contains('open') ? Promise.resolve() : openCockpit(id);
+  Promise.resolve(show).then(() => {
+    if (cockpitState !== tab) return;
+    if (state.scratch.get(id)?.term === true) openTerminalCloseConfirm(); else openLeaveConfirm();
+  });
+  return true;
+}
+
 // A session genuinely ended (Save & End / End without saving / a daemon exit
 // event) — unmount its tab and refresh the board, since the ticket's status
 // may have changed server-side. `id` defaults to the active tab, since every
@@ -872,19 +888,15 @@ export function initCockpit() {
       if (typeof d.id === 'string' && SCRATCH_ID.test(d.id) && cockpitTabs[d.id]) closeTab(d.id);
       return;
     }
-    if (d.type === 'close-tab') {                          // t-6f1d: the shell's frame strip x: the same plain close as this board's chip x, ends nothing
-      if (typeof d.id === 'string' && (COCKPIT_TICKET_ID.test(d.id) || SCRATCH_ID.test(d.id)) && cockpitTabs[d.id]) closeTab(d.id);
+    if (d.type === 'close-tab') {                          // t-6f1d: the shell's frame strip x; t-01e9: closes by the frame's kind, a live session asks first
+      if (typeof d.id === 'string' && (COCKPIT_TICKET_ID.test(d.id) || SCRATCH_ID.test(d.id))) closeFrame(d.id);
       return;
     }
     if (d.type === 'close-terminal-request') {             // t-57ab: prefix then x. A live Terminal asks first; another open session tab closes alone; with none open the shell closes the project tab
       const open = document.getElementById('cockpit-overlay').classList.contains('open');
-      const isTerm = open && cockpitState && sessionIsLive() && !cockpitState._ending && state.scratch.get(cockpitState.id)?.term === true;
-      // Any other open session tab (a Scratch, a ticket) closes alone, like its x chip, and lands on the board; only with
-      // none open does the shell close the project tab.
-      const closeSession = open && !isTerm && !!activeTabId;
-      if (isTerm) openTerminalCloseConfirm();
-      else if (closeSession) closeTab(activeTabId);
-      try { window.parent.postMessage({ source: 'canon-board', type: 'close-terminal-ack', tab: SHELL_TAB, handled: isTerm || closeSession }, location.origin); } catch {}
+      // t-01e9: the session tab on screen closes by its kind (a live one asks first); only with none open does the shell close the project tab.
+      const handled = open && !!activeTabId && closeFrame(activeTabId);
+      try { window.parent.postMessage({ source: 'canon-board', type: 'close-terminal-ack', tab: SHELL_TAB, handled }, location.origin); } catch {}
       return;
     }
     if (d.type === 'toggle-rail-request') {                // prefix then w: the same as the rail's < button when a tab is open; the shell folds its own sidebar otherwise
