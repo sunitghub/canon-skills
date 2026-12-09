@@ -1,1 +1,0 @@
-- Changed: the desktop title bar shows a strip of the project's Board and its open session tabs in place of the Quick | Deep switch; a session tab's x closes the tab and leaves the agent running, and a ticket row always opens its session (t-6f1d)

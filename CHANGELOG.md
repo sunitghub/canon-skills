@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.72] - 2026-12-09
+
+- Changed: the desktop title bar shows a strip of the project's Board and its open session tabs in place of the Quick | Deep switch; a session tab's x closes the tab and leaves the agent running, and a ticket row always opens its session (t-6f1d)
+
 ## [0.91.71] - 2026-12-09
 
 - Changed: the desktop app opens on the last project (else the first) instead of the Projects page, and each project's sidebar row marks its own last frame, kept across reloads; a running agent's row opens its session in Deep mode too, not the card (t-138a, t-d239)
