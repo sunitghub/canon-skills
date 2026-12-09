@@ -229,17 +229,26 @@ function renderTitle() {
 }
 // t-6f1d: the frame strip: the Board, then each session tab the project's board has open (cockpit-frames.js; the board reports them).
 // Board is always there and has no x; a session tab's x is the board's own plain close (it ends nothing).
-function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
+function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : (getProjects()[0] || {}).id || ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;
   const pid = frameProject();
   box.hidden = !!mainPage || !pid || !getProjects().some(p => p.id === pid);
   if (box.hidden) return;
-  const cur = activeFrame(pid), tab = (id, label, on, title) => `<button type="button" role="tab" class="dk-ft${on ? ' on' : ''}" data-frame="${escAttr(id)}" aria-selected="${on}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>`;
-  setHTML(box, tab('board', 'Board', cur === 'board') + frames(pid).map(id => {
+  // t-af32: one folder tab per frame (the web Cockpit's .tab look): the label and, for a session, its x live inside it
+  const cur = activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)} (the session keeps running)">×</button>` : ''}</span>`;
+  setHTML(box, tab('board', 'Board', '', false) + frames(pid).map(id => {
     const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
-    return `<span class="dk-fw">${tab(id, id, cur === id, row && row.label ? row.label : '')}<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)} (the session keeps running)">×</button></span>`;
+    return tab(id, id, row && row.label ? row.label : '', true);
   }).join(''));
+}
+function openFrame(pid, id) { if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id); }
+// Ctrl+. n / b / f / l: between the project's frames, the Board first, wrapping; the Board alone is nothing to move to (t-af32)
+function stepFrame(k) {
+  const pid = frameProject(), sess = frames(pid);
+  if (!pid || !sess.length || !getProjects().some(p => p.id === pid)) return;
+  const ids = ['board', ...sess], at = Math.max(0, ids.indexOf(activeFrame(pid)));
+  openFrame(pid, k === 'f' ? sess[0] : k === 'l' ? sess[sess.length - 1] : ids[(at + (k === 'n' ? 1 : -1) + ids.length) % ids.length]);
 }
 function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
@@ -408,7 +417,7 @@ function wire() {
         if (selected && selected.pid === pid && (selected.id === id || selected.scratch === id)) selected = null;
         post(pid, { type: 'close-tab', id }); renderSidebar(); renderFrames(); return;
       }
-      if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id);
+      openFrame(pid, id);
       return;
     }
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
@@ -462,7 +471,8 @@ function wire() {
       (document.querySelector('.dk-proj.cur .dk-pname') || document.querySelector('.dk-pname'))?.focus();
     }
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
-    else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
+    else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage) showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board
+    else if (mainPage && /^[1-9]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
   document.addEventListener('canon-frames', () => { renderSidebar(); renderFrames(); });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });

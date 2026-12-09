@@ -38,7 +38,8 @@ html.desktop .dk-settings .mt-picker select{max-width:none}   /* inside its card
 html.desktop .dk-settings .st-body :is(p,.setting-d){max-width:72ch}
 /* a page of rows (Core process, Logging, Integrity, Skills, Deregister) stops at a reading width: its labels and values, and its
    buttons, stay within reach of each other (user, VM walk: "Stop stretching at an apt threshold"); grid pages (.st-wide) reflow */
-html.desktop .dk-settings .st-page:not(.st-wide){max-width:880px}   /* about 970 px on screen with the zoom below */
+html.desktop .dk-settings{padding-inline:16px}
+html.desktop .dk-settings .st-page:not(.st-wide){max-width:none}   /* t-af32: the whole pane (was 880 px) */
 /* One type scale for the desktop's Settings pages (user, VM walk: "the text is tiny"). The moved Cockpit panels set ~130 fixed sizes
    from 9 to 14 px for the browser's denser page; a zoom on the page body scales them all in proportion (12 px reads as 13.2), where
    overriding each would copy the panels' CSS. The browser Cockpit (/cockpit) is untouched. */
@@ -48,7 +49,7 @@ html.desktop .dk-settings .st-ni{font-size:13.5px}
 html.desktop.dk-settings-on .dk-settings,html.desktop.dk-add-on .dk-addproj,html.desktop.dk-compose-on .dk-compose{display:block}
 
 /* title bar (elements.md 2.2) */
-.dk-tb{display:flex;align-items:center;gap:10px;padding:0 12px 0 0;min-height:42px;border-bottom:1px solid var(--border);background:var(--panel)}   /* the window's chrome is the web Cockpit's panel colour (VM walk: themes looked different) */
+.dk-tb{display:flex;align-items:center;gap:10px;padding:0 12px 0 0;min-height:43px;box-shadow:inset 0 -1px 0 var(--border);background:var(--panel)}   /* the window's chrome is the web Cockpit's panel colour (VM walk: themes looked different) */
 .dk-brand{display:flex;align-items:center;gap:7px;width:var(--sbw);padding:8px 10px 8px 12px;border-right:1px solid var(--border);align-self:stretch}
 html.dk-side-off .dk-brand{width:auto}
 .dk-brand .logo{width:34px;height:22px;flex:none;color:var(--accent)}
@@ -57,11 +58,13 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-ver{font:10.5px var(--mono);color:var(--text-muted)}
 .dk-coll{margin-left:auto;width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
 .dk-coll:hover{color:var(--accent);border-color:var(--accent)}
-.dk-frames{display:flex;align-items:center;gap:4px;margin-left:8px;min-width:0;overflow-x:auto}
-.dk-ft{font:12px var(--mono);padding:4px 12px;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-muted);cursor:pointer;white-space:nowrap}
-.dk-ft.on{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
-.dk-fw{display:inline-flex;align-items:center;gap:2px}
-.dk-fx{width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--text-muted);cursor:pointer;line-height:1}
+.dk-frames{display:flex;align-items:flex-end;gap:4px;margin-left:8px;align-self:stretch;min-width:0;overflow-x:auto;overflow-y:hidden}
+/* t-af32: a folder tab, the web Cockpit's .tab look: the selected one carries the dim accent edge, a 2 px accent line and joins the pane below */
+.dk-ft{display:inline-flex;align-items:center;gap:2px;padding:0 4px 0 12px;border:1px solid transparent;border-bottom-width:0;border-radius:8px 8px 0 0;color:var(--text-muted);white-space:nowrap;position:relative;text-transform:uppercase}
+.dk-fl{font:11.5px var(--mono);letter-spacing:.06em;padding:8px 6px 8px 0;border:0;background:transparent;color:inherit;cursor:pointer}
+.dk-ft:not(.on):hover{color:var(--text);background:var(--border-muted)}
+.dk-ft.on{background:var(--bg);color:var(--text);border-color:var(--edge);box-shadow:0 -2px 12px -4px var(--edge),inset 0 2px 0 var(--accent)}
+.dk-fx{width:20px;height:20px;border:0;border-radius:5px;background:transparent;color:var(--text-muted);cursor:pointer;line-height:1}
 .dk-fx:hover{color:var(--accent);background:var(--surface)}
 
 /* sidebar (elements.md 2.3) */

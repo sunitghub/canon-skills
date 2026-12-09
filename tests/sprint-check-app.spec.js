@@ -25118,12 +25118,12 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(b.cardTop).toBeGreaterThanOrEqual(0); expect(b.cardTop).toBeLessThan(60);
     });
 
-    test('Settings: a page of rows stops at a reading width while a grid page spans the frame @webkit', async ({ page }) => {
+    test('Settings: every page spans the frame, the Core page too (t-af32: the 880 px reading cap is gone, user 2026-12-09) @webkit', async ({ page }) => {
       await page.setViewportSize({ width: 2400, height: 900 });
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
       const width = id => page.locator(`.st-page[data-stsec="${id}"]`).evaluate(e => e.getBoundingClientRect().width);
-      expect(await width('core')).toBeLessThanOrEqual(1000);   // 880 px zoomed 1.1; user, VM walk: "Stop stretching at an apt threshold"
+      expect(await width('core')).toBeGreaterThan(1400);
       await page.locator('.st-ni[data-stpage="tiers"]').click();
       expect(await width('tiers')).toBeGreaterThan(1400);     // the step cards reflow into the frame
     });
@@ -25176,8 +25176,8 @@ test.describe('desktop shell (t-ac13)', () => {
       // the prefix keys change tabs and the split in the Cockpit's tab module: the sidebar's marked project and Close split follow
       // at once, not at the next sessions poll (user, VM walk: prefix u closed the split and Close split stayed)
       const cur = page.locator('.dk-proj.cur');
-      await page.keyboard.press('Control+.'); await page.keyboard.press('f'); await expect(cur).toHaveAttribute('data-pid', 'proj-a', { timeout: 1000 });
-      await page.keyboard.press('Control+.'); await page.keyboard.press('l'); await expect(cur).toHaveAttribute('data-pid', 'proj-b', { timeout: 1000 });
+      await page.keyboard.press('Control+.'); await page.keyboard.press('1'); await expect(cur).toHaveAttribute('data-pid', 'proj-a', { timeout: 1000 });   // t-af32: f / l are frames now; 1-9 choose the project
+      await page.keyboard.press('Control+.'); await page.keyboard.press('2'); await expect(cur).toHaveAttribute('data-pid', 'proj-b', { timeout: 1000 });
       await (await pmenu(page, 'proj-a')).locator('[data-pact="beside"]').click();
       await expect(page.locator('#dk-unsplit')).toBeVisible();
       await page.keyboard.press('Control+.'); await page.keyboard.press('u');
@@ -25204,8 +25204,11 @@ test.describe('desktop shell (t-ac13)', () => {
       await prefix('a');   // the Cockpit's Admin, hidden here: blank before (user, VM walk)
       await expect(page.locator('#dk-settings')).toBeVisible();
       await expect(page.locator('#dk-settings h3')).toHaveText('Core process');
-      await prefix('f');   // a tab key with Settings open shows that board, not a hidden one behind Settings
+      await prefix('f');   // t-af32: a frame key with Settings open shows the board behind it (proj-b stays) and moves no frame
       await expect(page.locator('#dk-settings')).toBeHidden();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect(page.locator('#view-proj-b')).toBeVisible();
+      await prefix('1');   // a project key: proj-a
       await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
       await expect(page.locator('#view-proj-a')).toBeVisible();
       await page.locator('#dk-gear').click();   // Settings over proj-a, then the tab key for proj-a itself: the board, not nothing
@@ -25449,6 +25452,88 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board', 't-nd02', 's-ab12']);
       await page.locator('#dk-gear').click();
       await expect(page.locator('.dk-frames')).toBeHidden();
+    });
+
+    // t-af32: the frame keys, the folder-tab strip, and Settings filling the pane
+    const frameMsgs = page => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m
+      .filter(m => m && m.source === 'canon-cockpit-shell' && /^(open-ticket|open-scratch|show-board)$/.test(m.type)).map(m => m.type + ':' + (m.ticket || m.id || '')));
+    const listenBoard = page => page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
+    const prefixKey = async (page, k) => { await page.keyboard.press('Control+.'); await page.keyboard.press(k); };
+    test('t-af32: Ctrl+. n/b/f/l step through the project\'s frames (Board first, wrapping); the Board alone moves nothing; over a page they only close it', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await listenBoard(page);
+      for (const k of ['n', 'b', 'f', 'l']) await prefixKey(page, k);   // the Board alone: nothing to move to
+      await boardReports(page, 'proj-a', '', ['t-wk01', 's-ab12']);
+      const step = async (k, want, active) => {
+        await prefixKey(page, k);
+        want.push(active.msg);
+        await expect.poll(() => frameMsgs(page)).toEqual(want);
+        await boardReports(page, 'proj-a', active.id, ['t-wk01', 's-ab12']);   // the board answers with the frame it now shows
+      };
+      const want = [];   // the Board alone sent nothing above: the list starts empty
+      await step('n', want, { msg: 'open-ticket:t-wk01', id: 't-wk01' });
+      await step('n', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' });
+      await step('n', want, { msg: 'show-board:', id: '' });              // wraps to the Board
+      await step('b', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' }); // and back
+      await step('f', want, { msg: 'open-ticket:t-wk01', id: 't-wk01' });
+      await step('l', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' });
+      await page.locator('#dk-gear').click();   // a page over the board: a frame key closes it and moves no frame
+      await prefixKey(page, 'n');
+      await expect(page.locator('#dk-settings')).toBeHidden();
+      expect(await frameMsgs(page)).toEqual(want);
+    });
+    test('t-af32: Ctrl+. 1 onto another project shows its Board in the strip; the strip survives the hidden Projects view', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await boardReady(page, 'proj-b');
+      await prefixKey(page, '1');
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
+      await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).activateTab('projects'));   // the Cockpit's n/b used to land here: blank pane, no strip (user, 0.91.72)
+      await expect(page.locator('.dk-frames')).toBeVisible();
+      await expect(page.locator('.dk-frames [data-frame]').first()).toHaveText('Board');
+    });
+    test('t-af32: a frame tab is one folder tab: the x inside it, upper case, the selected one with the project tab\'s dim edge and top line, joined to the pane', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);
+      await expect(page.locator('.dk-frames .dk-ft')).toHaveCount(2);
+      const g = await page.evaluate(() => {
+        const probe = (prop, v) => { const i = document.createElement('i'); i.style[prop] = v; document.body.append(i); const c = getComputedStyle(i)[prop]; i.remove(); return c; };
+        const edge = probe('borderTopColor', 'var(--edge)'), accent = probe('color', 'var(--accent)');
+        const [board, sel] = [...document.querySelectorAll('.dk-frames .dk-ft')], cs = e => getComputedStyle(e);
+        const r = e => e.getBoundingClientRect(), x = sel.querySelector('.dk-fx');
+        return { edge, accent, boardX: board.querySelectorAll('.dk-fx').length, upper: cs(sel).textTransform, radius: cs(sel).borderTopLeftRadius + ' ' + cs(sel).borderTopRightRadius + ' ' + cs(sel).borderBottomLeftRadius,
+          top: cs(sel).borderTopColor, left: cs(sel).borderLeftColor, right: cs(sel).borderRightColor, bottomW: cs(sel).borderBottomWidth, shadow: cs(sel).boxShadow,
+          idle: cs(board).borderTopColor, idleShadow: cs(board).boxShadow,
+          xIn: r(x).left >= r(sel).left && r(x).right <= r(sel).right && r(x).top >= r(sel).top && r(x).bottom <= r(sel).bottom,
+          flush: Math.abs(r(sel).bottom - r(document.querySelector('.dk-tb')).bottom) < 1 };
+      });
+      expect(g.boardX).toBe(0);                    // the Board has no x
+      expect(g.upper).toBe('uppercase');
+      expect(g.radius).toBe('8px 8px 0px');
+      expect([g.top, g.left, g.right]).toEqual([g.edge, g.edge, g.edge]);
+      expect(g.bottomW).toBe('0px');
+      expect(g.shadow).toContain(g.accent); expect(g.shadow).toContain('inset');
+      expect(g.idle).toBe('rgba(0, 0, 0, 0)');    // an idle tab carries no border colour
+      expect(g.idleShadow).toBe('none');
+      expect(g.xIn).toBe(true);
+      expect(g.flush).toBe(true);
+    });
+    test('t-af32: Settings fills the pane: no width cap, 16 px sides, no sideways scroll at 1100 and 1400; Add a project and New task keep their gutters @webkit', async ({ page }) => {
+      for (const w of [1100, 1400]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await openDesktop(page, { realBoardTickets: false });
+        await page.locator('#dk-gear').click();
+        const s = await page.evaluate(() => { const st = document.getElementById('dk-settings'), pg = st.querySelector('.st-page:not(.st-wide)');
+          return { cap: getComputedStyle(pg).maxWidth, l: getComputedStyle(st).paddingLeft, r: getComputedStyle(st).paddingRight, scroll: st.scrollWidth <= st.clientWidth }; });
+        expect(s).toEqual({ cap: 'none', l: '16px', r: '16px', scroll: true });
+      }
+      await page.locator('#dk-new').click();
+      expect(await page.locator('.dk-compose').evaluate(e => getComputedStyle(e).paddingLeft)).not.toBe('16px');
     });
 
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {
