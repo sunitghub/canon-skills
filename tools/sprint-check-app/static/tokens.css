@@ -2,7 +2,6 @@
    defined here and nowhere else; a third-party theme sets the same names inline on <html> (derive() in theme-data.js).
    Below the palette: the scales every component builds from. */
 :root {
-  --proj-name-fs:   12.5px;   /* t-d1e0: the project name's one size: the board header, the desktop sidebar, the project menu and the composer */
   /* palette: Canon Dark */
   --bg:             #1b2330;
   --surface:        #232d3c;
@@ -62,6 +61,8 @@
   --radius:    var(--radius-md);
   --sidebar-w: 240px;
   --header-h:  48px;
+
+  --fs-proj-name: 12.5px;   /* t-d1e0: the project name's one size: the board header, the desktop sidebar, the project menu and the composer */
 }
 
 html[data-theme="light"] {

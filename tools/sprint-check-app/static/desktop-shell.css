@@ -95,7 +95,7 @@ html.dk-side-off .dk-brand{width:auto}
 :is(.dk-sech2.fold,.dk-proj.fold .dk-pc) .dk-caret svg{transform:rotate(-90deg)}
 .dk-alert{border:0;background:transparent;color:var(--warn-ink);cursor:pointer;padding:0 2px;font-size:13px;line-height:18px}
 .dk-pname{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
-.dk-pn{font-size:var(--proj-name-fs)}   /* t-d1e0: the project name's one size (the status bar's 12.5 px): the composer's chip, the sidebar's rows and the project menu's head */
+.dk-pn{font-size:var(--fs-proj-name)}   /* t-d1e0: the project name's one size (the status bar's 12.5 px): the composer's chip, the sidebar's rows and the project menu's head */
 .dk-proj .pcnt{margin-left:auto;width:22px;flex:none;text-align:center;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}   /* the caret's 22 px box, so the two line up */
 .dk-th{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;text-align:left;cursor:pointer;border-radius:6px;padding:4px 6px;color:var(--text-muted);font-size:12px}
 .dk-th:hover{background:var(--surface-hover);color:var(--text)}
