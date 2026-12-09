@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.76] - 2026-12-09
+
+- Desktop: `Ctrl+.` `t` opens a Terminal tab, `Ctrl+.` `d` opens the project menu (the `⋯` now shows on the current project), strip tabs get canon's own right-click menu, and the macOS web-view menu no longer appears over selected text on the window chrome (t-df0a).
+- Desktop and web: the tab menu items now show a pressed state (t-df0a).
+
 ## [0.91.75] - 2026-12-09
 
 - Changed: in the desktop app, `Ctrl+. 1`..`9` lands on the project's Board; the sidebar's selected row follows the tab you are on; the status-bar week line opens the Logbook of the project it names; each project lists up to five tickets (open ones fill by priority); the version label is larger and unselected tabs show a subtle border (t-e4e8)
