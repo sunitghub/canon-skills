@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-09-2026 13:15
+learnings-sweep last run: 12-09-2026 14:57
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-09 | [t-d1e0](.tickets/t-d1e0/learnings.md) | A cloud ticket's new CSS token was put first in `:root`, which the theme test reads by its first variable (`--bg`), and named outside the `--fs-*` scale it exempts; the cloud suite never ran it. Name a new token inside its scale and below the palette; a fix pushed after the grade needs `tkt land --fix` and a fresh evaluator. | UNPROMOTED |
 | 2026-12-09 | [t-a324](.tickets/t-a324/learnings.md) | Advisory reviewer verdict: YES. Full text in `review-notes.md`. | UNPROMOTED |
 | 2026-12-09 | [t-df0a](.tickets/t-df0a/learnings.md) | Five evaluator dispatches: each fail was a Test Plan line naming an assertion the spec never made (Enter, the menu's Close request, the Terminal case), and two good passes were discarded as stale because hand-backs reach the orchestrator only at a turn boundary (t-e201); write a Test Plan line only for what a spec asserts, and log gate-done at the hand-back. | UNPROMOTED |
 | 2026-12-09 | [t-e4e8](.tickets/t-e4e8/learnings.md) | Evaluator failed twice on the builder's own plan: Test Plan lines named steps and fixtures the specs never made, and an acceptance line (`+N open` counts both) contradicted the code it described; write the criterion from the code, then write the spec the line names (same class as t-def0). | UNPROMOTED |
