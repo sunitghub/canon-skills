@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-08-2026 16:26
+learnings-sweep last run: 12-08-2026 20:39
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-09 | [t-138a](.tickets/t-138a/learnings.md) | A guard's only production caller can be untested while its unit test passes: the poll's gone-frame fallback was tested only by calling `setFrames` directly, so deleting the poll loop failed nothing until the reviewer said so; drive the guard through the path that calls it. | UNPROMOTED |
 | 2026-12-08 | [t-783c](.tickets/t-783c/learnings.md) | The cloud checkout has no sprint skills (a gitignored local link), so fix the environment's setup script at the source rather than only warning; a new pipe into `head -1` in tools/ trips the pipefail early-exit guard at pre-commit, so use `git ls-files --error-unmatch`. | UNPROMOTED |
 | 2026-12-08 | [t-1dfb](.tickets/t-1dfb/learnings.md) | A gate report is only valid for 300 s: record `gate-done` the moment the evaluator hands back (its interim notice is not the final one) or the run-id skew check discards it and costs a re-dispatch. A display rule keyed on one flag (ghOut) goes stale when a later state (closed) supersedes it: add the branch for the later state, do not change the shared predicate. | UNPROMOTED |
 | 2026-12-08 | [t-65ed](.tickets/t-65ed/learnings.md) | A default stub added to every test (a 'ready' GitHub doctor, a page-level health stub beside a context-level one) changed other specs' world (the Start panel's GitHub row, a reload answered twice) and only the full board spec and the evaluator saw it; and a failing spec called a flake after one sample was a real regression (re-run it alone and on base first). A frame with its own module cache needs a message, not a shared event. | UNPROMOTED |
