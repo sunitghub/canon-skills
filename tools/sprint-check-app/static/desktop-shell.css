@@ -53,13 +53,14 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-brand .logo{width:34px;height:22px;flex:none;color:var(--accent)}
 .dk-app{font-weight:700;font-size:18px;color:var(--text)}   /* the Cockpit's brand, a size up, saying canon (user, VM walk) */
 .dk-name{display:flex;align-items:baseline;gap:7px}   /* name and version on one baseline; the logo beside them stays centred */
-.dk-ver{font:10.5px var(--mono);color:var(--text-muted)}
+.dk-ver{font:12px var(--mono);color:var(--text-muted)}   /* t-e4e8: was 10.5px, small beside the 18px name */
 .dk-coll{margin-left:auto;width:22px;height:22px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);cursor:pointer}
 .dk-coll:hover{color:var(--accent);border-color:var(--accent)}
 .dk-frames{display:flex;align-items:flex-end;gap:4px;margin-left:8px;align-self:stretch;min-width:0;overflow-x:auto;overflow-y:hidden}
 /* t-af32: a folder tab, the web Cockpit's .tab look: the selected one carries the dim accent edge, a 2 px accent line and joins the pane below */
 .dk-ft{display:inline-flex;align-items:center;gap:2px;padding:0 4px 0 12px;border:1px solid transparent;border-bottom-width:0;border-radius:8px 8px 0 0;color:var(--text-muted);white-space:nowrap;position:relative;text-transform:uppercase}
 .dk-fl{font:11.5px var(--mono);letter-spacing:.06em;padding:8px 6px 8px 0;border:0;background:transparent;color:inherit;cursor:pointer}
+.dk-ft:not(.on){border-color:var(--border-muted)}   /* t-e4e8: a resting tab still reads as a tab */
 .dk-ft:not(.on):hover{color:var(--text);background:var(--border-muted)}
 .dk-ft.on{background:var(--bg);color:var(--text);border-color:var(--edge);box-shadow:0 -2px 12px -4px var(--edge),inset 0 2px 0 var(--accent)}
 .dk-fx{width:20px;height:20px;border:0;border-radius:5px;background:transparent;color:var(--text-muted);cursor:pointer;line-height:1}

@@ -4,7 +4,7 @@
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
-import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
+import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
@@ -71,8 +71,10 @@ async function loadCore() {
 // The footer's week is the project on screen's (user, VM walk: "per project"); with none, every project's. The newest ask wins, and a
 // failed one (core answers a busy scan with 503) keeps the line it has: it names its project, so it is never shown as another's.
 let weekAsk = 0, weekSoon = 0;
+// t-e4e8: the project the week line counts and names (the one on screen); its click opens this project's Logbook too
+function weekProject() { return isProjectTab(activeTab) ? getProjects().find(p => p.id === activeTab) || null : null; }
 async function loadWeek() {
-  const ask = ++weekAsk, proj = isProjectTab(activeTab) ? getProjects().find(p => p.id === activeTab) : null;
+  const ask = ++weekAsk, proj = weekProject();
   let w = null;
   try { w = await getJSON('/api/v1/week' + (proj ? '?project=' + encodeURIComponent(proj.id) : '')); } catch (e) { return; }
   if (ask === weekAsk) weekLine(w, proj && w && w.project === proj.id ? proj.name : '');   // named only when core counted that project
@@ -93,7 +95,10 @@ export function rowsFor(pid, list, live, seenSet, nowMs) {
     && nowMs - (Date.parse(t.closed) || 0) < 24 * 3600e3).sort(newest);
   const paused = list.filter(t => t.status === 'in_progress' && !byTicket.has(t.id)).sort(newest);
   const nowOpen = list.filter(t => t.status === 'open' && hasTag(t, 'now') && !byTicket.has(t.id)).sort(newest);
-  const shown = [...liveRows, ...doneRows, ...paused, ...nowOpen].slice(0, ROWS_PER_PROJECT);
+  // t-e4e8: free slots fill with the project's other open tickets, highest priority first (p0 before p4), newest within a priority
+  const prio = t => { const n = Number(t.priority); return Number.isFinite(n) ? n : 9; };
+  const fill = list.filter(t => t.status === 'open' && !hasTag(t, 'now') && !byTicket.has(t.id)).sort((a, b) => prio(a) - prio(b) || newest(a, b));
+  const shown = [...liveRows, ...doneRows, ...paused, ...nowOpen, ...fill].slice(0, ROWS_PER_PROJECT);
   const ids = new Set(shown.map(t => t.id));
   const left = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id));
   const open = left.filter(t => t.status === 'open').length;
@@ -418,7 +423,7 @@ function wire() {
       copy.then(() => show('Copied'), () => show('Copy failed'));   // a failed copy says so, not a dead click
       return;
     }
-    if (t.id === 'dk-week') { const p = selectedProject(); if (p) openLogbookFor(p.id); return; }
+    if (t.id === 'dk-week') { const p = weekProject() || selectedProject(); if (p) openLogbookFor(p.id); return; }
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
       const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
       if (t.dataset.fclose) { closing = { pid, id }; post(pid, { type: 'close-tab', id }); return; }   // t-01e9: the board closes it by its kind (a live session asks first); canon-frames tells us if it went
@@ -478,12 +483,21 @@ function wire() {
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
     else if (k === 'x' && (mainPage || activeFrame(frameProject()) === 'board')) ev.preventDefault();   // t-01e9: the Board and the pages are never closed here: nothing to close
     else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage) showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board
-    else if (mainPage && /^[1-9]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
+    else if (/^[1-9]$/.test(k)) {   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
+      if (mainPage) showPage(null);
+      const t = openTabs[+k - 1];   // t-e4e8: the web code switches to that project after this handler; a project tab shows its Board, not its last open tab
+      if (t && isProjectTab(t.id)) setTimeout(() => openBoard(t.id), 0);
+    }
   });
   document.addEventListener('canon-frames', () => {
     if (closing && !frames(closing.pid).includes(closing.id)) {   // t-01e9: the frame the strip x asked to close is gone: its sidebar row is no longer the selected one
       if (selected && selected.pid === closing.pid && (selected.id === closing.id || selected.scratch === closing.id)) selected = null;
       closing = null;
+    }
+    if (selected) {   // t-e4e8: the selected row follows the frame the board reports in view (a row clicked stands in until the first report names it)
+      const own = selected.id || selected.scratch, f = activeFrame(selected.pid);
+      if (f === own) selected.seen = true;
+      else if (selected.seen) selected = f === 'board' ? null : /^t-/.test(f) ? { pid: selected.pid, id: f, seen: true } : { pid: selected.pid, scratch: f, seen: true };
     }
     renderSidebar(); renderFrames();
   });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs

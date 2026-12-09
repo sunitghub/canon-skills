@@ -25575,6 +25575,80 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-frames')).toBeVisible();
       await expect(page.locator('.dk-frames [data-frame]').first()).toHaveText('Board');
     });
+    test('t-e4e8: Ctrl+. 1 lands on the project\'s Board, its session tabs stay in the strip', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);                 // proj-a was left on a ticket tab
+      await expect(page.locator('.dk-frames [data-frame="t-wk01"]')).toHaveAttribute('aria-selected', 'true');
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await boardReady(page, 'proj-b');
+      await prefixKey(page, '1');                                               // back to proj-a: its Board, not its last open tab
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
+      await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-a'))).toBe('board');
+      await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
+    });
+    test('t-e4e8: the selected sidebar row follows the frame in view', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      const row = id => page.locator(`.dk-tk[data-pid="proj-a"][data-id="${id}"]`);
+      await row('t-ps04').click();                                              // a clicked row stands in until the board reports
+      await expect(row('t-ps04')).toHaveClass(/\bon\b/);
+      await boardReports(page, 'proj-a', 't-ps04', ['t-ps04']);
+      await expect(row('t-ps04')).toHaveClass(/\bon\b/);
+      await boardReports(page, 'proj-a', 't-wk01', ['t-ps04', 't-wk01']);       // another tab comes into view
+      await expect(row('t-wk01')).toHaveClass(/\bon\b/);
+      await expect(row('t-ps04')).not.toHaveClass(/\bon\b/);
+      await boardReports(page, 'proj-a', '', ['t-ps04', 't-wk01']);             // the Board is back in view: no ticket row is selected
+      await expect(row('t-wk01')).not.toHaveClass(/\bon\b/);
+      await expect(row('t-ps04')).not.toHaveClass(/\bon\b/);
+    });
+    test('t-e4e8: the week line opens the Logbook of the project it names, not the last row clicked', async ({ page }) => {
+      await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });
+      await page.locator('.dk-tk[data-pid="proj-a"][data-id="t-ps04"]').click();   // proj-a's row is the selected one
+      await page.evaluate(async () => (await import('/static/cockpit-tabs.js')).openProject('proj-b', 'proj-b'));   // proj-b is on screen
+      await expect(page.locator('#dk-week')).toContainText('This week proj-b');
+      const fa = await (await page.locator('#view-proj-a iframe').elementHandle()).contentFrame();
+      const fb = await (await page.locator('#view-proj-b iframe').elementHandle()).contentFrame();
+      for (const f of [fa, fb]) await f.evaluate(() => { window.__lb = 0; addEventListener('message', e => { if (e.data && e.data.type === 'open-logbook') window.__lb++; }); });
+      await page.locator('#dk-week').click();
+      await expect.poll(() => fb.evaluate(() => window.__lb)).toBeGreaterThan(0);
+      expect(await fa.evaluate(() => window.__lb)).toBe(0);
+    });
+    test('t-e4e8: the version label is 12px and clear of the fold button; a resting tab has its subtle border, hover changes its fill, in both themes', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);
+      await expect(page.locator('.dk-frames .dk-ft')).toHaveCount(2);
+      expect(await page.locator('.dk-ver').evaluate(e => getComputedStyle(e).fontSize)).toBe('12px');
+      const gap = await page.evaluate(() => document.querySelector('.dk-coll').getBoundingClientRect().left - document.querySelector('.dk-ver').getBoundingClientRect().right);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        const tab = page.locator('.dk-frames .dk-ft').first();                  // the Board: not selected
+        const probe = v => page.evaluate(v => { const i = document.createElement('i'); i.style.borderTopColor = v; document.body.append(i); const c = getComputedStyle(i).borderTopColor; i.remove(); return c; }, v);
+        const rest = await tab.evaluate(e => ({ border: getComputedStyle(e).borderTopColor, bg: getComputedStyle(e).backgroundColor }));
+        expect(rest.border, theme).toBe(await probe('var(--border-muted)'));
+        expect(rest.border, theme).not.toBe('rgba(0, 0, 0, 0)');
+        await tab.hover();
+        const hov = await tab.evaluate(e => ({ border: getComputedStyle(e).borderTopColor, bg: getComputedStyle(e).backgroundColor }));
+        expect(hov.bg, theme).not.toBe(rest.bg);
+        expect(hov.border, theme).toBe(rest.border);
+        await page.mouse.move(0, 0);
+      }
+    });
+    test('t-e4e8: a project lists up to 5 rows: live, paused, now, then its other open tickets by priority, newest first', async ({ page }) => {
+      const open = (id, priority, h, extra = {}) => v1t(id, 'open', { priority, created: ago(h), ...extra });
+      await openDesktop(page, { realBoardTickets: false, ticketsB: [
+        v1t('t-pz01', 'in_progress', { created: ago(300) }), open('t-nw01', 4, 400, { tags: 'now' }),
+        open('t-p3ff', 3, 1), open('t-p2dd', 2, 5), open('t-p2ee', 2, 50), open('t-p1cc', 1, 20), open('t-p1bb', 1, 10), open('t-p0aa', 0, 100)] });
+      const ids = await page.locator('.dk-tk[data-pid="proj-b"]').evaluateAll(els => els.map(e => e.dataset.id));
+      expect(ids).toEqual(['t-pz01', 't-nw01', 't-p0aa', 't-p1bb', 't-p1cc']);   // paused, now, then p0, then p1 newest first
+      await expect(page.locator('.dk-more[data-board="proj-b"]')).toHaveText('+3 open');
+      const a = await page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id));
+      expect(a).toHaveLength(5);                                                  // five live, closed-unseen and paused rows fill proj-a: no fill reached
+      expect(a.includes('t-op08')).toBe(false);
+    });
     test('t-af32: a frame tab is one folder tab: the x inside it, upper case, the selected one with the project tab\'s dim edge and top line, joined to the pane', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await boardReady(page, 'proj-a');
@@ -25597,7 +25671,8 @@ test.describe('desktop shell (t-ac13)', () => {
       expect([g.top, g.left, g.right]).toEqual([g.edge, g.edge, g.edge]);
       expect(g.bottomW).toBe('0px');
       expect(g.shadow).toContain(g.accent); expect(g.shadow).toContain('inset');
-      expect(g.idle).toBe('rgba(0, 0, 0, 0)');    // an idle tab carries no border colour
+      expect(g.idle).not.toBe('rgba(0, 0, 0, 0)');   // t-e4e8: an unselected tab carries the subtle border,
+      expect(g.idle).not.toBe(g.edge);                // not the selected tab's stronger edge
       expect(g.idleShadow).toBe('none');
       expect(g.xIn).toBe(true);
       expect(g.flush).toBe(true);

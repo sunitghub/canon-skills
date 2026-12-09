@@ -1,0 +1,1 @@
+- Changed: in the desktop app, `Ctrl+. 1`..`9` lands on the project's Board; the sidebar's selected row follows the tab you are on; the status-bar week line opens the Logbook of the project it names; each project lists up to five tickets (open ones fill by priority); the version label is larger and unselected tabs show a subtle border (t-e4e8)
