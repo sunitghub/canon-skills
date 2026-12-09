@@ -356,8 +356,11 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/projects":
 		sendJSON(w, projectsView())
 	case "/api/admin/model-tiers":
-		doc := loadModelTiers()
+		doc, retired := common.LoadModelTiersDropped(modelTiersUserFile(), modelTiersPath)
 		delete(doc, "presets") // t-f5fa: canon's presets are read from the seed, never sent to be saved back into the person's file
+		if retired > 0 {       // t-a324: this read left out Models API sources; Admin says so until a save writes the file without them
+			doc[retiredSourcesKey] = retired
+		}
 		sendJSON(w, doc)
 	case "/api/admin/copilot-models": // t-aba6: Copilot CLI's models (the last read, else the seed's fallback list)
 		sendJSON(w, copilotModelsView())
@@ -6090,6 +6093,9 @@ func modelTiersValid(data map[string]any) bool {
 	return modelTiersConsistent(data)
 }
 
+// retiredSourcesKey is the field GET /api/admin/model-tiers adds when its read dropped retired sources (t-a324); a save strips it.
+const retiredSourcesKey = "retired_api_sources"
+
 func saveModelTiers(data map[string]any) map[string]any {
 	if reset, ok := data["reset"].(bool); ok && reset && len(data) == 1 {
 		if err := os.Remove(modelTiersUserFile()); err != nil && !os.IsNotExist(err) {
@@ -6097,7 +6103,11 @@ func saveModelTiers(data map[string]any) map[string]any {
 		}
 		return map[string]any{"ok": true}
 	}
-	delete(data, "presets") // t-f5fa: canon's presets live in the seed only
+	delete(data, "presets")         // t-f5fa: canon's presets live in the seed only
+	delete(data, retiredSourcesKey) // t-a324: the read's count, never part of the file
+	if hasRetiredSource(data) {
+		return map[string]any{"ok": false, "error": retiredSourceKind}
+	}
 	if why := common.MyPresetsProblem(data, canonPresetIDs()); why != "" {
 		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
 	}

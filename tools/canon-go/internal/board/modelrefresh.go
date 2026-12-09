@@ -2,10 +2,7 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -15,8 +12,8 @@ import (
 	"canon/internal/common"
 )
 
-// t-d40b: what Refresh does with the pages it fetched. A source is a docs page (HTML with model ids and prices) or a provider's Models
-// API (JSON ids; the key comes from the board's environment and is never stored or returned). The result is a PROPOSAL: models the
+// t-d40b: what Refresh does with the pages it fetched. A source is a docs page (HTML with model ids and prices); t-a324 retired the
+// Models API kind, so Refresh reads no key and sends none. The result is a PROPOSAL: models the
 // registry does not have, each with an optional "replaces X" (same line, higher version), a flag when a price is unconfirmed, and the
 // models already current. Nothing is written until the user applies it (applyProposal).
 
@@ -65,35 +62,6 @@ func parseDocsPage(provider, page string) []found {
 		out = append(out, f)
 	}
 	return out
-}
-
-// parseModelsAPI reads {"data":[{"id":..,"display_name":..}]} from either provider's /v1/models. An API lists ids, not prices.
-func parseModelsAPI(provider string, body []byte) ([]found, error) {
-	var doc struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("the answer is not a model list")
-	}
-	var out []found
-	for _, m := range doc.Data {
-		re := claudeIDRe
-		if provider == "openai" {
-			re = gptIDRe
-		}
-		if loc := re.FindStringIndex(m.ID); loc == nil || loc[0] != 0 || loc[1] != len(m.ID) {
-			continue // only ids of the shape the registry holds
-		}
-		name := m.DisplayName
-		if name == "" {
-			name = displayName(m.ID)
-		}
-		out = append(out, found{Provider: provider, ID: m.ID, Name: name})
-	}
-	return out, nil
 }
 
 // displayName turns claude-haiku-5-6 into "Claude Haiku 5.6" and gpt-6.1-sol into "GPT-6.1 Sol".
@@ -321,7 +289,7 @@ func applyProposal(doc map[string]any, adds []map[string]any, retire [][2]string
 	return nil
 }
 
-// mergeFinds keeps one find per id. The same model from a docs page and the API: the copy that has a price wins whichever came first; two
+// mergeFinds keeps one find per id. The same model from two pages: the copy that has a price wins whichever came first; two
 // copies alike on that point keep the first.
 func mergeFinds(finds []found) []found {
 	byID := map[string]found{}
@@ -340,7 +308,7 @@ func mergeFinds(finds []found) []found {
 // sourceStatus is what Refresh reports per saved source.
 type sourceStatus struct {
 	Index  int    `json:"index"`
-	Status string `json:"status"` // "checked just now", "key not set", or a one-line refusal
+	Status string `json:"status"` // "checked just now" or a one-line refusal
 	OK     bool   `json:"ok"`
 	Found  int    `json:"found"`
 }
@@ -356,56 +324,22 @@ func refreshSources(doc map[string]any, only int, fetchO fetchOpts) (map[string]
 			continue
 		}
 		s, _ := raw.(map[string]any)
-		kind, prov, u := fmt.Sprint(s["kind"]), fmt.Sprint(s["provider"]), fmt.Sprint(s["url"])
-		o := fetchO // a copy: the key header below is set on this source's request only
-		if kind == "api" {
-			// The registry file can be written outside the validated save path, so the host is checked again before a key goes anywhere.
-			if pu, err := url.Parse(u); err != nil || !strings.EqualFold(pu.Hostname(), apiHost[prov]) {
-				st = append(st, sourceStatus{i, "refused: an api source must be " + apiHost[prov], false, 0})
-				continue
-			}
-			key := os.Getenv(map[string]string{"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}[prov])
-			if key == "" {
-				st = append(st, sourceStatus{i, "key not set", false, 0})
-				continue
-			}
-			o.noRedirect = true // a request that carries a key is never redirected
-			if prov == "anthropic" {
-				o.headers = map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01"}
-			} else {
-				o.headers = map[string]string{"Authorization": "Bearer " + key}
-			}
-		}
-		body, err := guardedGet(context.Background(), u, o)
-		if err != nil {
-			st = append(st, sourceStatus{i, "refused: " + redactKey(err.Error()), false, 0})
+		prov, u := fmt.Sprint(s["provider"]), fmt.Sprint(s["url"])
+		if s["kind"] != "docs" { // t-a324: the read drops a retired source; one that reaches here another way is still never fetched
+			st = append(st, sourceStatus{i, "refused: " + retiredSourceKind, false, 0})
 			continue
 		}
-		var got []found
-		if kind == "api" {
-			got, err = parseModelsAPI(prov, body)
-		} else {
-			got = parseDocsPage(prov, string(body))
-		}
+		body, err := guardedGet(context.Background(), u, fetchO)
 		if err != nil {
-			st = append(st, sourceStatus{i, err.Error(), false, 0})
+			st = append(st, sourceStatus{i, "refused: " + err.Error(), false, 0})
 			continue
 		}
+		got := parseDocsPage(prov, string(body))
 		finds = append(finds, got...)
 		st = append(st, sourceStatus{i, "checked just now", true, len(got)})
 	}
 	merged := mergeFinds(finds)
 	return map[string]any{"proposal": buildProposal(doc, merged)}, st
-}
-
-// redactKey keeps an API key out of anything shown to the user, whatever an error message happens to contain.
-func redactKey(msg string) string {
-	for _, env := range []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
-		if k := os.Getenv(env); len(k) >= 6 {
-			msg = strings.ReplaceAll(msg, k, "***")
-		}
-	}
-	return msg
 }
 
 // recordChecks writes when each source that Refresh visited was checked and how it went into the saved source itself (checked_at, last_ok,

@@ -16241,7 +16241,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
   // the proposal builder and the fetch guard are pinned by the Go tests.
   const refreshStub = proposal => ({ ok: true, sources: [
     { index: 0, status: 'checked just now', ok: true, found: 4 }, { index: 1, status: 'checked just now', ok: true, found: 3 },
-    { index: 2, status: 'key not set', ok: false, found: 0 }, { index: 3, status: 'key not set', ok: false, found: 0 }], proposal });
+    { index: 2, status: 'refused: no such host', ok: false, found: 0 }, { index: 3, status: 'refused: no such host', ok: false, found: 0 }], proposal });
   const sonnetHaikuRetire = { add: [], current: ['Claude Opus 5.5', 'Claude Fable 5.1'], retire: [
     { old: 'claude-sonnet-5', old_name: 'Claude Sonnet 5', new: 'claude-sonnet-5-5', new_name: 'Claude Sonnet 5.5', changes_gate_model: true },
     { old: 'claude-haiku-4-5-20251001', old_name: 'Claude Haiku 4.5', new: 'claude-haiku-5-5', new_name: 'Claude Haiku 5.5' }] };
@@ -16251,9 +16251,9 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     try {
       const bodies = [];
       await page.route('**/api/admin/model-tiers/refresh', async route => { bodies.push(JSON.parse(route.request().postData() || '{}')); await route.fulfill({ contentType: 'application/json', body: JSON.stringify(refreshStub(sonnetHaikuRetire)) }); });
-      // the seed holds the two docs sources (t-4bbd); a person may add the two Models API sources, as here
+      // the seed holds the two docs sources (t-4bbd); a person may add more docs pages, as here
       const reg = JSON.parse(canonical);
-      reg.sources.push({ url: 'https://api.anthropic.com/v1/models', kind: 'api', provider: 'anthropic' }, { url: 'https://api.openai.com/v1/models', kind: 'api', provider: 'openai' });
+      reg.sources.push({ url: 'https://example.com/claude-models', kind: 'docs', provider: 'anthropic' }, { url: 'https://example.com/openai-models', kind: 'docs', provider: 'openai' });
       expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: reg })).ok()).toBe(true);
       await page.goto(BASE + '/cockpit');
       await page.waitForLoadState('networkidle');
@@ -16261,8 +16261,9 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       const rows = page.locator('#mt-sources .mt-src-row');
       await expect(rows).toHaveCount(4);
       await expect(rows.nth(0)).toContainText('https://platform.claude.com/docs/en/models/overview');
-      await expect(rows.nth(2)).toContainText('Models API');
-      await expect(rows.nth(2)).toContainText('ANTHROPIC_API_KEY');
+      await expect(rows.nth(2).locator('.mt-src-k')).toHaveText('Docs page \u00b7 Anthropic');
+      await expect(rows.nth(3).locator('.mt-src-k')).toHaveText('Docs page \u00b7 OpenAI');
+      await expect(page.locator('#mt-sources .mt-src-retired')).toHaveCount(0);   // t-a324: nothing was retired from this file, so no note
       await expect(page.locator('#mt-sources .mt-src-row .mt-tag')).toHaveText(['never checked', 'never checked', 'never checked', 'never checked']);
       await expect(page.locator('#mt-proposal .mt-prop')).toHaveCount(0);       // nothing is fetched on load
       // the small per-row buttons: refresh turns green on hover, remove turns red
@@ -16276,7 +16277,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await rows.nth(2).locator('.mt-src-rf').click();                          // one row: the request names an index, never a URL
       await expect(page.locator('#mt-proposal .mt-prop')).toBeVisible();
       await page.locator('#mt-sources .mt-rf-all').click();
-      await expect(rows.nth(2).locator('.mt-tag')).toHaveText('key not set');
+      await expect(rows.nth(2).locator('.mt-tag')).toHaveText('refused: no such host');
       await expect(rows.nth(0).locator('.mt-tag')).toHaveText('checked just now');
       expect(bodies).toEqual([{ index: 2 }, {}]);
       await expect(page.locator('#mt-proposal header b')).toHaveText('2 to retire');
@@ -16293,6 +16294,46 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await expect(rows).toHaveCount(5);
       await rows.nth(4).locator('.mt-src-rm').click();
       await expect(rows).toHaveCount(4);
+    } finally {
+      await restoreModelTiers(page, canonical);
+    }
+  });
+
+  // t-a324. Protects Admin > Model tiers > Sources for a file saved before the Models API kind was retired: only its docs rows are listed,
+  // no row names the Models API, and the panel says the sources were retired until a save writes the file without them. The file is
+  // written straight into the board's data dir: the save route refuses the kind, so it cannot be seeded through it.
+  test('Model Tiers: a saved file that still lists Models API sources shows its docs rows and says so until a save (t-a324)', async ({ page }) => {
+    const canonical = readCanonicalModelTiers();
+    expect(process.env.CANON_HOME, "the spec runner sets the board's CANON_HOME (tests/run-board-spec.sh)").toBeTruthy();
+    const userFile = path.join(process.env.CANON_HOME, 'cockpit', 'model-tiers.json');
+    try {
+      const legacy = JSON.parse(canonical);
+      delete legacy.presets;
+      legacy.sources.push({ url: 'https://api.anthropic.com/v1/models', kind: 'api', provider: 'anthropic', checked_at: '2026-12-06T10:00:00Z', last_ok: false, last_status: 'key not set' },
+        { url: 'https://api.openai.com/v1/models', kind: 'api', provider: 'openai' });
+      fs.mkdirSync(path.dirname(userFile), { recursive: true });
+      fs.writeFileSync(userFile, JSON.stringify(legacy, null, 2));
+      const openAdmin = async () => { await page.goto(BASE + '/cockpit'); await page.waitForLoadState('networkidle'); await page.locator('#nav-admin').click(); };
+      await openAdmin();
+      const rows = page.locator('#mt-sources .mt-src-row');
+      const note = page.locator('#mt-sources .mt-src-retired');
+      await expect(rows).toHaveCount(2);
+      await expect(rows.locator('.mt-src-k')).toHaveText(['Docs page \u00b7 Anthropic', 'Docs page \u00b7 OpenAI']);
+      await expect(rows.filter({ hasText: /Models API|API_KEY|v1\/models/ })).toHaveCount(0);
+      await expect(note).toHaveText('Retired the Models API sources (docs pages only now)');
+      expect(fs.readFileSync(userFile, 'utf8')).toContain('"api"');             // a read rewrites nothing
+      await openAdmin();
+      await expect(note).toBeVisible();                                          // still said after a reload: nothing was saved yet
+      await page.locator('#mt-src-url').fill('https://example.com/models');
+      await page.locator('.mt-src-addbtn').click();                              // a save
+      await expect(rows).toHaveCount(3);
+      await expect(note).toHaveCount(0);
+      const saved = fs.readFileSync(userFile, 'utf8');
+      expect(saved).not.toContain('"api"');
+      expect(saved).not.toContain('retired_api_sources');
+      await openAdmin();
+      await expect(rows).toHaveCount(3);
+      await expect(note).toHaveCount(0);                                         // and not again after the save
     } finally {
       await restoreModelTiers(page, canonical);
     }
@@ -16321,7 +16362,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
   });
 
   // Protects the Sources panel across a reload: when a source was last checked and how it went are kept with the source, so a row says
-  // "checked 3 h ago" or "key not set" and not "never checked", and a saved time that is not a time is refused.
+  // "checked 3 h ago" or "failed" and not "never checked", and a saved time that is not a time is refused.
   test('Model Tiers: when a source was last checked is kept and shown after a reload (t-d40b)', async ({ page }) => {
     const canonical = readCanonicalModelTiers();
     try {
@@ -16330,8 +16371,8 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       reg.sources = [
         { url: 'https://platform.claude.com/docs/en/models/overview', kind: 'docs', provider: 'anthropic', checked_at: ago(3), last_ok: true, last_status: 'checked just now' },
         { url: 'https://developers.openai.com/api/docs/models', kind: 'docs', provider: 'openai', checked_at: ago(180), last_ok: true, last_status: 'checked just now' },
-        { url: 'https://api.anthropic.com/v1/models', kind: 'api', provider: 'anthropic', checked_at: ago(60 * 30), last_ok: false, last_status: 'key not set' },
-        { url: 'https://api.openai.com/v1/models', kind: 'api', provider: 'openai', checked_at: ago(0.2), last_ok: false, last_status: 'refused: a private, loopback or link-local address is refused' }];
+        { url: 'https://example.com/claude-models', kind: 'docs', provider: 'anthropic', checked_at: ago(60 * 30), last_ok: false, last_status: 'refused: no such host' },
+        { url: 'https://example.com/openai-models', kind: 'docs', provider: 'openai', checked_at: ago(0.2), last_ok: false, last_status: 'refused: a private, loopback or link-local address is refused' }];
       expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: reg })).ok()).toBe(true);
       await page.goto(BASE + '/cockpit');
       await page.waitForLoadState('networkidle');
@@ -16340,7 +16381,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await expect(tags.nth(0)).toHaveText('checked 3 min ago');
       await expect(tags.nth(0)).toHaveClass(/ok/);
       await expect(tags.nth(1)).toHaveText('checked 3 h ago');
-      await expect(tags.nth(2)).toHaveText(/^key not set \u00b7 [A-Z][a-z]{2} \d{1,2}$/);          // a day or more ago: the date
+      await expect(tags.nth(2)).toHaveText(/^failed \u00b7 [A-Z][a-z]{2} \d{1,2}$/);          // a day or more ago: the date
       await expect(tags.nth(3)).toHaveText('failed \u00b7 just now');
       await expect(tags.nth(3)).toHaveAttribute('title', /refused: a private, loopback or link-local address is refused/);
       await expect(tags.nth(2)).toHaveClass(/warn/);

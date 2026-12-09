@@ -162,6 +162,7 @@ async function mtSave(){
     const r=await fetch('/api/admin/model-tiers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mtData)});
     const res=await r.json();
     if(!res.ok){ toast(res.error||"Couldn't save — reverting"); await mtLoad(); return false; }
+    delete mtData.retired_api_sources;   // t-a324: the file is now written without the retired sources, so the Sources note goes
     await mtLoadOptions();   // a saved card (a new model, a legacy one) changes what the pickers offer
     if(note){ mtDedupeNote=note; setTimeout(()=>{ if(mtDedupeNote){ coreToast(mtDedupeNote); mtDedupeNote=''; } },0); }   // no toast followed the save
     return true;
@@ -535,9 +536,10 @@ async function mtPost(url,body){
   return await r.json();
 }
 // t-d40b: Sources and Refresh. Refresh only PROPOSES; nothing is written until Apply. The sources come from the saved registry (the request
-// never carries a URL), the board does the fetching, and a Models API key stays in the board's environment.
+// never carries a URL) and the board does the fetching. t-a324: a source is a docs page; the Models API kind is retired, and a read that
+// left such sources out of an older file says so (retired_api_sources) until a save writes the file without them.
 let mtStatus={}, mtBusy=false, mtProp=null, mtSel={};
-const MT_SRC_KIND=s=>s.kind==='api'?'Models API \u00b7 reads '+(s.provider==='openai'?'OPENAI_API_KEY':'ANTHROPIC_API_KEY')+' from the environment':'Docs page \u00b7 '+(s.provider==='openai'?'OpenAI':'Anthropic');
+const MT_SRC_KIND=s=>'Docs page \u00b7 '+(s.provider==='openai'?'OpenAI':'Anthropic');
 // When a source was last checked and how it went is kept with the source (the board records it on every Refresh), so it survives a reload.
 function mtAgo(iso){
   const t=Date.parse(iso); if(isNaN(t)) return '';
@@ -550,15 +552,14 @@ function mtSaved(s){
   if(!s.checked_at) return {status:'never checked',ok:false,checked:false};
   const when=mtAgo(s.checked_at), full=new Date(s.checked_at).toLocaleString();
   if(s.last_ok) return {status:'checked '+when,ok:true,checked:true,title:'checked '+full};
-  const why=/^key not set/.test(s.last_status||'')?'key not set':'failed';
-  return {status:why+' \u00b7 '+when,ok:false,checked:true,title:(s.last_status||why)+' \u00b7 '+full};
+  return {status:'failed \u00b7 '+when,ok:false,checked:true,title:(s.last_status||'failed')+' \u00b7 '+full};
 }
 function mtRenderSources(){
   const el=document.getElementById('mt-sources'); if(!el) return;
   const srcs=mtData.sources||[];
   const row=(s,i)=>{ const st=mtStatus[i]||mtSaved(s); const cls=st.ok?'ok':(st.checked?'warn':'');
     return `<div class="mt-src-row"><div><div class="mt-src-u">${esc(s.url)}</div><span class="mt-src-k">${esc(MT_SRC_KIND(s))}</span></div><span class="mt-tag ${cls}" title="${escAttr(st.title||st.status)}">${esc(st.status.length>34?st.status.slice(0,32)+'\u2026':st.status)}</span><button type="button" class="mt-src-rf b-refresh" data-i="${i}" aria-label="Refresh ${escAttr(s.url)}"${mtBusy?' disabled':''}>\u21bb</button><button type="button" class="mt-src-rm b-close" data-i="${i}" aria-label="Remove ${escAttr(s.url)}">\u2715</button></div>`; };
-  el.innerHTML=`<div class="mt-sources"><header><h3>Sources</h3><span class="mt-tag">checked only when you press Refresh</span><button type="button" class="mt-rf-all b-primary"${mtBusy?' disabled':''}>${mtBusy?'<span class="spin" aria-hidden="true"></span>Checking\u2026':'\u21bb Refresh all'}</button></header>${srcs.map(row).join('')}<div class="mt-src-add"><input type="text" id="mt-src-url" placeholder="https://\u2026 a docs page that lists models and prices" aria-label="Source URL"><select id="mt-src-kind" aria-label="Source type"><option value="anthropic">Docs page \u00b7 Anthropic</option><option value="openai">Docs page \u00b7 OpenAI</option></select><button type="button" class="mt-src-addbtn b-neutral">+ Add source</button></div></div>`;
+  el.innerHTML=`<div class="mt-sources"><header><h3>Sources</h3>${mtData.retired_api_sources?'<span class="mt-tag warn mt-src-retired">Retired the Models API sources (docs pages only now)</span>':''}<span class="mt-tag">checked only when you press Refresh</span><button type="button" class="mt-rf-all b-primary"${mtBusy?' disabled':''}>${mtBusy?'<span class="spin" aria-hidden="true"></span>Checking\u2026':'\u21bb Refresh all'}</button></header>${srcs.map(row).join('')}<div class="mt-src-add"><input type="text" id="mt-src-url" placeholder="https://\u2026 a docs page that lists models and prices" aria-label="Source URL"><select id="mt-src-kind" aria-label="Source type"><option value="anthropic">Docs page \u00b7 Anthropic</option><option value="openai">Docs page \u00b7 OpenAI</option></select><button type="button" class="mt-src-addbtn b-neutral">+ Add source</button></div></div>`;
   el.querySelector('.mt-rf-all').addEventListener('click',()=>mtRefresh(-1));
   el.querySelectorAll('.mt-src-rf').forEach(b=>b.addEventListener('click',()=>mtRefresh(Number(b.dataset.i))));
   el.querySelectorAll('.mt-src-rm').forEach(b=>b.addEventListener('click',()=>mtRemoveSource(Number(b.dataset.i),b)));
