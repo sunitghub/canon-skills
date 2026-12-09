@@ -25,7 +25,6 @@ function commit() {
 
 export function lastProject() { load(); return lastPid; }
 export function activeFrame(pid) { load(); return active[pid] || 'board'; }
-export function frames(pid) { load(); return ['board', ...(list[pid] || [])]; }
 
 export function setLastProject(pid) {
   load();

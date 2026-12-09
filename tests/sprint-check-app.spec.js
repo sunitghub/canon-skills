@@ -25390,6 +25390,18 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
     });
 
+    test('t-138a: a frame whose session has ended falls back to the Board at the next session poll', async ({ page }) => {
+      const live = [...SESS];   // the route reads this array on every poll
+      await openDesktop(page, { realBoardTickets: false, sessions: live });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-nd02');
+      await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
+      live.splice(live.findIndex(x => x.ticket === 't-nd02'), 1);   // the agent ends
+      await page.evaluate(async () => { await (await import('/static/cockpit-sessions.js')).pollSessions(); });
+      expect(await page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-a'))).toBe('board');
+      expect(await page.evaluate(() => JSON.parse(localStorage.getItem('canon-frames')).active['proj-a'])).toBeUndefined();   // the fallback is stored too
+    });
+
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const r = await page.evaluate(() => ['theme-btn', 'keys-btn', 'help-btn', 'dk-gear'].map(id => document.getElementById(id).getBoundingClientRect()));
