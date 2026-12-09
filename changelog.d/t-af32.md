@@ -1,1 +1,0 @@
-- Changed: in the desktop app `Ctrl+.` then `n`/`b`/`f`/`l` move between the project's frames (they used to step onto a hidden Projects view and leave a blank pane), the frame tabs are folder tabs with the x inside and the selected one outlined like a project tab, and Settings fills the pane (t-af32)
