@@ -4597,6 +4597,13 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Close this Terminal?');
       expect(await tabs()).toEqual([id]);
       await board.locator('#ck-leave-cancel').click();
+      await page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.postMessage({ source: 'canon-cockpit-shell', type: 'show-board' }, location.origin));
+      await expect(board.locator('#cockpit-overlay')).not.toHaveClass(/open/);   // the live tab is now a background frame: the Board is on screen
+      await closeX();
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);       // its x shows it first, then asks
+      await expect(board.locator('#ck-leave-confirm-title')).toHaveText('Close this Terminal?');
+      expect(await tabs()).toEqual([id]);
+      await board.locator('#ck-leave-cancel').click();
       await board.locator('body').evaluate(async () => { Object.values((await import('/static/board-cockpit.js')).cockpitTabs).forEach(t => { t.status = 'exited'; }); });   // no longer live
       await closeX();
       await expect.poll(tabs).toEqual([]);                      // closed at once, no dialog

@@ -229,7 +229,7 @@ function renderTitle() {
   renderFrames();
 }
 // t-6f1d: the frame strip: the Board, then each session tab the project's board has open (cockpit-frames.js; the board reports them).
-// Board is always there and has no x; a session tab's x is the board's own plain close (it ends nothing).
+// Board is always there and has no x; a session tab's x asks the board to close it by its kind (a live session asks first).
 function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : (getProjects()[0] || {}).id || ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;

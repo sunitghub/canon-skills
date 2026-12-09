@@ -892,7 +892,7 @@ export function initCockpit() {
       if (typeof d.id === 'string' && (COCKPIT_TICKET_ID.test(d.id) || SCRATCH_ID.test(d.id))) closeFrame(d.id);
       return;
     }
-    if (d.type === 'close-terminal-request') {             // t-57ab: prefix then x. A live Terminal asks first; another open session tab closes alone; with none open the shell closes the project tab
+    if (d.type === 'close-terminal-request') {             // t-57ab: prefix then x; t-01e9: the tab on screen closes by its kind (below); with none open the shell closes the project tab
       const open = document.getElementById('cockpit-overlay').classList.contains('open');
       // t-01e9: the session tab on screen closes by its kind (a live one asks first); only with none open does the shell close the project tab.
       const handled = open && !!activeTabId && closeFrame(activeTabId);
