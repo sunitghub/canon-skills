@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-09-2026 08:27
+learnings-sweep last run: 12-09-2026 08:40
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-09 | [t-e4e8](.tickets/t-e4e8/learnings.md) | Evaluator failed twice on the builder's own plan: Test Plan lines named steps and fixtures the specs never made, and an acceptance line (`+N open` counts both) contradicted the code it described; write the criterion from the code, then write the spec the line names (same class as t-def0). | UNPROMOTED |
 | 2026-12-09 | [t-01e9](.tickets/t-01e9/learnings.md) | A Test Plan line can name assertions the spec never makes (a request spy, aria-selected moving, a second key press): the reviewer found the show-first branch unreached by a green spec and the evaluator failed run 1 on it, with two branches (`needs-you`, `_ending`) surviving mutation; check each named assertion exists in the spec, and give every new branch a mutant (t-def0). | UNPROMOTED |
 | 2026-12-09 | [t-af32](.tickets/t-af32/learnings.md) | A key cycle built for the browser (`['projects', ...tabs]`) kept stepping onto a view the desktop window hides, so n/b left a blank pane; a shared help sheet went stale for one window, and a gutter guard written as `.not.toBe('16px')` could barely fail | UNPROMOTED |
 | 2026-12-09 | [t-6f1d](.tickets/t-6f1d/learnings.md) | A selection variable kept for one view (`selected`) outranked the app's real state (the open project tab) in a new view; derive what is on screen from the owner of that state, and test the path that changes it without the click that set the variable. | UNPROMOTED |
