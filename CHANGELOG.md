@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.70] - 2026-12-09
+
+- Changed: Finish and Continue here run on a new shared steps runner (progress count, the step, tkt's output folded under Details; a failed run shows the failed step with its output open); the runner runs through by default and stops only on a failure, a step marked confirm (asked once up front), a pause step or Stop (t-acb7)
+
 ## [0.91.69] - 2026-12-08
 
 - Fixed: a cloud session now has canon's sprint skills: the setup script links them into each cloned repo, so its evaluator no longer reports the gate unbound; Factory > GitHub warns when a project's skills are a local link only (copy the setup script again), and the Import dialog says an unbound gate "could not bind" instead of "failed" (t-783c)

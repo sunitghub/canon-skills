@@ -1,1 +1,0 @@
-- Changed: Finish and Continue here run on a new shared steps runner (progress count, the step, tkt's output folded under Details; a failed run shows the failed step with its output open); the runner runs through by default and stops only on a failure, a step marked confirm (asked once up front), a pause step or Stop (t-acb7)
