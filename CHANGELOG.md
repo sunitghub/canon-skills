@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.71] - 2026-12-09
+
+- Changed: the desktop app opens on the last project (else the first) instead of the Projects page, and each project's sidebar row marks its own last frame, kept across reloads; a running agent's row opens its session in Deep mode too, not the card (t-138a, t-d239)
+
 ## [0.91.70] - 2026-12-09
 
 - Changed: Finish and Continue here run on a new shared steps runner (progress count, the step, tkt's output folded under Details; a failed run shows the failed step with its output open); the runner runs through by default and stops only on a failure, a step marked confirm (asked once up front), a pause step or Stop (t-acb7)
