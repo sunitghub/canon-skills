@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.75] - 2026-12-09
+
+- Changed: in the desktop app, `Ctrl+. 1`..`9` lands on the project's Board; the sidebar's selected row follows the tab you are on; the status-bar week line opens the Logbook of the project it names; each project lists up to five tickets (open ones fill by priority); the version label is larger and unselected tabs show a subtle border (t-e4e8)
+
 ## [0.91.74] - 2026-12-09
 
 - Changed: in the desktop app, the x on a frame (and `Ctrl+. x`) asks first when its session is live (the End dialog, or the Terminal's own confirm) and closes a finished tab at once; `Ctrl+. x` on the Board or a page no longer closes the project; the strip buttons show hover, focus and pressed states (t-01e9)
