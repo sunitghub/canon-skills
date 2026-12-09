@@ -6,6 +6,7 @@ import { findTicketById, postWrite, renderBoard, renderHeader, renderSidebar, sh
 import { adoptTicketWrite, fetchModalDoc, markDocHeadings, modalState, renderModalDocs, showStaleEditNotice, stopHeadlessPoll } from './board-modal.js';
 import { tagCheckboxes } from './board-panels.js';
 import { setText } from './board-ui.js';
+import { SCENARIO_SNIPPET, SCENARIO_FILE_SNIPPET, linePrefixForTextarea } from './editor-snippets.js';
 
 // t-7e36: seeded fallback in case /api/admin/model-tiers hasn't loaded yet (or is
 // unreachable) — refreshModelTierOptions() below replaces this with the live
@@ -638,12 +639,6 @@ function startGhostEdit(t, slug) {
   document.getElementById('m-kbd').style.display = 'none';
 }
 
-function linePrefixForTextarea(textarea, prefix) {
-  const start = textarea.selectionStart;
-  const needsNewline = start > 0 && textarea.value[start - 1] !== '\n';
-  return (needsNewline ? '\n' : '') + prefix;
-}
-
 export function insertEditorSnippet(kind, textarea = document.getElementById('m-edit-area')) {
   textarea.focus();
 
@@ -668,10 +663,10 @@ export function insertEditorSnippet(kind, textarea = document.getElementById('m-
     before = '`';
     after = '`';
   } else if (kind === 'scenario') {
-    before = linePrefixForTextarea(textarea, '- [ ] **Scenario name**\n```gherkin\nScenario: Scenario name\n  Given \n  And \n  When \n  Then \n  And \n```\n');
+    before = linePrefixForTextarea(textarea, SCENARIO_SNIPPET);
     after = '';
   } else if (kind === 'scenario-file') {
-    before = linePrefixForTextarea(textarea, '- [ ] **Scenario name**\n```gherkin-file\nfeatures/name.feature\nrunner: python dsl_runner.py\n```\n');
+    before = linePrefixForTextarea(textarea, SCENARIO_FILE_SNIPPET);
     after = '';
   } else if (kind === 'bold') {
     before = '**';

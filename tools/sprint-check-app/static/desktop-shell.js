@@ -169,7 +169,7 @@ function renderSidebar() {
     h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
       // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the
       // row's right, in the column of the Projects header's count caret (user, VM walk)
-      + `<button type="button" class="dk-pname" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
+      + `<button type="button" class="dk-pname dk-pn" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
       + alertIcon(p)
       + `<span class="pcnt" title="${list.length} ticket${list.length === 1 ? '' : 's'}">${list.length}</span>`
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
@@ -208,7 +208,7 @@ function projectMenu(p) {
   const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
   const split = !mainPage && activeTab && activeTab !== p.id ? it('beside', 'Open beside') + it('below', 'Open below') : '';
   // the project it acts on, named first (user, VM walk: a right-click left no hint which project the menu was for)
-  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead dk-pn" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
     + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
 }
 function projectAction(act, pid) {
