@@ -127,6 +127,10 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-need{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--st-ink);background:var(--amber);border-radius:5px;padding:1px 6px}
 .dk-okdot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
 .dk-pause{width:8px;height:9px;border-left:2.5px solid var(--text-muted);border-right:2.5px solid var(--text-muted)}
+/* t-73da: a cloud row's state word: dim when nothing runs, amber while a session works, green when the next step is yours */
+.dk-cw{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text-muted);white-space:nowrap}
+.dk-cw-busy{color:var(--amber)}
+.dk-cw-go{color:var(--ok)}
 .dk-dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim);flex:none}
 .dk-dot.run{background:var(--amber);animation:dkpulse 1.6s ease-in-out infinite}
 .dk-dot.ask{background:var(--accent)}

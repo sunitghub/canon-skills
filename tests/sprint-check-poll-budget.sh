@@ -166,6 +166,15 @@ for _ in $(seq 1 150); do curl -s -o "$TMP/ra.json" "$BASE/api/remote-agents"; g
 [[ "$(grep -c '^tkt github-status' "$CALLS")" == 2 ]] || fail "poll-budget: the first /api/remote-agents poll ran $(grep -c '^tkt github-status' "$CALLS") tkt github-status, want 2 (one per ticket out on GitHub): $(sort "$CALLS" | uniq -c)"
 python3 -c 'import json,sys; r=json.load(open(sys.argv[1]))["rows"]; sys.exit(0 if [x["id"] for x in r]==["t-pc01","t-pc02"] else 1)' "$TMP/ra.json" \
   || fail "poll-budget: /api/remote-agents rows: $(cat "$TMP/ra.json")"
+# t-73da: the row keys the desktop sidebar's spec stub uses (tests/sprint-check-app.spec.js 'desktop cloud rows (t-73da)'): these six, and
+# nothing beyond them but `checked` (set once GitHub was read). A key the route drops or adds shows here, not as a stub that passes alone.
+python3 -c '
+import json,sys
+need={"id","title","state","issue","since","pending"}
+for r in json.load(open(sys.argv[1]))["rows"]:
+    k=set(r)
+    if not need<=k or k-need-{"checked"}: sys.exit("row %s keys %s" % (r.get("id"), sorted(k)))' "$TMP/ra.json" \
+  || fail "poll-budget: /api/remote-agents row keys changed (update the desktop spec stub with them): $(cat "$TMP/ra.json")"
 : > "$CALLS"; curl -s -o /dev/null "$BASE/api/remote-agents"
 [[ ! -s "$CALLS" ]] || fail "poll-budget: a second /api/remote-agents poll inside the 30 s cache started processes: $(sort "$CALLS" | uniq -c)"
 # With rows, an unchanged poll is still an empty 304: the body carries the newest activity as a time, not an age that ticks every second.

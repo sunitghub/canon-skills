@@ -6626,6 +6626,19 @@ test.describe('cockpit in board (t-ddc8)', () => {
     const cloudRoute = (page, get) => page.route('**/api/remote-agents**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: get() }) }));
     const cloudRow = (page, id) => page.locator('#ag-list .ag-cloud', { has: page.locator('.ag-id', { hasText: id }) });
 
+    // t-73da: the web Cockpit still asks only the projects open in tabs (the desktop asks every registered one); prod path: the Cockpit's Cloud group poll
+    test('t-73da: on /cockpit the cloud poll asks only the projects open in tabs, and a poll that lands dispatches canon-cloud', async ({ page }) => {
+      const asked = [];   // [project, when the route saw it]
+      await page.route('**/api/remote-agents**', r => { asked.push([new URL(r.request().url()).searchParams.get('project'), Date.now()]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: [] }) }); });
+      await page.addInitScript(() => { window.__cc = []; document.addEventListener('canon-cloud', () => { window.__cc.push(Date.now()); }); });
+      await openShell(page, []);   // proj-a and proj-x registered, only proj-a opened in a tab
+      await expect.poll(() => asked.some(([p]) => p === 'proj-a')).toBe(true);
+      // the poll that asked proj-a has landed (its canon-cloud comes after every ask of that poll), so a proj-x ask would be recorded by now
+      const askedA = asked.find(([p]) => p === 'proj-a')[1];
+      await expect.poll(() => page.evaluate(t => window.__cc.some(x => x >= t), askedA)).toBe(true);
+      expect(asked.map(([p]) => p), 'proj-x has no tab: the web Cockpit never asks it').not.toContain('proj-x');
+      await page.unrouteAll({ behavior: 'ignoreErrors' });   // the boards' real-data routes may still be in flight
+    });
     test('t-761b: a Cloud group under the project lists each ticket out on GitHub with its mark, id, age and state glyph', async ({ page }) => {
       await cloudRoute(page, () => CLOUD_ROWS);
       await stubTicketDocs(page);
@@ -26280,6 +26293,88 @@ test.describe('desktop shell (t-ac13)', () => {
       }
       expect(seen.light).not.toBe(seen.dark);   // the composer follows the theme's tokens
       expect(errors).toEqual([]);
+    });
+  });  // ── t-73da: a ticket out on GitHub is a cloud row in the desktop sidebar. /api/remote-agents is stubbed with only the row keys the real
+  // route serves (id,title,state,issue,since,pending, + checked once read: pinned against the real route by tests/sprint-check-poll-budget.sh §5).
+  // Prod path: the desktop app's sidebar and status bar, fed by cockpit-sessions.js's one cloud poll. ──
+  test.describe('desktop cloud rows (t-73da)', () => {
+    const at = secs => new Date(Date.now() - secs * 1000).toISOString();
+    const CLOUD = {
+      'proj-a': () => [
+        { id: 't-cl01', title: 'Export to CSV', state: 'starting', issue: '11', since: at(300), pending: false, checked: at(10) },
+        { id: 't-cl02', title: 'Results back', state: 'results-ready', issue: '12', since: at(7200), pending: false, checked: at(10) },
+        { id: 't-op08', title: 'Title t-op08', state: 'working', issue: '13', since: at(60), pending: false, checked: at(10) },
+        { id: 't-wk01', title: 'Title t-wk01', state: 'working', issue: '14', since: at(60), pending: false, checked: at(10) },
+        { id: 't-cl05', title: 'Loading', state: 'unknown', issue: '15', since: '', pending: true },
+      ],
+      'proj-b': () => [{ id: 't-cl09', title: 'Other project', state: 'quiet', issue: '2', since: at(5400), pending: false, checked: at(10) }],
+    };
+    // records each asked project with the time it was asked; answers that project's rows (none for a project not listed)
+    const cloudStub = async (page, rows = CLOUD) => {
+      const asked = [];
+      await page.route('**/api/remote-agents**', r => {
+        const pid = new URL(r.request().url()).searchParams.get('project');
+        asked.push({ pid, t: Date.now() });
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rows: rows[pid] ? rows[pid]() : [] }) });
+      });
+      return asked;
+    };
+    const cloud = (page, id) => page.locator(`.dk-cloud[data-id="${id}"]`);
+
+    test('t-73da: each ticket out on GitHub is a cloud row after the live rows, outside the five, never listed or counted twice; GitHub N in the status bar', async ({ page }) => {
+      const asked = await cloudStub(page);
+      await openDesktop(page, { realBoardTickets: false });
+      // every registered project is asked, proj-b with no tab open
+      await expect.poll(() => [...new Set(asked.map(a => a.pid))].sort()).toEqual(['proj-a', 'proj-b']);
+      // live rows, then the cloud rows (server order; t-wk01 keeps only its live row), then the rest of the five: nine rows in all
+      await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-cl01', 't-cl02', 't-op08', 't-cl05', 't-dn03', 't-ps04', 't-ps05']);
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveCount(1);
+      await expect(page.locator('.dk-tk[data-id="t-wk01"].dk-cloud')).toHaveCount(0);
+      await expect(page.locator('.dk-tk[data-id="t-op08"]')).toHaveCount(1);
+      await expect(cloud(page, 't-op08')).toHaveCount(1);
+      await expect(page.locator('.dk-more[data-board="proj-a"]')).toHaveText('+2 open');   // t-op08 was one of +3 open
+      // the mark, the age from since, the state word, the Cockpit's words in the title; never the pause glyph
+      await expect(page.locator('.dk-cloud .ag-mark')).toHaveCount(5);
+      await expect(cloud(page, 't-cl01').locator('small')).toHaveText('5m');
+      await expect(cloud(page, 't-cl05').locator('small')).toHaveText('');
+      await expect(cloud(page, 't-cl01').locator('.dk-cw')).toHaveText('starting');
+      await expect(cloud(page, 't-cl02').locator('.dk-cw')).toHaveText('results ready');
+      await expect(cloud(page, 't-op08').locator('.dk-cw')).toHaveText('working');
+      await expect(cloud(page, 't-cl05').locator('.dk-cw')).toHaveText('checking');
+      await expect(cloud(page, 't-cl09').locator('.dk-cw')).toHaveText('no activity');
+      await expect(cloud(page, 't-cl01')).toHaveAttribute('title', /cloud session launched, waiting for its first push/);
+      await expect(page.locator('.dk-cloud .dk-pause')).toHaveCount(0);
+      // each state word is one line of text inside its row (a shared class once drew `results ready` as a 40 px green block)
+      for (const id of ['t-cl01', 't-cl02', 't-op08', 't-cl05']) {
+        const [w, r] = await Promise.all([cloud(page, id).locator('.dk-cw').boundingBox(), cloud(page, id).boundingBox()]);
+        expect(w.height <= 16 && w.y >= r.y && w.y + w.height <= r.y + r.height && w.x + w.width <= r.x + r.width + 0.5, `${id}'s state word fits its row: ${JSON.stringify({ w, r })}`).toBe(true);
+      }
+      // the status bar counts every project's cloud rows; its click focuses the first one
+      await expect(page.locator('#dk-ghc b')).toHaveText('5');
+      await page.locator('#dk-ghc').click();
+      await expect(cloud(page, 't-cl01')).toBeFocused();
+    });
+    test('t-73da: a cloud row opens its ticket on the project\'s board (open-ticket, the GitHub panel rail), as other non-live rows do', async ({ page }) => {
+      await cloudStub(page);
+      await openDesktop(page, { realBoardTickets: false });
+      await expect(page.frameLocator('#view-proj-a iframe').locator('body')).toBeVisible();
+      await page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
+      await cloud(page, 't-cl01').click();
+      const types = () => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m.filter(m => m && m.source === 'canon-cockpit-shell' && m.ticket === 't-cl01').map(m => m.type));
+      await expect.poll(types).toContain('open-ticket');
+      expect(await types(), 'a cloud row opens the ticket (its GitHub panel), not the card pulse').not.toContain('show-ticket');
+    });
+    test('t-73da: no ticket out on GitHub: no cloud row and no GitHub count; a project added later is asked within 1 s', async ({ page }) => {
+      const asked = await cloudStub(page, {});
+      await openDesktop(page, { realBoardTickets: false, projects: [PA] });
+      await expect.poll(() => asked.some(a => a.pid === 'proj-a')).toBe(true);
+      await expect(page.locator('.dk-cloud')).toHaveCount(0);
+      await expect(page.locator('#dk-ghc')).toHaveCount(0);
+      await page.unroute('**/api/projects');
+      await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA, PB]) }));
+      const t0 = await page.evaluate(async () => { const t = Date.now(); await (await import('/static/cockpit-projects.js')).load(); return t; });
+      await expect.poll(() => asked.find(a => a.pid === 'proj-b')?.t ?? null, { timeout: 3000 }).not.toBeNull();
+      expect(asked.find(a => a.pid === 'proj-b').t - t0, 'a new project\'s cloud rows are asked at once, not at the next minute').toBeLessThan(1000);
     });
   });
 });

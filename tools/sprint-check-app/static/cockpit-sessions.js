@@ -1,6 +1,6 @@
 // t-565f: the Cockpit shell's sessions code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initSessions(), which cockpit-main.js runs in order once every module has loaded.
-import { esc, escAttr, toast } from './cockpit-core.js';
+import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { fmtUptime, renderAdminSessions } from './cockpit-admin.js';
@@ -311,10 +311,14 @@ function syncSharedWarnings(views){
 const CLOUD_POLL_MS=60000, CLOUD_FAST_MS=5000, CLOUD_FAST_MAX=12;   // fast while a row's status is still loading on the server
 const CLOUD_STATES={sent:'st-idle',starting:'st-working',working:'st-working',unknown:'st-unknown','results-ready':'','imported':'','closed-here':'st-idle',stalled:'st-idle',unfinished:'st-idle',quiet:'st-idle'};   // the row's colour class; the two pills carry their own accent (t-cd57: quiet is dim)
 const cloudRows=new Map();   // project id -> {rows:[{pid,id,title,state,issue,since,pending}], at}
+// t-73da: the desktop sidebar reads the same rows (one poller, one owner); `canon-cloud` (no data) says a poll landed
+export function cloudRowsFor(pid){ return ((cloudRows.get(pid)||{}).rows||[]).slice(); }
+// which projects the poll asks: the desktop sidebar lists every registered project, the web Cockpit only its open tabs
+const cloudIds=()=>IS_DESKTOP ? getProjects().map(p=>p.id) : openTabs.map(t=>t.id).filter(id=>getProjects().some(p=>p.id===id));
 let cloudTimer=0, cloudFast=0;
 let cloudNextAt=0, cloudInflight=false;   // t-a7e0: when the next poll is due, and whether one is running (the row's "next look" line)
 // The bare GitHub mark (Octicons mark-github, MIT, (c) GitHub): currentColor, no disc, centred in the 18px icon slot.
-function markGitHub(){
+export function markGitHub(){
   return '<svg class="ag-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
 }
 function cloudRow(pid,r){
@@ -326,7 +330,7 @@ function cloudRow(pid,r){
 async function pollCloud(){
   cloudTimer=0;
   if(document.hidden){ scheduleCloud(CLOUD_POLL_MS); return; }
-  const ids=openTabs.map(t=>t.id).filter(id=>getProjects().some(p=>p.id===id));
+  const ids=cloudIds();
   let pending=false;
   cloudInflight=true; cloudTipTick();
   await Promise.all(ids.map(async id=>{
@@ -343,14 +347,16 @@ async function pollCloud(){
   for(const k of [...cloudRows.keys()]) if(!ids.includes(k)) cloudRows.delete(k);   // a closed project's rows go with its tab (a slow poll can delete a just-opened tab's rows; the next poll puts them back)
   cloudInflight=false;
   renderSessionSurfaces();
+  document.dispatchEvent(new Event('canon-cloud'));
   cloudFast=pending ? cloudFast+1 : 0;
   scheduleCloud(pending && cloudFast<=CLOUD_FAST_MAX ? CLOUD_FAST_MS : CLOUD_POLL_MS);
 }
 function scheduleCloud(ms){ if(!cloudTimer){ cloudTimer=setTimeout(pollCloud,ms); cloudNextAt=Date.now()+ms; } cloudTipTick(); }
-// A project opened (or closed) in a tab: ask now, not at the next minute. renderTabs calls this; the same set of tabs asks nothing.
+// A project opened (or closed) in a tab, or (desktop) registered: ask now, not at the next minute. renderTabs and the desktop's
+// canon-projects call this; the same set of projects asks nothing.
 let cloudKey='';
 export function cloudTabsChanged(){
-  const key=openTabs.map(t=>t.id).join(',');
+  const key=cloudIds().join(',');
   if(key===cloudKey) return;
   cloudKey=key; clearTimeout(cloudTimer); cloudTimer=setTimeout(pollCloud,200); cloudNextAt=Date.now()+200;
 }
@@ -364,7 +370,7 @@ export function startCloudPolling(){
   pollCloud();
 }
 // t-1148: closed-here (the ticket is closed here and only a branch or a send is left on GitHub) and stalled (7 days without activity) are dim, never "working"; t-b99b: so is unfinished (results imported, the ticket still open)
-const CLOUD_LABEL={quiet:'no activity for over an hour: the session may have stopped (the card offers Close here)',sent:'sent to GitHub, waiting for a cloud session',starting:'cloud session launched, waiting for its first push',working:'working on GitHub',unfinished:'imported; the cloud sprint did not finish: Continue here (tkt land <id>)','results-ready':'results ready: Import results',imported:'imported: Check & merge','closed-here':'closed here; nothing is open on GitHub (tkt take-back <id> clears this)',stalled:'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'};
+export const CLOUD_LABEL={quiet:'no activity for over an hour: the session may have stopped (the card offers Close here)',sent:'sent to GitHub, waiting for a cloud session',starting:'cloud session launched, waiting for its first push',working:'working on GitHub',unfinished:'imported; the cloud sprint did not finish: Continue here (tkt land <id>)','results-ready':'results ready: Import results',imported:'imported: Check & merge','closed-here':'closed here; nothing is open on GitHub (tkt take-back <id> clears this)',stalled:'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'};
 function cloudHtml(rows){
   if(!rows.length) return '';
   return `<div class="ag-cloudh"><b>Cloud</b><span>${rows.length}</span></div>`+rows.map(r=>{

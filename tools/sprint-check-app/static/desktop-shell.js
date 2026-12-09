@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, CLOUD_LABEL, cloudRowsFor, cloudTabsChanged, markGitHub, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
@@ -87,8 +87,13 @@ const liveFor = pid => {
 };
 const createdMs = t => { const ms = Date.parse(t.created); return isNaN(ms) ? 0 : ms; };
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
-export function rowsFor(pid, list, live, seenSet, nowMs) {
+// t-73da: `cloud` is the project's cloud rows (cockpit-sessions.js polls and owns them). A ticket out on GitHub is a cloud row, outside the
+// five-row cap, and never listed or counted again; a live local session for it wins (its live row only).
+export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const byTicket = new Map(live.filter(s => /^t-[a-z0-9]{4}$/.test(String(s.ticket || ''))).map(s => [s.ticket, s]));
+  const cloudRows = cloud.filter(r => !byTicket.has(r.id));
+  const out = new Set(cloudRows.map(r => r.id));
+  list = list.filter(t => !out.has(t.id));
   const newest = (a, b) => createdMs(b) - createdMs(a);
   const liveRows = list.filter(t => byTicket.has(t.id)).sort(newest);
   const doneRows = list.filter(t => t.status === 'closed' && !byTicket.has(t.id) && !seenSet.has(tkey(pid, t.id))
@@ -102,7 +107,18 @@ export function rowsFor(pid, list, live, seenSet, nowMs) {
   const ids = new Set(shown.map(t => t.id));
   const left = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id));
   const open = left.filter(t => t.status === 'open').length;
-  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open };
+  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud: cloudRows, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
+}
+// t-73da: a cloud row's state word; the server owns the states (remoteAgents), and a branch or an open PR are both `working`
+const CLOUD_WORD = { starting: 'starting', working: 'working', sent: 'sent', quiet: 'no activity', stalled: 'no activity', 'results-ready': 'results ready', imported: 'merge ready', unfinished: 'unfinished', 'closed-here': 'closed here' };
+export function cloudWord(r) { return r.state === 'unknown' ? (r.pending ? 'checking' : 'not checked') : CLOUD_WORD[r.state] || ''; }
+function cloudRowHTML(pid, r, nowMs, on) {
+  const what = r.state === 'unknown' ? (r.pending ? 'checking GitHub' : 'GitHub could not be checked') : CLOUD_LABEL[r.state] || '';
+  const age = r.since === null ? '' : ageShort(Math.max(0, Math.round((nowMs - r.since) / 1000)));
+  const busy = r.state === 'starting' || r.state === 'working', go = r.state === 'results-ready' || r.state === 'imported';
+  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-state="${escAttr(r.state)}" title="${escAttr(r.id + (r.title ? ' · ' + r.title : '') + ' · ' + what + (r.issue ? ' · issue #' + r.issue : ''))}">`
+    + `<span class="dk-agi" title="GitHub">${markGitHub()}</span>${esc(r.id)}<small>${esc(age)}</small>`
+    + `<span class="dk-st"><span class="dk-cw${go ? ' dk-cw-go' : busy ? ' dk-cw-busy' : ''}">${esc(cloudWord(r))}</span></span></button>`;
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
@@ -164,7 +180,7 @@ function renderSidebar() {
   if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
   if (!projectsFolded) for (const p of projects) {
     const list = tickets.get(p.id) || [];
-    const { rows, more, moreOpen, moreProg } = rowsFor(p.id, list, liveFor(p.id), seen, now);
+    const { rows, more, moreOpen, moreProg, cloud, nLive } = rowsFor(p.id, list, liveFor(p.id), seen, now, cloudRowsFor(p.id));
     const f = folded.has(p.id);
     h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
       // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the
@@ -175,12 +191,15 @@ function renderSidebar() {
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
     if (pmenu === p.id) h += projectMenu(p);
     if (f) continue;
-    for (const { t, s } of rows) {
+    const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
+    if (!nLive) h += cloudHTML;
+    for (const [i, { t, s }] of rows.entries()) {
       const on = frameOn(p.id, t.id, selected && selected.pid === p.id && selected.id === t.id);
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
+      if (i + 1 === nLive) h += cloudHTML;   // after the live rows
     }
     // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
     // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
@@ -262,8 +281,11 @@ function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
   const counts = new Map();
   for (const s of sessions) { const a = String(s.agent || ''); if (a === 'claude' || a === 'copilot') counts.set(a, (counts.get(a) || 0) + 1); }
+  // t-73da: the cloud rows the sidebar shows, every project (a ticket with a live session here is its live row, not a cloud row)
+  const gh = getProjects().reduce((n, p) => { const live = new Set(liveFor(p.id).map(s => s.ticket)); return n + cloudRowsFor(p.id).filter(r => !live.has(r.id)).length; }, 0);
   setHTML(box, [...counts].map(([a, n]) =>
-    `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join(''));
+    `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join('')
+    + (gh ? `<button type="button" class="dk-meter2 dk-ag dk-ghc" id="dk-ghc" title="Tickets out on GitHub (cloud sessions). Show them in the sidebar"><span class="ag">GitHub</span><b>${gh}</b></button>` : ''));
   const core = $('dk-core'); if (core) { const c = coreState(); core.innerHTML = `<span class="dk-sdot ${c.cls}"></span>core ${c.word}`; }
 }
 function weekLine(w, name) {
@@ -439,6 +461,12 @@ function wire() {
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
+    if (t.id === 'dk-ghc') {   // t-73da: the first cloud row; a folded list or project opens first, so focus can land
+      if (document.documentElement.classList.contains('dk-side-off')) $('dk-coll')?.click();
+      const pid = getProjects().find(p => cloudRowsFor(p.id).length)?.id;
+      if (projectsFolded || (pid && folded.has(pid))) { projectsFolded = false; if (pid) { folded.delete(pid); save(FOLD_KEY, [...folded]); } renderSidebar(); }
+      document.querySelector('.dk-side .dk-cloud')?.focus(); return;
+    }
     if (t.dataset.pmenu) { pmenu = pmenu === t.dataset.pmenu ? '' : t.dataset.pmenu; renderSidebar(); return; }
     if (t.dataset.pact) { projectAction(t.dataset.pact, t.dataset.pid); return; }
     if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
@@ -531,7 +559,8 @@ function wire() {
     }
     renderSidebar(); renderFrames();
   });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
-  document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
+  document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); cloudTabsChanged(); });   // t-73da: a new project's cloud rows now
+  document.addEventListener('canon-cloud', () => { renderSidebar(); renderStatus(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again
 }
