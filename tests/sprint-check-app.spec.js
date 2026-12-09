@@ -24947,6 +24947,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.setViewportSize({ width: 900, height: 700 });
       await openDesktop(page, { realBoardTickets: false });
       const fs = sel => page.locator(sel).first().evaluate(e => getComputedStyle(e).fontSize);
+      await page.locator('.dk-pname').first().click();   // the board loads, its title bar carries the name too
+      await expect(page.frameLocator('#view-proj-a iframe').locator('#h-project')).toBeAttached();
       for (const mode of ['light', 'dark']) {
         await page.locator('#dk-fbtns #theme-btn').click();
         await page.locator(`#theme-pop [data-mode="${mode}"]`).click();
@@ -24954,8 +24956,9 @@ test.describe('desktop shell (t-ac13)', () => {
         await page.locator('#dk-new').click();
         await page.locator('[data-cxkind="ticket"]').click();
         await page.locator('.dk-proj .dk-pmore').first().click();
-        const sizes = { composerName: await fs('#cx-proj'), sidebar: await fs('.dk-pname'), menuHead: await fs('.dk-pmhead') };
-        expect(sizes, mode).toEqual({ composerName: '12.5px', sidebar: '12.5px', menuHead: '12.5px' });
+        const header = await page.frameLocator('#view-proj-a iframe').locator('#h-project').evaluate(e => getComputedStyle(e).fontSize);   // the board's title bar name, in its own page
+        const sizes = { composerName: await fs('#cx-proj'), sidebar: await fs('.dk-pname'), menuHead: await fs('.dk-pmhead'), boardHeader: header };
+        expect(sizes, mode).toEqual({ composerName: '12.5px', sidebar: '12.5px', menuHead: '12.5px', boardHeader: '12.5px' });
         await page.keyboard.press('Escape');
         for (const sel of ['.dk-seg button', '#cx-det', '#cx-pipe', '#cx-mod', '.dk-sys']) expect(await fs(sel), mode + ' ' + sel).toBe('12.5px');
         await page.locator('[data-cxkind="scratch"]').click();
