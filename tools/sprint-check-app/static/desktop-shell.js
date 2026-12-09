@@ -486,7 +486,7 @@ function wire() {
     else if (/^[1-9]$/.test(k)) {   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
       if (mainPage) showPage(null);
       const t = openTabs[+k - 1];   // t-e4e8: the web code switches to that project after this handler; a project tab shows its Board, not its last open tab
-      if (t && isProjectTab(t.id)) setTimeout(() => openBoard(t.id), 0);
+      if (t) setTimeout(() => openBoard(t.id), 0);
     }
   });
   document.addEventListener('canon-frames', () => {

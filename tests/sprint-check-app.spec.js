@@ -25587,6 +25587,9 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');
       await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-a'))).toBe('board');
       await expect(page.locator('.dk-frames [data-frame="board"]')).toHaveAttribute('aria-selected', 'true');
+      await prefixKey(page, '2');                                               // and on to proj-b: its Board too
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-frames.js')).activeFrame('proj-b'))).toBe('board');
     });
     test('t-e4e8: the selected sidebar row follows the frame in view', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
@@ -25601,6 +25604,13 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(row('t-ps04')).not.toHaveClass(/\bon\b/);
       await boardReports(page, 'proj-a', '', ['t-ps04', 't-wk01']);             // the Board is back in view: no ticket row is selected
       await expect(row('t-wk01')).not.toHaveClass(/\bon\b/);
+      await expect(row('t-ps04')).not.toHaveClass(/\bon\b/);
+      await page.locator('.dk-frames [data-frame="t-ps04"]').click();           // a strip click, then the board reports the frame it now shows
+      await boardReports(page, 'proj-a', 't-ps04', ['t-ps04', 't-wk01']);
+      await expect(row('t-ps04')).toHaveClass(/\bon\b/);
+      await prefixKey(page, 'n');                                               // Ctrl+. n steps to the next frame; the report follows
+      await boardReports(page, 'proj-a', 't-wk01', ['t-ps04', 't-wk01']);
+      await expect(row('t-wk01')).toHaveClass(/\bon\b/);
       await expect(row('t-ps04')).not.toHaveClass(/\bon\b/);
     });
     test('t-e4e8: the week line opens the Logbook of the project it names, not the last row clicked', async ({ page }) => {
@@ -25623,6 +25633,15 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(await page.locator('.dk-ver').evaluate(e => getComputedStyle(e).fontSize)).toBe('12px');
       const gap = await page.evaluate(() => document.querySelector('.dk-coll').getBoundingClientRect().left - document.querySelector('.dk-ver').getBoundingClientRect().right);
       expect(gap).toBeGreaterThanOrEqual(0);
+      const narrow = await page.evaluate(() => {   // the narrowest sidebar the window allows: the name and version stay on one line, clear of the fold button
+        document.documentElement.style.setProperty('--sbw', '200px');
+        const b = document.querySelector('.dk-brand'), v = document.querySelector('.dk-ver').getBoundingClientRect(), a = document.querySelector('.dk-app').getBoundingClientRect();
+        const r = { overflow: b.scrollWidth - b.clientWidth, oneLine: Math.abs(v.bottom - a.bottom) < 8, clear: document.querySelector('.dk-coll').getBoundingClientRect().left - v.right };
+        document.documentElement.style.removeProperty('--sbw'); return r;
+      });
+      expect(narrow.overflow).toBeLessThanOrEqual(0);
+      expect(narrow.oneLine).toBe(true);
+      expect(narrow.clear).toBeGreaterThanOrEqual(0);
       for (const theme of ['dark', 'light']) {
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         const tab = page.locator('.dk-frames .dk-ft').first();                  // the Board: not selected
@@ -25636,6 +25655,27 @@ test.describe('desktop shell (t-ac13)', () => {
         expect(hov.border, theme).toBe(rest.border);
         await page.mouse.move(0, 0);
       }
+    });
+    test('t-e4e8: a live ticket plus 14 open ones lists 5 rows (live, then p0 newest first, then p1) and +10 open', async ({ page }) => {
+      const open = (id, priority, h, extra = {}) => v1t(id, 'open', { priority, created: ago(h), ...extra });
+      const fourteen = Array.from({ length: 14 }, (_, i) => open('t-o' + String(i).padStart(3, '0'), i % 5, 10 + i));
+      await openDesktop(page, { realBoardTickets: false, sessions: [...SESS, { session: 's9', ticket: 't-lv01', project_root: PB.path, agent: 'claude', status: 'running', state: 'working', state_secs: 10 }],
+        ticketsB: [v1t('t-lv01', 'in_progress', { created: ago(2) }), ...fourteen] });
+      const ids = await page.locator('.dk-tk[data-pid="proj-b"]').evaluateAll(els => els.map(e => e.dataset.id));
+      expect(ids).toEqual(['t-lv01', 't-o000', 't-o005', 't-o010', 't-o001']);   // live, then p0 newest first (3 of them), then p1
+      await expect(page.locator('.dk-more[data-board="proj-b"]')).toHaveText('+10 open');
+    });
+    test('t-e4e8: a project with two open tickets lists both, p0 first, and no +N', async ({ page }) => {
+      const open = (id, priority, h, extra = {}) => v1t(id, 'open', { priority, created: ago(h), ...extra });
+      await openDesktop(page, { realBoardTickets: false, ticketsB: [open('t-tw01', 2, 5), open('t-tw02', 0, 50)] });
+      expect(await page.locator('.dk-tk[data-pid="proj-b"]').evaluateAll(els => els.map(e => e.dataset.id))).toEqual(['t-tw02', 't-tw01']);   // p0 first
+      await expect(page.locator('.dk-more[data-board="proj-b"]')).toHaveCount(0);
+    });
+    test('t-e4e8: five tickets tagged now fill the rows, newest first, whatever the other open tickets rank (as before the fill)', async ({ page }) => {
+      const open = (id, priority, h, extra = {}) => v1t(id, 'open', { priority, created: ago(h), ...extra });
+      await openDesktop(page, { realBoardTickets: false, ticketsB: [...['t-n1', 't-n2', 't-n3', 't-n4', 't-n5'].map((id, i) => open(id, 4, 10 + i, { tags: 'now' })), open('t-hi00', 0, 1)] });
+      expect(await page.locator('.dk-tk[data-pid="proj-b"]').evaluateAll(els => els.map(e => e.dataset.id))).toEqual(['t-n1', 't-n2', 't-n3', 't-n4', 't-n5']);   // a p0 open ticket does not displace a now one
+      await expect(page.locator('.dk-more[data-board="proj-b"]')).toHaveText('+1 open');
     });
     test('t-e4e8: a project lists up to 5 rows: live, paused, now, then its other open tickets by priority, newest first', async ({ page }) => {
       const open = (id, priority, h, extra = {}) => v1t(id, 'open', { priority, created: ago(h), ...extra });
