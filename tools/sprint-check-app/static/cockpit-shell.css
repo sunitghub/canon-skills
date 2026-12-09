@@ -118,6 +118,7 @@
   .tabmenu[hidden]{display:none}
   .tabmenu button{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:6px;color:var(--text);padding:7px 10px;font-size:13px;cursor:pointer}
   .tabmenu button:hover:not(:disabled),.tabmenu button:focus-visible{background:var(--border-muted);outline:none}
+  .tabmenu button:active:not(:disabled){background:var(--border)}   /* t-df0a: a pressed state, for the web Cockpit's tab menu too */
   .tabmenu button:disabled{color:var(--text-dim);cursor:default}
   /* t-3c9a: the Agents row menu: a quiet hint on the right, a separator, Kill in the discard colour */
   .tabmenu button{display:flex;justify-content:space-between;gap:14px}

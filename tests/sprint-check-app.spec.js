@@ -25631,7 +25631,15 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('.dk-frames [data-frame="t-wk01"]').focus();
       await page.keyboard.press('Shift+F10');
       expect(await items()).toEqual(['Open', 'Close', 'Copy id']);
-      await page.locator('#tabmenu button', { hasText: 'Copy id' }).click();
+      await page.keyboard.press('ArrowDown');                                   // the menu is keyboard-driven: Open, then Close
+      await expect(page.locator('#tabmenu button', { hasText: 'Close' })).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(page.locator('#tabmenu button', { hasText: 'Open' })).toBeFocused();
+      const bg = () => page.locator('#tabmenu button', { hasText: 'Copy id' }).evaluate(e => getComputedStyle(e).backgroundColor);
+      await page.locator('#tabmenu button', { hasText: 'Copy id' }).hover();
+      const hovered = await bg(); await page.mouse.down();
+      expect(await bg()).not.toBe(hovered);                                      // pressed: a fill the hovered item lacks
+      await page.mouse.up();                                                     // releasing on the item is the click: Copy id
       expect(await page.evaluate(() => window.__clip)).toBe('t-wk01');
       await page.locator('.dk-frames [data-frame="t-wk01"]').click({ button: 'right' });
       await page.locator('#tabmenu button', { hasText: 'Close' }).click();
