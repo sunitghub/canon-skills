@@ -36,10 +36,8 @@ html.desktop .dk-settings .mt-defaults{grid-template-columns:repeat(auto-fill,mi
 html.desktop .dk-settings :is(select,input:not([type=checkbox]):not([type=radio]),textarea){max-width:440px}
 html.desktop .dk-settings .mt-picker select{max-width:none}   /* inside its card's picker: fills it */
 html.desktop .dk-settings .st-body :is(p,.setting-d){max-width:72ch}
-/* a page of rows (Core process, Logging, Integrity, Skills, Deregister) stops at a reading width: its labels and values, and its
-   buttons, stay within reach of each other (user, VM walk: "Stop stretching at an apt threshold"); grid pages (.st-wide) reflow */
+/* t-af32: Settings spans the pane (the 880 px reading cap on a page of rows is gone, user 2026-12-09); the sides are 16 px */
 html.desktop .dk-settings{padding-inline:16px}
-html.desktop .dk-settings .st-page:not(.st-wide){max-width:none}   /* t-af32: the whole pane (was 880 px) */
 /* One type scale for the desktop's Settings pages (user, VM walk: "the text is tiny"). The moved Cockpit panels set ~130 fixed sizes
    from 9 to 14 px for the browser's denser page; a zoom on the page body scales them all in proportion (12 px reads as 13.2), where
    overriding each would copy the panels' CSS. The browser Cockpit (/cockpit) is untouched. */

@@ -248,7 +248,9 @@ function stepFrame(k) {
   const pid = frameProject(), sess = frames(pid);
   if (!pid || !sess.length || !getProjects().some(p => p.id === pid)) return;
   const ids = ['board', ...sess], at = Math.max(0, ids.indexOf(activeFrame(pid)));
-  openFrame(pid, k === 'f' ? sess[0] : k === 'l' ? sess[sess.length - 1] : ids[(at + (k === 'n' ? 1 : -1) + ids.length) % ids.length]);
+  if (k === 'f') openFrame(pid, sess[0]);
+  else if (k === 'l') openFrame(pid, sess[sess.length - 1]);
+  else openFrame(pid, ids[(at + (k === 'n' ? 1 : -1) + ids.length) % ids.length]);
 }
 function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
