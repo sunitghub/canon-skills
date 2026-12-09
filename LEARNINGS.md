@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-09-2026 13:50
+learnings-sweep last run: 12-09-2026 13:15
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-09 | [t-a324](.tickets/t-a324/learnings.md) | Advisory reviewer verdict: YES. Full text in `review-notes.md`. | UNPROMOTED |
 | 2026-12-09 | [t-df0a](.tickets/t-df0a/learnings.md) | Five evaluator dispatches: each fail was a Test Plan line naming an assertion the spec never made (Enter, the menu's Close request, the Terminal case), and two good passes were discarded as stale because hand-backs reach the orchestrator only at a turn boundary (t-e201); write a Test Plan line only for what a spec asserts, and log gate-done at the hand-back. | UNPROMOTED |
 | 2026-12-09 | [t-e4e8](.tickets/t-e4e8/learnings.md) | Evaluator failed twice on the builder's own plan: Test Plan lines named steps and fixtures the specs never made, and an acceptance line (`+N open` counts both) contradicted the code it described; write the criterion from the code, then write the spec the line names (same class as t-def0). | UNPROMOTED |
 | 2026-12-09 | [t-01e9](.tickets/t-01e9/learnings.md) | A Test Plan line can name assertions the spec never makes (a request spy, aria-selected moving, a second key press): the reviewer found the show-first branch unreached by a green spec and the evaluator failed run 1 on it, with two branches (`needs-you`, `_ending`) surviving mutation; check each named assertion exists in the spec, and give every new branch a mutant (t-def0). | UNPROMOTED |
