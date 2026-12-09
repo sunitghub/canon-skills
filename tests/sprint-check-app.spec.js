@@ -25349,6 +25349,47 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-proj.cur')).toHaveCount(0);   // Settings is on screen, not a project
     });
 
+    // t-138a: the shell's frame model (cockpit-frames.js). Each protects the desktop sidebar and its launch (the restore path).
+    // the board reports the frame it has in view, with its tab's token (as board-cockpit.js does)
+    const boardReports = (page, pid, id) => page.evaluate(async ([pid, id]) => {
+      const T = await import('/static/cockpit-tabs.js');
+      const tok = [...T.tabTokens].find(([, p]) => p === pid)[0];
+      window.postMessage({ source: 'canon-board', type: 'active-session', tab: tok, id }, location.origin);
+    }, [pid, id]);
+    const boardReady = (page, pid) => expect(page.frameLocator('#view-' + pid + ' iframe').locator('body')).toBeVisible();
+    test('t-138a, t-d239: in Deep a running agent row opens its session, not the card', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('canon-desktop-mode', '"deep"'));
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
+      await page.locator('.dk-tk[data-id="t-wk01"]').click();
+      const types = () => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m.filter(m => m && m.ticket === 't-wk01').map(m => m.type));
+      await expect.poll(types).toContain('open-ticket');
+      expect(await types(), 'a running agent never gets the card pulse').not.toContain('show-ticket');
+    });
+    test('t-138a: each project marks its own last frame, and the mark stays while another project is on screen', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-wk01');
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveClass(/\bon\b/);
+      await page.locator('.dk-pname[data-board="proj-b"]').click();   // another project on screen: proj-a's row keeps its frame mark
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect(page.locator('.dk-tk[data-id="t-wk01"]')).toHaveClass(/\bon\b/);
+    });
+    test('t-138a: a reload keeps the last frame, and a fresh start opens the last project, else the first', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-a');   // nothing stored: the first project, not the Projects page
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 't-nd02');
+      await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await page.evaluate(() => localStorage.removeItem('canon-cockpit-tabs'));   // the open tabs are gone; the frame model alone says where to launch
+      await page.reload();
+      await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');
+      await expect(page.locator('.dk-tk[data-id="t-nd02"]')).toHaveClass(/\bon\b/);
+    });
+
     test('the footer: Theme, Keyboard and Help together, Settings apart at the right; the brand is the Cockpit logo saying canon @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const r = await page.evaluate(() => ['theme-btn', 'keys-btn', 'help-btn', 'dk-gear'].map(id => document.getElementById(id).getBoundingClientRect()));

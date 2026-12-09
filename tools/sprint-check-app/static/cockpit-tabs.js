@@ -4,6 +4,7 @@ import { bindSplitHandle, clampRatio as clampBy, validRatio } from './split-hand
 import { IS_DESKTOP, esc, toast } from './cockpit-core.js';
 import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, cloudTabsChanged, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
 import { ensureGit, getProjects, registerSkill } from './cockpit-projects.js';
+import { forgetProject, lastProject, setActiveFrame, setFrames, setLastProject } from './cockpit-frames.js';
 
 // ── Tabs (t-a55a) ────────────────────────────────────────────────────────
 // Pinned Projects tab + closable, folder-named project tabs. Each project tab
@@ -41,6 +42,7 @@ export function onActiveSession(d,pid){
   const id=d.id;
   if(typeof id!=='string' || (id && !SCRATCH_ID_RE.test(id) && !TICKET_ID_RE.test(id))) return;   // malformed: change nothing
   if(id) boardActive.set(pid,id); else boardActive.delete(pid);
+  if(id||pid===activeTab) setActiveFrame(pid,id);   // t-138a: the frame model keeps what each board has in view; a hidden board's '' is not 'the Board alone'
   renderSessionSurfaces();
 }
 // Open a session's project tab, then hand its ticket (if any) to that tab's board.
@@ -249,6 +251,7 @@ export function activateTab(id){
     saveSplit();
   }
   activeTab=id;
+  if(isProjectTab(id)) setLastProject(id);   // t-138a: a launch reopens it
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   const v=document.getElementById('view-'+id) || document.getElementById('view-projects');
   v.classList.add('active');
@@ -307,6 +310,7 @@ async function maybeNudgeSkill(id,name,quiet){
 }
 export function _removeTab(id){
   openTabs=openTabs.filter(t=>t.id!==id);
+  forgetProject(id);   // t-138a
   for(const [tok,pid] of tabTokens) if(pid===id) tabTokens.delete(tok);
   const v=document.getElementById('view-'+id); if(v) v.remove();
   // Closing either paired tab ends the split; the other one stays, full size.
@@ -327,7 +331,7 @@ export function closeTab(id){
 export function restoreTabs(){
   let saved=null;
   try{saved=JSON.parse(localStorage.getItem(LS_TABS)||'null');}catch(e){}
-  if(!saved||!Array.isArray(saved.openIds)) return;
+  if(!saved||!Array.isArray(saved.openIds)){ launchProject(); return; }
   // drop ids no longer registered (deregistered while closed)
   const byId=new Map(getProjects().map(p=>[p.id,p]));
   for(const id of saved.openIds){
@@ -337,6 +341,14 @@ export function restoreTabs(){
   if(saved.active && (saved.active==='projects' || (byId.has(saved.active) && !byId.get(saved.active).missing))) activeTab=saved.active;
   restoreSplit();
   renderTabs(); activateTab(activeTab);
+  launchProject();
+}
+// t-138a: the desktop app opens on the last project, else the first, and not on the Projects page (the Cockpit keeps its Projects tab).
+function launchProject(){
+  if(!IS_DESKTOP||activeTab!=='projects') return;
+  const ps=getProjects().filter(p=>!p.missing);
+  const p=ps.find(x=>x.id===lastProject())||ps[0];
+  if(p) openProject(p.id,p.name,{quiet:true});
 }
 // t-565f: tabs's load-time code, run once at the end (the module version keeps it in initTabs()).
 export function initTabs(){

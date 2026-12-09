@@ -7,6 +7,7 @@ import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openProject, openSessionInTab, openSplit, postToBoard, activeTab, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
+import { activeFrame } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -134,6 +135,12 @@ async function loadHealth(force, only) {
     renderSidebar();
   }
 }
+// t-138a: a project's row marks the frame its board reports in view (each project's own, not only the one on screen); the clicked row
+// stands in until the board has reported
+function frameOn(pid, id, clicked) {
+  const f = activeFrame(pid);
+  return f === 'board' ? !!clicked : f === id;
+}
 function renderSidebar() {
   const side = $('dk-side'); if (!side) return;
   const projects = getProjects(), now = Date.now();
@@ -166,7 +173,7 @@ function renderSidebar() {
     if (pmenu === p.id) h += projectMenu(p);
     if (f) continue;
     for (const { t, s } of rows) {
-      const on = selected && selected.pid === p.id && selected.id === t.id;
+      const on = frameOn(p.id, t.id, selected && selected.pid === p.id && selected.id === t.id);
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
@@ -176,7 +183,7 @@ function renderSidebar() {
     // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
     for (const s of liveFor(p.id)) {
       const v = sessionView(s); if (!v.scratch) continue;
-      const on = selected && selected.pid === p.id && selected.scratch === v.scratch;
+      const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
       h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
         + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
         + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
@@ -292,7 +299,8 @@ function openTicket(pid, id) {
   if (mainPage) showPage(null);
   selected = { pid, id };
   seen.add(tkey(pid, id)); save(SEEN_KEY, [...seen]);
-  openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' });
+  const live = liveFor(pid).some(s => sessionView(s).ticket === id);   // t-d239: a running agent's row opens its session in Deep too; the card is for a row with no local session
+  openSessionInTab({ proot: proj.path, ticket: id, show: mode === 'deep' && !live });
   renderSidebar(); renderTitle();
 }
 function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
@@ -457,6 +465,7 @@ function wire() {
     else if (k === 'T') { ev.preventDefault(); showPage('compose'); openCompose(); }
     else if (mainPage && /^[1-9fnbl]$/.test(k)) showPage(null);   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
   });
+  document.addEventListener('canon-frames', renderSidebar);   // t-138a: a board reported its frame in view
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); });
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again

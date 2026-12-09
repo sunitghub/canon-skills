@@ -6,6 +6,7 @@ import { fetchSessions } from './sessions-api.js';
 import { fmtUptime, renderAdminSessions } from './cockpit-admin.js';
 import { _removeTab, activeTab, boardActive, openSessionInTab, openTabs, renderTabs } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
+import { setFrames } from './cockpit-frames.js';
 import { openSessionMenu } from './cockpit-end.js';
 
 const groupRank=new Map();   // t-7456: project key -> the rank its sidebar group got when it first appeared (the page's life)
@@ -39,6 +40,11 @@ export async function pollSessions(){
   const changed = differs(next,liveTabIds) || differs(nextNeeds,needsTabIds);
   liveTabIds=next; needsTabIds=nextNeeds;
   lastSessions=sessions;
+  if(up){   // t-138a: each project's live sessions are its frames; a stored frame that is gone falls back to the Board
+    const ids=new Map(getProjects().map(p=>[p.id,[]]));
+    for(const s of sessions){ const v=sessionView(s); if(v.pid&&(v.ticket||v.scratch)) ids.get(v.pid).push(v.ticket||v.scratch); }
+    for(const [pid,list] of ids) setFrames(pid,list);
+  }
   document.dispatchEvent(new CustomEvent('canon-sessions',{detail:{rows:sessions}}));   // t-ac13: the desktop shell draws from this same poll
   renderSessionSurfaces();
   // t-90f5: every open board renders its header chip and cards from this same answer, so they agree with the Agents list.
