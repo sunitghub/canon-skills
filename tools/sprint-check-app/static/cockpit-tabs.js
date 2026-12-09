@@ -4,7 +4,7 @@ import { bindSplitHandle, clampRatio as clampBy, validRatio } from './split-hand
 import { IS_DESKTOP, esc, toast } from './cockpit-core.js';
 import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, cloudTabsChanged, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
 import { ensureGit, getProjects, registerSkill } from './cockpit-projects.js';
-import { forgetProject, lastProject, setActiveFrame, setFrames, setLastProject } from './cockpit-frames.js';
+import { forgetProject, lastProject, setActiveFrame, setLastProject } from './cockpit-frames.js';
 
 // ── Tabs (t-a55a) ────────────────────────────────────────────────────────
 // Pinned Projects tab + closable, folder-named project tabs. Each project tab
