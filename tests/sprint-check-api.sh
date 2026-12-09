@@ -958,7 +958,7 @@ d=json.load(sys.stdin); d["sources"]+=[{"url":"https://canon-test-a.invalid/mode
 [[ "$(tiers_post "$more_src")" == 200 ]] || fail "sprint-check-api: two more docs sources could not be saved"
 # a request url is ignored: only the source at the index is visited, and it fails as one line (t-a324: with a provider key in the
 # board's environment or not, Refresh reads none)
-out="$(curl -s -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d '{"index":2,"url":"https://127.0.0.1/x"}' "$B/api/admin/model-tiers/refresh")"
+out="$(refresh_json '{"index":2,"url":"https://127.0.0.1/x"}')"
 printf '%s' "$out" | python3 -c 'import sys,json
 r=json.load(sys.stdin); assert r["ok"] is True and len(r["sources"])==1 and r["sources"][0]["index"]==2, r
 assert r["proposal"]["add"]==[] and r["proposal"]["retire"], r' || fail "sprint-check-api: refresh with one index answered unexpectedly: $out"
