@@ -390,11 +390,14 @@ func TestCleanGitEnv(t *testing.T) {
 		t.Setenv(v, "/nonexistent")
 	}
 	t.Setenv("CANON_UNRELATED_VAR", "kept")
+	if runtime.GOOS != "windows" {
+		t.Setenv("git_dir", "/nonexistent") // Windows names are case-insensitive, so the match is too
+	}
 	env := cleanGitEnv()
 	have := map[string]bool{}
 	for _, kv := range env {
 		have[kv] = true
-		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") && kv != "GIT_CONFIG_NOSYSTEM=1" {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(strings.ToUpper(k), "GIT_") && kv != "GIT_CONFIG_NOSYSTEM=1" {
 			t.Errorf("%s survived", kv)
 		}
 	}
@@ -446,6 +449,42 @@ func TestGitAtTagErrorInAGitFolder(t *testing.T) {
 	if !isGit || err == nil || !strings.Contains(err.Error(), "nonexistent-canon-gitdir") {
 		t.Errorf("a broken .git is a git error with git's text: %v %v", isGit, err)
 	}
+}
+
+// t-591b (reviewer, break-it): git failures that are not "no such tag" are errors, not "not at the tag": missing git, a tag ref that
+// git cannot resolve to a commit (it says why), and a .git it cannot read inside a parent repository (the parent must not answer).
+func TestGitAtTagFailuresAreErrors(t *testing.T) {
+	gitIn := func(dir string, args ...string) {
+		t.Helper()
+		c := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	t.Run("tag is a tree", func(t *testing.T) {
+		dir := scratchGitRepo(t)
+		gitIn(dir, "update-ref", "refs/tags/v1.2.3", "HEAD^{tree}")
+		if isGit, _, err := gitAtTag(dir, "v1.2.3"); !isGit || err == nil {
+			t.Errorf("a tag git cannot read as a commit is an error: %v %v", isGit, err)
+		}
+	})
+	t.Run("broken .git inside a parent repo", func(t *testing.T) {
+		parent := scratchGitRepo(t)
+		inst := filepath.Join(parent, "inst")
+		if err := os.MkdirAll(filepath.Join(inst, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if isGit, _, err := gitAtTag(inst, "v1.2.3"); !isGit || err == nil {
+			t.Errorf("an empty .git is an error, not the parent's answer: %v %v", isGit, err)
+		}
+	})
+	t.Run("no git on PATH", func(t *testing.T) {
+		dir := scratchGitRepo(t)
+		t.Setenv("PATH", t.TempDir())
+		if isGit, _, err := gitAtTag(dir, "v1.2.3"); !isGit || err == nil {
+			t.Errorf("missing git in a git install is an error: %v %v", isGit, err)
+		}
+	})
 }
 
 // t-591b: a dead HTTPS proxy makes an online check offline; with a saved list for the tag an edited gate file still blocks, with none the

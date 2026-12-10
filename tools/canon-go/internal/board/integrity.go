@@ -180,28 +180,30 @@ func gitAtTag(root, tag string) (bool, bool, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	run := func(args ...string) (string, int, error) {
+	// quiet is true when git exited 1 and printed nothing: rev-parse -q --verify's "no such ref", the one failure that is an answer
+	run := func(args ...string) (out string, quiet bool, err error) {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
-		cmd.Env = cleanGitEnv()
-		out, err := cmd.Output()
+		// the ceiling stops git at the install: a .git it cannot read is an error, never a parent repository answering for it
+		cmd.Env = append(cleanGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root))
+		b, err := cmd.Output()
 		if err != nil {
 			var ee *exec.ExitError
 			if errors.As(err, &ee) {
 				if msg := strings.TrimSpace(string(ee.Stderr)); msg != "" {
-					return "", ee.ExitCode(), fmt.Errorf("%w: %s", err, msg)
+					return "", false, fmt.Errorf("%w: %s", err, msg)
 				}
-				return "", ee.ExitCode(), err
+				return "", ee.ExitCode() == 1, err
 			}
-			return "", -1, err
+			return "", false, err
 		}
-		return strings.TrimSpace(string(out)), 0, nil
+		return strings.TrimSpace(string(b)), false, nil
 	}
 	head, _, err := run("rev-parse", "-q", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return true, false, err
 	}
-	tagCommit, code, err := run("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
-	if code == 1 && ctx.Err() == nil {
+	tagCommit, quiet, err := run("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	if quiet {
 		return true, false, nil // the tag is not in this clone: not at it
 	}
 	if err != nil {
