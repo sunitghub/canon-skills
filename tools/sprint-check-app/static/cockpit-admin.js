@@ -701,6 +701,7 @@ const IG_STATE={
   'not-from-release':['mute','Not a release install','There is no released copy to compare with, so nothing is shown as checked.'],
   'not-checked':['warn','Not checked','The published hashes could not be read or did not verify, so nothing is shown as checked.'],
   'list-pending':['mute','List pending','This release has no published hash list yet.'],
+  'git-error':['warn','Git error','git could not read this install, so it cannot be compared with its release and sprint complete refuses to close until git answers.'],   // t-591b
 };
 const igCardFiles=r=>new Set((r.agents||[]).map(a=>a.graded_by));   // a protocol file shown in an agent's card is not listed twice
 const IG_GROUPS=[['agents','Agents'],['prompts','Prompts and protocol'],['tools','Gate files'],['programs','Programs'],['scripts','Scripts and launchers']];

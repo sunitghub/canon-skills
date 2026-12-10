@@ -99,6 +99,24 @@ git -C "$inst" init -q && git -C "$inst" add -A >/dev/null 2>&1 && git -C "$inst
 complete; not_refused "a checkout that is not at the tag"; assert_contains "$out" "not exactly at v9.8.7"
 rm -rf "$inst/.git"
 
+# t-591b: a git install exactly at the release tag with a gate file edited after it refuses the close, and GIT_DIR, GIT_COMMON_DIR or
+# GIT_OBJECT_DIRECTORY on the `sprint complete` call no longer turns it into "not exactly at" (they did: the close passed).
+new_install "$inst"
+git -C "$inst" init -q && git -C "$inst" add -A >/dev/null 2>&1 && git -C "$inst" -c gc.auto=0 -c maintenance.auto=false -c user.email=t@t -c user.name=t commit -q -m rel && git -C "$inst" tag v9.8.7
+printf '#' >> "$inst/tools/gate-model.sh"
+complete
+[[ "$rc" -eq 1 && "$out" == *"tools/gate-model.sh: changed"* ]] || fail "a git install at the tag with a changed gate file must refuse: rc=$rc $out"
+for v in GIT_DIR GIT_COMMON_DIR GIT_OBJECT_DIRECTORY; do
+  confirm_active "$inst/tools/sprint"; env "$v=/nonexistent" "$inst/tools/sprint" complete >"$work/env.out" 2>&1 && rc=0 || rc=$?
+  [[ "$rc" -eq 1 ]] && grep -q "cannot close: a gate file or gate prompt" "$work/env.out" && grep -q "tools/gate-model.sh: changed" "$work/env.out" \
+    || fail "$v=/nonexistent skipped the refusal (rc=$rc): $(cat "$work/env.out")"
+done
+# git that cannot read the install (a .git pointing nowhere) refuses too, with git's reason: git-error, not "not from a release"
+rm -rf "$inst/.git"; echo "gitdir: /nonexistent-canon-gitdir" > "$inst/.git"
+complete
+[[ "$rc" -eq 1 && "$out" == *"integrity: git-error (git cannot read this install"* ]] || fail "a git error must refuse the close: rc=$rc $out"
+rm -f "$inst/.git"
+
 # t-cb66, the versioned layout (prod path: `sprint complete` run as <home>/current/tools/sprint, its board in the package). A release package
 # with a changed gate file still refuses, even with `main` in CANON_HOME's .canon-track (never read); packages/main with `main` in
 # <home>/.canon-track is the main track, read from the home, not "not exactly at" from the package.
@@ -122,7 +140,7 @@ complete; not_refused "no saved list"
 # no variable the caller sets skips the refusal: a swapped board, the root, the network address, a made-up skip name
 new_install "$inst"; printf '#' >> "$inst/tools/gate-model.sh"
 printf '#!/bin/sh\necho "integrity: stub says fine"\n' > "$work/stub-board"; chmod +x "$work/stub-board"
-for kv in "SPRINT_CHECK_BIN=$work/stub-board" "SPRINT_CHECK_BIN=/bin/true" "CANON_SKIP_INTEGRITY=1" "CANON_INTEGRITY_ROOT=$work" "CANON_INTEGRITY_URL=https://127.0.0.1:9/x" "TKT_SPRINT_GATE_PASSED=1" "CI=true"; do
+for kv in "SPRINT_CHECK_BIN=$work/stub-board" "SPRINT_CHECK_BIN=/bin/true" "CANON_SKIP_INTEGRITY=1" "CANON_INTEGRITY_ROOT=$work" "CANON_INTEGRITY_URL=https://127.0.0.1:9/x" "TKT_SPRINT_GATE_PASSED=1" "CI=true" "HTTPS_PROXY=http://127.0.0.1:1"; do   # t-591b: a dead proxy only makes it offline: the saved list still blocks
   confirm_active "$inst/tools/sprint"; env "$kv" "$inst/tools/sprint" complete >"$work/skip.out" 2>&1 && rc=0 || rc=$?
   [[ "$rc" -eq 1 ]] && grep -q "cannot close: a gate file or gate prompt" "$work/skip.out" || fail "$kv skipped the refusal (rc=$rc): $(cat "$work/skip.out")"
 done

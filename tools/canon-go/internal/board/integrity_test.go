@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -342,9 +343,6 @@ func TestIntegrityStatesThatNeverCountOrBlock(t *testing.T) {
 		"no VERSION":           func(f *integFx) { _ = os.Remove(filepath.Join(f.root, "VERSION")) },
 		"VERSION is not a tag": func(f *integFx) { f.edit("VERSION", "1.2.3-rc1\n") },
 		"HEAD is not the tag":  func(f *integFx) { f.deps.atTag = func(string, string) (bool, bool, error) { return true, false, nil } },
-		"git cannot answer": func(f *integFx) {
-			f.deps.atTag = func(string, string) (bool, bool, error) { return true, false, errors.New("git") }
-		},
 	}
 	for name, setup := range cases {
 		f := newIntegFx(t)
@@ -357,6 +355,120 @@ func TestIntegrityStatesThatNeverCountOrBlock(t *testing.T) {
 		if f.calls != 0 {
 			t.Errorf("%s: the network was used for an install that has no release", name)
 		}
+	}
+}
+
+// t-591b: git that cannot answer in a git install blocks (it used to read as not-from-release and pass): the gate prints the reason,
+// not the unchecked preview rows, and exits 3.
+func TestIntegrityGitErrorBlocks(t *testing.T) {
+	f := newIntegFx(t)
+	f.edit("tools/sprint", "edited on purpose")
+	f.deps.atTag = func(string, string) (bool, bool, error) {
+		return true, false, errors.New("exit status 128: fatal: detected dubious ownership")
+	}
+	r := checkIntegrity(f.deps)
+	r.Blocking = !r.Blocking // anyChecked counts Blocking; the files must still all read unchecked
+	if r.State != integrityGitError || r.Blocking || r.Match != 0 || anyChecked(r) || f.calls != 0 {
+		t.Fatalf("git cannot answer: %+v calls=%d", r, f.calls)
+	}
+	if !strings.Contains(r.Reason, "dubious ownership") || !strings.Contains(r.Reason, "safe.directory") {
+		t.Errorf("the reason names git's error and the fix: %q", r.Reason)
+	}
+	var out bytes.Buffer
+	if code := integrityRun(false, true, f.deps, &out); code != 3 {
+		t.Errorf("--gate exits 3 on git-error, got %d: %s", code, out.String())
+	}
+	if s := out.String(); !strings.HasPrefix(s, "integrity: git-error (git cannot read this install") || strings.Contains(s, "Put it back") {
+		t.Errorf("the gate prints the reason, not preview rows: %q", s)
+	}
+}
+
+func TestCleanGitEnv(t *testing.T) {
+	vars := []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_CEILING_DIRECTORIES", "GIT_CONFIG_GLOBAL",
+		"GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_NOSYSTEM"}
+	for _, v := range vars {
+		t.Setenv(v, "/nonexistent")
+	}
+	t.Setenv("CANON_UNRELATED_VAR", "kept")
+	env := cleanGitEnv()
+	have := map[string]bool{}
+	for _, kv := range env {
+		have[kv] = true
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") && kv != "GIT_CONFIG_NOSYSTEM=1" {
+			t.Errorf("%s survived", kv)
+		}
+	}
+	if !have["CANON_UNRELATED_VAR=kept"] || !have["GIT_CONFIG_NOSYSTEM=1"] {
+		t.Errorf("an unrelated variable is kept and the system config is off: %v", env)
+	}
+}
+
+// scratchGitRepo is a repository with one commit tagged v1.2.3 (built before any caller GIT_* is set: the helper's git inherits it).
+func scratchGitRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"commit", "-q", "--allow-empty", "-m", "one"}, {"tag", "v1.2.3"}} {
+		c := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	return dir
+}
+
+// t-591b: the caller's GIT_* cannot choose which repository answers for the install (revert-proof: without cmd.Env, GIT_DIR=/nonexistent
+// makes rev-parse fail and the install read as not at the tag).
+func TestGitAtTagIgnoresTheCallersGitEnv(t *testing.T) {
+	for _, v := range []string{"GIT_DIR", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"} {
+		t.Run(v, func(t *testing.T) {
+			dir := scratchGitRepo(t)
+			t.Setenv(v, "/nonexistent")
+			if isGit, at, err := gitAtTag(dir, "v1.2.3"); !isGit || !at || err != nil {
+				t.Errorf("%s=/nonexistent: %v %v %v", v, isGit, at, err)
+			}
+		})
+	}
+}
+
+// t-591b: git that fails in a folder with .git is an error carrying git's own message, not "not at the tag".
+func TestGitAtTagErrorInAGitFolder(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: /nonexistent-canon-gitdir\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	isGit, _, err := gitAtTag(dir, "v1.2.3")
+	if !isGit || err == nil || !strings.Contains(err.Error(), "nonexistent-canon-gitdir") {
+		t.Errorf("a broken .git is a git error with git's text: %v %v", isGit, err)
+	}
+}
+
+// t-591b: a dead HTTPS proxy makes an online check offline; with a saved list for the tag an edited gate file still blocks, with none the
+// result is the documented not-checked. The real httpsGetWith through a client whose proxy is a closed port (Go reads HTTPS_PROXY once per
+// process, so the variable itself is covered in tests/sprint-integrity.sh, where the board is a fresh process).
+func TestIntegrityDeadProxyFallsBackToTheSavedList(t *testing.T) {
+	deadProxy := func() func(string, int64) ([]byte, error) {
+		pu, _ := url.Parse("http://127.0.0.1:1")
+		c := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(pu)}}
+		return func(u string, max int64) ([]byte, error) { return httpsGetWith(c, u, max) }
+	}
+	f := newIntegFx(t)
+	checkIntegrity(f.deps) // saves the list, as a first online check does
+	f.edit("tools/sprint", "edited on purpose")
+	f.deps.get, f.deps.online = deadProxy(), true
+	if r := checkIntegrity(f.deps); r.State != integrityVerified || r.Source != "cached" || !r.Blocking {
+		t.Errorf("a dead proxy with a saved list: %+v", r)
+	}
+	f2 := newIntegFx(t)
+	f2.edit("tools/sprint", "edited on purpose")
+	f2.deps.get = deadProxy()
+	if r := checkIntegrity(f2.deps); r.State != integrityNotChecked || r.Blocking {
+		t.Errorf("a dead proxy and no saved list: %+v", r)
 	}
 }
 
