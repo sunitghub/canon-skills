@@ -87,6 +87,19 @@ ev="$(events_of)"
 assert_contains "$ev" '"gate":"break-it"'; assert_contains "$ev" '"gate":"mutation-test"'; assert_contains "$ev" '"result":"removed"'
 [[ "$ev" != *'"gate":"doc-audit"'* ]] || fail "an event was written for a node that was not removed: $ev"
 
+# ── t-1a01: a tier-gated node the project switches off (reviewer) is the default, not a removal: no row, summary line or event,
+#    on a normal plan; on a high-risk plan the floor still runs it, and the close still names no removal ──
+for tier in normal high-risk; do
+  new_project; override 'extends: canon-default\noff: [reviewer]\n'; new_sprint
+  sed -i.bak "s/^Tier: normal | Risk: low$/Tier: $tier | Risk: low/" ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
+  "$SPRINT" approve "$ID" >/dev/null
+  close_docs '' ''
+  out="$(confirm_active; "$SPRINT" complete 2>&1)" || true
+  [[ "$out" != *"needs the row: | reviewer |"* ]] || fail "$tier plan: a tier-gated reviewer switched off demanded a removal row: $out"
+  [[ "$out" != *"naming reviewer"* ]] || fail "$tier plan: a tier-gated reviewer switched off demanded a summary line: $out"
+  [[ "$(events_of)" != *'"gate":"reviewer"'* ]] || fail "$tier plan: a tier-gated reviewer switched off wrote a removed event"
+done
+
 # ── drift after approval: refused naming what changed; fixed by restoring the file ──
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null

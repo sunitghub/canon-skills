@@ -465,3 +465,27 @@ func TestPlanTier(t *testing.T) {
 		t.Errorf("no plan.md: PlanTier = %q, want \"\"", got)
 	}
 }
+
+// t-1a01: Walk reads the plan's Tier into the ticket it checks. With the spec review done, a normal plan goes straight to build
+// (spec check and the switched-off reviewer skipped), and a high-risk plan keeps the reviewer on (the floor). Prod path: sprint next.
+func TestWalkTierFromPlan(t *testing.T) {
+	nodes := []Node{
+		{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-", Produces: "spec.verdict"},
+		{ID: "reviewer", On: "off", SkipOn: "lite,light,manual,normal", Only: "-", Produces: "review.done"},
+		{ID: "build", On: "on", SkipOn: "lite", Only: "-", Produces: "-"},
+	}
+	planAt := func(tier string) string {
+		return strings.Replace(planMD, "Tier: normal | Risk: low", "Tier: "+tier+" | Risk: low", 1)
+	}
+	cases := []struct{ tier, next string }{{"normal", "build"}, {"high-risk", "reviewer"}}
+	for _, c := range cases {
+		dir := ticket(t, map[string]string{"ticket.md": ticketMD, "spec-review.md": specMD, "plan.md": planAt(c.tier)})
+		r, err := Walk(dir, nodes, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Next.ID != c.next {
+			t.Errorf("%s plan: next %q, want %q", c.tier, r.Next.ID, c.next)
+		}
+	}
+}
