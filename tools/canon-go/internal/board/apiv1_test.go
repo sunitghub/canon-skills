@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"canon/internal/events"
 )
@@ -72,6 +73,47 @@ func TestAPIv1TicketsServeOnlyTheAllowlist(t *testing.T) {
 	}
 	if w := v1Get(t, "GET", "/api/v1/tickets/t-zzzz", ""); w.Code != 404 {
 		t.Errorf("unknown ticket: %d", w.Code)
+	}
+}
+
+// TestAPIv1TicketsServeWorking protects GET /api/v1/tickets' `working` (t-e7b9), which turns the desktop sidebar's Paused into a working
+// mark for a ticket an agent outside canon holds: exactly {at, here} on the list and the one-ticket route, never the beat's host or pid,
+// nothing on a ticket no fresh beat names, and the schema lists it.
+func TestAPIv1TicketsServeWorking(t *testing.T) {
+	root := setupTestProject(t)
+	ts := time.Now().Add(-time.Minute).Unix()
+	writeFile(t, filepath.Join(root, ".tickets", "t-wk01", "ticket.md"), "---\nid: t-wk01\nstatus: in_progress\ntype: task\npriority: 1\ncreated: 2026-11-01T00:00:00Z\n---\n# Worked\n")
+	writeFile(t, filepath.Join(root, ".tickets", "t-ps02", "ticket.md"), "---\nid: t-ps02\nstatus: in_progress\ntype: task\npriority: 1\ncreated: 2026-11-01T00:00:00Z\n---\n# Paused\n")
+	writeFile(t, filepath.Join(root, ".tickets", "ACTIVE"), "t-wk01\n")
+	// another host: the quiet window applies and the pid is not checked, so the test needs no live process
+	writeFile(t, filepath.Join(root, ".tickets", "ACTIVE.beat"), fmt.Sprintf("ticket=t-wk01\nts=%d\nhost=HOSTMARKER\npid=4242\n", ts))
+	byID := map[string]map[string]any{}
+	for _, raw := range v1Body(t, v1Get(t, "GET", "/api/v1/tickets", ""))["tickets"].([]any) {
+		m := raw.(map[string]any)
+		byID[m["id"].(string)] = m
+	}
+	one := v1Body(t, v1Get(t, "GET", "/api/v1/tickets/t-wk01", ""))["ticket"].(map[string]any)
+	for route, tk := range map[string]map[string]any{"list": byID["t-wk01"], "one": one} {
+		w, ok := tk["working"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: no working object: %v", route, tk)
+		}
+		if len(w) != 2 || w["at"] != float64(ts) || w["here"] != false {
+			t.Errorf("%s: working = %v, want exactly {at: %d, here: false}", route, w, ts)
+		}
+	}
+	if _, has := byID["t-ps02"]["working"]; has {
+		t.Errorf("a ticket no beat names served working: %v", byID["t-ps02"])
+	}
+	if body := v1Get(t, "GET", "/api/v1/tickets", "").Body.String(); strings.Contains(body, "HOSTMARKER") || strings.Contains(body, "4242") {
+		t.Errorf("the beat's host or pid was served: %s", body)
+	}
+	listed := false
+	for _, k := range apiSchema()["ticket"].([]string) {
+		listed = listed || k == "working"
+	}
+	if !listed {
+		t.Errorf("canon api schema's ticket list does not name working")
 	}
 }
 

@@ -37,7 +37,7 @@ var specNotCaches = map[string]string{
 	"v1Responses": "table", "v1Streams": "table", "capUnits": "table", "fcStepText": "table", "gcFailOutcomes": "table",
 	"logbookFiles": "table", "liveDocNames": "table", "liveTicketNames": "table", "liveTicketStatuses": "table",
 	"docNameOverrides": "table", "knownAliases": "table", "recentKinds": "table", "skillBools": "table",
-	"skillEfforts": "table", "tsMainKey": "table", "v1TicketSource": "table",
+	"skillEfforts": "table", "tsMainKey": "table", "v1TicketSource": "table", "v1TicketShape": "table",
 	// state of running jobs, not a cache: clearing it would orphan a job a later test polls
 	"headlessRuns": "job state", "mergeRuns": "job state", "mergeCmds": "job state", "statusInflight": "job state", "skillEvalRuns": "job state",
 	// regexp memos read inside a function that runs on every call; the miss path calls only the regexp package

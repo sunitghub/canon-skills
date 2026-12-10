@@ -15,6 +15,7 @@ import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
 import { discardDraft, draftHasText, draftPid, draftSaved, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
+import { workingTip } from './working-tip.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
@@ -97,10 +98,12 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const out = new Set(cloud.map(r => r.id));
   list = list.filter(t => !out.has(t.id));
   const newest = (a, b) => createdMs(b) - createdMs(a);
-  const liveRows = list.filter(t => byTicket.has(t.id)).sort(newest);
+  // t-e7b9: a ticket an agent outside canon holds (the work beat's `working`) is being worked too: it sorts with the live rows
+  const beat = t => t.status === 'in_progress' && !byTicket.has(t.id) && !!t.working;
+  const liveRows = list.filter(t => byTicket.has(t.id) || beat(t)).sort(newest);
   const doneRows = list.filter(t => t.status === 'closed' && !byTicket.has(t.id) && !seenSet.has(tkey(pid, t.id))
     && nowMs - (Date.parse(t.closed) || 0) < 24 * 3600e3).sort(newest);
-  const paused = list.filter(t => t.status === 'in_progress' && !byTicket.has(t.id)).sort(newest);
+  const paused = list.filter(t => t.status === 'in_progress' && !byTicket.has(t.id) && !beat(t)).sort(newest);
   const nowOpen = list.filter(t => t.status === 'open' && hasTag(t, 'now') && !byTicket.has(t.id)).sort(newest);
   // t-e4e8: free slots fill with the project's other open tickets, highest priority first (p0 before p4), newest within a priority
   const prio = t => { const n = Number(t.priority); return Number.isFinite(n) ? n : 9; };
@@ -129,6 +132,7 @@ function stateSlot(t, s, pid) {   // t is null for a scratch session
     return '';
   }
   if (t.status === 'closed' && !seen.has(tkey(pid, t.id))) return '<i class="dk-okdot" title="Done, not seen yet"></i>';
+  if (t.status === 'in_progress' && t.working) return `<i class="dk-spin" title="${escAttr(workingTip(t.working))}"></i>`;   // t-e7b9
   if (t.status === 'in_progress') return '<i class="dk-pause" title="Paused: needs resume"></i>';
   return '';
 }

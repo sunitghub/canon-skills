@@ -24463,6 +24463,27 @@ test.describe('desktop shell (t-ac13)', () => {
   test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });   // a board fetch still in flight must not fail the test after it
   const rowIds = page => page.locator('.dk-proj[data-pid="proj-a"] ~ .dk-tk[data-pid="proj-a"][data-id]').evaluateAll(els => els.map(e => e.dataset.id));
 
+  // Prod path: GET /api/v1/tickets' `working` (t-e7b9) in the sidebar: a ticket an agent outside canon holds (a terminal session's work
+  // beat) is shown working with the board card's tip, and sorts with the live rows; an in-progress ticket without it stays Paused.
+  test('a ticket worked outside canon shows the working mark with the board tip and sorts with the live rows (t-e7b9)', async ({ page }) => {
+    const at = Math.floor(Date.now() / 1000) - 240;
+    await openDesktop(page, { realBoardTickets: false, boardTickets: [
+      v1t('t-wk01', 'in_progress', { created: ago(5) }),
+      v1t('t-bt02', 'in_progress', { created: ago(20), working: { at, here: true } }),
+      v1t('t-bt03', 'in_progress', { created: ago(50), working: { at, here: false } }),
+      v1t('t-dn04', 'closed', { created: ago(2), closed: ago(1) }),
+      v1t('t-ps05', 'in_progress', { created: ago(3) }),
+    ] });
+    // the beat rows come right after the session row, before the newer closed and paused ones
+    await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-bt02', 't-bt03', 't-dn04', 't-ps05']);
+    const row = id => page.locator(`.dk-tk[data-id="${id}"]`);
+    await expect(row('t-bt02').locator('.dk-spin')).toHaveAttribute('title', 'An agent was last active on this ticket 4 min ago, on this machine.');
+    await expect(row('t-bt03').locator('.dk-spin')).toHaveAttribute('title', 'An agent was last active on this ticket 4 min ago, on another machine.');
+    for (const id of ['t-bt02', 't-bt03']) await expect(row(id).locator('.dk-pause')).toHaveCount(0);
+    await expect(row('t-ps05').locator('.dk-pause')).toHaveAttribute('title', 'Paused: needs resume');
+    await expect(row('t-ps05').locator('.dk-spin')).toHaveCount(0);
+  });
+
   test('the sidebar lists five rows per project in order, with their states, + N on the board and Logbook; Search and Plugins are not shown', async ({ page }) => {
     const shellHits = await openDesktop(page);
     // live first, then closed-and-unseen, then paused, then open + now: five rows

@@ -31,10 +31,28 @@ const v1FieldMax = 200
 var v1TicketIDRe = regexp.MustCompile(`^t-[a-z0-9]{4}$`)
 
 // v1Ticket is a ticket's served fields, in this order; the one list the handler, the schema and the tests share.
-var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed", "tags", "agent"} // t-ac13: + tags, agent (the desktop sidebar)
+var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed", "tags", "agent", "working"} // t-ac13: + tags, agent (the desktop sidebar); t-e7b9: + working
 
 // v1TicketSource names the ticket key a served field is read from when the two differ (t-ac13: agent is the front matter's run_agent).
 var v1TicketSource = map[string]string{"agent": "run_agent"}
+
+// v1TicketShape builds a served field that is not a plain string from its own typed parts: a value is rebuilt, never passed through, so
+// nothing richer than the allowlist can reach a reply. ok false serves nothing for that field.
+var v1TicketShape = map[string]func(any) (any, bool){"working": v1Working}
+
+// v1Working serves annotateWorking's label as {at, here} only (t-e7b9): the host name and the agent's pid stay on this machine.
+func v1Working(v any) (any, bool) {
+	w, ok := v.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	at, okAt := w["at"].(int64)
+	here, okHere := w["here"].(bool)
+	if !okAt || !okHere {
+		return nil, false
+	}
+	return map[string]any{"at": at, "here": here}, true
+}
 
 // v1EventKeys are an event line's served keys (the stream's envelope, t-15b5; the machine's host name is not served).
 var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "actor", "data"}
@@ -231,7 +249,11 @@ func v1TicketOf(t ticket) map[string]any {
 			src = s
 		}
 		if v, ok := t[src]; ok {
-			if str, isStr := v.(string); isStr && utf8.RuneCountInString(str) > v1FieldMax {
+			if shape, has := v1TicketShape[k]; has {
+				if v, ok = shape(v); !ok {
+					continue
+				}
+			} else if str, isStr := v.(string); isStr && utf8.RuneCountInString(str) > v1FieldMax {
 				v = string([]rune(str)[:v1FieldMax])
 			}
 			out[k] = v

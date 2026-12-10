@@ -11,6 +11,7 @@ import { applySearch, setText } from './board-ui.js';
 import { fetchSessions } from './sessions-api.js';
 import { projectHealth } from './project-health.js';
 import { learningsText } from './learnings-parse.js';
+import { workingTip } from './working-tip.js';
 import { bindGithubCardButtons, ensureGithubStatus, ghButtonHTML, ghChipHTML, ghOut, ghTestClose, openDialog, wtFinish, wtMerge } from './board-github.js';
 
 // ── Render ────────────────────────────────────────────────────────────────
@@ -774,11 +775,6 @@ export function readiness(t) {
   return { ready, hasAcceptance, hasPlan, acceptanceIncomplete, acceptanceUnchecked, planIncomplete, planApproved, label, short, full };
 }
 
-// t-187e: how long ago and where the agent that holds the ticket last showed itself (the work-beat label).
-function workingAgo(sec) { return sec < 90 ? 'moments ago' : sec < 5400 ? `${Math.round(sec / 60)} min ago` : `${Math.round(sec / 3600)} h ago`; }
-function workingTip(w) {
-  return `An agent was last active on this ticket ${workingAgo(Math.max(0, Date.now() / 1000 - w.at))}, ${w.here ? 'on this machine' : `on ${w.host || 'another machine'}`}${w.pid ? ` (process ${w.pid})` : ''}.`;
-}
 async function resumeWorking(t) {
   const r = await openDialog({ title: `${t.id} is being worked on`, body: `${workingTip(t.working)} Resuming starts a second agent on the same ticket, which can collide with the first.`, ok: 'Resume anyway', cancel: 'Cancel' });
   if (r && r.ok) openCockpit(t.id);
