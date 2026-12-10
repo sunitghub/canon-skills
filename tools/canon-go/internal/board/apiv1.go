@@ -42,10 +42,7 @@ var v1TicketShape = map[string]func(any) (any, bool){"working": v1Working}
 
 // v1Working serves annotateWorking's label as {at, here} only (t-e7b9): the host name and the agent's pid stay on this machine.
 func v1Working(v any) (any, bool) {
-	w, ok := v.(map[string]any)
-	if !ok {
-		return nil, false
-	}
+	w, _ := v.(map[string]any) // not a map: nil, whose lookups fail the checks below
 	at, okAt := w["at"].(int64)
 	here, okHere := w["here"].(bool)
 	if !okAt || !okHere {
