@@ -105,8 +105,9 @@ func TestAPIv1TicketsServeWorking(t *testing.T) {
 	if _, has := byID["t-ps02"]["working"]; has {
 		t.Errorf("a ticket no beat names served working: %v", byID["t-ps02"])
 	}
-	if body := v1Get(t, "GET", "/api/v1/tickets", "").Body.String(); strings.Contains(body, "HOSTMARKER") || strings.Contains(body, "4242") {
-		t.Errorf("the beat's host or pid was served: %s", body)
+	// the pid is a number a timestamp can contain, so the exact two keys above pin it; the host is a marker no other field holds
+	if body := v1Get(t, "GET", "/api/v1/tickets", "").Body.String(); strings.Contains(body, "HOSTMARKER") {
+		t.Errorf("the beat's host was served: %s", body)
 	}
 	listed := false
 	for _, k := range apiSchema()["ticket"].([]string) {
