@@ -6920,7 +6920,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await cloudRoute(page, () => []);
       await openShell(page, []);
       const lines = await page.evaluate(async () => {
-        const { cloudTipLine } = await import('/static/cockpit-sessions.js');
+        const { cloudTipLine } = await import('/static/cockpit-cloud.js');   // t-73da: moved out of cockpit-sessions.js
         const t0 = Date.parse('2026-11-17T10:00:00Z'), checked = t0 - 40e3;
         return [cloudTipLine(checked, t0 + 20e3, false, t0), cloudTipLine(checked, t0 + 400, false, t0), cloudTipLine(checked, t0, false, t0),
           cloudTipLine(checked, t0 - 5e3, false, t0), cloudTipLine(checked, t0 + 20e3, true, t0), cloudTipLine(null, t0 + 20e3, false, t0), cloudTipLine(checked, 0, false, t0)];
@@ -26363,8 +26363,8 @@ test.describe('desktop shell (t-ac13)', () => {
         expect(w.height <= 16 && w.y >= r.y && w.y + w.height <= r.y + r.height && w.x + w.width <= r.x + r.width + 0.5, `${id}'s state word fits its row: ${JSON.stringify({ w, r })}`).toBe(true);
       }
       // the status bar counts every project's cloud rows; its click focuses the first one
-      await expect(page.locator('#dk-ghc b')).toHaveText('5');
-      await page.locator('#dk-ghc').click();
+      await expect(page.locator('.dk-cloudc[data-cloudp="github"]')).toHaveText('GitHub5');   // one count per provider (GitHub today)
+      await page.locator('.dk-cloudc[data-cloudp="github"]').click();
       await expect(cloud(page, 't-cl01')).toBeFocused();
     });
     test('t-73da: a cloud row shows the project\'s Board with its card pulsed (show-board, show-ticket), as the web Cockpit\'s Cloud row', async ({ page }) => {
@@ -26383,7 +26383,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await openDesktop(page, { realBoardTickets: false, projects: [PA] });
       await expect.poll(() => asked.some(a => a.pid === 'proj-a')).toBe(true);
       await expect(page.locator('.dk-cloud')).toHaveCount(0);
-      await expect(page.locator('#dk-ghc')).toHaveCount(0);
+      await expect(page.locator('.dk-cloudc')).toHaveCount(0);
       await page.unroute('**/api/projects');
       await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([PA, PB]) }));
       const t0 = await page.evaluate(async () => { const t = Date.now(); await (await import('/static/cockpit-projects.js')).load(); return t; });

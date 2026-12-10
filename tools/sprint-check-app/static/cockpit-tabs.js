@@ -2,7 +2,8 @@
 // load-time code is initTabs(), which cockpit-main.js runs in order once every module has loaded.
 import { bindSplitHandle, clampRatio as clampBy, validRatio } from './split-handle.js';
 import { IS_DESKTOP, esc, toast } from './cockpit-core.js';
-import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, cloudTabsChanged, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
+import { cloudTabsChanged } from './cockpit-cloud.js';
+import { SCRATCH_ID_RE, TICKET_ID_RE, _projKey, boardScratch, interrupted, liveTabIds, needsTabIds, openCloseWarn, renderInterrupted, renderSessionSurfaces } from './cockpit-sessions.js';
 import { ensureGit, getProjects, registerSkill } from './cockpit-projects.js';
 import { forgetProject, lastProject, setActiveFrame, setFrames, setLastProject } from './cockpit-frames.js';
 

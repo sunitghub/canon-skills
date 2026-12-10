@@ -1,6 +1,7 @@
 // t-565f: the Cockpit shell's sessions code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initSessions(), which cockpit-main.js runs in order once every module has loaded.
-import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
+import { esc, escAttr, toast } from './cockpit-core.js';
+import { cloudAge, cloudClass, cloudGlyph, cloudMark, cloudRowsFor, cloudTipText, cloudWhat, providerOf, showCloudTicket, startCloudPolling } from './cockpit-cloud.js';
 import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { fmtUptime, renderAdminSessions } from './cockpit-admin.js';
@@ -305,114 +306,22 @@ function syncSharedWarnings(views){
     v.classList.add('has-shared'); v.insertBefore(bar,v.firstChild);
   }
 }
-// ── Cloud group (t-761b): a row per ticket out on GitHub, from the send until Check & merge ──────────────────────────────────────
-// The board server owns the state (/api/remote-agents, project-scoped, an empty 304 when nothing changed, never waiting on GitHub); the
-// shell only asks. One answer per open project is kept: a failed poll keeps it. A hidden page does not poll.
-const CLOUD_POLL_MS=60000, CLOUD_FAST_MS=5000, CLOUD_FAST_MAX=12;   // fast while a row's status is still loading on the server
-const CLOUD_STATES={sent:'st-idle',starting:'st-working',working:'st-working',unknown:'st-unknown','results-ready':'','imported':'','closed-here':'st-idle',stalled:'st-idle',unfinished:'st-idle',quiet:'st-idle'};   // the row's colour class; the two pills carry their own accent (t-cd57: quiet is dim)
-const cloudRows=new Map();   // project id -> {rows:[{pid,id,title,state,issue,since,pending}], at}
-// t-73da: the desktop sidebar reads the same rows (one poller, one owner); `canon-cloud` (no data) says a poll landed
-export function cloudRowsFor(pid){ return ((cloudRows.get(pid)||{}).rows||[]).slice(); }
-// which projects the poll asks: the desktop sidebar lists every registered project, the web Cockpit only its open tabs
-const cloudIds=()=>IS_DESKTOP ? getProjects().map(p=>p.id) : openTabs.map(t=>t.id).filter(id=>getProjects().some(p=>p.id===id));
-let cloudTimer=0, cloudFast=0;
-let cloudNextAt=0, cloudInflight=false;   // t-a7e0: when the next poll is due, and whether one is running (the row's "next look" line)
-// The bare GitHub mark (Octicons mark-github, MIT, (c) GitHub): currentColor, no disc, centred in the 18px icon slot.
-export function markGitHub(){
-  return '<svg class="ag-mark" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
-}
-function cloudRow(pid,r){
-  if(!r || typeof r!=='object' || !TICKET_ID_RE.test(String(r.id||'')) || !Object.prototype.hasOwnProperty.call(CLOUD_STATES,r.state)) return null;
-  const since=typeof r.since==='string' ? Date.parse(r.since) : NaN;   // the server's newest activity; the age is read at render time, so a repeat poll's body is unchanged (an empty 304)
-  const checked=typeof r.checked==='string' ? Date.parse(r.checked) : NaN;   // t-a7e0: the server's last real GitHub read for this ticket
-  return { pid, id:r.id, title:String(r.title||'').slice(0,200), state:r.state, issue:/^\d{1,7}$/.test(String(r.issue||''))?String(r.issue):'', since:isNaN(since)?null:since, pending:r.pending===true, checked:isNaN(checked)?null:checked };
-}
-async function pollCloud(){
-  cloudTimer=0;
-  if(document.hidden){ scheduleCloud(CLOUD_POLL_MS); return; }
-  const ids=cloudIds();
-  let pending=false;
-  cloudInflight=true; cloudTipTick();
-  await Promise.all(ids.map(async id=>{
-    try{
-      const r=await fetch('/api/remote-agents?project='+encodeURIComponent(id));
-      if(!r.ok) return;
-      const j=await r.json();
-      if(!j || !Array.isArray(j.rows)) return;
-      const rows=j.rows.slice(0,50).map(x=>cloudRow(id,x)).filter(Boolean);
-      cloudRows.set(id,{rows,at:Date.now()});
-      if(rows.some(x=>x.pending)) pending=true;
-    }catch(e){ /* a failed poll keeps the last answer */ }
-  }));
-  for(const k of [...cloudRows.keys()]) if(!ids.includes(k)) cloudRows.delete(k);   // a project no longer asked (its tab closed; on the desktop, deregistered) loses its rows (a slow poll can delete a just-opened tab's rows; the next poll puts them back)
-  cloudInflight=false;
-  renderSessionSurfaces();
-  document.dispatchEvent(new Event('canon-cloud'));
-  cloudFast=pending ? cloudFast+1 : 0;
-  scheduleCloud(pending && cloudFast<=CLOUD_FAST_MAX ? CLOUD_FAST_MS : CLOUD_POLL_MS);
-}
-function scheduleCloud(ms){ if(!cloudTimer){ cloudTimer=setTimeout(pollCloud,ms); cloudNextAt=Date.now()+ms; } cloudTipTick(); }
-// A project opened (or closed) in a tab, or (desktop) registered: ask now, not at the next minute. renderTabs and the desktop's
-// canon-projects call this; the same set of projects asks nothing.
-let cloudKey='';
-export function cloudTabsChanged(){
-  const key=cloudIds().join(',');
-  if(key===cloudKey) return;
-  cloudKey=key; clearTimeout(cloudTimer); cloudTimer=setTimeout(pollCloud,200); cloudNextAt=Date.now()+200;
-}
-export function startCloudPolling(){
-  // t-a7e0: the hovered or focused Cloud row's line counts each second; rows are rebuilt on each poll, so the listeners are delegated.
-  // t-73da: any [data-cloud] row with a [data-cloud-tip] line (the Agents list's, the desktop sidebar's) shares this one ticker
-  document.addEventListener('mouseover',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipShow(row); });
-  document.addEventListener('mouseout',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row && !row.contains(e.relatedTarget)) cloudTipHide(row); });
-  document.addEventListener('focusin',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipShow(row); });
-  document.addEventListener('focusout',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipHide(row); });
-  document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ clearTimeout(cloudTimer); cloudTimer=0; pollCloud(); } });
-  pollCloud();
-}
-// t-1148: closed-here (the ticket is closed here and only a branch or a send is left on GitHub) and stalled (7 days without activity) are dim, never "working"; t-b99b: so is unfinished (results imported, the ticket still open)
-const CLOUD_LABEL={quiet:'no activity for over an hour: the session may have stopped (the card offers Close here)',sent:'sent to GitHub, waiting for a cloud session',starting:'cloud session launched, waiting for its first push',working:'working on GitHub',unfinished:'imported; the cloud sprint did not finish: Continue here (tkt land <id>)','results-ready':'results ready: Import results',imported:'imported: Check & merge','closed-here':'closed here; nothing is open on GitHub (tkt take-back <id> clears this)',stalled:'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'};
-// what a Cloud row's state says in words (the Agents row and the desktop sidebar's cloud row, t-73da)
-export function cloudWhat(r){ return r.state==='unknown' ? (r.pending?'checking GitHub':'GitHub could not be checked') : CLOUD_LABEL[r.state]; }
+// ── Cloud group (t-761b): a row per ticket out on a cloud provider, from the send until Check & merge. The rows, states, poll and
+// hover line are cockpit-cloud.js's (t-73da, shared with the desktop sidebar); this draws the Agents list's rows from them. ──
 function cloudHtml(rows){
   if(!rows.length) return '';
   return `<div class="ag-cloudh"><b>Cloud</b><span>${rows.length}</span></div>`+rows.map(r=>{
     const what=cloudWhat(r);
-    const at=cloudAt(r);   // t-7d84 (user): no native tooltip: it covered the row's own status line; the aria-label carries the same
-    const glyph=r.state==='working'||r.state==='starting' ? '<span class="sdot spin ag-ring"></span>'
-      : r.state==='results-ready' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Results ready</span><span class="ag-ps">Results</span></span>'
-      : r.state==='imported' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Merge ready</span><span class="ag-ps">Merge</span></span>'
+    const at=cloudAge(r);   // t-7d84 (user): no native tooltip: it covered the row's own status line; the aria-label carries the same
+    const g=cloudGlyph(r);
+    const glyph=g==='ring' ? '<span class="sdot spin ag-ring"></span>'
+      : g==='results' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Results ready</span><span class="ag-ps">Results</span></span>'
+      : g==='merge' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Merge ready</span><span class="ag-ps">Merge</span></span>'
       : '<span class="sdot"></span>';
-    return `<button class="ag-row ag-cloud st ${CLOUD_STATES[r.state]}" data-cloud="${escAttr(r.pid+'/'+r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id+(r.title?' '+r.title:'')+': '+what+(r.issue?', GitHub issue #'+r.issue:'')+(at?', '+at:''))}">`+
-      `<span class="ag-i">${markGitHub()}</span><span class="ag-t1"><span class="ag-id">${esc(r.id)}</span><span class="ag-d">${esc(r.title)}</span></span>`+
+    return `<button class="ag-row ag-cloud st ${cloudClass(r)}" data-cloud="${escAttr(r.pid+'/'+r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id+(r.title?' '+r.title:'')+': '+what+(r.issue?', '+providerOf(r).name+' issue #'+r.issue:'')+(at?', '+at:''))}">`+
+      `<span class="ag-i">${cloudMark(r)}</span><span class="ag-t1"><span class="ag-id">${esc(r.id)}</span><span class="ag-d">${esc(r.title)}</span></span>`+
       `<span class="ag-at"></span><span class="ag-age">${esc(at||'–')}</span><span class="ag-g">${glyph}</span><span class="ag-cloud-tip" data-cloud-tip role="tooltip">${esc(cloudTipText(r))}</span></button>`;
   }).join('');
-}
-function cloudAt(r){ return r.since===null ? '' : ageShort(Math.max(0,Math.round((Date.now()-r.since)/1000))); }
-// t-a7e0 (item 7): what a Cloud row's hover/focus line says: when GitHub was last read for this ticket (the server's checked) and when
-// the shell next asks, counted live while the line is shown. Never negative: a poll that is due says "now", one running "checking now…".
-export function cloudTipText(r, now=Date.now()){ return cloudTipLine(r.checked, cloudNextAt, cloudInflight, now); }
-// The line itself, from plain values (the spec checks each case with exact times): a due or overdue poll says "now", never a count below 1.
-export function cloudTipLine(checked, nextAt, inflight, now){
-  const ago=checked===null ? 'Not checked on GitHub yet' : 'Checked GitHub '+secsAgo(Math.max(0,Math.round((now-checked)/1000)))+' ago';
-  if(inflight) return ago+' · checking now…';
-  const n=Math.ceil((nextAt-now)/1000);
-  return ago+' · next look '+(nextAt && n>0 ? 'in '+n+'s' : 'now');
-}
-function secsAgo(s){ return s<60 ? s+'s' : ageShort(s); }
-let cloudTipRow=null, cloudTipTimer=0;   // the row whose line is shown (hovered or focused), and the 1 s ticker while it is
-function cloudTipTick(){
-  if(!cloudTipRow || !cloudTipRow.isConnected){ cloudTipRow=document.querySelector('[data-cloud]:hover, [data-cloud]:focus-visible'); }
-  if(!cloudTipRow){ clearInterval(cloudTipTimer); cloudTipTimer=0; return; }
-  const key=cloudTipRow.dataset.cloud||'', i=key.indexOf('/'), pid=key.slice(0,i), id=key.slice(i+1);
-  const r=((cloudRows.get(pid)||{}).rows||[]).find(x=>x.id===id), tip=cloudTipRow.querySelector('[data-cloud-tip]');
-  if(r && tip) tip.textContent=cloudTipText(r);
-}
-function cloudTipShow(row){ cloudTipRow=row; cloudTipTick(); if(!cloudTipTimer) cloudTipTimer=setInterval(cloudTipTick,1000); }
-function cloudTipHide(row){ if(cloudTipRow===row){ cloudTipRow=null; clearInterval(cloudTipTimer); cloudTipTimer=0; } }
-function openCloudRow(key){
-  const i=key.indexOf('/'), pid=key.slice(0,i), id=key.slice(i+1), proj=getProjects().find(p=>p.id===pid);
-  if(proj && TICKET_ID_RE.test(id)) openSessionInTab({proot:proj.path,ticket:id,show:true});   // t-4456: the project's tab, then its board pulses the card: no session view opens, nothing starts
 }
 // t-565f: lastSessions is written from Admin's refresh too; the owner exports this instead of the binding.
 export function setLastSessions(rows){ lastSessions=rows; }
@@ -431,8 +340,8 @@ export function renderSessionSurfaces(){
   const heads=new Map(), cloudBy=new Map();   // t-761b: a group's header facts, and its Cloud rows
   for(const [k,g] of groups) heads.set(k,{proot:g[0].proot,projName:g[0].projName,name:g[0].name,pid:g[0].pid});
   for(const p of getProjects()){
-    const c=cloudRows.get(p.id); if(!c || !c.rows.length) continue;
-    const k=_projKey(p.path); cloudBy.set(k,c.rows);
+    const rows=cloudRowsFor(p.id); if(!rows.length) continue;
+    const k=_projKey(p.path); cloudBy.set(k,rows);
     if(!groups.has(k)){ groups.set(k,[]); heads.set(k,{proot:p.path,projName:p.name,name:p.name,pid:p.id}); }   // cloud rows and no local agent
   }
   if(views.length) for(const k of [...groupRank.keys()]) if(!groups.has(k)) groupRank.delete(k);   // a group that left comes back at the bottom (an empty list is a failed poll or nothing running: keep every rank)
@@ -464,7 +373,7 @@ export function renderSessionSurfaces(){
     }).join('')+cloudHtml(cloud)
   ).join('');
   syncSharedWarnings(views);
-  list.querySelectorAll('.ag-cloud').forEach(b=>b.addEventListener('click',()=>openCloudRow(b.dataset.cloud)));
+  list.querySelectorAll('.ag-cloud').forEach(b=>b.addEventListener('click',()=>{ const key=b.dataset.cloud, i=key.indexOf('/'); showCloudTicket(key.slice(0,i),key.slice(i+1)); }));
   list.querySelectorAll('.ag-row:not(.ag-cloud)').forEach(b=>{
     const v=rail[+b.dataset.i];
     b.addEventListener('click',()=>openSessionInTab(v));
@@ -557,5 +466,6 @@ export const _projKey=p=>String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toL
 // t-565f: sessions's load-time code, run once at the end (the module version keeps it in initSessions()).
 export function initSessions(){
 try{ hiddenHere=new Set(JSON.parse(localStorage.getItem(HIDE_KEY)||'[]')); }catch(e){}
+document.addEventListener('canon-cloud',renderSessionSurfaces);   // t-73da: a cloud poll landed (cockpit-cloud.js): the Agents list's Cloud group
 startCloudPolling();
 }

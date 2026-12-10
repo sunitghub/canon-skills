@@ -7,7 +7,8 @@ import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, cloudRowsFor, cloudWhat, cloudTabsChanged, markGitHub, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { cloudAge, cloudMark, cloudRowsFor, cloudTabsChanged, cloudTone, cloudWhat, cloudWord, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
@@ -110,23 +111,15 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const open = left.filter(t => t.status === 'open').length;
   return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
 }
-// t-73da: a cloud row's state word; the server owns the states (remoteAgents), and a branch or an open PR are both `working`.
-// Its tone: amber while a session works, green when the next step is the person's, dim otherwise.
-const CLOUD_WORD = { starting: 'starting', working: 'working', sent: 'sent', quiet: 'no activity', stalled: 'no activity', 'results-ready': 'results ready', imported: 'merge ready', unfinished: 'unfinished', 'closed-here': 'closed here' };
-const CLOUD_TONE = { starting: ' dk-cw-busy', working: ' dk-cw-busy', 'results-ready': ' dk-cw-go', imported: ' dk-cw-go' };
-function cloudWord(r) {
-  if (r.state !== 'unknown') return CLOUD_WORD[r.state] || '';
-  return r.pending ? 'checking' : 'not checked';
-}
+// t-73da: a cloud row (cockpit-cloud.js owns its states, words, tone and mark, for every provider). The hover lines are the Agents row's
+// (user: as the web Cockpit's): no native tooltip over them; the title and state, then when the provider was last read and the next
+// look, which cockpit-cloud.js's ticker counts each second (empty here: a ticking value would redraw the list)
 function cloudRowHTML(pid, r, nowMs, on) {
-  const what = cloudWhat(r) || '';
-  const age = r.since === null ? '' : ageShort(Math.max(0, Math.round((nowMs - r.since) / 1000)));
-  // the Agents row's hover line (user: as the web Cockpit's): no native tooltip over it; the title and state, then when GitHub was last
-  // read and the next look, which cockpit-sessions.js's ticker counts each second (empty here: a ticking value would redraw the list)
-  const about = (r.title ? r.title + ' · ' : '') + what + (r.issue ? ' · issue #' + r.issue : '');
-  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-cloud="${escAttr(pid + '/' + r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id + ': ' + about)}">`
-    + `<span class="dk-agi">${markGitHub()}</span>${esc(r.id)}<small>${esc(age)}</small>`
-    + `<span class="dk-st"><span class="dk-cw${CLOUD_TONE[r.state] || ''}">${esc(cloudWord(r))}</span></span>`
+  const about = (r.title ? r.title + ' · ' : '') + cloudWhat(r) + (r.issue ? ' · issue #' + r.issue : '');
+  const tone = cloudTone(r);
+  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-cloud="${escAttr(pid + '/' + r.id)}" data-provider="${escAttr(r.provider)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id + ': ' + about)}">`
+    + `<span class="dk-agi">${cloudMark(r)}</span>${esc(r.id)}<small>${esc(cloudAge(r, nowMs))}</small>`
+    + `<span class="dk-st"><span class="dk-cw${tone ? ' dk-cw-' + tone : ''}">${esc(cloudWord(r))}</span></span>`
     + `<span class="dk-ctip" role="tooltip"><span class="dk-cabout">${esc(about)}</span><span data-cloud-tip></span></span></button>`;
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
@@ -302,10 +295,13 @@ function renderStatus() {
   const box = $('dk-sbar-agents'); if (!box) return;
   const counts = new Map();
   for (const s of sessions) { const a = String(s.agent || ''); if (a === 'claude' || a === 'copilot') counts.set(a, (counts.get(a) || 0) + 1); }
-  const gh = getProjects().reduce((n, p) => n + shownCloud(p.id).length, 0);   // t-73da: the cloud rows the sidebar shows, every project
+  // t-73da: the cloud rows the sidebar shows, every project, counted per provider (GitHub today)
+  const cloudN = new Map();
+  for (const p of getProjects()) for (const r of shownCloud(p.id)) cloudN.set(r.provider, (cloudN.get(r.provider) || 0) + 1);
   setHTML(box, [...counts].map(([a, n]) =>
     `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join('')
-    + (gh ? `<button type="button" class="dk-meter2 dk-ag dk-ghc" id="dk-ghc" title="Tickets out on GitHub (cloud sessions). Show them in the sidebar"><span class="ag">GitHub</span><b>${gh}</b></button>` : ''));
+    + [...cloudN].map(([key, n]) => { const name = providerOf({ provider: key }).name;
+      return `<button type="button" class="dk-meter2 dk-ag dk-cloudc" data-cloudp="${escAttr(key)}" title="${escAttr('Tickets out on ' + name + ' (cloud sessions). Show them in the sidebar')}"><span class="ag">${esc(name)}</span><b>${n}</b></button>`; }).join(''));
   const core = $('dk-core'); if (core) { const c = coreState(); core.innerHTML = `<span class="dk-sdot ${c.cls}"></span>core ${c.word}`; }
 }
 function weekLine(w, name) {
@@ -372,7 +368,7 @@ function openCloudTicket(pid, id) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   openBoard(pid);
   selected = { pid, id };   // the clicked row stays marked while the Board is in view
-  openSessionInTab({ proot: proj.path, ticket: id, show: true });
+  showCloudTicket(pid, id);
   renderSidebar();
 }
 function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
@@ -491,11 +487,12 @@ function wire() {
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
-    if (t.id === 'dk-ghc') {   // t-73da: the first cloud row; a folded list or project opens first, so focus can land
+    if (t.dataset.cloudp) {   // t-73da: that provider's first cloud row; a folded list or project opens first, so focus can land
+      const key = t.dataset.cloudp, mine = r => r.provider === key;
       if (document.documentElement.classList.contains('dk-side-off')) $('dk-coll')?.click();
-      const pid = getProjects().find(p => shownCloud(p.id).length)?.id;
+      const pid = getProjects().find(p => shownCloud(p.id).some(mine))?.id;
       if (projectsFolded || (pid && folded.has(pid))) { projectsFolded = false; if (pid) { folded.delete(pid); save(FOLD_KEY, [...folded]); } renderSidebar(); }
-      document.querySelector('.dk-side .dk-cloud')?.focus(); return;
+      document.querySelector(`.dk-side .dk-cloud[data-provider="${CSS.escape(key)}"]`)?.focus(); return;
     }
     if (t.dataset.pmenu) { pmenu = pmenu === t.dataset.pmenu ? '' : t.dataset.pmenu; renderSidebar(); return; }
     if (t.dataset.pact) { projectAction(t.dataset.pact, t.dataset.pid); return; }
