@@ -639,7 +639,9 @@ func TestIntegrityRunExitCodesAndOutput(t *testing.T) {
 	f.edit(integrityManifest, "x")
 	out.Reset()
 	if code := integrityRun(false, true, f.deps, &out); code != 3 || !strings.Contains(out.String(), fmt.Sprintf("differs from release v1.2.3 (%d of %d", integAll()-2, integAll())) ||
-		!strings.Contains(out.String(), "tools/gate-model.sh: changed. Put it back: ") || strings.Contains(out.String(), integrityManifest) {
+		!strings.Contains(out.String(), "tools/gate-model.sh: changed. Put it back: ") || strings.Contains(out.String(), integrityManifest) ||
+		strings.Contains(out.String(), "tools/sprint:") { // t-591b: a matching gate file is not listed
+
 		t.Errorf("a changed gate file exits 3 and names only the gate file: %d %q", code, out.String())
 	}
 	out.Reset()
