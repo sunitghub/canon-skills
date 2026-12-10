@@ -341,6 +341,10 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('today: the clock alone', when(t, sameDay) === '6:48 PM', when(t, sameDay));
     ok('an earlier day: M/D then the clock', when(t, nextDay) === '11/25 6:48 PM', when(t, nextDay));
     ok('the full date and time', fullWhen(t) === 'Nov 25, 2026, 6:48 PM', fullWhen(t));
+    // the close after midnight: a time on a later day than the ticket's start keeps its date even when it is today
+    const after = new Date(2026, 10, 26, 4, 27).getTime(), todayAfter = new Date(2026, 10, 26, 9, 0).getTime();
+    ok('today, but a day after the start: the date stays', when(after, todayAfter, t) === '11/26 4:27 AM', when(after, todayAfter, t));
+    ok('today and the start day: the clock alone', when(t, sameDay, t) === '6:48 PM', when(t, sameDay, t));
     ok('the same day of another month or year is another day', when(t, new Date(2026, 11, 25, 9, 0).getTime()) === '11/25 6:48 PM' && when(t, new Date(2027, 10, 25, 9, 0).getTime()) === '11/25 6:48 PM');
     const live = { ...sprintProgress(NODES, []), times: { start: t }, now: nextDay };
     ok('a row from an earlier day shows its date, the tooltip the full date', progressCardHtml(NODES, 'normal', live).includes('<span class="spc-t" title="Nov 25, 2026, 6:48 PM">11/25 6:48 PM</span>'));

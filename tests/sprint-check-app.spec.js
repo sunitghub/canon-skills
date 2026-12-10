@@ -5064,20 +5064,20 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await openShell(page, []);
       await pressPrefix(page, '?');
       await expect(page.locator('#keys-sheet')).toHaveClass(/show/);
-      await expect(page.locator('#keys-sheet .keys-grid h3')).toHaveText(['Tabs', 'Sessions and search', 'Split view', 'Inside a project (P first)']);
+      await expect(page.locator('#keys-sheet .keys-grid h3')).toHaveText(['Tabs', 'Sessions and search', 'Split view']);
       const sections = page.locator('#keys-sheet .keys-grid > section');
       await expect(sections).toHaveCount(2);
       const left = await sections.nth(0).boundingBox(), right = await sections.nth(1).boundingBox();
       expect(right.x).toBeGreaterThan(left.x + left.width - 1);                      // side by side, not stacked
       await expect(sections.nth(0).locator('h3')).toHaveText(['Tabs', 'Sessions and search']);   // Sessions and search sits under Tabs, on the left
-      await expect(sections.nth(1).locator('h3')).toHaveText(['Split view', 'Inside a project (P first)']);
+      await expect(sections.nth(1).locator('h3')).toHaveText(['Split view']);
       const rowHeights = await page.locator('#keys-sheet .keys-table td:last-child').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().height)));
       expect(Math.max(...rowHeights), 'no description wraps onto a second line').toBeLessThanOrEqual(30);
       const keys = await page.locator('#keys-sheet .keys-table kbd').allTextContents();
-      for (const k of ['1', '9', 'f', 'l', 'n', 'b', 'p', 'a', 'x', 'v', '-', 'V', '_', 'o', 's', 'r', 'u', 'e', 't', '/', '?', 'Esc', 'm', 'M', 'P', 'h']) expect(keys, `the sheet lists ${k}`).toContain(k);
+      for (const k of ['1', '9', 'f', 'l', 'n', 'b', 'a', 'x', 'v', '-', 'V', '_', 'o', 's', 'r', 'u', 'e', 't', '/', '?', 'Esc', 'm', 'M']) expect(keys, `the sheet lists ${k}`).toContain(k);
       // t-ccf5: the Terminal pane and project tab rows, with their exact text
       const rows = await page.locator('#keys-sheet .keys-table tr').evaluateAll(trs => trs.map(t => t.innerText.replace(/\s+/g, ' ').trim()));
-      for (const r of ['m Terminal below the tab you are on', 'M Terminal beside the tab you are on', 'P n / b Next / previous tab in this project', 'P f / l First / last session tab in this project', 'P h Home: this project\'s Board']) expect(rows, `the sheet has the row "${r}"`).toContain(r);
+      for (const r of ['m Terminal below the tab you are on', 'M Terminal beside the tab you are on']) expect(rows, `the sheet has the row "${r}"`).toContain(r);
       const lastRow = await bbox(page, '#keys-sheet .keys-grid > section:first-child .keys-table:last-child tr:last-child'), closeBtn = await bbox(page, '#keys-close');
       expect(closeBtn.y - (lastRow.y + lastRow.height), 'the Close button has room below the last row').toBeGreaterThanOrEqual(16);
       const box = await bbox(page, '#keys-sheet .keys-modal');
@@ -25185,12 +25185,16 @@ test.describe('desktop shell (t-ac13)', () => {
     test('the project ⋯ menu offers the board header\'s actions and the project pages; Escape and an outside click close it', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-b"]').click();
-      let m = await pmenu(page, 'proj-a');   // another project is on screen: Open beside / below are offered
-      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'Open beside', 'Open below', 'New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
-      await expect(m.locator('hr')).toHaveCount(5);   // board · new work · Terminals · GitHub and CI · Logbook · settings (user: a divider for the Terminals, and for GitHub Sync / CI)
+      let m = await pmenu(page, 'proj-a');
+      await expect(m.locator('[data-pact]')).toHaveText(['New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Project settings', 'Deregister…']);
+      await expect(m.locator('hr')).toHaveCount(3);   // new work · Terminals · GitHub and CI (the split is the keyboard's; the Logbook and board rows are not in the menu)
       await page.keyboard.press('Escape');
-      m = await pmenu(page, 'proj-b');   // the project on screen: no Open beside / below (user: "This is getting long")
-      await expect(m.locator('[data-pact]')).toHaveText(['Project board', 'New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Logbook', 'Project settings', 'Deregister…']);
+      m = await pmenu(page, 'proj-b');
+      await expect(m.locator('[data-pact]')).toHaveText(['New task here', 'Scratch here, no ticket', 'Terminal beside', 'Terminal below', 'GitHub Sync', 'Set up CI gate', 'Project settings', 'Deregister…']);
+      // the up / down keys move through the items, wrapping; the focused item is the one Enter activates
+      await page.keyboard.press('ArrowDown'); await expect(page.locator('.dk-pmenu button:focus')).toHaveText('New task here');
+      await page.keyboard.press('ArrowDown'); await expect(page.locator('.dk-pmenu button:focus')).toHaveText('Scratch here, no ticket');
+      await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); await expect(page.locator('.dk-pmenu button:focus')).toHaveText('Deregister…');
       await page.keyboard.press('Escape');
       await expect(page.locator('.dk-pmenu')).toHaveCount(0);
       await pmenu(page, 'proj-a');
@@ -25410,13 +25414,12 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-frames [data-frame="compose"]')).toHaveAttribute('aria-selected', 'false');
     });
 
-    test('split view from the ⋯ menu: Open beside / below puts two projects on screen, Close split shows one again; Terminal beside asks the board @webkit', async ({ page }) => {
+    test('split view from the keyboard: V and v put the next or previous project beside, Close split shows one again; Terminal beside asks the board @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('.dk-pname[data-board="proj-a"]').click();
-      const m = await pmenu(page, 'proj-a');
-      await expect(m.locator('[data-pact="beside"]')).toHaveCount(0);   // the project on screen cannot go beside itself
-      await page.keyboard.press('Escape');
-      await (await pmenu(page, 'proj-b')).locator('[data-pact="beside"]').click();
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await page.keyboard.press('Control+.'); await page.keyboard.press('V');   // the next tab, beside this one
       await expect(page.locator('#dk-unsplit')).toBeVisible();
       const panes = () => page.evaluate(() => [...document.querySelectorAll('.view.pane1, .view.pane2')].map(v => { const r = v.getBoundingClientRect(); return { top: Math.round(r.top), left: Math.round(r.left), w: Math.round(r.width) }; }));
       await expect.poll(async () => (await panes()).length).toBe(2);
@@ -25430,7 +25433,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const cur = page.locator('.dk-proj.cur');
       await page.keyboard.press('Control+.'); await page.keyboard.press('1'); await expect(cur).toHaveAttribute('data-pid', 'proj-a', { timeout: 1000 });   // t-af32: f / l are frames now; 1-9 choose the project
       await page.keyboard.press('Control+.'); await page.keyboard.press('2'); await expect(cur).toHaveAttribute('data-pid', 'proj-b', { timeout: 1000 });
-      await (await pmenu(page, 'proj-a')).locator('[data-pact="beside"]').click();
+      await page.keyboard.press('Control+.'); await page.keyboard.press('v');   // the previous tab, beside proj-b
       await expect(page.locator('#dk-unsplit')).toBeVisible();
       await page.keyboard.press('Control+.'); await page.keyboard.press('u');
       await expect(page.locator('#dk-unsplit')).toBeHidden({ timeout: 1000 });

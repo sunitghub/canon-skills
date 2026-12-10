@@ -4,7 +4,7 @@
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { cockpitConfirm, esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
-import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
+import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
@@ -193,8 +193,7 @@ function renderSidebar() {
       + `<button type="button" class="dk-pname dk-pn" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
       + alertIcon(p)
       + `<span class="pcnt" title="${list.length} ticket${list.length === 1 ? '' : 's'}">${list.length}</span>`
-      + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
-    if (pmenu === p.id) h += projectMenu(p);
+      + `<kbd class="dk-kh dk-pkh" aria-hidden="true">${esc(prefixLabel())} d</kbd><button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button>${pmenu === p.id ? projectMenu(p) : ''}</div>`;
     if (f) continue;
     // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
     // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
@@ -222,32 +221,29 @@ function renderSidebar() {
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)
     const moreText = [moreOpen ? `+${moreOpen} open` : '', moreProg ? `+${moreProg} in progress` : ''].filter(Boolean).join(' · ');
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more to do">${moreText}</button>`;
-    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}"><span class="dk-agi">${LOG_ICON}</span>Logbook</button>`;   // the last leaf, always (mockup; also in the ⋯ menu)
+    h += `<button type="button" class="dk-th dk-log" data-log="${escAttr(p.id)}"><span class="dk-agi">${LOG_ICON}</span>Logbook</button>`;   // the last leaf, always (mockup)
   }
+  // a redraw (the sidebar polls) keeps the keyboard's place in an open ⋯ menu
+  const items = [...side.querySelectorAll('.dk-pmenu button')], at = items.indexOf(document.activeElement);
   setHTML(side.querySelector('.dk-sidelist'), h);
+  if (at >= 0) side.querySelectorAll('.dk-pmenu button')[at]?.focus();
 }
 
 // The project ⋯ menu (mockup): the board header's buttons, which the desktop hides (board-cockpit.css), and the project's pages
-// Split view (user, VM walk: "projects and children both", as the Cockpit): Open beside / below puts this project next to the one on
-// screen (the shell's openSplit, its project tabs), listed only when another project is on screen. Terminal beside / below opens a
-// Terminal pane next to what this project shows (the board's own m / M), opening its board first when it is not on screen; they
-// replace a plain Terminal item (user: "This is getting long").
+// Terminal beside / below opens a Terminal pane next to what this project shows (the board's own m / M), opening its board first
+// when it is not on screen; they replace a plain Terminal item (user: "This is getting long"). The split itself is the keyboard's (v, V).
 function projectMenu(p) {
   const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
-  const split = !mainPage && activeTab && activeTab !== p.id ? it('beside', 'Open beside') + it('below', 'Open below') : '';
   // the project it acts on, named first (user, VM walk: a right-click left no hint which project the menu was for)
-  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead dk-pn" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('board', 'Project board')}${split}<hr>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
-    + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('log', 'Logbook')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
+  return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead dk-pn" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
+    + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
 }
 function projectAction(act, pid) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   pmenu = ''; renderSidebar();
-  if (act === 'board') openBoard(pid);
-  else if (act === 'task' || act === 'scratch') { showPage('compose'); openCompose({ pid, scratch: act === 'scratch' }); }
-  else if (act === 'log') { if (mainPage) showPage(null); openLogbookFor(pid); }   // a dialog on the board: the board must be showing
+  if (act === 'task' || act === 'scratch') { showPage('compose'); openCompose({ pid, scratch: act === 'scratch' }); }
   else if (act === 'settings') showSettings(true, 'github', pid);
   else if (act === 'dereg') dereg(pid, proj.name);
-  else if (act === 'beside' || act === 'below') { const a = activeTab; openProject(pid, proj.name, { quiet: true }); if (openSplit(a, pid, act === 'beside' ? 'h' : 'v')) renderTitle(); }
   else if (act === 'tbeside' || act === 'tbelow') {
     if (mainPage || activeTab !== pid) openBoard(pid);   // the pane goes beside what the project shows: its board, when it was not on screen
     post(pid, { type: 'open-terminal-request', placement: act === 'tbeside' ? 'beside' : 'below' });
@@ -537,6 +533,12 @@ function wire() {
     if (pmenu && !ev.target.closest('.dk-pmenu, [data-pmenu]')) { pmenu = ''; renderSidebar(); }
   });
   document.addEventListener('keydown', ev => {
+    if (pmenu && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {   // the open ⋯ menu's items: up / down, wrapping; Enter activates the focused one
+      ev.preventDefault();
+      const bs = [...document.querySelectorAll('.dk-pmenu button')]; if (!bs.length) return;
+      const i = bs.indexOf(document.activeElement);
+      bs[i < 0 ? (ev.key === 'ArrowDown' ? 0 : bs.length - 1) : (i + (ev.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus();
+    }
     if (ev.key === 'Escape' && pmenu) { const was = pmenu; pmenu = ''; renderSidebar(); $(`dk-side`)?.querySelector(`[data-pmenu="${CSS.escape(was)}"]`)?.focus(); }
     if (ev.key === ',' && (ev.metaKey || ev.ctrlKey) && !ev.altKey) { ev.preventDefault(); showSettings(true); }
     // the app's webview binds no reload key, so a stuck layout could only be left by quitting the app

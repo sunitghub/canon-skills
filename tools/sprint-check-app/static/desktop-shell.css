@@ -85,7 +85,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-noproj{font-size:12px;color:var(--text-muted);padding:6px 8px}
 .st-ic{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;border:1px solid var(--border);background:var(--surface);color:var(--st-acc);flex:none}
 .st-ic svg,.st-tab svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.dk-proj{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;padding:6px 4px;border-radius:6px;margin-left:10px}
+.dk-proj{position:relative;display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;padding:6px 4px;border-radius:6px;margin-left:10px}
 .dk-proj:hover{background:var(--surface-hover)}
 .dk-pc{border:0;background:transparent;padding:0;cursor:pointer;color:var(--text-muted)}
 /* the one fold caret (user, VM walk: "tiny"; DRY: the Projects header and each project use it): 22 px hit box, 12 px chevron */
@@ -111,13 +111,16 @@ html.dk-side-off .dk-brand{width:auto}
 /* the row's right end mirrors the Projects header: ⋯ in the + button's 22 px column, the count in the caret's, the same 8 px between */
 .dk-proj{padding-right:0}
 .dk-proj .pcnt{margin-right:2px}
-.dk-proj.cur .dk-pmore{opacity:.7}   /* t-df0a: the current project's menu is always visible */
+.dk-proj.cur .dk-pmore{opacity:.7}
+.dk-pkh{display:none}   /* the menu's shortcut (ctrl+. d): on hover or focus it takes the ticket count's place, so the row never shifts */
+.dk-proj:hover .pcnt,.dk-proj:focus-within .pcnt{display:none}
+.dk-proj:hover .dk-pkh,.dk-proj:focus-within .dk-pkh{display:inline;margin:0 auto;opacity:.7}   /* t-df0a: the current project's menu is always visible */
 .dk-proj:hover .dk-pmore,.dk-pmore:focus-visible,.dk-pmore[aria-expanded="true"]{opacity:1}
 .dk-pmore:hover,.dk-pmore[aria-expanded="true"]{background:var(--surface-hover);color:var(--text)}
-.dk-pmenu{position:absolute;z-index:6;width:calc(var(--sbw) - 34px);margin:2px 0 0 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);padding:5px;display:flex;flex-direction:column;box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent)}
-.dk-pmenu button{border:0;background:transparent;color:var(--text-body);text-align:left;font:inherit;font-size:12.5px;padding:6px 9px;border-radius:6px;cursor:pointer}
+.dk-pmenu{position:absolute;top:100%;left:0;z-index:6;width:calc(var(--sbw) - 34px);margin:2px 0 0 10px;border:1px solid var(--border-hover);border-radius:10px;background:var(--surface);padding:5px;display:flex;flex-direction:column;box-shadow:0 10px 28px color-mix(in srgb,var(--bg) 70%,transparent)}
+.dk-pmenu button{border:0;background:transparent;color:var(--text-body);text-align:left;font:inherit;font-size:12px;padding:4px 9px;border-radius:6px;cursor:pointer}
 .dk-pmenu button:hover,.dk-pmenu button:focus-visible{background:var(--surface-hover);color:var(--text)}
-.dk-pmenu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+.dk-pmenu hr{border:0;border-top:1px solid var(--border);margin:2px 2px}
 .dk-pmhead{font-size:var(--dk-fs);font-weight:700;color:var(--text);padding:5px 9px 6px;border-bottom:1px solid var(--border);margin:0 2px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dk-agi{width:16px;height:16px;display:inline-grid;place-items:center;flex:none}
 .dk-agi svg,.dk-agi .ag-mark{width:16px;height:16px}

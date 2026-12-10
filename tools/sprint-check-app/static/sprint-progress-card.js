@@ -301,9 +301,12 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
 // the full date and time is the time's tooltip. Local time zone and calendar date.
 const clock = d => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-export function when(t, now = Date.now()) {
+// t-e7f6 + the close after midnight: a time shows its date unless it is today AND on the ticket's start day (start: the Start step's
+// epoch ms, when known), so a close that crosses midnight dates its Close rows the way Wrapup gates already does.
+export function when(t, now = Date.now(), start) {
   const d = new Date(t);
-  return sameDay(d, new Date(now)) ? clock(d) : `${d.getMonth() + 1}/${d.getDate()} ${clock(d)}`;
+  const onStartDay = !Number.isFinite(start) || sameDay(d, new Date(start));
+  return sameDay(d, new Date(now)) && onStartDay ? clock(d) : `${d.getMonth() + 1}/${d.getDate()} ${clock(d)}`;
 }
 // built from its two halves: dateStyle+timeStyle joins them with "at" in WebKit and "," in Chromium
 export const fullWhen = t => { const d = new Date(t); return `${d.toLocaleDateString('en-US', { dateStyle: 'medium' })}, ${clock(d)}`; };
@@ -345,7 +348,7 @@ export function progressCardHtml(nodes, mode, live) {
   const title = (MODES.find(m => m[0] === mode) || MODES[0])[1];
   const shown = (nodes || []).filter(n => !(n.only === 'manual' && !isManual(mode)));
   const times = (live && live.times) || {}, now = (live && live.now) || Date.now();
-  const at = t => Number.isFinite(t) ? when(t, now) : '';
+  const at = t => Number.isFinite(t) ? when(t, now, times.start) : '';
   const timeSpan = (text, tip) => text ? `<span class="spc-t" title="${esc(tip)}">${esc(text)}</span>` : '';
   // one row's facts: what the ticket of this kind does there and, live, its state from its own end event (t-bcc1)
   const facts = n => {
