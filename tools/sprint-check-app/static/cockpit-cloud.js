@@ -17,27 +17,33 @@ export const PROVIDERS={
 export function providerOf(r){ return PROVIDERS[(r && r.provider) || 'github'] || PROVIDERS.github; }
 export function cloudMark(r){ return providerOf(r).mark; }
 
-// Each state, once: cls the Agents row's colour class (the two pills carry their own accent; t-cd57: quiet is dim), word the desktop
-// row's short word (a branch and an open PR are both `working`), tone its colour (busy amber, go green, else dim), glyph the Agents row's
-// mark, label what it means (n: the provider's name). t-1148: closed-here and stalled are dim, never working; t-b99b: so is unfinished.
+// Each state, once: cls the row's colour class (the two pills carry their own accent; t-cd57: quiet is dim), glyph the row's mark (a
+// branch and an open PR are both `working`: the ring), label what it means (n: the provider's name). t-1148: closed-here and stalled are
+// dim, never working; t-b99b: so is unfinished.
 const CLOUD={
-  sent:{cls:'st-idle',word:'sent',label:n=>'sent to '+n+', waiting for a cloud session'},
-  starting:{cls:'st-working',word:'starting',tone:'busy',glyph:'ring',label:()=>'cloud session launched, waiting for its first push'},
-  working:{cls:'st-working',word:'working',tone:'busy',glyph:'ring',label:n=>'working on '+n},
-  quiet:{cls:'st-idle',word:'no activity',label:()=>'no activity for over an hour: the session may have stopped (the card offers Close here)'},
+  sent:{cls:'st-idle',label:n=>'sent to '+n+', waiting for a cloud session'},
+  starting:{cls:'st-working',glyph:'ring',label:()=>'cloud session launched, waiting for its first push'},
+  working:{cls:'st-working',glyph:'ring',label:n=>'working on '+n},
+  quiet:{cls:'st-idle',label:()=>'no activity for over an hour: the session may have stopped (the card offers Close here)'},
   unknown:{cls:'st-unknown'},
-  'results-ready':{cls:'',word:'results ready',tone:'go',glyph:'results',label:()=>'results ready: Import results'},
-  imported:{cls:'',word:'merge ready',tone:'go',glyph:'merge',label:()=>'imported: Check & merge'},
-  unfinished:{cls:'st-idle',word:'unfinished',label:()=>'imported; the cloud sprint did not finish: Continue here (tkt land <id>)'},
-  'closed-here':{cls:'st-idle',word:'closed here',label:n=>'closed here; nothing is open on '+n+' (tkt take-back <id> clears this)'},
-  stalled:{cls:'st-idle',word:'no activity',label:()=>'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'},
+  'results-ready':{cls:'',glyph:'results',label:()=>'results ready: Import results'},
+  imported:{cls:'',glyph:'merge',label:()=>'imported: Check & merge'},
+  unfinished:{cls:'st-idle',label:()=>'imported; the cloud sprint did not finish: Continue here (tkt land <id>)'},
+  'closed-here':{cls:'st-idle',label:n=>'closed here; nothing is open on '+n+' (tkt take-back <id> clears this)'},
+  stalled:{cls:'st-idle',label:()=>'no activity for 7 days; if the session is gone, tkt take-back <id> clears this'},
 };
 export function cloudClass(r){ return CLOUD[r.state].cls; }
-export function cloudTone(r){ return CLOUD[r.state].tone || ''; }
-export function cloudGlyph(r){ return CLOUD[r.state].glyph || 'dot'; }
-// what a row's state says in words (the Agents row's label, the desktop row's hover line), and its short word (the desktop row)
+// the row's glyph, on both surfaces (user 12-09: the desktop row as the Agents row): the ring while a session works, the accent pill
+// when the next step is the person's (a narrow list shows its short word), else the state's dot
+export function cloudGlyphHTML(r){
+  const g=CLOUD[r.state].glyph;
+  if(g==='ring') return '<span class="sdot spin ag-ring"></span>';
+  if(g==='results') return '<span class="ag-pill ag-pill-go"><span class="ag-pl">Results ready</span><span class="ag-ps">Results</span></span>';
+  if(g==='merge') return '<span class="ag-pill ag-pill-go"><span class="ag-pl">Merge ready</span><span class="ag-ps">Merge</span></span>';
+  return '<span class="sdot"></span>';
+}
+// what a row's state says in words (the row's accessible name)
 export function cloudWhat(r){ const n=providerOf(r).name; return r.state==='unknown' ? (r.pending ? 'checking '+n : n+' could not be checked') : CLOUD[r.state].label(n); }
-export function cloudWord(r){ return r.state==='unknown' ? (r.pending ? 'checking' : 'not checked') : CLOUD[r.state].word; }
 export function cloudAge(r, now=Date.now()){ return r.since===null ? '' : ageShort(Math.max(0,Math.round((now-r.since)/1000))); }
 
 const CLOUD_POLL_MS=60000, CLOUD_FAST_MS=5000, CLOUD_FAST_MAX=12;   // fast while a row's status is still loading on the server

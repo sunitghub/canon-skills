@@ -1,7 +1,7 @@
 // t-565f: the Cockpit shell's sessions code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initSessions(), which cockpit-main.js runs in order once every module has loaded.
 import { esc, escAttr, toast } from './cockpit-core.js';
-import { cloudAge, cloudClass, cloudGlyph, cloudMark, cloudRowsFor, cloudTipText, cloudWhat, providerOf, showCloudTicket, startCloudPolling } from './cockpit-cloud.js';
+import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTipText, cloudWhat, providerOf, showCloudTicket, startCloudPolling } from './cockpit-cloud.js';
 import { withBusy } from './busy.js';
 import { fetchSessions } from './sessions-api.js';
 import { fmtUptime, renderAdminSessions } from './cockpit-admin.js';
@@ -313,14 +313,9 @@ function cloudHtml(rows){
   return `<div class="ag-cloudh"><b>Cloud</b><span>${rows.length}</span></div>`+rows.map(r=>{
     const what=cloudWhat(r);
     const at=cloudAge(r);   // t-7d84 (user): no native tooltip: it covered the row's own status line; the aria-label carries the same
-    const g=cloudGlyph(r);
-    const glyph=g==='ring' ? '<span class="sdot spin ag-ring"></span>'
-      : g==='results' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Results ready</span><span class="ag-ps">Results</span></span>'
-      : g==='merge' ? '<span class="ag-pill ag-pill-go"><span class="ag-pl">Merge ready</span><span class="ag-ps">Merge</span></span>'
-      : '<span class="sdot"></span>';
     return `<button class="ag-row ag-cloud st ${cloudClass(r)}" data-cloud="${escAttr(r.pid+'/'+r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id+(r.title?' '+r.title:'')+': '+what+(r.issue?', '+providerOf(r).name+' issue #'+r.issue:'')+(at?', '+at:''))}">`+
       `<span class="ag-i">${cloudMark(r)}</span><span class="ag-t1"><span class="ag-id">${esc(r.id)}</span><span class="ag-d">${esc(r.title)}</span></span>`+
-      `<span class="ag-at"></span><span class="ag-age">${esc(at||'–')}</span><span class="ag-g">${glyph}</span><span class="ag-cloud-tip" data-cloud-tip role="tooltip">${esc(cloudTipText(r))}</span></button>`;
+      `<span class="ag-at"></span><span class="ag-age">${esc(at||'–')}</span><span class="ag-g">${cloudGlyphHTML(r)}</span><span class="ag-cloud-tip" data-cloud-tip role="tooltip">${esc(cloudTipText(r))}</span></button>`;
   }).join('');
 }
 // t-565f: lastSessions is written from Admin's refresh too; the owner exports this instead of the binding.

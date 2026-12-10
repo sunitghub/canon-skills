@@ -8,7 +8,7 @@ import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, open
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
-import { cloudAge, cloudMark, cloudRowsFor, cloudTabsChanged, cloudTone, cloudWhat, cloudWord, providerOf, showCloudTicket } from './cockpit-cloud.js';
+import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
@@ -111,16 +111,15 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const open = left.filter(t => t.status === 'open').length;
   return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
 }
-// t-73da: a cloud row (cockpit-cloud.js owns its states, words, tone and mark, for every provider). The hover lines are the Agents row's
-// (user: as the web Cockpit's): no native tooltip over them; the title and state, then when the provider was last read and the next
-// look, which cockpit-cloud.js's ticker counts each second (empty here: a ticking value would redraw the list)
+// t-73da: a cloud row, as the Agents list's (user 12-09): cockpit-cloud.js's mark and glyph for every provider, and on hover only its
+// line of when the provider was last read and the next look, which cockpit-cloud.js's ticker counts each second (empty here: a ticking
+// value would redraw the list). No native tooltip; the accessible name carries the title and the state in words.
 function cloudRowHTML(pid, r, nowMs, on) {
   const about = (r.title ? r.title + ' · ' : '') + cloudWhat(r) + (r.issue ? ' · issue #' + r.issue : '');
-  const tone = cloudTone(r);
-  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-cloud="${escAttr(pid + '/' + r.id)}" data-provider="${escAttr(r.provider)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id + ': ' + about)}">`
+  return `<button type="button" class="dk-th dk-tk dk-cloud st ${cloudClass(r)}${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-cloud="${escAttr(pid + '/' + r.id)}" data-provider="${escAttr(r.provider)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id + ': ' + about)}">`
     + `<span class="dk-agi">${cloudMark(r)}</span>${esc(r.id)}<small>${esc(cloudAge(r, nowMs))}</small>`
-    + `<span class="dk-st"><span class="dk-cw${tone ? ' dk-cw-' + tone : ''}">${esc(cloudWord(r))}</span></span>`
-    + `<span class="dk-ctip" role="tooltip"><span class="dk-cabout">${esc(about)}</span><span data-cloud-tip></span></span></button>`;
+    + `<span class="dk-st">${cloudGlyphHTML(r)}</span>`
+    + `<span class="dk-ctip" role="tooltip" data-cloud-tip></span></button>`;
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {

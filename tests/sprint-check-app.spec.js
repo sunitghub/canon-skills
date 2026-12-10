@@ -26341,26 +26341,31 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-cloud .ag-mark')).toHaveCount(5);
       await expect(cloud(page, 't-cl01').locator('small')).toHaveText('5m');
       await expect(cloud(page, 't-cl05').locator('small')).toHaveText('');
-      await expect(cloud(page, 't-cl01').locator('.dk-cw')).toHaveText('starting');
-      await expect(cloud(page, 't-cl02').locator('.dk-cw')).toHaveText('results ready');
-      await expect(cloud(page, 't-op08').locator('.dk-cw')).toHaveText('working');
-      await expect(cloud(page, 't-cl05').locator('.dk-cw')).toHaveText('checking');
-      await expect(cloud(page, 't-cl09').locator('.dk-cw')).toHaveText('no activity');
+      // the Agents row's glyphs (user 12-09): the ring while a session works, the Results pill (its short word here), else a dot
+      await expect(cloud(page, 't-cl01').locator('.dk-st .ag-ring')).toHaveCount(1);
+      await expect(cloud(page, 't-op08').locator('.dk-st .ag-ring')).toHaveCount(1);   // a branch or an open PR: working
+      await expect(cloud(page, 't-cl02').locator('.dk-st .ag-pill-go')).toContainText('Results');
+      await expect(cloud(page, 't-cl02').locator('.dk-st .ag-ps')).toBeVisible();
+      await expect(cloud(page, 't-cl02').locator('.dk-st .ag-pl')).toBeHidden();
+      await expect(cloud(page, 't-cl05').locator('.dk-st .sdot:not(.spin)')).toHaveCount(1);
+      await expect(cloud(page, 't-cl05')).toHaveClass(/\bst-unknown\b/);   // the dim ring: not checked yet
+      await expect(cloud(page, 't-cl09').locator('.dk-st .sdot:not(.spin)')).toHaveCount(1);
+      await expect(cloud(page, 't-cl09')).toHaveClass(/\bst-idle\b/);
       // no native tooltip; hover shows the title and state words, then the Cockpit's live GitHub line (its own ticker, user 12-09)
       await expect(cloud(page, 't-cl01')).not.toHaveAttribute('title');
       await expect(cloud(page, 't-cl01')).toHaveAttribute('aria-label', /^t-cl01: Export to CSV · cloud session launched, waiting for its first push · issue #11$/);
       await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();
       await cloud(page, 't-cl01').hover();
-      await expect(cloud(page, 't-cl01').locator('.dk-cabout')).toHaveText('Export to CSV · cloud session launched, waiting for its first push · issue #11');
+      await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toHaveCount(1);   // one line only (user 12-09): no title line over it
       await expect(cloud(page, 't-cl01').locator('[data-cloud-tip]')).toHaveText(/^Checked GitHub \d+s ago · (next look in \d+s|next look now|checking now…)$/);
       await expect(cloud(page, 't-cl02').locator('.dk-ctip')).toBeHidden();   // only the hovered row
       await page.mouse.move(900, 600);
       await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();
       await expect(page.locator('.dk-cloud .dk-pause')).toHaveCount(0);
-      // each state word is one line of text inside its row (a shared class once drew `results ready` as a 40 px green block)
+      // each glyph sits inside its row, one line high (a shared class once drew a state word as a 40 px green block)
       for (const id of ['t-cl01', 't-cl02', 't-op08', 't-cl05']) {
-        const [w, r] = await Promise.all([cloud(page, id).locator('.dk-cw').boundingBox(), cloud(page, id).boundingBox()]);
-        expect(w.height <= 16 && w.y >= r.y && w.y + w.height <= r.y + r.height && w.x + w.width <= r.x + r.width + 0.5, `${id}'s state word fits its row: ${JSON.stringify({ w, r })}`).toBe(true);
+        const [w, r] = await Promise.all([cloud(page, id).locator('.dk-st > *').first().boundingBox(), cloud(page, id).boundingBox()]);
+        expect(w.height <= 16 && w.y >= r.y && w.y + w.height <= r.y + r.height && w.x + w.width <= r.x + r.width + 0.5, `${id}'s glyph fits its row: ${JSON.stringify({ w, r })}`).toBe(true);
       }
       // the status bar counts every project's cloud rows; its click focuses the first one
       await expect(page.locator('.dk-cloudc[data-cloudp="github"]')).toHaveText('GitHub5');   // one count per provider (GitHub today)
