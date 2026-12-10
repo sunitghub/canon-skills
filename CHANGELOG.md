@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.81] - 2026-12-10
+
+- Fixed: the integrity gate runs git with the caller's `GIT_*` variables removed, so `GIT_DIR=/nonexistent` (or `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) no longer turns a release install with an edited gate file into "not-from-release" that lets `sprint complete` close; a git install whose git fails now shows a new `git-error` state that blocks the close and names the fix (t-591b). Core change: Restart core after updating.
+
 ## [0.91.80] - 2026-12-10
 
 - Fixed: the desktop sidebar showed Paused for a ticket an agent was working on from a terminal; it now shows the working mark, with the board card's "last active" line on hover, and sorts the ticket to the top with the running rows (t-e7b9).
