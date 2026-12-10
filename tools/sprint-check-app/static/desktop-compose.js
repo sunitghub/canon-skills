@@ -29,11 +29,11 @@ const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
 let st = null;        // the draft: the composer's state from New task until Start, Open, Deep or the strip tab's x (t-73da: it outlives its page)
-// t-73da: the one writer of the draft. A draft starting or ending dispatches a data-less `canon-compose`; the shell's frame strip
-// re-reads hasDraft() for its New task tab.
+// t-73da: the one writer of the draft. A draft starting, ending or moving to another project dispatches a data-less `canon-compose`;
+// the shell's frame strip re-reads draftPid() for its New task tab, which sits in that project's strip only.
 function setDraft(next) {
-  const had = !!st; st = next;
-  if (had !== !!st) document.dispatchEvent(new Event('canon-compose'));
+  const was = st && st.pid; st = next;
+  if (was !== (st && st.pid)) document.dispatchEvent(new Event('canon-compose'));
 }
 
 const tagChips = () => st.tags.map(t => `<span class="dk-tagc">${esc(tagLabel(t))}</span>`).join('');
@@ -181,7 +181,7 @@ function onClick(ev) {
     } });
     return;
   }
-  if (b.dataset.cxproj) { st.pid = b.dataset.cxproj; st.menu = ''; render(); return; }
+  if (b.dataset.cxproj) { setDraft({ ...st, pid: b.dataset.cxproj, menu: '' }); render(); return; }
   if (b.dataset.cxpipe) { st.pipe = b.dataset.cxpipe; st.menu = ''; render(); return; }
   if (b.dataset.cxtype) { if (untouched()) st.text = skeleton(b.dataset.cxtype); st.type = b.dataset.cxtype; render(); return; }   // a bug's skeleton has Expected and Actual
   if (b.dataset.cxpri) { st.pri = Number(b.dataset.cxpri); render(); return; }
@@ -204,7 +204,7 @@ export function initCompose(el, context) { ctx = context; el.addEventListener('c
 // t-73da: a draft holding the person's words (a title, text that is not a skeleton, a saved ticket) is shown again, never replaced; an
 // untouched one is, so New task still follows the selected project and a project menu's kind
 const blank = () => !st.title.trim() && untouched() && !st.saved;
-export function hasDraft() { return !!st; }
+export function draftPid() { return st ? st.pid : ''; }
 export function draftHasText() { return !!st && !blank(); }
 export function discardDraft() { setDraft(null); const el = box(); if (el) el.innerHTML = ''; }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu

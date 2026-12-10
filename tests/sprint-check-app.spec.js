@@ -26394,13 +26394,18 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('#cx-text').fill('Testing this scratch ticket');
       await page.locator('.dk-pname[data-board="proj-b"]').click();   // away: another project's board
       await expect(page.locator('#dk-compose')).toBeHidden();
+      await expect(strip(page)).toHaveText(['Board']);   // the draft is proj-a's: not in proj-b's strip (user, Mac app 12-09)
+      await page.locator('#dk-new').click();   // + New task returns to the draft, never wipes it, under its own project's strip
+      await expect(page.locator('#cx-text')).toHaveValue('Testing this scratch ticket');
+      await expect(page.locator('#dk-compose')).toContainText('proj-a');   // Scratch names its project in its top line
+      await expect(strip(page)).toHaveText(['Board', 'New task']);
+      await expect(draftTab(page)).toHaveAttribute('aria-selected', 'true');
+      await page.locator('.dk-frames [data-frame="board"]').click();   // its Board tab: proj-a's board
+      await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-tabs.js')).activeTab)).toBe('proj-a');
       await expect(strip(page)).toHaveText(['Board', 'New task']);
       await expect(draftTab(page)).toHaveAttribute('aria-selected', 'false');
       await draftTab(page).click();
       await expect(page.locator('#dk-compose')).toBeVisible();
-      await expect(page.locator('#cx-text')).toHaveValue('Testing this scratch ticket');
-      await page.locator('.dk-pname[data-board="proj-a"]').click();
-      await page.locator('#dk-new').click();   // + New task returns to the draft, never wipes it
       await expect(page.locator('#cx-text')).toHaveValue('Testing this scratch ticket');
       await expect(page.locator('[data-cxkind="scratch"]')).toHaveAttribute('aria-pressed', 'true');
     });
@@ -26418,6 +26423,11 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-proj')).toContainText('proj-b');
       await expect(page.locator('#cx-title')).toHaveValue('Add dark mode');
       await expect(page.locator('#cx-text')).toHaveValue('## Problem\nNo dark theme.\n');
+      await page.locator('.dk-frames [data-frame="board"]').click();   // the draft moved to proj-b: its tab is in proj-b's strip
+      await expect.poll(() => page.evaluate(async () => (await import('/static/cockpit-tabs.js')).activeTab)).toBe('proj-b');
+      await expect(page.locator('.dk-frames [data-frame]')).toHaveText(['Board', 'New task']);
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await expect(page.locator('.dk-frames [data-frame="compose"]')).toHaveCount(0);
     });
     test('t-73da: the tab\'s x asks when the draft has text (Cancel keeps it, Discard ends it), asks nothing when empty; Start ends the draft', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });

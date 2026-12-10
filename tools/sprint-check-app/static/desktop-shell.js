@@ -12,7 +12,7 @@ import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
-import { discardDraft, draftHasText, hasDraft, initCompose, openCompose } from './desktop-compose.js';
+import { discardDraft, draftHasText, draftPid, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
 
 const ROWS_PER_PROJECT = 5;
@@ -259,10 +259,12 @@ function renderTitle() {
 }
 // t-6f1d: the frame strip: the Board, then each session tab the project's board has open (cockpit-frames.js; the board reports them).
 // Board is always there and has no x; a session tab's x asks the board to close it by its kind (a live session asks first).
+// t-73da: the strip's project: the draft's own on the New task page, else the project on screen
+function stripProject() { return (mainPage === 'compose' && draftPid()) || frameProject(); }
 function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : (getProjects()[0] || {}).id || ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;
-  const pid = frameProject();
+  const pid = stripProject();
   box.hidden = (!!mainPage && mainPage !== 'compose') || !pid || !getProjects().some(p => p.id === pid);
   if (box.hidden) return;
   // t-af32: one folder tab per frame (the web Cockpit's .tab look): the label and, for a session, its x live inside it
@@ -270,7 +272,7 @@ function renderFrames() {
   setHTML(box, tab('board', 'Board', '', false) + frames(pid).map(id => {
     const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
     return tab(id, id, row && row.label ? row.label : '', true);
-  }).join('') + (hasDraft() ? tab('compose', 'New task', 'Your unsent New task draft', true) : ''));   // t-73da: the shell's own tab, in every project's strip
+  }).join('') + (draftPid() === pid ? tab('compose', 'New task', 'Your unsent New task draft', true) : ''));   // t-73da: the shell's own tab, in its project's strip
 }
 // t-73da: the New task tab's x ends the draft; words in it are asked about first (canon's dialog, Cancel keeps them)
 async function closeDraft() {
@@ -461,7 +463,7 @@ function wire() {
     }
     if (t.id === 'dk-week') { const p = weekProject() || getProjects()[0]; if (p) openLogbookFor(p.id); return; }   // t-df0a: no project on screen: the first one, never a stale selected row
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
-      const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
+      const pid = stripProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
       if (t.dataset.fclose === 'compose') { closeDraft(); return; }
       if (t.dataset.fclose) { closing = { pid, id }; post(pid, { type: 'close-tab', id }); return; }   // t-01e9: the board closes it by its kind (a live session asks first); canon-frames tells us if it went
       openFrame(pid, id);
@@ -484,7 +486,7 @@ function wire() {
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
   const frameMenu = (b, x, y) => {   // t-df0a: canon's own menu for a strip tab (Open beside / below wait for frame splits, t-be10)
-    const pid = frameProject(), id = b.dataset.frame; if (!pid) return;
+    const pid = stripProject(), id = b.dataset.frame; if (!pid) return;
     if (id === 'compose') { openMenu([{ label: 'Open', fn: () => openFrame(pid, id) }, { label: 'Discard', fn: closeDraft }], x, y); return; }   // t-73da
     const items = [{ label: 'Open', fn: () => openFrame(pid, id) }, { label: 'Copy id', fn: () => navigator.clipboard && navigator.clipboard.writeText(id).then(() => toast('Copied ' + id)).catch(() => toast('Could not copy ' + id)) }];
     if (id !== 'board') items.splice(1, 0, { label: 'Close', fn: () => { closing = { pid, id }; post(pid, { type: 'close-tab', id }); } });
