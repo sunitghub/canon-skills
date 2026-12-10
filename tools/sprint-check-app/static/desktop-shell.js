@@ -91,6 +91,8 @@ const createdMs = t => { const ms = Date.parse(t.created); return isNaN(ms) ? 0 
 // t-73da: the cloud rows the sidebar shows for a project (the one rule): a ticket with a live session here is its live row instead
 const shownCloud = pid => { const live = new Set(liveFor(pid).map(s => s.ticket)); return cloudRowsFor(pid).filter(r => !live.has(r.id)); };
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
+// t-e7b9: an in-progress ticket an agent outside canon holds (the work beat's `working`): shown working, sorted with the live rows
+const beat = t => t.status === 'in_progress' && !!t.working;
 // t-73da: `cloud` is the project's shown cloud rows (shownCloud). A ticket out on GitHub is a cloud row, outside the five-row cap, and
 // never listed or counted again.
 export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
@@ -98,8 +100,6 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const out = new Set(cloud.map(r => r.id));
   list = list.filter(t => !out.has(t.id));
   const newest = (a, b) => createdMs(b) - createdMs(a);
-  // t-e7b9: a ticket an agent outside canon holds (the work beat's `working`) is being worked too: it sorts with the live rows
-  const beat = t => t.status === 'in_progress' && !byTicket.has(t.id) && !!t.working;
   const liveRows = list.filter(t => byTicket.has(t.id) || beat(t)).sort(newest);
   const doneRows = list.filter(t => t.status === 'closed' && !byTicket.has(t.id) && !seenSet.has(tkey(pid, t.id))
     && nowMs - (Date.parse(t.closed) || 0) < 24 * 3600e3).sort(newest);
@@ -132,7 +132,7 @@ function stateSlot(t, s, pid) {   // t is null for a scratch session
     return '';
   }
   if (t.status === 'closed' && !seen.has(tkey(pid, t.id))) return '<i class="dk-okdot" title="Done, not seen yet"></i>';
-  if (t.status === 'in_progress' && t.working) return `<i class="dk-spin" title="${escAttr(workingTip(t.working))}"></i>`;   // t-e7b9
+  if (beat(t)) return `<i class="dk-spin" title="${escAttr(workingTip(t.working))}"></i>`;
   if (t.status === 'in_progress') return '<i class="dk-pause" title="Paused: needs resume"></i>';
   return '';
 }

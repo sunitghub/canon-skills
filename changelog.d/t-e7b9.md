@@ -1,0 +1,2 @@
+- Fixed: the desktop sidebar showed Paused for a ticket an agent was working on from a terminal; it now shows the working mark, with the board card's "last active" line on hover, and sorts the ticket to the top with the running rows (t-e7b9).
+- Added: `GET /api/v1/tickets` serves `working` as `{at, here}` while an agent outside canon holds an in-progress ticket (never the host or pid). Core change: Restart core after updating (t-e7b9).
