@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.83] - 2026-12-10
+
+- Changed: Settings › Core process lists each session as the sidebar does, with its agent mark and an Open and a Kill button. Kill asks first, as it does in the Admin table, and Open focuses the session's tab (one double click opens it once) (t-05f7)
+
 ## [0.91.82] - 2026-12-10
 
 - Changed: the spec check and the advisory reviewer run on high-risk sprints only, by default. A normal-tier sprint skips them unless the project switches them on (Factory › Pipeline, or `on: [spec-check, reviewer]` in `canon-config/pipeline.yaml`); the evaluator still runs on every non-trivial sprint. **After `canon update`, existing projects' normal-tier sprints stop running both gates** — to keep them, switch them on in Factory › Pipeline (t-1a01). canon's own repo keeps the reviewer on. `Lean close` left the Pipeline picker: `off: [reviewer]` now means the default. Restart core after updating.
