@@ -1,3 +1,0 @@
-- Added: the desktop sidebar lists a ticket sent to GitHub as a cloud row under its project (GitHub mark, age, the Cockpit's state glyph, a hover line with the next check), and the status bar shows `GitHub N`; a click opens the project's Board with the card pulsed. Running rows now sit at the top of each project (t-73da).
-- Added: the desktop New task draft stays as a `New task` tab in its project's frame strip, so leaving it and coming back keeps the text; its x ends the draft, asking when it has text. Ctrl+. `f` now opens the Board, and `l`/`n`/`b` include the New task tab (t-73da).
-- Changed: the web Cockpit and the desktop share one cloud-ticket module (`cockpit-cloud.js`). No daemon change: no restart needed (t-73da).
