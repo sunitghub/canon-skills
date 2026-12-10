@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-10-2026 11:08
+learnings-sweep last run: 12-10-2026 05:15
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-10 | [t-591b](.tickets/t-591b/learnings.md) | A cloud-graded test asserted git's error wording (`not a git repository: <path>`), which Linux git prints and Apple git 2.54 replaces with `(null)`: merge-pr failed on the Mac. Assert the part every git version prints, not a path inside git's message. | UNPROMOTED |
 | 2026-12-10 | [t-e7b9](.tickets/t-e7b9/learnings.md) | A five-row test fixture let the row cap hide a duplicated sidebar row (the paused filter's beat check could be dropped and the case stayed green); a list-membership test needs fewer items than the cap, or it cannot see an extra one (evaluator). | UNPROMOTED |
 | 2026-12-09 | [t-73da](.tickets/t-73da/learnings.md) | Folding a code move into the close (cloud code to `cockpit-cloud.js`) left THIRD-PARTY-NOTICES, a spec describe comment and revert-proof names pointing at the old file and class; the reviewer caught it, no test did. A mid-close move needs the rename sweep (every doc, notice and evidence that names the old path) in the same commit, and its revert-proofs re-run. | UNPROMOTED |
 | 2026-12-09 | [t-d1e0](.tickets/t-d1e0/learnings.md) | A cloud ticket's new CSS token was put first in `:root`, which the theme test reads by its first variable (`--bg`), and named outside the `--fs-*` scale it exempts; the cloud suite never ran it. Name a new token inside its scale and below the palette; a fix pushed after the grade needs `tkt land --fix` and a fresh evaluator. | UNPROMOTED |
