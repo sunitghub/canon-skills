@@ -121,9 +121,13 @@ function cloudWord(r) {
 function cloudRowHTML(pid, r, nowMs, on) {
   const what = cloudWhat(r) || '';
   const age = r.since === null ? '' : ageShort(Math.max(0, Math.round((nowMs - r.since) / 1000)));
-  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-state="${escAttr(r.state)}" title="${escAttr(r.id + (r.title ? ' · ' + r.title : '') + ' · ' + what + (r.issue ? ' · issue #' + r.issue : ''))}">`
-    + `<span class="dk-agi" title="GitHub">${markGitHub()}</span>${esc(r.id)}<small>${esc(age)}</small>`
-    + `<span class="dk-st"><span class="dk-cw${CLOUD_TONE[r.state] || ''}">${esc(cloudWord(r))}</span></span></button>`;
+  // the Agents row's hover line (user: as the web Cockpit's): no native tooltip over it; the title and state, then when GitHub was last
+  // read and the next look, which cockpit-sessions.js's ticker counts each second (empty here: a ticking value would redraw the list)
+  const about = (r.title ? r.title + ' · ' : '') + what + (r.issue ? ' · issue #' + r.issue : '');
+  return `<button type="button" class="dk-th dk-tk dk-cloud${on ? ' on' : ''}" data-pid="${escAttr(pid)}" data-id="${escAttr(r.id)}" data-cloud="${escAttr(pid + '/' + r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id + ': ' + about)}">`
+    + `<span class="dk-agi">${markGitHub()}</span>${esc(r.id)}<small>${esc(age)}</small>`
+    + `<span class="dk-st"><span class="dk-cw${CLOUD_TONE[r.state] || ''}">${esc(cloudWord(r))}</span></span>`
+    + `<span class="dk-ctip" role="tooltip"><span class="dk-cabout">${esc(about)}</span><span data-cloud-tip></span></span></button>`;
 }
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
@@ -362,6 +366,15 @@ function openTicket(pid, id) {
   openSessionInTab({ proot: proj.path, ticket: id });
   renderSidebar(); renderTitle();
 }
+// t-73da: a cloud row, as the web Cockpit's Cloud row: the project's Board with the ticket's card pulsed (its To Claude Cloud, Issue,
+// take back). A ticket tab would only say the ticket is out on GitHub (user, Mac app 12-09).
+function openCloudTicket(pid, id) {
+  const proj = getProjects().find(p => p.id === pid); if (!proj) return;
+  openBoard(pid);
+  selected = { pid, id };   // the clicked row stays marked while the Board is in view
+  openSessionInTab({ proot: proj.path, ticket: id, show: true });
+  renderSidebar();
+}
 function openScratchRow(pid, id) {   // a running scratch session: its own session page, as the Agents row reopens it
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
@@ -487,6 +500,7 @@ function wire() {
     if (t.dataset.pmenu) { pmenu = pmenu === t.dataset.pmenu ? '' : t.dataset.pmenu; renderSidebar(); return; }
     if (t.dataset.pact) { projectAction(t.dataset.pact, t.dataset.pid); return; }
     if (t.dataset.pid && t.dataset.scr) { openScratchRow(t.dataset.pid, t.dataset.scr); return; }
+    if (t.dataset.cloud && t.dataset.pid && t.dataset.id) { openCloudTicket(t.dataset.pid, t.dataset.id); return; }
     if (t.dataset.pid && t.dataset.id) { openTicket(t.dataset.pid, t.dataset.id); return; }
   });
   const frameMenu = (b, x, y) => {   // t-df0a: canon's own menu for a strip tab (Open beside / below wait for frame splits, t-be10)

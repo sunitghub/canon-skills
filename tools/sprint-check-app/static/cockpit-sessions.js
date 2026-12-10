@@ -361,11 +361,12 @@ export function cloudTabsChanged(){
   cloudKey=key; clearTimeout(cloudTimer); cloudTimer=setTimeout(pollCloud,200); cloudNextAt=Date.now()+200;
 }
 export function startCloudPolling(){
-  // t-a7e0: the hovered or focused Cloud row's line counts each second; rows are rebuilt on each poll, so the listeners are delegated
-  document.addEventListener('mouseover',e=>{ const row=e.target.closest&&e.target.closest('.ag-cloud'); if(row) cloudTipShow(row); });
-  document.addEventListener('mouseout',e=>{ const row=e.target.closest&&e.target.closest('.ag-cloud'); if(row && !row.contains(e.relatedTarget)) cloudTipHide(row); });
-  document.addEventListener('focusin',e=>{ const row=e.target.closest&&e.target.closest('.ag-cloud'); if(row) cloudTipShow(row); });
-  document.addEventListener('focusout',e=>{ const row=e.target.closest&&e.target.closest('.ag-cloud'); if(row) cloudTipHide(row); });
+  // t-a7e0: the hovered or focused Cloud row's line counts each second; rows are rebuilt on each poll, so the listeners are delegated.
+  // t-73da: any [data-cloud] row with a [data-cloud-tip] line (the Agents list's, the desktop sidebar's) shares this one ticker
+  document.addEventListener('mouseover',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipShow(row); });
+  document.addEventListener('mouseout',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row && !row.contains(e.relatedTarget)) cloudTipHide(row); });
+  document.addEventListener('focusin',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipShow(row); });
+  document.addEventListener('focusout',e=>{ const row=e.target.closest&&e.target.closest('[data-cloud]'); if(row) cloudTipHide(row); });
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ clearTimeout(cloudTimer); cloudTimer=0; pollCloud(); } });
   pollCloud();
 }
@@ -384,7 +385,7 @@ function cloudHtml(rows){
       : '<span class="sdot"></span>';
     return `<button class="ag-row ag-cloud st ${CLOUD_STATES[r.state]}" data-cloud="${escAttr(r.pid+'/'+r.id)}" data-state="${escAttr(r.state)}" aria-label="${escAttr(r.id+(r.title?' '+r.title:'')+': '+what+(r.issue?', GitHub issue #'+r.issue:'')+(at?', '+at:''))}">`+
       `<span class="ag-i">${markGitHub()}</span><span class="ag-t1"><span class="ag-id">${esc(r.id)}</span><span class="ag-d">${esc(r.title)}</span></span>`+
-      `<span class="ag-at"></span><span class="ag-age">${esc(at||'–')}</span><span class="ag-g">${glyph}</span><span class="ag-cloud-tip" role="tooltip">${esc(cloudTipText(r))}</span></button>`;
+      `<span class="ag-at"></span><span class="ag-age">${esc(at||'–')}</span><span class="ag-g">${glyph}</span><span class="ag-cloud-tip" data-cloud-tip role="tooltip">${esc(cloudTipText(r))}</span></button>`;
   }).join('');
 }
 function cloudAt(r){ return r.since===null ? '' : ageShort(Math.max(0,Math.round((Date.now()-r.since)/1000))); }
@@ -401,10 +402,10 @@ export function cloudTipLine(checked, nextAt, inflight, now){
 function secsAgo(s){ return s<60 ? s+'s' : ageShort(s); }
 let cloudTipRow=null, cloudTipTimer=0;   // the row whose line is shown (hovered or focused), and the 1 s ticker while it is
 function cloudTipTick(){
-  if(!cloudTipRow || !cloudTipRow.isConnected){ cloudTipRow=document.querySelector('.ag-cloud:hover, .ag-cloud:focus-visible'); }
+  if(!cloudTipRow || !cloudTipRow.isConnected){ cloudTipRow=document.querySelector('[data-cloud]:hover, [data-cloud]:focus-visible'); }
   if(!cloudTipRow){ clearInterval(cloudTipTimer); cloudTipTimer=0; return; }
   const key=cloudTipRow.dataset.cloud||'', i=key.indexOf('/'), pid=key.slice(0,i), id=key.slice(i+1);
-  const r=((cloudRows.get(pid)||{}).rows||[]).find(x=>x.id===id), tip=cloudTipRow.querySelector('.ag-cloud-tip');
+  const r=((cloudRows.get(pid)||{}).rows||[]).find(x=>x.id===id), tip=cloudTipRow.querySelector('[data-cloud-tip]');
   if(r && tip) tip.textContent=cloudTipText(r);
 }
 function cloudTipShow(row){ cloudTipRow=row; cloudTipTick(); if(!cloudTipTimer) cloudTipTimer=setInterval(cloudTipTick,1000); }

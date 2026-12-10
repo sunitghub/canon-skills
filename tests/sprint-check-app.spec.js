@@ -26346,7 +26346,16 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(cloud(page, 't-op08').locator('.dk-cw')).toHaveText('working');
       await expect(cloud(page, 't-cl05').locator('.dk-cw')).toHaveText('checking');
       await expect(cloud(page, 't-cl09').locator('.dk-cw')).toHaveText('no activity');
-      await expect(cloud(page, 't-cl01')).toHaveAttribute('title', /cloud session launched, waiting for its first push/);
+      // no native tooltip; hover shows the title and state words, then the Cockpit's live GitHub line (its own ticker, user 12-09)
+      await expect(cloud(page, 't-cl01')).not.toHaveAttribute('title');
+      await expect(cloud(page, 't-cl01')).toHaveAttribute('aria-label', /^t-cl01: Export to CSV · cloud session launched, waiting for its first push · issue #11$/);
+      await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();
+      await cloud(page, 't-cl01').hover();
+      await expect(cloud(page, 't-cl01').locator('.dk-cabout')).toHaveText('Export to CSV · cloud session launched, waiting for its first push · issue #11');
+      await expect(cloud(page, 't-cl01').locator('[data-cloud-tip]')).toHaveText(/^Checked GitHub \d+s ago · (next look in \d+s|next look now|checking now…)$/);
+      await expect(cloud(page, 't-cl02').locator('.dk-ctip')).toBeHidden();   // only the hovered row
+      await page.mouse.move(900, 600);
+      await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();
       await expect(page.locator('.dk-cloud .dk-pause')).toHaveCount(0);
       // each state word is one line of text inside its row (a shared class once drew `results ready` as a 40 px green block)
       for (const id of ['t-cl01', 't-cl02', 't-op08', 't-cl05']) {
@@ -26358,15 +26367,16 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('#dk-ghc').click();
       await expect(cloud(page, 't-cl01')).toBeFocused();
     });
-    test('t-73da: a cloud row opens its ticket on the project\'s board (open-ticket, the GitHub panel rail), as other non-live rows do', async ({ page }) => {
+    test('t-73da: a cloud row shows the project\'s Board with its card pulsed (show-board, show-ticket), as the web Cockpit\'s Cloud row', async ({ page }) => {
       await cloudStub(page);
       await openDesktop(page, { realBoardTickets: false });
       await expect(page.frameLocator('#view-proj-a iframe').locator('body')).toBeVisible();
       await page.evaluate(() => { const w = document.querySelector('#view-proj-a iframe').contentWindow; w.__m = []; w.addEventListener('message', e => w.__m.push(e.data)); });
       await cloud(page, 't-cl01').click();
-      const types = () => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m.filter(m => m && m.source === 'canon-cockpit-shell' && m.ticket === 't-cl01').map(m => m.type));
-      await expect.poll(types).toContain('open-ticket');
-      expect(await types(), 'a cloud row opens the ticket (its GitHub panel), not the card pulse').not.toContain('show-ticket');
+      const types = () => page.evaluate(() => document.querySelector('#view-proj-a iframe').contentWindow.__m.filter(m => m && m.source === 'canon-cockpit-shell' && (m.ticket === 't-cl01' || m.type === 'show-board')).map(m => m.type));
+      await expect.poll(types).toEqual(['show-board', 'show-ticket']);   // the Board first (a session tab would cover the card), then the pulse
+      expect(await types(), 'a ticket tab only says the ticket is out on GitHub (user, Mac app 12-09)').not.toContain('open-ticket');
+      await expect(cloud(page, 't-cl01')).toHaveClass(/\bon\b/);   // the clicked row stays marked
     });
     test('t-73da: no ticket out on GitHub: no cloud row and no GitHub count; a project added later is asked within 1 s', async ({ page }) => {
       const asked = await cloudStub(page, {});
