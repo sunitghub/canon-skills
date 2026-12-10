@@ -2,7 +2,7 @@
 # build.sh — unsigned local builds of the desktop preview (t-2453) into desktop/bin/:
 #   bin/canon.app        macOS bundle (a bare binary opened from Finder runs inside Terminal, with Terminal's PATH)
 #   bin/canon-desktop.exe Windows 11, no console window, the canon icon in its resources
-# Icons come from build/ (rendered from the Cockpit logo); the Windows resource file needs wails3 v3.1.0 (go run fetches it).
+# Icons come from build/ (rendered from the Cockpit logo); the Windows resource file needs the wails3 tool at go.mod's Wails version (go run fetches it).
 # Usage: desktop/build.sh [mac|windows|all]   (default: all; mac needs a Mac with Xcode command-line tools)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -15,6 +15,9 @@ version="$(tr -d '[:space:]' < ../VERSION)"
 commit="$(git rev-parse --short HEAD)"
 git diff --quiet HEAD -- . || commit="$commit-dirty"
 ldflags="-X main.version=$version -X main.commit=$commit"
+# t-e37c: the wails3 tool matches the module's pinned Wails (go.mod's require line), so a pin bump moves the tool with it
+wails="$(awk '{ for (i = 1; i < NF; i++) if ($i == "github.com/wailsapp/wails/v3") { print $(i + 1); exit } }' go.mod)"
+[[ "$wails" =~ ^v3\.[0-9]+\.[0-9]+$ ]] || { echo "build.sh: go.mod does not pin github.com/wailsapp/wails/v3 to a release (found '$wails')" >&2; exit 1; }
 
 if [[ "$target" == mac || "$target" == all ]]; then
   app=bin/canon.app
@@ -48,7 +51,7 @@ if [[ "$target" == windows || "$target" == all ]]; then
  "info": {"0409": {"FileVersion": "$version ($commit)", "ProductVersion": "$version", "ProductName": "canon",
   "FileDescription": "canon desktop", "CompanyName": "canon"}}}
 JSON
-  go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0 generate syso -arch amd64 \
+  go run "github.com/wailsapp/wails/v3/cmd/wails3@$wails" generate syso -arch amd64 \
     -icon build/windows/icon.ico -manifest build/windows/canon.exe.manifest -info "$info" -out "$syso" >/dev/null
   GOOS=windows GOARCH=amd64 go build -ldflags "-H windowsgui $ldflags" -o bin/canon-desktop.exe .
   echo "built bin/canon-desktop.exe"

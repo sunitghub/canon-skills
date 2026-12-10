@@ -172,6 +172,8 @@ tests=(
   "$ROOT/tests/fetch-win-binaries.sh"
   "$ROOT/tests/check-binaries-released.sh"
   "$ROOT/tests/src-key.sh"
+  "$ROOT/tests/desktop-place.sh"
+  "$ROOT/tests/desktop-build.sh"
   "$ROOT/tests/events.sh"
   "$ROOT/tests/events-log.sh"
   "$ROOT/tests/canon-github.sh"

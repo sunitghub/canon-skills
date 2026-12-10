@@ -38,10 +38,46 @@ if [ "$dry" = 0 ]; then command -v gh >/dev/null 2>&1 || { echo "release-daemon:
 [ -z "$(git -C "$REPO_ROOT" status --porcelain -- tools/canon-go)" ] || { echo "release-daemon: tools/canon-go has uncommitted changes; commit them first so the release names the source it was built from" >&2; exit 1; }
 
 # shellcheck source=tools/src-key.sh
+# t-e37c: canon-desktop (desktop/, its own module) ships beside canon-go: the Windows exe and the macOS arm64 app, release
+# canon-desktop-<key>. Its checks run before anything is built, so a refusal publishes nothing.
+DESKTOP="$REPO_ROOT/desktop"
+[ -z "$(git -C "$REPO_ROOT" status --porcelain -- desktop)" ] || { echo "release-daemon: desktop/ has uncommitted changes; commit them first so the release names the source it was built from" >&2; exit 1; }
+host="${CANON_RELEASE_HOST:-$(uname -s)-$(uname -m)}"   # CANON_RELEASE_HOST: the tests' seam for another machine
+[ "$host" = Darwin-arm64 ] || { echo "release-daemon: the macOS app (canon-desktop-darwin-arm64) is built on an arm64 Mac, and this is $host; nothing was built or published" >&2; exit 1; }
+# Every release carries the newest stable Wails and no known vulnerability reachable from desktop/ (user 2026-12-10). A pin that
+# cannot move yet is released with CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason>, which is printed.
+desktop_deps_check() {
+  if [ -n "${CANON_RELEASE_SKIP_DESKTOP_CHECK:-}" ]; then echo "release-daemon: desktop dependency check skipped: $CANON_RELEASE_SKIP_DESKTOP_CHECK" >&2; return 0; fi
+  local pin latest vout rc=0 ids
+  pin="$(awk '{ for (i = 1; i < NF; i++) if ($i == "github.com/wailsapp/wails/v3") { print $(i + 1); exit } }' "$DESKTOP/go.mod" 2>/dev/null)" || pin=""
+  latest="$( (cd "$DESKTOP" && go list -m -versions github.com/wailsapp/wails/v3) 2>/dev/null | tr ' ' '\n' | grep -E '^v3\.[0-9]+\.[0-9]+$' | tail -n 1)" || latest=""
+  [ -n "$pin" ] && [ -n "$latest" ] || { echo "release-daemon: could not read desktop/go.mod's Wails pin ('$pin') or the newest stable Wails ('$latest'); nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1; }
+  [ "$pin" = "$latest" ] || { echo "release-daemon: Wails $latest is the newest stable release and desktop/go.mod pins $pin: cd desktop && go get github.com/wailsapp/wails/v3@$latest && go mod tidy, commit, then run again; nothing was built" >&2; exit 1; }
+  # govulncheck exits 3 when a vulnerability is reachable. It runs as its own binary: `go run` reports that 3 as its own exit 1. The
+  # version is the one .github/workflows/govulncheck.yml installs. CANON_GOVULNCHECK: a govulncheck executable to use instead (tests).
+  local gvc="${CANON_GOVULNCHECK:-}" gdir=""
+  if [ -z "$gvc" ]; then
+    gdir="$(mktemp -d)"
+    GOBIN="$gdir" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 >/dev/null 2>&1 || { rm -rf -- "$gdir"; echo "release-daemon: could not install govulncheck v1.9.0 to check desktop/; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1; }
+    gvc="$gdir/govulncheck"
+  fi
+  vout="$(cd "$DESKTOP" && "$gvc" ./... 2>&1)" || rc=$?
+  [ -z "$gdir" ] || rm -rf -- "$gdir"
+  case "$rc" in
+    0) ;;
+    3) ids="$(grep -oE 'GO-[0-9]{4}-[0-9]+' <<<"$vout" | sort -u | tr '\n' ' ')"
+       echo "release-daemon: govulncheck finds a vulnerability reachable from desktop/ (${ids% }); update the module it names, commit, then run again; nothing was built" >&2; exit 1 ;;
+    *) echo "release-daemon: govulncheck could not check desktop/ (exit $rc): ${vout##*$'\n'}; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1 ;;
+  esac
+}
+desktop_deps_check
+
 source "$REPO_ROOT/tools/src-key.sh"   # the key and the stamps: the same names tools/fetch-daemon.sh computes in any clone
 full="$(canon_src_key "$REPO_ROOT" canon-go)" && stamps="$(canon_ldflags "$REPO_ROOT")" \
   || { echo "release-daemon: cannot name the canon-go source at HEAD (tools/src-key.sh)" >&2; exit 1; }
 key="${full:0:12}"
+dfull="$(canon_src_key "$REPO_ROOT" canon-desktop)" || { echo "release-daemon: cannot name the desktop/ source at HEAD (tools/src-key.sh)" >&2; exit 1; }
+dkey="${dfull:0:12}"
 MODULE="$REPO_ROOT/tools/canon-go"
 out="$(mktemp -d)"; chk=""; trap 'rm -rf "$out" "$chk"' EXIT
 
@@ -68,12 +104,19 @@ for t in $UNIX_TARGETS; do
 done
 build_module windows-amd64 "$out/canon-go-windows-amd64.exe"
 lines="$lines$key canon-go-windows-amd64 $(sha256_of "$out/canon-go-windows-amd64.exe")"$'\n'
+# the desktop app: desktop/build.sh builds both (the exe cross-built, the .app with cgo on this Mac); the .app ships zipped
+( cd "$DESKTOP" && bash build.sh all ) >&2 || { echo "release-daemon: desktop/build.sh failed; nothing was published" >&2; exit 1; }
+cp "$DESKTOP/bin/canon-desktop.exe" "$out/canon-desktop-windows-amd64.exe"
+( cd "$DESKTOP/bin" && ditto -c -k --keepParent canon.app "$out/canon-desktop-darwin-arm64.zip" ) || { echo "release-daemon: could not zip desktop/bin/canon.app; nothing was published" >&2; exit 1; }
+lines="$lines$dkey canon-desktop-windows-amd64 $(sha256_of "$out/canon-desktop-windows-amd64.exe")"$'\n'
+lines="$lines$dkey canon-desktop-darwin-arm64 $(sha256_of "$out/canon-desktop-darwin-arm64.zip")"$'\n'
 cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$out/THIRD-PARTY-NOTICES.md"
 
-if [ "$dry" = 1 ]; then printf '%s' "$lines"; echo "release-daemon: dry run for canon-go-$key; nothing published or written"; exit 0; fi
+if [ "$dry" = 1 ]; then printf '%s' "$lines"; echo "release-daemon: dry run for canon-go-$key and canon-desktop-$dkey; nothing published or written"; exit 0; fi
 
 # Whether the release existed before this run: its assets were published from an earlier build and are never replaced.
 ex=0; if gh release view "canon-go-$key" --repo "$RELEASE_REPO" >/dev/null 2>&1; then ex=1; fi
+dex=0; if gh release view "canon-desktop-$dkey" --repo "$RELEASE_REPO" >/dev/null 2>&1; then dex=1; fi
 
 # publish <tag> <full source hash> <asset file name>... : create the release if absent, else add only the assets it lacks.
 publish() {
@@ -90,6 +133,7 @@ publish() {
   done
 }
 publish "canon-go-$key" "$full" "$out"/canon-go-darwin-* "$out"/canon-go-linux-* "$out/canon-go-windows-amd64.exe"
+publish "canon-desktop-$dkey" "$dfull" "$out/canon-desktop-windows-amd64.exe" "$out/canon-desktop-darwin-arm64.zip"
 
 # Prove what users will download: fetch every asset back and record its hash. An asset of a release created in this run
 # must equal this build. An existing release's asset is recorded as published (t-7f09: an earlier build, or one made before
@@ -113,8 +157,10 @@ record() { # <key> <target> <tag> <asset> <existed 0|1>
 }
 for t in $UNIX_TARGETS; do record "$key" "canon-go-$t" "canon-go-$key" "canon-go-$t" "$ex"; done
 record "$key" canon-go-windows-amd64 "canon-go-$key" canon-go-windows-amd64.exe "$ex"
+record "$dkey" canon-desktop-windows-amd64 "canon-desktop-$dkey" canon-desktop-windows-amd64.exe "$dex"
+record "$dkey" canon-desktop-darwin-arm64 "canon-desktop-$dkey" canon-desktop-darwin-arm64.zip "$dex"
 
 # t-e064: the header, then this key's lines only (older keys' lines are dropped; their trees carry their own copy)
 tmpm="$MANIFEST.new"
 { grep '^#' "$MANIFEST" || true; printf '%s' "$final"; } > "$tmpm"; mv "$tmpm" "$MANIFEST"
-echo "release-daemon: published canon-go-$key and updated tools/cockpit-daemon.sha256; commit it, run scripts/check-binaries-released.sh --download, then push to public"
+echo "release-daemon: published canon-go-$key and canon-desktop-$dkey and updated tools/cockpit-daemon.sha256; commit it, run scripts/check-binaries-released.sh --download, then push to public"

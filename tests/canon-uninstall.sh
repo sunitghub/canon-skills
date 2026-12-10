@@ -28,7 +28,7 @@ digest() {  # names and contents of everything under a folder (not .git: git sta
 mk_install() { # <dir> [clone]
   local d="$1"
   mkdir -p "$d/tools"
-  cp "$ROOT/tools/canon" "$ROOT/tools/canon-uninstall.sh" "$ROOT/tools/canon-uninstall.ps1" "$ROOT/tools/cockpit-launch-lib.sh" "$ROOT/tools/platform-lib.sh" "$ROOT/tools/ticket-root.sh" "$ROOT/tools/cockpit-stop-lib.sh" "$ROOT/tools/pkg-lib.sh" "$d/tools/"
+  cp "$ROOT/tools/canon" "$ROOT/tools/desktop-place.sh" "$ROOT/tools/canon-uninstall.sh" "$ROOT/tools/canon-uninstall.ps1" "$ROOT/tools/cockpit-launch-lib.sh" "$ROOT/tools/platform-lib.sh" "$ROOT/tools/ticket-root.sh" "$ROOT/tools/cockpit-stop-lib.sh" "$ROOT/tools/pkg-lib.sh" "$d/tools/"
   echo "0.0.0" > "$d/VERSION"
   cat > "$d/tools/skills.sh" <<'SH'
 #!/usr/bin/env bash
@@ -82,8 +82,13 @@ mkdir -p "$WORK/p2b/.claude" "$WORK/p2b/.agents"   # known only to the Cockpit r
 # t-c8c6: p2a again in two more spellings (trailing slash, doubled separator) is still one project: the dedupe compares canon's key; a name that
 # differs only in case (Missing-Folder) is another folder off Windows, so it stays a fourth entry
 mkdir -p "$h/.canon/cockpit"; printf '{"projects":[{"path":"%s"},{"path":"%s"},{"path":"%s"},{"path":"%s"},{"path":"%s"}]}\n' "$WORK/p2b" "$WORK/missing-folder" "$WORK/Missing-Folder" "$WORK/p2a/" "${WORK%/*}//${WORK##*/}/p2a" > "$h/.canon/cockpit/projects.json"
-: > "$WORK/stub.log"; run "$h" "$inst" --yes
+: > "$WORK/stub.log"
+# t-e37c: the desktop app install placed in ~/Applications goes too; the person's own file beside it stays. Protects canon uninstall on macOS.
+mkdir -p "$h/Applications/canon.app/Contents/MacOS"; printf app > "$h/Applications/canon.app/Contents/MacOS/canon-desktop"; printf mine > "$h/Applications/Other.txt"
+run "$h" "$inst" --yes
 [[ "$rc" == 0 ]] || fail "zip-style uninstall failed ($rc): $out"
+assert_contains "$out" "Desktop app: $h/Applications/canon.app  -> DELETE"; assert_contains "$out" "[removed]  $h/Applications/canon.app"
+[[ ! -e "$h/Applications/canon.app" && "$(cat "$h/Applications/Other.txt")" == mine ]] || fail "uninstall must remove canon.app and only it: $(ls -a "$h/Applications")"
 assert_contains "$out" "canon uninstall: done."; assert_contains "$out" "skip    $WORK/missing-folder (folder missing)"; assert_contains "$out" "skip    $WORK/Missing-Folder (folder missing)"
 assert_contains "$out" "[1/5] Cockpit board and daemon: not running, nothing to stop."; assert_contains "$out" "Working..."; assert_contains "$out" "[2/5] Cleaning 4 project(s)"; assert_contains "$out" "[3/5] Removing Cockpit data"; assert_contains "$out" "[4/5] Install folder"
 [[ "${out%%Working...*}" != "$out" && "${out%%\[2/5\]*}" == *"Working..."* ]] || fail "Working... must be printed before the first step"

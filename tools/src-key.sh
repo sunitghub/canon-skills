@@ -13,11 +13,12 @@ canon_component_paths() {
   case "$1" in
     daemon) echo "$m/go.mod $m/go.sum $m/cmd/canon-go $m/internal/daemon $m/internal/common $m/internal/events $m/internal/machine $m/internal/term $m/internal/settings $m/internal/transcript" ;;
     board) echo "$m/go.mod $m/go.sum $m/cmd/canon-go $m/internal/artifact $m/internal/board $m/internal/common $m/internal/door $m/internal/events $m/internal/machine $m/internal/settings $m/internal/transcript $m/internal/walk" ;;
+    canon-desktop) echo "desktop" ;;   # t-e37c: the desktop app (its own module); the tree hash covers every tracked file, never desktop/bin or a .syso (gitignored)
     *) return 1 ;;
   esac
 }
 
-# canon_src_key <repo> <daemon|board|canon-go> [<rev>]: the full key (40 hex) at rev (default HEAD). Prints nothing and returns 1
+# canon_src_key <repo> <daemon|board|canon-go|canon-desktop> [<rev>]: the full key (40 hex) at rev (default HEAD). Prints nothing and returns 1
 # when the name is unknown or one of its paths is not in that commit.
 canon_src_key() {
   local repo="$1" comp="$2" rev="${3:-HEAD}" paths p id list="" d b

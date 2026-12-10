@@ -62,5 +62,7 @@ canon-go|canon-go-darwin-amd64|canon-go|canon-go-darwin-amd64
 canon-go|canon-go-linux-amd64|canon-go|canon-go-linux-amd64
 canon-go|canon-go-linux-arm64|canon-go|canon-go-linux-arm64
 canon-go|canon-go-windows-amd64|canon-go|canon-go-windows-amd64.exe
+canon-desktop|canon-desktop-windows-amd64|canon-desktop|canon-desktop-windows-amd64.exe
+canon-desktop|canon-desktop-darwin-arm64|canon-desktop|canon-desktop-darwin-arm64.zip
 LIST
 exit "$bad"

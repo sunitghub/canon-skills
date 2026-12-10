@@ -21,6 +21,8 @@ tools/sprint-check-app/static/*           @named tools/canon-go/internal/board  
 tools/canon-go/internal/daemon/*_test.go  tools/canon-go/internal/daemon         # a Go test file: only its own package suite
 tools/canon-go/internal/daemon/web/*       @named tools/canon-go/internal/daemon   # t-4bbd: the daemon's own pages (embedded; its Go tests read them)
 desktop/*                                 desktop                        # t-2453: the desktop app's own module
+desktop/build.sh                          @named                         # t-e37c: the release builds the app with it
+tools/desktop-place.sh                    @named                         # t-e37c: where install and canon update place the desktop app
 tools/canon-go/internal/board/*_test.go   tools/canon-go/internal/board
 tests/sprint-check-app.spec.js            @named                         # t-749b: the board spec itself; the full board spec is its gate, test.sh only greps it
 tests/board-spec-baseline.json            @named                         # t-e398: the guard's flake list; the board spec guard is its gate

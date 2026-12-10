@@ -10,7 +10,11 @@
 # newest manifest line for the target instead. A failure never touches a binary that is already in place. If no download is
 # possible it builds from source when Go is new enough, else says what to do. Once canon-go is in place the two programs it
 # replaced (cockpit-daemon, sprint-check) are removed from this install. Called by install.ps1, pkg_install, `canon update` and `canon`.
-# Usage: fetch-daemon.sh [--quiet]     exit 0 = the binary is in place, 1 = it could not be provided.
+# t-e37c: --with-desktop (install, canon update, a package install; never canon's start) also fetches the desktop app, release
+# canon-desktop-<key> (tools/src-key.sh's canon-desktop key over desktop/): the Windows exe, or the macOS arm64 app as a zip, verified
+# into tools/canon-desktop/ and then placed by tools/desktop-place.sh (~/Applications/canon.app, %LOCALAPPDATA%\Programs\canon).
+# It is optional: a failure is said and the exit status stays canon-go's. CANON_NO_DESKTOP=1 skips it.
+# Usage: fetch-daemon.sh [--quiet] [--with-desktop]     exit 0 = canon-go is in place, 1 = it could not be provided.
 # CANON_FETCH_NO_BUILD=1 skips the build-from-source fallback (canon on Windows uses it at start). On macOS/Linux canon
 # lets it build, so a committed but unreleased board or daemon change runs from source on a machine with Go (t-15d8).
 set -euo pipefail
@@ -20,9 +24,18 @@ REPO="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 MODULE_DIR="$REPO/tools/canon-go"   # t-bdb0: the board and the daemon are one program, cmd/canon-go
 # shellcheck source=tools/src-key.sh
 source "$SCRIPT_DIR/src-key.sh"   # canon_src_key and canon_ldflags: what the release key is built from, and the stamps
+# shellcheck source=tools/desktop-place.sh
+source "$SCRIPT_DIR/desktop-place.sh"   # t-e37c: where the desktop app is placed
 MANIFEST="$SCRIPT_DIR/cockpit-daemon.sha256"
 RELEASE_BASE="${CANON_DAEMON_RELEASE_BASE:-https://github.com/sunitghub/canon-skills/releases/download}"
-quiet=0; [ "${1:-}" = --quiet ] && quiet=1
+quiet=0; with_desktop=0
+for a in "$@"; do
+  case "$a" in
+    --quiet) quiet=1 ;;
+    --with-desktop) with_desktop=1 ;;
+    *) echo "fetch-daemon: unknown argument '$a' (usage: fetch-daemon.sh [--quiet] [--with-desktop])" >&2; exit 2 ;;
+  esac
+done
 
 LABEL="canon-go"
 say() { echo "$LABEL: $*"; }
@@ -100,6 +113,7 @@ try_download() {
 }
 
 build_from_source() {
+  [ "$COMP" != canon-desktop ] || { fail_reason="$fail_reason; the desktop app is not built from source here"; return 1; }   # a cgo/Wails build: desktop/build.sh, by hand
   [ "${CANON_FETCH_NO_BUILD:-0}" = 1 ] && { fail_reason="$fail_reason (not building from source at start; run canon update)"; return 1; }
   command -v go >/dev/null 2>&1 || { fail_reason="$fail_reason; and Go is not installed to build it"; return 1; }
   [ -d "$MODULE_DIR/cmd/$COMP" ] || { fail_reason="$fail_reason; and this install does not carry the source (the end-user zip leaves it out): run canon update, reinstall, or clone the repository to build"; return 1; }
@@ -161,6 +175,16 @@ else
   COMPONENTS="canon-go|canon-go|canon-go-$os-$arch|canon-go-$os-$arch|canon-go|tools/canon-go-bin/canon-go|1|1"
   LEGACY="tools/cockpit-daemon/cockpit-daemon tools/sprint-check-bin/sprint-check"
 fi
+# t-e37c: the desktop app, not required (canon works without it): only for --with-desktop, and only where a build is published
+if [ "$with_desktop" = 1 ] && [ "${CANON_NO_DESKTOP:-0}" != 1 ]; then
+  if [ "$os" = windows ]; then
+    COMPONENTS="$COMPONENTS
+canon-desktop|canon-desktop|canon-desktop-windows-amd64|canon-desktop-windows-amd64.exe|canon-desktop|tools/canon-desktop/canon-desktop.exe|0|0"
+  elif [ "$os-$arch" = darwin-arm64 ]; then
+    COMPONENTS="$COMPONENTS
+canon-desktop|canon-desktop|canon-desktop-darwin-arm64|canon-desktop-darwin-arm64.zip|canon-desktop|tools/canon-desktop/canon-desktop-darwin-arm64.zip|0|0"
+  fi
+fi
 
 # remove_legacy: t-bdb0, once canon-go is in place, delete the two programs it replaced from THIS install (an update from an older tree
 # leaves them; on Windows they are ~7 MB more than canon-go). Only a regular file at exactly those paths, never through a symlink; a
@@ -181,11 +205,16 @@ rc=0
 while IFS='|' read -r LABEL COMP TARGET ASSET TAG rel required VERSION_CHECK; do
   [ -n "$LABEL" ] || continue
   DEST="$REPO/$rel"
-  if [ "$os" = windows ]; then NEXT="run canon update (or the installer again) once online"
+  if [ "$COMP" = canon-desktop ]; then NEXT="run canon update once online (the desktop app is optional; canon works without it)"
+  elif [ "$os" = windows ]; then NEXT="run canon update (or the installer again) once online"
   else NEXT="install Go (brew install go, or https://go.dev/dl) and run: canon update
   or build it by hand: cd \"$MODULE_DIR\" && go build -o \"$DEST\" ./cmd/$COMP"; fi
   if ! fetch_one; then
     if [ "$required" = 1 ]; then rc=1; fi
+  elif [ "$COMP" = canon-desktop ]; then
+    # placed only from the verified file, checked against its manifest line again (desktop_place)
+    want="$(manifest_lines | awk -v k="$key" -v t="$TARGET" '$1==k && $2==t {print $3; exit}')" || want=""
+    desktop_place "$os" "$DEST" "$want" "$(dirname "$DEST")/placed" || true
   fi
   cleanup; tmp=""   # a failed source build or move must not leave its temp file for the next component (or in the clone, where git would call it dirty)
 done <<EOF

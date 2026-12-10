@@ -85,4 +85,16 @@ if command -v go >/dev/null 2>&1; then
     [[ " $all " == *" tools/canon-go/${pkg#canon/} "* ]] || fail "canon-go is built from $pkg but no part key names tools/canon-go/${pkg#canon/}"
   done < <(cd "$ROOT/tools/canon-go" && go list -deps ./cmd/canon-go | grep '^canon/')
 fi
-echo "src-key: ok (40-hex keys, canon-go = hash of both parts, a board-only change keeps the daemon key, shared ones move both, stable across clones, unknown/missing refuse)"
+# t-e37c: the desktop app's key covers every tracked file under desktop/ and nothing canon-go is built from; desktop/bin and a .syso
+# (build outputs, gitignored) never move it. Protects the desktop release (release-daemon.sh) and its fetch (fetch-daemon.sh).
+cp "$ROOT/.gitignore" "$R/"; mkdir -p "$R/desktop/internal/corelink"; echo "package main" > "$R/desktop/main.go"; echo "package corelink" > "$R/desktop/internal/corelink/c.go"
+git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm desktop
+k0="$(key canon-desktop)"; [[ "$k0" =~ ^[0-9a-f]{40}$ ]] || fail "the canon-desktop key must be 40 hex: '$k0'"
+mkdir -p "$R/desktop/bin/canon.app"; echo exe > "$R/desktop/bin/canon-desktop.exe"; echo syso > "$R/desktop/rsrc_windows_amd64.syso"
+[[ -z "$(git -C "$R" status --porcelain -- desktop)" ]] || fail "desktop build outputs must be ignored: $(git -C "$R" status --porcelain -- desktop)"
+assert_eq "$k0" "$(key canon-desktop)"
+echo "// v2" >> "$R/desktop/internal/corelink/c.go"; git -C "$R" "${ident[@]}" commit -qam "desktop v2"
+[[ "$(key canon-desktop)" != "$k0" ]] || fail "a change under desktop/internal must re-key canon-desktop"
+k1="$(key canon-desktop)"; echo "// x" >> "$M/internal/board/x.go"; echo "// x" >> "$M/internal/daemon/x.go"; git -C "$R" "${ident[@]}" commit -qam "canon-go only"
+assert_eq "$k1" "$(key canon-desktop)"   # a canon-go change never moves the desktop key
+echo "src-key: ok (40-hex keys, canon-go = hash of both parts, a board-only change keeps the daemon key, shared ones move both, stable across clones, unknown/missing refuse, canon-desktop keyed on desktop/ only)"

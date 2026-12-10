@@ -321,7 +321,7 @@ update_packages() {
       fi
     fi
     after="$(git -C "$m" rev-parse --short HEAD)"
-    bash "$m/tools/fetch-daemon.sh" --quiet || echo "canon update: a prebuilt binary is missing or stale (see above); the Cockpit needs it." >&2
+    bash "$m/tools/fetch-daemon.sh" --quiet --with-desktop || echo "canon update: a prebuilt binary is missing or stale (see above); the Cockpit needs it." >&2
     pkg_flip "$home" main || { echo "canon update: $PKG_ERR. current still points at ${cur:-nothing}." >&2; exit 1; }
     printf 'main\n' > "$marker" 2>/dev/null || true
     if [ "$cur" = main ] && [ "$before" = "$after" ]; then echo "canon is up to date ($after)."
@@ -497,7 +497,7 @@ update_cmd() {
     main_track_note
   fi
   local fetched=1
-  bash "$SCRIPT_DIR/fetch-daemon.sh" --quiet || { fetched=0; echo "canon update: a prebuilt binary is missing or stale (see above); the Cockpit needs it." >&2; }
+  bash "$SCRIPT_DIR/fetch-daemon.sh" --quiet --with-desktop || { fetched=0; echo "canon update: a prebuilt binary is missing or stale (see above); the Cockpit needs it." >&2; }
   # t-bdb0: a fetch that worked removed the two exes canon-go replaced on purpose; only a failed one gets the previous exes back.
   if [ -n "$bak" ] && [ "$fetched" = 1 ]; then rm -rf "$bak"; bak=""; fi
   if [ -n "$bak" ]; then

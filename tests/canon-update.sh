@@ -284,7 +284,7 @@ rm -f "$REFRESH_LOG.fetch"
 set +e; out="$(STUB_FETCH=fail PATH="$WSTUB:$PATH" "$CANON" update 2>&1)"; code=$?; set -e
 for n in cockpit-daemon sprint-check sprint-headless-json; do assert_eq "old-$n" "$(cat "$INSTALL/tools/$n-win.exe")"; done
 assert_contains "$out" "kept your previous sprint-check-win.exe"; assert_contains "$out" "download failed (stub)"
-assert_eq "fetch --quiet" "$(cat "$REFRESH_LOG.fetch")"; assert_eq "" "$(git -C "$INSTALL" status --porcelain)"
+assert_eq "fetch --quiet --with-desktop" "$(cat "$REFRESH_LOG.fetch")"; assert_eq "" "$(git -C "$INSTALL" status --porcelain)"
 # the next update with a working fetch replaces them (the fetcher writes new bytes over the kept ones)
 echo again > "$WORK/seed/NEWS2"; git -C "$WORK/seed" "${ident[@]}" add NEWS2; git -C "$WORK/seed" "${ident[@]}" commit -qm news3 && git -C "$WORK/seed" push -q origin main 2>/dev/null
 out="$(STUB_FETCH=ok STUB_FETCH_NAMES="cockpit-daemon sprint-check sprint-headless-json canon-go" PATH="$WSTUB:$PATH" "$CANON" update 2>&1)"
@@ -402,7 +402,7 @@ out="$("$C3" update --to v0.3.0 2>&1)"
 assert_eq "$(sha3 v0.3.0)" "$(h3)"; assert_eq "0.3.0" "$(cat "$I3/VERSION")"
 assert_contains "$out" "canon is now on v0.3.0"; assert_contains "$out" "verified against the published manifest"; refute_contains "$out" "$DEV_NOTE"
 assert_contains "$out" "refreshed: $WORK/p1"
-assert_eq "fetch --quiet" "$(cat "$REFRESH_LOG.fetch")"
+assert_eq "fetch --quiet --with-desktop" "$(cat "$REFRESH_LOG.fetch")"
 [[ -z "$(git -C "$I3" symbolic-ref -q HEAD || true)" ]] || fail "canon-update: --to a tag left a branch checked out"
 # t-65c9: a plain update on a release install moves to the latest release in the manifest (not sticky: nothing remembers the older pin).
 printf '# canon releases\nv0.3.1 %s %s\nv0.3.0 %s %s\n' "$Z3" "$(sha3 v0.3.1)" "$Z3" "$(sha3 v0.3.0)" > "$M3"

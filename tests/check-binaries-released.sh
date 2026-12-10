@@ -13,14 +13,16 @@ R="$WORK/repo"; M="$R/tools/canon-go"; mkdir -p "$R/scripts" "$M/cmd/canon-go" "
 cp "$ROOT/scripts/check-binaries-released.sh" "$R/scripts/"; cp "$ROOT/tools/src-key.sh" "$R/tools/"
 printf 'module canon\n' > "$M/go.mod"; : > "$M/go.sum"
 for d in cmd/canon-go internal/artifact internal/board internal/daemon internal/common internal/events internal/machine internal/term internal/settings internal/transcript internal/walk internal/door; do echo "package x // $d" > "$M/$d/x.go"; done
+mkdir -p "$R/desktop"; echo "package main" > "$R/desktop/main.go"   # t-e37c: the desktop app, keyed on desktop/
 git -C "$R" init -q -b main; git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm seed
 key() { bash -c 'source "$1/tools/src-key.sh"; canon_src_key "$1" "$2"' _ "$R" "$1" | cut -c1-12; }
 sha() { printf 'a%.0s' {1..64}; }
 TARGETS="darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64"
 # Older trees' lines (the two programs before t-bdb0) stay in the manifest; they must neither satisfy nor break the check.
 OLD="$(for t in $TARGETS; do echo "0123456789ab $t $(sha)"; echo "0123456789ab sprint-check-$t $(sha)"; done)"
-write_manifest() { # <canon-go key>
-  { echo "$OLD"; for t in $TARGETS; do echo "$1 canon-go-$t $(sha)"; done; } > "$R/tools/cockpit-daemon.sha256"
+DTARGETS="windows-amd64 darwin-arm64"   # t-e37c
+write_manifest() { # <canon-go key>: plus the desktop app's lines at its current key
+  { echo "$OLD"; for t in $TARGETS; do echo "$1 canon-go-$t $(sha)"; done; for t in $DTARGETS; do echo "$(key canon-desktop) canon-desktop-$t $(sha)"; done; } > "$R/tools/cockpit-daemon.sha256"
 }
 run() { set +e; out="$(bash "$R/scripts/check-binaries-released.sh" "$@" 2>&1)"; rc=$?; set -e; }
 
@@ -30,7 +32,8 @@ run; [[ "$rc" == 0 ]] || fail "a fully released tree must pass: $out"; assert_co
 cp "$R/tools/cockpit-daemon.sha256" "$WORK/full.sha256"; printf '# header\n%s\n' "$OLD" > "$R/tools/cockpit-daemon.sha256"; run
 [[ "$rc" == 1 ]] || fail "old programs' lines must not count as a canon-go release: $out"
 for t in $TARGETS; do assert_contains "$out" "NOT RELEASED  canon-go-$t"; done
-assert_eq 5 "$(grep -c 'NOT RELEASED' <<<"$out")"
+for t in $DTARGETS; do assert_contains "$out" "NOT RELEASED  canon-desktop-$t"; done
+assert_eq 7 "$(grep -c 'NOT RELEASED' <<<"$out")"
 cp "$WORK/full.sha256" "$R/tools/cockpit-daemon.sha256"
 
 # a change to either part without its release: red for every target (the release key covers both)
@@ -40,6 +43,12 @@ for part in board daemon; do
   run; [[ "$rc" == 1 ]] || fail "an unreleased $part change must fail: $out"
   for t in $TARGETS; do assert_contains "$out" "NOT RELEASED  canon-go-$t"; done
 done
+# t-e37c: a desktop/ change without its release is red for the two desktop targets only. Protects the push guard for the desktop app.
+write_manifest "$(key canon-go)"; echo "// change" >> "$R/desktop/main.go"; git -C "$R" "${ident[@]}" commit -qam "desktop changed"
+run; [[ "$rc" == 1 ]] || fail "an unreleased desktop change must fail: $out"
+for t in $DTARGETS; do assert_contains "$out" "NOT RELEASED  canon-desktop-$t: canon-desktop is at $(key canon-desktop)"; done
+assert_eq 2 "$(grep -c 'NOT RELEASED' <<<"$out")"; assert_contains "$out" "ok            canon-go-windows-amd64"
+write_manifest "$(key canon-go)"; run; [[ "$rc" == 0 ]] || fail "a released desktop key must pass: $out"
 # a newer line is the one that counts: add the new key last
 for t in $TARGETS; do echo "$(key canon-go) canon-go-$t $(sha)"; done >> "$R/tools/cockpit-daemon.sha256"; run; [[ "$rc" == 0 ]] || fail "the newest line for the target must be used: $out"
 # the OLD key appended after the new one makes the newest line stale again
@@ -60,10 +69,17 @@ EOF2
 chmod +x "$STUBS/curl"
 printf 'binary' > "$WORK/b"; goodsha="$(shasum -a 256 "$WORK/b" | awk '{print $1}')"
 { for t in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do echo "$(key canon-go) canon-go-$t $goodsha"; cp "$WORK/b" "$STUB_DIR/canon-go-$t"; done
-  echo "$(key canon-go) canon-go-windows-amd64 $goodsha"; cp "$WORK/b" "$STUB_DIR/canon-go-windows-amd64.exe"; } > "$R/tools/cockpit-daemon.sha256"
+  echo "$(key canon-go) canon-go-windows-amd64 $goodsha"; cp "$WORK/b" "$STUB_DIR/canon-go-windows-amd64.exe"
+  echo "$(key canon-desktop) canon-desktop-windows-amd64 $goodsha"; cp "$WORK/b" "$STUB_DIR/canon-desktop-windows-amd64.exe"
+  echo "$(key canon-desktop) canon-desktop-darwin-arm64 $goodsha"; cp "$WORK/b" "$STUB_DIR/canon-desktop-darwin-arm64.zip"; } > "$R/tools/cockpit-daemon.sha256"
 set +e; out="$(PATH="$STUBS:$PATH" bash "$R/scripts/check-binaries-released.sh" --download 2>&1)"; rc=$?; set -e
 [[ "$rc" == 0 ]] || fail "good assets must pass --download: $out"; assert_contains "$out" "asset downloaded, sha256 matches"
 assert_contains "$(cat "$STUB_DIR/urls")" "/canon-go-$(key canon-go)/canon-go-windows-amd64.exe"
+assert_contains "$(cat "$STUB_DIR/urls")" "/canon-desktop-$(key canon-desktop)/canon-desktop-darwin-arm64.zip"   # t-e37c
+printf 'tampered' > "$STUB_DIR/canon-desktop-darwin-arm64.zip"
+set +e; out="$(PATH="$STUBS:$PATH" bash "$R/scripts/check-binaries-released.sh" --download 2>&1)"; rc=$?; set -e
+[[ "$rc" == 1 ]] || fail "a tampered desktop asset must fail --download: $out"; assert_contains "$out" "BAD ASSET     canon-desktop-darwin-arm64"
+cp "$WORK/b" "$STUB_DIR/canon-desktop-darwin-arm64.zip"
 printf 'tampered' > "$STUB_DIR/canon-go-windows-amd64.exe"
 set +e; out="$(PATH="$STUBS:$PATH" bash "$R/scripts/check-binaries-released.sh" --download 2>&1)"; rc=$?; set -e
 [[ "$rc" == 1 ]] || fail "a tampered asset must fail --download: $out"; assert_contains "$out" "BAD ASSET     canon-go-windows-amd64"

@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # Bumped on every change to this command, and shown in the plan and --help, so a stale copy of the script is obvious on a machine that was updated by hand.
-UNINSTALL_REV=13
+UNINSTALL_REV=14
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 INSTALL="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 # t-50f7: run from a package of the versioned layout, the install is the whole home (packages/, current, the tools compat link, the data):
@@ -28,6 +28,8 @@ fi
 source "$SCRIPT_DIR/platform-lib.sh"
 # shellcheck source=cockpit-stop-lib.sh
 source "$SCRIPT_DIR/cockpit-stop-lib.sh"
+# shellcheck source=desktop-place.sh
+source "$SCRIPT_DIR/desktop-place.sh"   # t-e37c: where install / canon update placed the desktop app
 # shellcheck source=pkg-lib.sh
 [[ -f "$SCRIPT_DIR/gate-scope-lib.sh" ]] && source "$SCRIPT_DIR/gate-scope-lib.sh" || gate_scope_guard() { return 0; }   # t-b7df (as in tools/canon)
 source "$SCRIPT_DIR/pkg-lib.sh"   # pkg_is_data: what the home may hold besides the packages; pkg_lock, pkg_in_use
@@ -331,6 +333,9 @@ print_plan() {
   elif [ "$keep" = 1 ]; then echo "  -> KEEP (--keep-data): $(human_size "$DATA_DIR"), $n_snapshots restore snapshot(s) of projects without git"
   else echo "  -> DELETE: $(human_size "$DATA_DIR"), including $n_snapshots restore snapshot(s) of projects without git (these cannot be recreated)"; fi
   echo "Config: $CONFIG_DIR  -> $([ "$keep" = 1 ] && echo 'KEEP the skills registrations (--keep-data)' || echo 'removed by skills.sh uninstall')"
+  # t-e37c: the desktop app, wherever install or canon update placed it
+  if _is_windows; then echo "Desktop app: %LOCALAPPDATA%\\Programs\\canon\\canon-desktop.exe and the Start-menu shortcut  -> REMOVE (by PowerShell, after this command)"
+  elif app="$(desktop_app_path darwin)" && { [ -e "$app" ] || [ -L "$app" ]; }; then echo "Desktop app: $app  -> DELETE"; fi
   echo ""
   if _is_windows; then
     echo "Windows user PATH entry: $(windows_path_entry)"
@@ -470,6 +475,8 @@ fi
 echo ""
 echo "Cockpit runtime state:"
 remove_state_dirs || failed=1
+
+if ! _is_windows; then desktop_unplace_darwin || failed=1; fi   # t-e37c: ~/Applications/canon.app, only canon's own
 
 echo ""
 echo "[4/5] Install folder: $INSTALL"

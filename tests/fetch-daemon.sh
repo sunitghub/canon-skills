@@ -14,7 +14,7 @@ refute_contains() { [[ "$1" != *"$2"* ]] || fail "expected output NOT to contain
 # A throwaway checkout: the script under test (+ tools/src-key.sh, which names the key), a manifest, the Go module's sources, VERSION.
 # t-bdb0: one program, canon-go (cmd/canon-go), holds the board and the daemon: one asset, one hash, one destination per platform.
 R="$WORK/repo"; M="$R/tools/canon-go"; mkdir -p "$M/cmd/canon-go" "$M/internal/daemon" "$M/internal/artifact" "$M/internal/board" "$M/internal/common" "$M/internal/events" "$M/internal/machine" "$M/internal/term" "$M/internal/settings" "$M/internal/transcript" "$M/internal/walk" "$M/internal/door"
-cp "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$R/tools/"; cp "$ROOT/.gitignore" "$R/"   # canon's ignore rules: the binary and its temp files never show in git status
+cp "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$ROOT/tools/desktop-place.sh" "$R/tools/"; mkdir -p "$R/desktop"; echo "package main" > "$R/desktop/main.go"; cp "$ROOT/.gitignore" "$R/"   # canon's ignore rules: the binary and its temp files never show in git status
 printf 'module x\n\ngo 1.26.5\n' > "$M/go.mod"; : > "$M/go.sum"; echo 0.3.0 > "$R/VERSION"
 for d in cmd/canon-go internal/daemon internal/artifact internal/board internal/common internal/events internal/machine internal/term internal/settings internal/transcript internal/walk internal/door; do printf 'package x // %s\n' "$d" > "$M/$d/x.go"; done
 git -C "$R" init -q -b main; git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm seed
@@ -38,12 +38,13 @@ cat > "$STUBS/curl" <<'EOF'
 echo "$*" >> "$STUB_LOG"
 [ "${STUB_CURL_RC:-0}" = 0 ] || exit "$STUB_CURL_RC"
 url=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; url="$1"; shift; done
-cp "$STUB_ASSET" "$out"
+case "$url" in */canon-desktop-*) [ -n "${STUB_DESKTOP_ASSET:-}" ] || exit 22; cp "$STUB_DESKTOP_ASSET" "$out" ;; *) cp "$STUB_ASSET" "$out" ;; esac
 EOF
 mkdir -p "$WORK/gostub"
 cat > "$WORK/gostub/go" <<'EOF'
 #!/bin/sh
 [ "$1" = env ] && { echo go1.99.0; exit 0; }
+[ "$1" = list ] && { echo "github.com/wailsapp/wails/v3 ${STUB_WAILS_VERSIONS:-v3.0.0 v3.1.0 v3.2.0-nightly.20261205}"; exit 0; }   # t-e37c: the release's newest-stable-Wails check
 [ "$1" = version ] && { echo "$3: $(sed -n 's/^# toolchain=//p' "$3")"; exit 0; }   # t-7efe: release-daemon.sh checks each binary with `go version -m`; the stub's binaries record the GOTOOLCHAIN they were built with
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; [ "$1" = -ldflags ] && ld="$2"; pkg="$1"; shift; done
 [ "${STUB_GO_FAIL:-0}" = 0 ] || exit 1
@@ -62,9 +63,9 @@ manifest() { # <sha> [target]   (writes the manifest the clone carries; the two 
 }
 fetch() { # env vars via caller; sets out, rc
   rm -f "$MARK"; : > "$STUB_LOG"
-  set +e; out="$(PATH="${FETCH_PATH:-$STUBS:$BASEPATH}" bash "$R/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e
+  set +e; out="$(PATH="${FETCH_PATH:-$STUBS:$BASEPATH}" bash "$R/tools/fetch-daemon.sh" ${FETCH_ARGS:-} 2>&1)"; rc=$?; set -e
 }
-reset() { rm -rf "$R/tools/canon-go-bin" "$R/tools/cockpit-daemon" "$R/tools/sprint-check-bin"; unset STUB_ASSET STUB_CURL_RC STUB_GO_FAIL STUB_OS STUB_ARCH FETCH_PATH STUB_LDLOG 2>/dev/null || true; }
+reset() { rm -rf "$R/tools/canon-go-bin" "$R/tools/cockpit-daemon" "$R/tools/sprint-check-bin"; unset STUB_ASSET STUB_DESKTOP_ASSET STUB_CURL_RC STUB_GO_FAIL STUB_OS STUB_ARCH FETCH_PATH FETCH_ARGS STUB_LDLOG CANON_NO_DESKTOP 2>/dev/null || true; rm -rf "$R/tools/canon-desktop"; }
 no_leftovers() { local f; for f in "$R/tools/canon-go-bin"/.canon-go.*; do [[ -e "$f" ]] && fail "temp file left behind: $f"; done; return 0; }
 
 # 1. a download that matches is installed, named by the canon-go key and target, and never executed. Protects install, canon update
@@ -231,13 +232,28 @@ done
 
 # 11. release-daemon.sh --dry-run: builds canon-go for five targets, prints the manifest lines, publishes and writes nothing; refuses a dirty source
 RR="$WORK/rel"; RM="$RR/tools/canon-go"; mkdir -p "$RR/scripts" "$RM/cmd/canon-go" "$RM/internal/daemon" "$RM/internal/artifact" "$RM/internal/board" "$RM/internal/common" "$RM/internal/events" "$RM/internal/machine" "$RM/internal/term" "$RM/internal/settings" "$RM/internal/transcript" "$RM/internal/walk" "$RM/internal/door"
-cp "$R/VERSION" "$RR/"; cp "$ROOT/scripts/release-daemon.sh" "$RR/scripts/"; cp "$ROOT/tools/src-key.sh" "$RR/tools/"; cp "$ROOT/THIRD-PARTY-NOTICES.md" "$RR/"
+cp "$R/VERSION" "$ROOT/.gitignore" "$RR/"; cp "$ROOT/scripts/release-daemon.sh" "$RR/scripts/"; cp "$ROOT/tools/src-key.sh" "$RR/tools/"; cp "$ROOT/THIRD-PARTY-NOTICES.md" "$RR/"
 printf 'module x\n\ngo 1.26.5\n\ntoolchain %s\n' "$(go env GOVERSION)" > "$RM/go.mod"; : > "$RM/go.sum"   # t-7efe: the release script builds with the go.mod toolchain line and refuses without one
 printf 'package main\n\nvar version, commit, daemonKey string\n\nfunc main() {}\n' > "$RM/cmd/canon-go/main.go"
 for d in internal/daemon internal/artifact internal/board internal/common internal/events internal/machine internal/term internal/settings internal/transcript internal/walk internal/door; do printf 'package x\n' > "$RM/$d/x.go"; done
 printf '# header\n' > "$RR/tools/cockpit-daemon.sha256"
+# t-e37c: the desktop app ships beside canon-go; desktop/build.sh is a stub that writes the two outputs the release packs
+mkdir -p "$RR/desktop"; printf 'module canon-desktop\n\ngo 1.27.4\n\nrequire github.com/wailsapp/wails/v3 v3.1.0\n' > "$RR/desktop/go.mod"
+printf '#!/usr/bin/env bash\nmkdir -p bin/canon.app/Contents/MacOS\nprintf exe > bin/canon-desktop.exe\nprintf app > bin/canon.app/Contents/MacOS/canon-desktop\n' > "$RR/desktop/build.sh"
 git -C "$RR" init -q -b main; git -C "$RR" "${ident[@]}" add -A; git -C "$RR" "${ident[@]}" commit -qm seed
-rkey="$(srckey "$RR" canon-go | cut -c1-12)"
+rkey="$(srckey "$RR" canon-go | cut -c1-12)"; rdkey="$(srckey "$RR" canon-desktop | cut -c1-12)"
+cat > "$WORK/gostub/govulncheck" <<'EOF'
+#!/bin/sh
+[ "${STUB_VULN_RC:-0}" = 3 ] && echo "Vulnerability #1: GO-2026-0001"
+[ "${STUB_VULN_RC:-0}" = 1 ] && echo "govulncheck: loading packages failed"
+exit "${STUB_VULN_RC:-0}"
+EOF
+cat > "$WORK/gostub/ditto" <<'EOF'
+#!/bin/sh
+for a; do last="$a"; done; printf 'zip' > "$last"
+EOF
+chmod +x "$WORK/gostub/govulncheck" "$WORK/gostub/ditto"
+export CANON_RELEASE_HOST=Darwin-arm64 CANON_GOVULNCHECK="$WORK/gostub/govulncheck"   # the release machine, on any test machine
 cat > "$WORK/gostub/gh" <<'EOF'
 #!/bin/sh
 echo "$*" >> "$STUB_LOG"
@@ -245,11 +261,68 @@ EOF
 chmod +x "$WORK/gostub/gh"; : > "$STUB_LOG"
 out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-daemon.sh" --dry-run 2>&1)" || fail "release dry run failed: $out"
 for t in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64; do assert_contains "$out" "$rkey canon-go-$t "; done   # t-bdb0
+assert_contains "$out" "$rdkey canon-desktop-windows-amd64 "; assert_contains "$out" "$rdkey canon-desktop-darwin-arm64 "   # t-e37c
 assert_eq 5 "$(grep -c "^$rkey canon-go-" <<<"$out")"
 [[ "$out" != *sprint-headless-json* && "$out" != *" sprint-check-"* && "$out" != *" darwin-arm64 "* ]] || fail "a retired program is still released: $out"   # t-b62a, t-bdb0
-assert_contains "$out" "dry run for canon-go-$rkey"; [[ ! -s "$STUB_LOG" ]] || fail "dry run called gh"; assert_eq "# header" "$(cat "$RR/tools/cockpit-daemon.sha256")"
+assert_contains "$out" "dry run for canon-go-$rkey and canon-desktop-$rdkey"; [[ ! -s "$STUB_LOG" ]] || fail "dry run called gh"; assert_eq "# header" "$(cat "$RR/tools/cockpit-daemon.sha256")"
 echo dirty >> "$RM/internal/daemon/x.go"
 set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-daemon.sh" --dry-run 2>&1)"; rc=$?; set -e
 [[ "$rc" == 1 ]] || fail "a dirty source must stop the release dry run ($rc): $out"; assert_contains "$out" "uncommitted changes"
+git -C "$RR" checkout -q -- tools/canon-go
+# 12. t-e37c: the release refuses, before building anything, when the desktop app could ship stale or unsafe. Protects every release.
+rdry() { set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-daemon.sh" --dry-run 2>&1)"; rc=$?; set -e; }
+STUB_WAILS_VERSIONS="v3.1.0 v3.2.0" rdry   # a newer stable Wails than the pin
+[[ "$rc" == 1 ]] || fail "a newer stable Wails must stop the release ($rc): $out"; assert_contains "$out" "Wails v3.2.0 is the newest stable release and desktop/go.mod pins v3.1.0"
+[[ "$out" != *"canon-go-darwin-arm64 "* ]] || fail "the release built before refusing: $out"
+STUB_VULN_RC=3 rdry   # a vulnerability reachable from desktop/
+[[ "$rc" == 1 ]] || fail "a govulncheck finding must stop the release ($rc): $out"; assert_contains "$out" "govulncheck finds a vulnerability reachable from desktop/ (GO-2026-0001)"
+STUB_VULN_RC=1 rdry   # govulncheck could not run: never read as clean
+[[ "$rc" == 1 ]] || fail "a failed govulncheck must stop the release ($rc): $out"; assert_contains "$out" "govulncheck could not check desktop/"
+STUB_VULN_RC=3 CANON_RELEASE_SKIP_DESKTOP_CHECK="pin held for a known reason" rdry   # the override goes on, and says why
+[[ "$rc" == 0 ]] || fail "the skip variable must let the release go on ($rc): $out"; assert_contains "$out" "desktop dependency check skipped: pin held for a known reason"
+CANON_RELEASE_HOST=Linux-x86_64 rdry   # the macOS app is built only on an arm64 Mac
+[[ "$rc" == 1 ]] || fail "a release off an arm64 Mac must refuse ($rc): $out"; assert_contains "$out" "is built on an arm64 Mac, and this is Linux-x86_64"
+echo "// dirty" >> "$RR/desktop/go.mod"; rdry   # an uncommitted desktop/ never ships
+[[ "$rc" == 1 ]] || fail "a dirty desktop/ must stop the release ($rc): $out"; assert_contains "$out" "desktop/ has uncommitted changes"
+git -C "$RR" checkout -q -- desktop
+unset CANON_RELEASE_HOST CANON_GOVULNCHECK
 
-echo "fetch-daemon: ok (one program, verify before run, older programs removed after, no leftovers, existing daemon kept, fallback build, platform map, callers, notices, release dry run)"
+# 13. t-e37c: --with-desktop fetches the desktop app beside canon-go, verifies it, and places it; it is optional and only on request.
+#     Protects install.sh / install.ps1 / canon update / a package install.
+dfull="$(srckey "$R" canon-desktop)"; dk="${dfull:0:12}"; HOME_T="$WORK/dhome"; mkdir -p "$HOME_T"
+dmanifest() { # <target> <sha>: canon-go's lines plus one desktop line
+  manifest "$GOODSHA"; printf '%s %s %s\n' "$dk" "$1" "$2" >> "$R/tools/cockpit-daemon.sha256"
+}
+# 13a. without --with-desktop (canon's start): one download, no desktop
+reset; dmanifest canon-desktop-darwin-arm64 "$GOODSHA"; export STUB_ASSET="$GOOD" STUB_DESKTOP_ASSET="$GOOD"
+fetch; [[ "$rc" == 0 ]] || fail "plain fetch failed: $out"; assert_eq 1 "$(grep -c . "$STUB_LOG")"; [[ ! -e "$R/tools/canon-desktop" ]] || fail "a plain fetch fetched the desktop app"
+# 13b. a desktop download that does not match its line: said, nothing kept, canon-go still fine (exit 0: the app is optional)
+reset; dmanifest canon-desktop-darwin-arm64 "$GOODSHA"; printf 'tampered' > "$WORK/badzip"; export STUB_ASSET="$GOOD" STUB_DESKTOP_ASSET="$WORK/badzip" FETCH_ARGS=--with-desktop
+HOME="$HOME_T" fetch; [[ "$rc" == 0 ]] || fail "a bad desktop download must not fail the install ($rc): $out"
+assert_contains "$out" "canon-desktop: the download does not match its checksum"; assert_contains "$out" "the desktop app is optional"
+[[ ! -e "$R/tools/canon-desktop/canon-desktop-darwin-arm64.zip" && ! -e "$HOME_T/Applications/canon.app" ]] || fail "a tampered desktop download was kept or placed"
+# 13c. not released: no manifest line for the desktop key: said, canon-go fine
+reset; manifest "$GOODSHA"; export STUB_ASSET="$GOOD" FETCH_ARGS=--with-desktop
+HOME="$HOME_T" fetch; [[ "$rc" == 0 ]] || fail "an unreleased desktop app must not fail the install ($rc): $out"; assert_contains "$out" "no checksum for canon-desktop-darwin-arm64"
+# 13d. CANON_NO_DESKTOP=1 skips it
+reset; dmanifest canon-desktop-darwin-arm64 "$GOODSHA"; export STUB_ASSET="$GOOD" STUB_DESKTOP_ASSET="$GOOD" FETCH_ARGS=--with-desktop CANON_NO_DESKTOP=1
+HOME="$HOME_T" fetch; [[ "$rc" == 0 ]] || fail "$out"; assert_eq 1 "$(grep -c . "$STUB_LOG")"
+# 13e. Windows: the verified exe lands in %LOCALAPPDATA%\Programs\canon
+reset; printf 'win exe' > "$WORK/dexe"; DEXESHA="$(shasum -a 256 "$WORK/dexe" | awk '{print $1}')"
+printf '# header\n%s canon-go-windows-amd64 %s\n%s canon-desktop-windows-amd64 %s\n' "$key" "$GOODSHA" "$dk" "$DEXESHA" > "$R/tools/cockpit-daemon.sha256"
+export STUB_OS=MINGW64_NT-10.0 STUB_ASSET="$GOOD" STUB_DESKTOP_ASSET="$WORK/dexe" FETCH_ARGS=--with-desktop
+LOCALAPPDATA="$WORK/lad" fetch; [[ "$rc" == 0 ]] || fail "windows desktop fetch failed ($rc): $out"
+assert_contains "$out" "fetched canon-desktop-windows-amd64 $dk, sha256 verified"; assert_contains "$out" "placed canon-desktop.exe in $WORK/lad/Programs/canon"
+cmp -s "$WORK/lad/Programs/canon/canon-desktop.exe" "$WORK/dexe" || fail "the placed exe differs from the verified download"
+rm -f "$R/tools/canon-go-win.exe"
+# 13f. macOS arm64: the verified zip is unpacked to ~/Applications/canon.app (needs ditto: macOS only)
+if command -v ditto >/dev/null 2>&1; then
+  reset; mkdir -p "$WORK/za/canon.app/Contents/MacOS"; printf 'app' > "$WORK/za/canon.app/Contents/MacOS/canon-desktop"; (cd "$WORK/za" && /usr/bin/ditto -c -k --keepParent canon.app "$WORK/za.zip")
+  dmanifest canon-desktop-darwin-arm64 "$(shasum -a 256 "$WORK/za.zip" | awk '{print $1}')"; export STUB_ASSET="$GOOD" STUB_DESKTOP_ASSET="$WORK/za.zip" FETCH_ARGS=--with-desktop
+  HOME="$HOME_T" fetch; [[ "$rc" == 0 ]] || fail "macOS desktop fetch failed ($rc): $out"
+  assert_contains "$out" "placed canon.app in $HOME_T/Applications"; assert_eq app "$(cat "$HOME_T/Applications/canon.app/Contents/MacOS/canon-desktop")"
+  HOME="$HOME_T" fetch; [[ "$out" != *"placed canon.app"* ]] || fail "an unchanged app was placed again: $out"
+fi
+reset
+
+echo "fetch-daemon: ok (one program, verify before run, older programs removed after, no leftovers, existing daemon kept, fallback build, platform map, callers, notices, release dry run, desktop release checks, desktop fetch and place)"

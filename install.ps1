@@ -167,16 +167,30 @@ function Install-CanonFiles($Dest) {
 # t-9383: canon's program is a release asset, not part of the zip. tools\fetch-daemon.sh (run by Git Bash, which canon needs anyway)
 # downloads it and moves it into place only after its SHA-256 matches tools\cockpit-daemon.sha256; a failure leaves an exe that is
 # already there untouched. t-bdb0: one exe, tools\canon-go-win.exe, is the board and the daemon. Returns $false only when it is still missing.
+# t-e37c: tools\fetch-daemon.sh --with-desktop puts the verified desktop app at %LOCALAPPDATA%\Programs\canon\canon-desktop.exe
+# (tools\desktop-place.sh owns that path); this adds its Start-menu shortcut. canon-uninstall.ps1 removes both.
+function Add-CanonDesktopShortcut {
+  $exe = Join-Path $env:LOCALAPPDATA "Programs\canon\canon-desktop.exe"
+  if (-not (Test-Path $exe)) { return }
+  $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "canon.lnk"
+  try {
+    $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    $sc.TargetPath = $exe; $sc.WorkingDirectory = Split-Path -Parent $exe; $sc.Description = "canon desktop"; $sc.Save()
+    Write-Host "    Start menu: canon (opens $exe)"
+  } catch { Write-Host "    Could not add the Start-menu shortcut for $exe ($($_.Exception.Message)); open the app from that folder." }
+}
+
 function Install-CanonBinaries($Dest) {
   $ErrorActionPreference = "Continue"  # bash writes its messages to stderr; PowerShell 5.1 would turn each line into a terminating error under "Stop"
   $bash = Find-GitBash
   $fetch = Join-Path $Dest "tools\fetch-daemon.sh"
   Write-Host "==> Fetching canon's prebuilt programs (checksum-verified)"
   if ($bash -and (Test-Path $fetch)) {
-    & $bash $fetch 2>&1 | ForEach-Object { Write-Host "    $_" }
+    & $bash $fetch --with-desktop 2>&1 | ForEach-Object { Write-Host "    $_" }   # t-e37c: the desktop app too (optional)
   } else {
     Write-Host "    Could not run the fetch (Git Bash or tools\fetch-daemon.sh not found)."
   }
+  Add-CanonDesktopShortcut
   if (-not (Test-Path (Join-Path $Dest "tools\canon-go-win.exe"))) {
     Write-Host ""
     Write-Host "canon needs its program (canon-go-win.exe: the board and the daemon) and could not get it (see above). Check your internet connection, then run this again:"

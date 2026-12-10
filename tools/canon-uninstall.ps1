@@ -51,6 +51,20 @@ $helper = Join-Path ([IO.Path]::GetDirectoryName($LogFile)) 'canon-uninstall-hel
 @'
 param([string]$InstallDir, [int]$KeepCockpit, [string]$KeepName, [string]$LogFile)
 $ErrorActionPreference = 'Continue'
+# t-e37c: the desktop app that install.ps1 and canon update placed (tools/desktop-place.sh owns the path): its exe, any copy an update
+# left aside, the Start-menu shortcut, and the folder only when nothing else is in it. A running app holds its exe: named, never forced.
+$appDir = Join-Path $env:LOCALAPPDATA 'Programs\canon'
+$lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'canon.lnk'
+if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue; Write-Host "Removed the Start-menu shortcut $lnk" }
+if (Test-Path -LiteralPath $appDir) {
+  $mine = @(Get-ChildItem -LiteralPath $appDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'canon-desktop.exe*' -or $_.Name -eq '.canon-desktop.exe.new' })
+  foreach ($f in $mine) {
+    try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Write-Host "Removed $($f.FullName)" }
+    catch { Write-Host "Could not remove $($f.FullName) (is the canon app still open? close it, then delete the file)" }
+  }
+  if (-not (Get-ChildItem -LiteralPath $appDir -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $appDir -Force -ErrorAction SilentlyContinue; Write-Host "Removed $appDir" }
+}
+
 function Log($m) { Add-Content -LiteralPath $LogFile -Value ("{0}  {1}" -f (Get-Date -Format s), $m) }
 Log "start: removing $InstallDir (keep cockpit: $KeepCockpit)"
 $deadline = (Get-Date).AddSeconds(60)

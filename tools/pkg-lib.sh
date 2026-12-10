@@ -148,7 +148,7 @@ pkg_install() {
   v="$(tr -d '[:space:]' < "$top/VERSION" 2>/dev/null)" || v=""
   [ "$v" = "${tag#v}" ] || { _pkg_fail "the $tag zip says it is version '${v:-none}'"; return 1; }
   # the board and the daemon, checked against the package's own tools/cockpit-daemon.sha256, land inside the temp package
-  bash "$top/tools/fetch-daemon.sh" --quiet >&2 || { _pkg_fail "the board and daemon for $tag could not be fetched (see above)"; return 1; }
+  bash "$top/tools/fetch-daemon.sh" --quiet --with-desktop >&2 || { _pkg_fail "the board and daemon for $tag could not be fetched (see above)"; return 1; }
   [ ! -e "$pk/$dest" ] || { _pkg_fail "$pk/$dest appeared while it was being built"; return 1; }
   mv -- "$top" "$pk/$dest" || { _pkg_fail "could not move the new package into $pk/$dest"; return 1; }
   rm -rf -- "$tmp"

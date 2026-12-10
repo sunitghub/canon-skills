@@ -23,9 +23,13 @@ for d in internal/artifact internal/board internal/daemon internal/common intern
 # the manifest starts with the older programs' lines (as canon's did): a release drops them (t-e064: each tree carries its own copy)
 OLDLINES="$(printf '0123456789ab windows-amd64 %064d\n0123456789ab sprint-check-windows-amd64 %064d\n0123456789ab darwin-arm64 %064d' 1 2 3)"
 printf '# header\n%s\n' "$OLDLINES" > "$R/tools/cockpit-daemon.sha256"
+# t-e37c: the desktop app ships beside canon-go; desktop/build.sh is a stub writing the two outputs the release packs (bin/ is ignored)
+cp "$ROOT/.gitignore" "$R/"; mkdir -p "$R/desktop"
+printf 'module canon-desktop\n\ngo 1.27.4\n\nrequire github.com/wailsapp/wails/v3 v3.1.0\n' > "$R/desktop/go.mod"
+printf '#!/usr/bin/env bash\nmkdir -p bin/canon.app/Contents/MacOS\nprintf exe > bin/canon-desktop.exe\nprintf app > bin/canon.app/Contents/MacOS/canon-desktop\n' > "$R/desktop/build.sh"
 git -C "$R" init -q -b main; git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm seed
 key() { bash -c 'source "$1/tools/src-key.sh"; canon_src_key "$1" "$2"' _ "$R" "$1" | cut -c1-12; }
-k="$(key canon-go)"; dk="$(bash -c 'source "$1/tools/src-key.sh"; canon_src_key "$1" daemon' _ "$R")"
+k="$(key canon-go)"; dsk="$(key canon-desktop)"; dk="$(bash -c 'source "$1/tools/src-key.sh"; canon_src_key "$1" daemon' _ "$R")"
 
 # The fake gh: releases are directories under $FAKE_GH.
 STUBS="$WORK/stubs"; mkdir -p "$STUBS" "$WORK/gh"; export FAKE_GH="$WORK/gh" STUB_LOG="$WORK/gh.log"
@@ -50,6 +54,7 @@ chmod +x "$STUBS/gh"
 REAL_GO="$(command -v go)"; export REAL_GO GO_LOG="$WORK/go.log"
 cat > "$STUBS/go" <<'GO'
 #!/usr/bin/env bash
+[ "${1:-}" = list ] && { echo "github.com/wailsapp/wails/v3 ${STUB_WAILS_VERSIONS:-v3.0.0 v3.1.0}"; exit 0; }   # t-e37c: the newest-stable-Wails check
 if [ "${1:-}" = build ] && [ -f go.mod ] && grep -qE '^module canon' go.mod; then echo "GOTOOLCHAIN=${GOTOOLCHAIN:-} $(tr '\n' ' ' < go.mod)" >> "$GO_LOG"; fi
 [ -z "${SHIM_FORCE_LOCAL:-}" ] || export GOTOOLCHAIN=local
 # SHIM_NOISY_VERSION=1: `go version -m` goes on writing after its first line, as a real module listing does (t-90bc)
@@ -57,6 +62,10 @@ if [ -n "${SHIM_NOISY_VERSION:-}" ] && [ "${1:-}" = version ] && [ "${2:-}" = -m
 exec "$REAL_GO" "$@"
 GO
 chmod +x "$STUBS/go"
+printf '#!/bin/sh\nexit 0\n' > "$STUBS/govulncheck"   # t-e37c: a clean desktop/ (tests/fetch-daemon.sh case 12 covers the refusals)
+printf '#!/bin/sh\nfor a; do last="$a"; done; printf zip > "$last"\n' > "$STUBS/ditto"   # the .app zip, on any test machine
+chmod +x "$STUBS/govulncheck" "$STUBS/ditto"
+export CANON_RELEASE_HOST=Darwin-arm64 CANON_GOVULNCHECK="$STUBS/govulncheck"
 run() { : > "$STUB_LOG"; : > "$GO_LOG"; set +e; out="$(cd "$R" && PATH="$STUBS:$PATH" bash scripts/release-daemon.sh 2>&1)"; rc=$?; set -e; }
 assets() { ls "$FAKE_GH/$1" 2>/dev/null | LC_ALL=C sort | tr '\n' ' '; }
 
@@ -76,12 +85,16 @@ done
 # 1. a first release creates one release with the five assets, verifies them, and writes the header plus this key's lines only (t-e064)
 run; [[ "$rc" == 0 ]] || fail "first publish failed ($rc): $out"
 assert_eq "THIRD-PARTY-NOTICES.md canon-go-darwin-amd64 canon-go-darwin-arm64 canon-go-linux-amd64 canon-go-linux-arm64 canon-go-windows-amd64.exe " "$(assets "canon-go-$k")"
-assert_eq "canon-go-$k" "$(ls "$FAKE_GH")"   # t-b62a, t-bdb0: no other release
+assert_eq "$(printf 'canon-desktop-%s\ncanon-go-%s' "$dsk" "$k")" "$(ls "$FAKE_GH")"   # t-b62a, t-bdb0: no other release; t-e37c: the desktop app's
+assert_eq "THIRD-PARTY-NOTICES.md canon-desktop-darwin-arm64.zip canon-desktop-windows-amd64.exe " "$(assets "canon-desktop-$dsk")"
 m="$R/tools/cockpit-daemon.sha256"
-assert_eq 5 "$(grep -vc '^#' "$m")"; assert_eq '# header' "$(grep '^#' "$m")"   # t-e064: the header stays, the older keys' lines go
+assert_eq 7 "$(grep -vc '^#' "$m")"; assert_eq '# header' "$(grep '^#' "$m")"   # t-e064: the header stays, the older keys' lines go
 ! grep -qF '0123456789ab' "$m" || fail "a release must drop the older keys' lines (t-e064): $(cat "$m")"
 for t in $T5; do grep -q "^$k canon-go-$t [0-9a-f]\{64\}\$" "$m" || fail "manifest lacks the line for canon-go-$t"; done
 want="$(shasum -a 256 "$FAKE_GH/canon-go-$k/canon-go-windows-amd64.exe" | awk '{print $1}')"; grep -q "^$k canon-go-windows-amd64 $want\$" "$m" || fail "the manifest hash is not the published asset's hash"
+for a in windows-amd64:canon-desktop-windows-amd64.exe darwin-arm64:canon-desktop-darwin-arm64.zip; do   # t-e37c: the desktop lines carry the published assets' hashes
+  want="$(shasum -a 256 "$FAKE_GH/canon-desktop-$dsk/${a#*:}" | awk '{print $1}')"; grep -q "^$dsk canon-desktop-${a%%:*} $want\$" "$m" || fail "no manifest line for canon-desktop-${a%%:*} with the published hash: $(cat "$m")"
+done
 # each Unix asset is built for its own target (a wrong GOOS/GOARCH would publish another platform's binary under this name) and carries
 # the commit stamp (fetch-daemon's VERSION_CHECK reads it; no stamp = a re-download at every start) and the daemon key (the board's stale check)
 host="$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
@@ -103,7 +116,7 @@ assert_eq 5 "$(grep -c '^GOTOOLCHAIN=' "$GO_LOG")"
 # two dry runs of the same source with different VERSION files print the same hash for every target
 dry() { (cd "$R" && PATH="$STUBS:$PATH" bash scripts/release-daemon.sh --dry-run 2>&1 | grep -v '^release-daemon:'); }
 d1="$(dry)"; echo 9.9.9 > "$R/VERSION"; d2="$(dry)"; echo 0.3.0 > "$R/VERSION"
-assert_eq 5 "$(printf '%s\n' "$d1" | grep -c .)"; assert_eq "$d1" "$d2"
+assert_eq 7 "$(printf '%s\n' "$d1" | grep -c .)"; assert_eq "$d1" "$d2"
 # 2. the same source again: nothing is uploaded or created, the manifest is the same set of lines
 before="$(sort "$m")"; run; [[ "$rc" == 0 ]] || fail "second publish failed: $out"
 ! grep -qE ' (create|upload) ' "$STUB_LOG" || fail "a second run created or uploaded something: $(cat "$STUB_LOG")"
@@ -121,7 +134,7 @@ run; [[ "$rc" == 0 ]] || fail "a differing asset in an existing release must not
 assert_contains "$out" "warning: canon-go-windows-amd64.exe on canon-go-$k (an existing release) differs from this build"
 pub="$(shasum -a 256 "$FAKE_GH/canon-go-$k/canon-go-windows-amd64.exe" | awk '{print $1}')"
 grep -q "^$k canon-go-windows-amd64 $pub\$" "$m" || fail "the manifest must record the published asset's hash: $(cat "$m")"
-assert_eq 5 "$(grep -vc '^#' "$m")"
+assert_eq 7 "$(grep -vc '^#' "$m")"
 ! grep -q 'release upload .*canon-go-windows-amd64.exe' "$STUB_LOG" || fail "an existing asset was overwritten"
 # 4b. ...but a manifest line that names another hash for that key and target is the authority: the run stops, the manifest is unchanged
 printf '# header\n%s canon-go-windows-amd64 %064d\n' "$k" 0 > "$m"; before="$(cat "$m")"

@@ -52,7 +52,7 @@ fill_tree() {   # <dir> <version> [daemon key]: canon's real update code, a stub
   local d="$1" k="${3:-$KEY}"
   mkdir -p "$d/tools"; echo "$2" > "$d/VERSION"
   cp "$ROOT/tools/canon" "$ROOT/tools/pkg-lib.sh" "$ROOT/tools/cockpit-launch-lib.sh" "$ROOT/tools/platform-lib.sh" "$ROOT/tools/ticket-root.sh" \
-    "$ROOT/tools/release-manifest.sh" "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$ROOT/tools/cockpit-stop-lib.sh" "$d/tools/"
+    "$ROOT/tools/release-manifest.sh" "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$ROOT/tools/desktop-place.sh" "$ROOT/tools/cockpit-stop-lib.sh" "$d/tools/"
   printf '#!/usr/bin/env bash\necho "$(cd "$(dirname "$0")/.." && pwd -P) $*" >> "${REFRESH_LOG:-/dev/null}"\n' > "$d/tools/skills.sh"; chmod +x "$d/tools/skills.sh"
   printf '%s %s %s\n%s sprint-check-%s %s\n%s canon-go-%s %s\n' "$k" "$os-$arch" "$DSHA" "$k" "$os-$arch" "$BSHA" "$k" "$os-$arch" "$CSHA" > "$d/tools/cockpit-daemon.sha256"
 }

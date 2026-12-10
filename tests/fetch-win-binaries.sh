@@ -16,7 +16,7 @@ refute_contains() { [[ "$1" != *"$2"* ]] || fail "expected output NOT to contain
 
 # t-bdb0: one program (tools/canon-go/cmd/canon-go); tools/src-key.sh names its key
 R="$WORK/repo"; M="$R/tools/canon-go"; mkdir -p "$M/cmd/canon-go" "$M/internal/daemon" "$M/internal/artifact" "$M/internal/board" "$M/internal/common" "$M/internal/events" "$M/internal/machine" "$M/internal/term" "$M/internal/settings" "$M/internal/transcript" "$M/internal/walk" "$M/internal/door"
-cp "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$R/tools/"
+cp "$ROOT/tools/fetch-daemon.sh" "$ROOT/tools/src-key.sh" "$ROOT/tools/desktop-place.sh" "$R/tools/"
 for d in cmd/canon-go internal/daemon internal/artifact internal/board internal/common internal/events internal/machine internal/term internal/settings internal/transcript internal/walk internal/door; do printf 'package x\n// %s\n' "$d" > "$M/$d/x.go"; done
 printf 'module x\n\ngo 1.26.5\n' > "$M/go.mod"; : > "$M/go.sum"; echo 0.3.0 > "$R/VERSION"
 git -C "$R" init -q -b main; git -C "$R" "${ident[@]}" add -A; git -C "$R" "${ident[@]}" commit -qm seed
