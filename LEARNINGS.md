@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-09-2026 19:57
+learnings-sweep last run: 12-10-2026 11:08
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-10 | [t-e7b9](.tickets/t-e7b9/learnings.md) | A five-row test fixture let the row cap hide a duplicated sidebar row (the paused filter's beat check could be dropped and the case stayed green); a list-membership test needs fewer items than the cap, or it cannot see an extra one (evaluator). | UNPROMOTED |
 | 2026-12-09 | [t-73da](.tickets/t-73da/learnings.md) | Folding a code move into the close (cloud code to `cockpit-cloud.js`) left THIRD-PARTY-NOTICES, a spec describe comment and revert-proof names pointing at the old file and class; the reviewer caught it, no test did. A mid-close move needs the rename sweep (every doc, notice and evidence that names the old path) in the same commit, and its revert-proofs re-run. | UNPROMOTED |
 | 2026-12-09 | [t-d1e0](.tickets/t-d1e0/learnings.md) | A cloud ticket's new CSS token was put first in `:root`, which the theme test reads by its first variable (`--bg`), and named outside the `--fs-*` scale it exempts; the cloud suite never ran it. Name a new token inside its scale and below the palette; a fix pushed after the grade needs `tkt land --fix` and a fresh evaluator. | UNPROMOTED |
 | 2026-12-09 | [t-a324](.tickets/t-a324/learnings.md) | Advisory reviewer verdict: YES. Full text in `review-notes.md`. | UNPROMOTED |
@@ -87,7 +88,5 @@ learnings-sweep last run: 12-09-2026 19:57
 | 2026-11-27 | [t-393e](.tickets/t-393e/learnings.md) | An empty GH_CONFIG_DIR does not cut gh off (it falls back to its Keychain login) and stripping GIT_ASKPASS leaves core.askPass: the plan trusted env resets nobody probed, and only break-it/the reviewer ran the real tool; probe every credential fallback live before calling a route closed | UNPROMOTED |
 | 2026-11-26 | [t-4e5c](.tickets/t-4e5c/learnings.md) | A security doc claimed what the old-flags probe "showed" (.claude/agents loaded) when the run died before it could show it (apiKeyHelper swapped the key); only the reviewer caught it: claim only what a probe log actually records | UNPROMOTED |
 | 2026-11-26 | [t-2800](.tickets/t-2800/learnings.md) | The os.Root sweep listed its routes by hand and missed two same-shape writers in another file (writeTags in tags.go, writeBoolField); only break-it found them, and the swap seam graded only the first rootLoc call until each route pinned its call count | UNPROMOTED |
-| 2026-11-26 | [t-ecf8](.tickets/t-ecf8/learnings.md) | The full suite was stamped as `full-suite`, but test-stamp accepts only `test-sh.log`: check-evidence said ok and gate-prompt refused, forcing a second ~9 min run. One rule should own "is this the full suite" (t-b5a6) | `dismissed (covered: standards/efficiency-notes.md)` |
-| 2026-11-26 | [t-1386](.tickets/t-1386/learnings.md) | A capped doc at its limit (start-checklist.md, 900 words) makes every new rule cost a trim elsewhere; the trims dropped wording no plan listed, so record each dropped phrase in plan.md Deviations before the gates (the reviewer found three) | `dismissed (covered: standards/efficiency-notes.md)` |
 | 2026-11-26 | [t-1f4a](.tickets/t-1f4a/learnings.md) | In the Claude cloud container eight suites (pipeline, sprint, canon-cli, canon-uninstall, …) fail on clean main too, so a cloud close cannot stamp test-sh: land it (`tkt land`) and stamp on the Mac; and an exit code read through `\| tail` is tail's, which once reported a failed `npm test` as passing | UNPROMOTED |
 <!-- canon:learnings:END -->
