@@ -91,6 +91,7 @@ tools/skills.sh	skills add / refresh (SKILLS_ROOT is the install)
 tools/sprint	sprint start / complete
 tools/fetch-daemon.sh	fetches the two programs at start
 tools/src-key.sh	sourced by fetch-daemon.sh
+tools/desktop-place.sh	sourced by fetch-daemon.sh and canon-uninstall.sh (t-e37c)
 tools/cockpit-daemon.sha256	fetch-daemon.sh's manifest of release hashes
 tools/cloud-env.sh	prints the cloud environment's setup script
 tools/hooks-lib.sh	installs the pre-commit hook into a project
