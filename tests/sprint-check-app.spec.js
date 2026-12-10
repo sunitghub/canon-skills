@@ -24484,6 +24484,15 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-ps05').locator('.dk-spin')).toHaveCount(0);
   });
 
+  // the beat ticket is listed once: under the five-row cap a second copy in the paused group would show (evaluator, t-e7b9)
+  test('a ticket worked outside canon is listed once, not also as paused (t-e7b9)', async ({ page }) => {
+    await openDesktop(page, { realBoardTickets: false, sessions: [], boardTickets: [
+      v1t('t-bt02', 'in_progress', { created: ago(20), working: { at: Math.floor(Date.now() / 1000) - 60, here: true } }),
+      v1t('t-ps05', 'in_progress', { created: ago(3) }),
+    ] });
+    await expect.poll(() => rowIds(page)).toEqual(['t-bt02', 't-ps05']);
+  });
+
   test('the sidebar lists five rows per project in order, with their states, + N on the board and Logbook; Search and Plugins are not shown', async ({ page }) => {
     const shellHits = await openDesktop(page);
     // live first, then closed-and-unseen, then paused, then open + now: five rows
