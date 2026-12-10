@@ -96,6 +96,9 @@ function noProjects() {
 }
 
 // ── Core process ─────────────────────────────────────────────────────────────
+// A second Open of the same session within this window is the second click of a double click: it is ignored, so the board gets one open.
+let lastOpen = { key: '', at: 0 };
+const OPEN_REPEAT_MS = 600;
 export function renderCore() {
   const sec = document.querySelector('.st-page[data-stsec="core"]'); if (!sec || !ctx) return;
   const { hello = {}, cockpit = {}, sessions = [], appVersion = '', windows = false, state = { cls: '', label: 'Running' } } = ctx.core();
@@ -105,7 +108,7 @@ export function renderCore() {
   const rows = views.map((v, i) => {
     const st = v.state === 'working' || v.state === 'running' ? 'run' : v.state === 'needs-you' ? 'ask' : '';
     const kind = v.agent === 'term' ? 'Terminal' : (agentName(v.agent) || v.agent || 'agent');
-    const icon = v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude');
+    const icon = v.scratch ? scratchIcon(v.agent) : agentMark(v.agent);   // the sidebar row's expression (cockpit-sessions.js)
     const pid = (getProjects().find(p => _projKey(p.path) === _projKey(v.proot)) || {}).id || '';
     const head = v.ticket ? `<span class="ag-id">${esc(v.ticket)}</span>${esc(ticketTitle(pid, v.ticket))}` : esc(v.scrTitle || (v.agent === 'term' ? 'Terminal' : 'Scratch session'));
     const where = !v.cwd || _projKey(v.cwd) === _projKey(v.proot) ? 'main checkout' : (v.cwd.split(/[\\/]/).filter(Boolean).pop() || v.cwd);
@@ -133,11 +136,17 @@ export function renderCore() {
     <div class="cv-tiles"><div class="cv-t acc"><b>${getProjects().length}</b>Projects</div><div class="cv-t ok"><b>${n}</b>Running agents</div></div>
     <div class="cv-sess"><h4>Sessions · all projects</h4>${rows}</div>
     <div class="cv-acts"><button type="button" class="dk-b" id="dk-diag" title="Versions and build, address, uptime and the session list">Copy diagnostics</button></div>`);
-  sec.querySelector('.cv-sess')?.addEventListener('click', ev => {   // one listener per render: the list is rebuilt on every poll
+  // onclick, not addEventListener: setHTML keeps the list node when its markup is unchanged (a poll), so each render replaces the handler instead of stacking one
+  const list = sec.querySelector('.cv-sess'); if (list) list.onclick = ev => {
     const b = ev.target.closest('button[data-sopen],button[data-skill]'); if (!b) return;
-    if (b.dataset.sopen !== undefined) openSessionInTab(views[+b.dataset.sopen]);
+    if (b.dataset.sopen !== undefined) {
+      const v = views[+b.dataset.sopen], key = (v.sid || '') + '|' + (v.ticket || v.scratch || ''), now = Date.now();
+      if (key === lastOpen.key && now - lastOpen.at < OPEN_REPEAT_MS) return;
+      lastOpen = { key, at: now };
+      openSessionInTab(v);
+    }
     else confirmEnd(views[+b.dataset.skill], 'kill');
-  });
+  };
 }
 
 // ── Skills, Deregister ───────────────────────────────────────────────────────

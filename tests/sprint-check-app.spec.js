@@ -24669,6 +24669,26 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');   // the session's project is now on screen
   });
 
+  // t-05f7: the first click on a Core session's Open closes Settings, so a double click posts one open to the board
+  test('Settings › Core process: a double click on Open posts one open to the board', async ({ page }) => {
+    const SESS_B = [{ session: 's3', ticket: 't-wk01', project_root: PB.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 }];
+    await openDesktop(page, { sessions: SESS_B });
+    await page.locator('.dk-pname[data-board="proj-b"]').click();   // proj-b's view and board load first
+    const board = page.frameLocator('#view-proj-b iframe');
+    await expect(board.locator('body')).toBeAttached();
+    await expect.poll(() => page.evaluate(() => { const d = document.querySelector('#view-proj-b iframe').contentDocument; return d && d.readyState === 'complete' && d.location.href !== 'about:blank'; })).toBe(true);   // loaded: postToBoard sends at once, not on load
+    await page.evaluate(() => {   // count the open messages the shell posts to that board
+      const w = document.querySelector('#view-proj-b iframe').contentWindow, send = w.postMessage.bind(w);
+      window.__boardPosts = []; w.postMessage = (...a) => { window.__boardPosts.push(a[0] && a[0].type); return send(...a); };
+    });
+    await page.locator('#dk-gear').click();
+    const open = page.locator('#dk-settings .cv-srow button[data-sopen]');
+    await open.dblclick();
+    await expect.poll(() => page.evaluate(() => window.__boardPosts.includes('open-ticket'))).toBe(true);
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => window.__boardPosts.filter(t => t === 'open-ticket').length)).toBe(1);
+  });
+
   test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDesktop(page);
