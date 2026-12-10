@@ -16193,6 +16193,12 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     body = { state: 'not-checked', tag: 'v1.2.3', reason: 'cannot read https://getcanon.dev/integrity.txt (offline)', files: [], match: 0, total: 0, blocking: false };
     await page.locator('#ig-again').click();
     await expect(page.locator('#ig-body .ig-strip')).toContainText('Not checked');
+    // t-591b: git-error is a warning state with git's reason and the fix, and lists nothing as checked
+    body = { state: 'git-error', tag: 'v1.2.3', reason: "git cannot read this install (exit status 128: fatal: detected dubious ownership); fix git for this folder (for \"dubious ownership\": git config --global --add safe.directory '/x/canon'), then check again", files: [], match: 0, total: 0, blocking: true };
+    await page.locator('#ig-again').click();
+    await expect(page.locator('#ig-body .ig-strip.ig-warn')).toContainText('Git error');
+    await expect(page.locator('#ig-body')).toContainText('safe.directory');
+    await expect(page.locator('#ig-body .ig-pill-ok')).toHaveCount(0);
     body = { state: 'verified', tag: 'v1.2.3', source: 'online', match: 3, total: 4, blocking: true, files: [
       { path: 'tools/sprint', group: 'tools', gate: true, status: 'changed', restore: "git -C '/x/canon' checkout -- tools/sprint" },
       { path: 'tools/gate-model.sh', group: 'tools', gate: true, status: 'match' },

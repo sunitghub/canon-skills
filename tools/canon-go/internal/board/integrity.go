@@ -46,12 +46,15 @@ var (
 	integrityHexRe  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-// The four things a check can say. Only "verified" counts files and can block; no other state is ever shown green.
+// The five things a check can say. Only "verified" counts files; it blocks when a gate file differs. "git-error" (t-591b) blocks too:
+// a git install whose git cannot answer cannot show it is at the release, and the caller must not be able to choose that answer.
+// No state but "verified" is ever shown green.
 const (
 	integrityVerified       = "verified"
 	integrityNotFromRelease = "not-from-release"
 	integrityNotChecked     = "not-checked"
 	integrityListPending    = "list-pending"
+	integrityGitError       = "git-error"
 )
 
 type integrityFile struct {
@@ -157,24 +160,54 @@ func httpsGetWith(client *http.Client, url string, max int64) ([]byte, error) {
 	return b, nil
 }
 
+// cleanGitEnv is the process environment with every GIT_* variable removed and the system git config off (t-591b): GIT_DIR,
+// GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY and the like would let the caller choose which repository answers for the install.
+func cleanGitEnv() []string {
+	env := []string{}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(kv), "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "GIT_CONFIG_NOSYSTEM=1")
+}
+
 // gitAtTag: in a git install, is HEAD exactly the release tag's commit? A zip install has no .git and counts as a release install.
+// git runs with cleanGitEnv. Any git failure is an error (a git-error state that blocks), except the tag simply not being in this clone.
 func gitAtTag(root, tag string) (bool, bool, error) {
 	if _, err := os.Lstat(filepath.Join(root, ".git")); err != nil {
 		return false, true, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	run := func(args ...string) (string, error) {
-		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...).Output()
-		return strings.TrimSpace(string(out)), err
+	// quiet is true when git exited 1 and printed nothing: rev-parse -q --verify's "no such ref", the one failure that is an answer
+	run := func(args ...string) (out string, quiet bool, err error) {
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+		// the ceiling stops git at the install: a .git it cannot read is an error, never a parent repository answering for it
+		cmd.Env = append(cleanGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(root))
+		b, err := cmd.Output()
+		if err != nil {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) {
+				if msg := strings.TrimSpace(string(ee.Stderr)); msg != "" {
+					return "", false, fmt.Errorf("%w: %s", err, msg)
+				}
+				return "", ee.ExitCode() == 1, err
+			}
+			return "", false, err
+		}
+		return strings.TrimSpace(string(b)), false, nil
 	}
-	head, err := run("rev-parse", "-q", "--verify", "HEAD^{commit}")
+	head, _, err := run("rev-parse", "-q", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return true, false, err
 	}
-	tagCommit, err := run("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
-	if err != nil {
+	tagCommit, quiet, err := run("rev-parse", "-q", "--verify", "refs/tags/"+tag+"^{commit}")
+	if quiet {
 		return true, false, nil // the tag is not in this clone: not at it
+	}
+	if err != nil {
+		return true, false, err
 	}
 	return true, head == tagCommit, nil
 }
@@ -381,7 +414,13 @@ func checkIntegrityCore(d integrityDeps) integrityResult {
 		res.State, res.Reason = integrityNotFromRelease, "this install follows main: there is no released copy to compare with"
 		return res
 	}
-	if isGit, at, err := d.atTag(root, tag); err != nil || (isGit && !at) {
+	isGit, at, err := d.atTag(root, tag)
+	if err != nil { // t-591b: git failed in a git install, so nothing shows it is at the tag: block, never "not from a release"
+		res.State, res.Blocking = integrityGitError, true
+		res.Reason = "git cannot read this install (" + err.Error() + "); fix git for this folder (for \"dubious ownership\": git config --global --add safe.directory " + shellQuote(root) + "), then check again"
+		return res
+	}
+	if isGit && !at {
 		res.State, res.Reason = integrityNotFromRelease, "this checkout is not exactly at "+tag
 		return res
 	}
@@ -576,8 +615,9 @@ func parseIntegrityArgs(args []string) (asJSON, gate, online, ok bool) {
 	return asJSON, gate, online, true
 }
 
-// integrityCLI is `sprint-check integrity [--json] [--gate] [--online]`: --gate exits 3 only when the state is verified and a gate file or
-// prompt differs; every other outcome exits 0 (a missing list, an offline run or a main install never blocks a close).
+// integrityCLI is `sprint-check integrity [--json] [--gate] [--online]`: --gate exits 3 when the state is verified and a gate file or
+// prompt differs, or the state is git-error (t-591b); every other outcome exits 0 (a missing list, an offline run or a main install never
+// blocks a close).
 func integrityCLI(args []string, stdout, stderr io.Writer) int {
 	asJSON, gate, online, ok := parseIntegrityArgs(args)
 	if !ok {
@@ -597,7 +637,7 @@ func integrityRun(asJSON, gate bool, d integrityDeps, stdout io.Writer) int {
 	}
 	if gate && res.Blocking {
 		for _, f := range res.Files {
-			if f.Gate && f.Status != "match" {
+			if res.State == integrityVerified && f.Gate && f.Status != "match" { // a git-error's rows are the unchecked preview: its summary says why
 				fmt.Fprintf(stdout, "  %s: %s. Put it back: %s\n", f.Path, f.Status, f.Restore)
 			}
 		}
