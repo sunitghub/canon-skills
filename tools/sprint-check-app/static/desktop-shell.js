@@ -86,15 +86,14 @@ const liveFor = pid => {
   return proj ? sessions.filter(s => _projKey(s.project_root) === _projKey(proj.path)) : [];
 };
 const createdMs = t => { const ms = Date.parse(t.created); return isNaN(ms) ? 0 : ms; };
-// t-73da: the cloud rows the sidebar shows for a project: a ticket with a live session here is its live row instead
+// t-73da: the cloud rows the sidebar shows for a project (the one rule): a ticket with a live session here is its live row instead
 const shownCloud = pid => { const live = new Set(liveFor(pid).map(s => s.ticket)); return cloudRowsFor(pid).filter(r => !live.has(r.id)); };
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
-// t-73da: `cloud` is the project's cloud rows (cockpit-sessions.js polls and owns them). A ticket out on GitHub is a cloud row, outside the
-// five-row cap, and never listed or counted again; a live local session for it wins (its live row only).
+// t-73da: `cloud` is the project's shown cloud rows (shownCloud). A ticket out on GitHub is a cloud row, outside the five-row cap, and
+// never listed or counted again.
 export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const byTicket = new Map(live.filter(s => /^t-[a-z0-9]{4}$/.test(String(s.ticket || ''))).map(s => [s.ticket, s]));
-  const cloudRows = cloud.filter(r => !byTicket.has(r.id));
-  const out = new Set(cloudRows.map(r => r.id));
+  const out = new Set(cloud.map(r => r.id));
   list = list.filter(t => !out.has(t.id));
   const newest = (a, b) => createdMs(b) - createdMs(a);
   const liveRows = list.filter(t => byTicket.has(t.id)).sort(newest);
@@ -109,7 +108,7 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const ids = new Set(shown.map(t => t.id));
   const left = list.filter(t => (t.status === 'open' || t.status === 'in_progress') && !ids.has(t.id));
   const open = left.filter(t => t.status === 'open').length;
-  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud: cloudRows, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
+  return { rows: shown.map(t => ({ t, s: byTicket.get(t.id) || null })), more: left.length, moreOpen: open, moreProg: left.length - open, cloud, nLive: Math.min(liveRows.length, ROWS_PER_PROJECT) };
 }
 // t-73da: a cloud row's state word; the server owns the states (remoteAgents), and a branch or an open PR are both `working`.
 // Its tone: amber while a session works, green when the next step is the person's, dim otherwise.
@@ -186,7 +185,7 @@ function renderSidebar() {
   if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
   if (!projectsFolded) for (const p of projects) {
     const list = tickets.get(p.id) || [];
-    const { rows, more, moreOpen, moreProg, cloud, nLive } = rowsFor(p.id, list, liveFor(p.id), seen, now, cloudRowsFor(p.id));
+    const { rows, more, moreOpen, moreProg, cloud, nLive } = rowsFor(p.id, list, liveFor(p.id), seen, now, shownCloud(p.id));
     const f = folded.has(p.id);
     h += `<div class="dk-proj${f ? ' fold' : ''}${p.id === cur ? ' cur' : ''}" data-pid="${escAttr(p.id)}"${p.id === cur ? ' aria-current="true"' : ''}><button type="button" class="dk-pc" data-fold="${escAttr(p.id)}" aria-expanded="${!f}" aria-label="Fold ${escAttr(p.name)}">${CARET}</button>`
       // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the

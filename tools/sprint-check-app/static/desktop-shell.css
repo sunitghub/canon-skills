@@ -130,7 +130,7 @@ html.dk-side-off .dk-brand{width:auto}
 /* t-73da: a cloud row's state word: dim when nothing runs, amber while a session works, green when the next step is yours */
 .dk-cw{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text-muted);white-space:nowrap}
 .dk-cw-busy{color:var(--amber)}
-.dk-cw-go{color:var(--ok)}
+.dk-cw-go{color:var(--ok-ink, var(--ok))}   /* --ok is too pale for 10px text on the light sidebar */
 .dk-dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim);flex:none}
 .dk-dot.run{background:var(--amber);animation:dkpulse 1.6s ease-in-out infinite}
 .dk-dot.ask{background:var(--accent)}

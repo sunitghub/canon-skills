@@ -344,7 +344,7 @@ async function pollCloud(){
       if(rows.some(x=>x.pending)) pending=true;
     }catch(e){ /* a failed poll keeps the last answer */ }
   }));
-  for(const k of [...cloudRows.keys()]) if(!ids.includes(k)) cloudRows.delete(k);   // a closed project's rows go with its tab (a slow poll can delete a just-opened tab's rows; the next poll puts them back)
+  for(const k of [...cloudRows.keys()]) if(!ids.includes(k)) cloudRows.delete(k);   // a project no longer asked (its tab closed; on the desktop, deregistered) loses its rows (a slow poll can delete a just-opened tab's rows; the next poll puts them back)
   cloudInflight=false;
   renderSessionSurfaces();
   document.dispatchEvent(new Event('canon-cloud'));
