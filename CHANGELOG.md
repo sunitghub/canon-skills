@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.80] - 2026-12-10
+
+- Fixed: the desktop sidebar showed Paused for a ticket an agent was working on from a terminal; it now shows the working mark, with the board card's "last active" line on hover, and sorts the ticket to the top with the running rows (t-e7b9).
+- Added: `GET /api/v1/tickets` serves `working` as `{at, here}` while an agent outside canon holds an in-progress ticket (never the host or pid). Core change: Restart core after updating (t-e7b9).
+
 ## [0.91.79] - 2026-12-10
 
 - Added: the desktop sidebar lists a ticket sent to GitHub as a cloud row under its project (GitHub mark, age, the Cockpit's state glyph, a hover line with the next check), and the status bar shows `GitHub N`; a click opens the project's Board with the card pulsed. Running rows now sit at the top of each project (t-73da).
