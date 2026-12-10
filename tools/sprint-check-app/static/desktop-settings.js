@@ -6,7 +6,9 @@ import { esc, escAttr } from './cockpit-core.js';
 import { getProjects, refreshSkills, dereg, registerSkill } from './cockpit-projects.js';
 import { showAdminPanel, loadAdmin, fmtUptime } from './cockpit-admin.js';
 import { facTab, ghPickProject, factoryProject, setFactoryProject } from './cockpit-factory.js';
-import { sessionView, ageShort } from './cockpit-sessions.js';
+import { agentMark, agentName, _projKey, scratchIcon, sessionTime, sessionView, ticketTitle } from './cockpit-sessions.js';
+import { openSessionInTab } from './cockpit-tabs.js';
+import { canKill, confirmEnd } from './cockpit-end.js';
 
 const ic = d => `<span class="st-ic"><svg viewBox="0 0 16 16"><path d="${d}"/></svg></span>`;
 const ICONS = {
@@ -98,10 +100,21 @@ export function renderCore() {
   const sec = document.querySelector('.st-page[data-stsec="core"]'); if (!sec || !ctx) return;
   const { hello = {}, cockpit = {}, sessions = [], appVersion = '', windows = false, state = { cls: '', label: 'Running' } } = ctx.core();
   const n = sessions.length;
-  const rows = sessions.map(s => {
-    const v = sessionView(s);
+  // t-05f7: each row is the sidebar's session row (agent mark, title, project · kind · where · time) with Open and Kill, the Admin table's paths
+  const views = sessions.map(s => sessionView(s));
+  const rows = views.map((v, i) => {
     const st = v.state === 'working' || v.state === 'running' ? 'run' : v.state === 'needs-you' ? 'ask' : '';
-    return `<div class="cv-srow"><span class="dk-dot ${st}"></span><code>${esc(v.ticket || v.scratch || '')}</code><span>${esc(v.projName || v.name)}</span><span class="mut">${esc(v.label || '')}</span><small>${esc(typeof v.since === 'number' ? ageShort(v.since) : '')}</small></div>`;
+    const kind = v.agent === 'term' ? 'Terminal' : (agentName(v.agent) || v.agent || 'agent');
+    const icon = v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude');
+    const pid = (getProjects().find(p => _projKey(p.path) === _projKey(v.proot)) || {}).id || '';
+    const head = v.ticket ? `<span class="ag-id">${esc(v.ticket)}</span>${esc(ticketTitle(pid, v.ticket))}` : esc(v.scrTitle || (v.agent === 'term' ? 'Terminal' : 'Scratch session'));
+    const where = !v.cwd || _projKey(v.cwd) === _projKey(v.proot) ? 'main checkout' : (v.cwd.split(/[\\/]/).filter(Boolean).pop() || v.cwd);
+    const dur = sessionTime(v).dur;
+    const meta = [v.projName || v.name, kind, where, dur ? dur + ' in session' : ''].filter(Boolean).join(' \u00b7 ');
+    return `<div class="cv-srow"><span class="dk-dot ${st}"></span><span class="cv-sicon">${icon}</span>`
+      + `<div class="cv-stext"><div class="cv-stitle" title="${escAttr(v.ticket || v.scratch || '')}">${head}</div><div class="cv-smeta">${esc(meta)}</div></div>`
+      + `<div class="cv-sacts"><button type="button" class="dk-b" data-sopen="${i}" title="Show this session's tab">Open</button>`
+      + (canKill(v) ? `<button type="button" class="dk-b b-danger" data-skill="${i}" title="End now, without saving; it asks first">Kill</button>` : '') + `</div></div>`;
   }).join('') || '<div class="cv-none">No active sessions.</div>';
   ctx.setHTML(sec, `<h3>Core process</h3>
     <p class="st-src">Started by the desktop app. The CLI and the browser Cockpit use this same core.</p>
@@ -120,6 +133,11 @@ export function renderCore() {
     <div class="cv-tiles"><div class="cv-t acc"><b>${getProjects().length}</b>Projects</div><div class="cv-t ok"><b>${n}</b>Running agents</div></div>
     <div class="cv-sess"><h4>Sessions · all projects</h4>${rows}</div>
     <div class="cv-acts"><button type="button" class="dk-b" id="dk-diag" title="Versions and build, address, uptime and the session list">Copy diagnostics</button></div>`);
+  sec.querySelector('.cv-sess')?.addEventListener('click', ev => {   // one listener per render: the list is rebuilt on every poll
+    const b = ev.target.closest('button[data-sopen],button[data-skill]'); if (!b) return;
+    if (b.dataset.sopen !== undefined) openSessionInTab(views[+b.dataset.sopen]);
+    else confirmEnd(views[+b.dataset.skill], 'kill');
+  });
 }
 
 // ── Skills, Deregister ───────────────────────────────────────────────────────

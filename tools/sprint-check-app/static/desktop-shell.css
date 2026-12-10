@@ -250,7 +250,16 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px;--d
 .cv-t.ok b{color:var(--st-ok)}
 .cv-sess{border:1px solid var(--border);border-radius:12px;background:var(--surface-raised);padding:10px 14px}
 .cv-sess h4{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin:0 0 6px}
-.cv-srow{display:grid;grid-template-columns:10px 64px 110px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px}
+.cv-srow{display:grid;grid-template-columns:10px 22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px}
+.cv-sicon .ag-mark,.cv-sicon .ag-badge{width:18px;height:18px;display:block}
+.cv-stext{min-width:0}
+.cv-stitle,.cv-smeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cv-smeta{color:var(--text-muted);font-size:11.5px}
+.cv-sacts{display:flex;gap:6px}
+.cv-sacts .dk-b{padding:3px 9px;font-size:11.5px}
+.cv-sacts .dk-b:hover{filter:brightness(1.1)}
+.cv-sacts .dk-b:active{transform:translateY(1px)}
+.cv-sacts .dk-b:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .cv-srow code{font-family:var(--mono);color:var(--text)}
 .cv-srow .mut,.cv-none{color:var(--text-muted)}
 .cv-srow small{font:11px var(--mono);color:var(--text-muted)}

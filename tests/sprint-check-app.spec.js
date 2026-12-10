@@ -24649,6 +24649,26 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(page.frameLocator('#view-proj-b iframe').locator('#ck-scratch-kind')).toBeVisible();
   });
 
+  // t-05f7: a Core session row has the agent mark, Open focuses its tab, and Kill asks first (Cancel keeps the session)
+  test('Settings › Core process sessions: the agent mark, Open focuses the tab, Kill asks first and Cancel keeps the session', async ({ page }) => {
+    const SESS_B = [{ session: 's3', ticket: 't-wk01', project_root: PB.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 }];
+    await openDesktop(page, { sessions: SESS_B });
+    await page.locator('#dk-gear').click();
+    const rows = page.locator('#dk-settings .cv-srow');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.locator('.cv-sicon svg')).toHaveCount(1);   // the agent's mark, the sidebar's
+    await expect(rows.locator('.cv-stitle .ag-id')).toHaveText('t-wk01');
+    await expect(rows.locator('.cv-smeta')).toContainText('Claude');
+    await rows.locator('button[data-skill]').click();
+    await expect(page.locator('#cconfirm')).toBeVisible();
+    await expect(page.locator('#cc-title')).toContainText('Kill');
+    await page.keyboard.press('Escape');   // Cancel
+    await expect(page.locator('#cconfirm')).toBeHidden();
+    await expect(rows).toHaveCount(1);   // the session is still listed
+    await rows.locator('button[data-sopen]').click();
+    await expect(page.locator('.dk-proj.cur')).toHaveAttribute('data-pid', 'proj-b');   // the session's project is now on screen
+  });
+
   test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDesktop(page);
@@ -24671,7 +24691,7 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(s.locator('.cv-note')).toHaveText('2 agents running. Closing the window keeps them going.');
     await expect(s.locator('.cv-t')).toHaveText(['2Projects', '2Running agents']);
     await expect(s.locator('.cv-sess h4')).toHaveText(/Sessions · all projects/i);
-    await expect(s.locator('.cv-srow code')).toHaveText(['t-wk01', 't-nd02']);
+    await expect(s.locator('.cv-stitle .ag-id')).toHaveText(['t-wk01', 't-nd02']);
     await expect(s.locator('.st-find')).toHaveCount(0);
     await expect(s.locator('#dk-stop')).toHaveText('■ Stop core');
     await s.locator('#dk-diag').click();
