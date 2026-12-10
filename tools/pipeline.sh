@@ -97,7 +97,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
   }
 }
 function parse_override(f,   st, cur, v, body, parts, m, j, t) {
-  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NON = 0; NW = 0; SAWOFF = 0; SAWON = 0; SAWWO = 0; LIGHT = ""
+  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NW = 0; SAWOFF = 0; SAWON = 0; SAWWO = 0; LIGHT = ""
   while (readline(f, st) > 0) {
     ln = st["n"]
     if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) continue
@@ -141,11 +141,11 @@ function push(f, ln, key, id) {
   if (key == "off") {
     if (id in OFFSET) fail(f, ln, "node '" id "' listed twice in off")
     if (F[SEEN[id], "locked"] == "true") fail(f, ln, "node '" id "' is locked: " F[SEEN[id], "reason"])
-    OFFSET[id] = 1; OFFLN[id] = ln; NO++
+    OFFSET[id] = 1; NO++
   } else if (key == "on") {   # t-1a01: switches a tier-gated node (skip_on: normal) on for every tier
     if (id in ONSET) fail(f, ln, "node '" id "' listed twice in on")
     if (F[SEEN[id], "skip_on"] !~ /(^|,)normal(,|$)/) fail(f, ln, "node '" id "' is not tier-gated: on: switches only the spec check and the reviewer (skip_on: normal)")
-    ONSET[id] = 1; ONLN[id] = ln; NON++
+    ONSET[id] = 1; ONLN[id] = ln
   } else {
     if (id in WOSET) fail(f, ln, "node '" id "' listed twice in wrapup-order")
     WOSET[id] = 1; NW++; WO[NW] = id

@@ -457,6 +457,10 @@ func TestPlanTier(t *testing.T) {
 			t.Errorf("%s: PlanTier = %q, want %q", c.name, got, c.want)
 		}
 	}
+	second := ticket(t, map[string]string{"plan.md": "# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nx\n\n## Sign-off\nTier: normal | Risk: y\n"})
+	if got := PlanTier(second); got != "" {
+		t.Errorf("tier in a second Sign-off section: PlanTier = %q, want \"\" (only the first section counts)", got)
+	}
 	if got := PlanTier(t.TempDir()); got != "" {
 		t.Errorf("no plan.md: PlanTier = %q, want \"\"", got)
 	}

@@ -172,9 +172,7 @@ security-review → mutation-test → **Evaluator** (agent) → Close.
    security-review and the Evaluator (and break-it when high risk). This article's measure-first rule has already
    been applied to the fresh Reviewer: t-63a7 (DECISIONS 2026-10-30) found that on the 20 newest normal sprints the
    reviewer caught a fixed defect the evaluator likely would not have caught on 10. So it stays, and the fold trial
-   was not run. The inline code-reviewer is not a subagent, so its cost is small. Open follow-ups: t-1a01 (the
-   Pipeline tab's Reviewer switch already makes it per project, via t-7e76; what's left is running it anyway on
-   high-risk sprints, plus an explanation on the row) and t-9113 (gate insights on a cadence).
+   was not run. The inline code-reviewer is not a subagent, so its cost is small. Open follow-up: t-9113 (gate insights on a cadence). The Pipeline tab's Reviewer switch makes it per project (t-7e76), and t-1a01 tier-gates it (high-risk always runs it).
 2. **Everything is sequential.** break-it and Reviewer are both read-only fresh subagents that look at the same commit
    before any fixes, but they're dispatched one after the other, each with its own `gate-snapshot` pre/post. One
    message with both dispatches, inside one snapshot window, would save a gate's runtime on high-risk sprints (the

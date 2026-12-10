@@ -93,10 +93,10 @@ func PlanTier(dir string) string {
 	if err != nil {
 		return ""
 	}
-	in, seen, tier := false, false, ""
+	in, tier := false, ""
 	for _, l := range ls {
 		if strings.HasPrefix(l, "## ") {
-			if seen {
+			if in {
 				break
 			}
 			in = strings.TrimSpace(l) == "## Sign-off"

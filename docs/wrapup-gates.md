@@ -1,7 +1,7 @@
 # Wrapup Gates — What Each Check Does and Doesn't Cover
 
 canon's close path runs a series of gates before a ticket can close. Some are advisory; two
-(`reviewer`, `evaluator`) run as fresh subagents with no implementation history; one (`evaluator`)
+(`reviewer`, `evaluator`) run as fresh subagents with no implementation history; the evaluator always, the reviewer on high-risk or when the project switches it on; one (`evaluator`)
 is the binding gate that blocks the close. This page is a reference for **what each gate checks and,
 just as importantly, what it does not** — so a passing close is never mistaken for a guarantee it
 was never designed to make.
@@ -13,7 +13,7 @@ close-path logic. Each gate's own definition lives in `skills/wrapup/gates/*.md`
 `skills/doc-audit/SKILL.md`, `skills/sprint/reference/review.md` (the advisory `reviewer` gate), and `skills/sprint/reference/eval.md`.
 
 The wrapup pipeline itself is `code-simplifier → code-reviewer → doc-audit → refresh docs`;
-`security-review` runs after the advisory `reviewer` and its fixes, on the final diff, just before the `evaluator`.
+`security-review` runs after the advisory `reviewer` (when it runs) and its fixes, on the final diff, just before the `evaluator`.
 The gate and step names live in one file, `skills/sprint/pipeline.yaml`, read with `tools/pipeline.sh resolve`; a project can switch off an optional node or reorder the three wrapup gates, from the Cockpit's Factory › Pipeline tab or by editing `canon-config/pipeline.yaml` (`tools/pipeline.sh` says how; the tab rewrites the whole file, so comments you add by hand are not kept), and `tests/pipeline.sh` fails when a doc names a gate the file lacks. "Preview a ticket" on that tab (Normal, Lite, Manual, Manual + Lite) also draws the Sprint progress card beside the list: each step with what that kind of ticket skips, waits for or runs read-only, display only (`t-2755`). `sprint approve` pins it and `sprint complete` requires a row, a summary line and an event for each removed node (`complete.md`, "Project pipeline"). The `reviewer`, `evaluator`, and the advisory `skill-eval` and non-binding `mutation-test` gates are driven
 from `complete.md`, not the wrapup pipeline, but they surface together on the board's **Wrapup Gates**
 table, so they're included here.
@@ -23,9 +23,9 @@ table, so they're included here.
 | Close | Spec check | Reviewer | Wrapup | Evaluator |
 |---|---|---|---|---|
 | Lite (a ticket's `demo: true`) | off | off | security-review only | kept, on Admin's Light work pick (Haiku by default) |
-| Trimmed close (`off: [code-simplifier, skill-eval]`) | on | on | without code-simplifier; skill-eval off | kept, its normal model |
-| Default | on | on | all kept | kept |
-| Bugfix tier (decided from the diff at close) | on | off | kept (simplifier and doc-audit may skip) | kept |
+| Trimmed close (`off: [code-simplifier, skill-eval]`) | high-risk; normal only when `on:` | high-risk; normal only when `on:` | without code-simplifier; skill-eval off | kept, its normal model |
+| Default | high-risk; normal only when `on:` | high-risk; normal only when `on:` | all kept | kept |
+| Bugfix tier (decided from the diff at close) | high-risk; normal only when `on:` | off | kept (simplifier and doc-audit may skip) | kept |
 
 The spec check and the reviewer are tier-gated (t-1a01): they run on a high-risk sprint, and on a normal one only when the project's pipeline switches them on. Trimmed close drops the two tidy-up gates that least often changed the work.
 
