@@ -446,7 +446,8 @@ func TestGitAtTagErrorInAGitFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	isGit, _, err := gitAtTag(dir, "v1.2.3")
-	if !isGit || err == nil || !strings.Contains(err.Error(), "nonexistent-canon-gitdir") {
+	// git's wording differs by version (Linux names the path, Apple git 2.54 on macOS prints "(null)"): assert the part every git prints
+	if !isGit || err == nil || !strings.Contains(err.Error(), "not a git repository") {
 		t.Errorf("a broken .git is a git error with git's text: %v %v", isGit, err)
 	}
 }
