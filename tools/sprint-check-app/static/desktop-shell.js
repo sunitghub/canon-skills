@@ -12,7 +12,7 @@ import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
-import { discardDraft, draftHasText, draftPid, initCompose, openCompose } from './desktop-compose.js';
+import { discardDraft, draftHasText, draftPid, draftSaved, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
 
 const ROWS_PER_PROJECT = 5;
@@ -276,18 +276,22 @@ function renderFrames() {
 }
 // t-73da: the New task tab's x ends the draft; words in it are asked about first (canon's dialog, Cancel keeps them)
 async function closeDraft() {
-  if (draftHasText() && !await cockpitConfirm({ title: 'Discard this New task draft?', body: 'Its text is not saved anywhere.', okLabel: 'Discard', danger: true, focusCancel: true })) return;
+  const body = draftSaved() ? 'The ticket you saved stays on the board; only this page closes.' : 'Its text is not saved anywhere.';
+  if (draftHasText() && !await cockpitConfirm({ title: 'Discard this New task draft?', body, okLabel: 'Discard', danger: true, focusCancel: true })) return;
   discardDraft();
   if (mainPage === 'compose') goBack();
 }
-function openFrame(pid, id) { if (id === 'compose') { showPage('compose'); openCompose(); } else if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id); }
-// Ctrl+. n / b / f / l: between the project's frames, the Board first, wrapping; the Board alone is nothing to move to (t-af32)
+function openFrame(pid, id) { if (id === 'compose') { showPage('compose'); openCompose({ pid }); } else if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id); }
+// Ctrl+. n / b / f / l: between the strip's tabs, wrapping: f the Board (always the first, user 12-09), l the last, the New task tab
+// included (t-73da); the Board alone is nothing to move to (t-af32)
 function stepFrame(k) {
-  const pid = frameProject(), sess = frames(pid);
-  if (!pid || !sess.length || !getProjects().some(p => p.id === pid)) return;
-  const ids = ['board', ...sess], at = Math.max(0, ids.indexOf(activeFrame(pid)));
-  if (k === 'f') openFrame(pid, sess[0]);
-  else if (k === 'l') openFrame(pid, sess[sess.length - 1]);
+  const pid = stripProject();
+  if (!pid || !getProjects().some(p => p.id === pid)) return;
+  const ids = ['board', ...frames(pid), ...(draftPid() === pid ? ['compose'] : [])];
+  if (ids.length < 2) return;
+  const at = Math.max(0, ids.indexOf(mainPage === 'compose' ? 'compose' : activeFrame(pid)));
+  if (k === 'f') openFrame(pid, 'board');
+  else if (k === 'l') openFrame(pid, ids[ids.length - 1]);
   else openFrame(pid, ids[(at + (k === 'n' ? 1 : -1) + ids.length) % ids.length]);
 }
 function renderStatus() {
@@ -554,7 +558,7 @@ function wire() {
       pmenu = pid; renderSidebar(); document.querySelector('.dk-pmenu button')?.focus();
     }
     else if (k === 'x' && (mainPage || activeFrame(frameProject()) === 'board')) ev.preventDefault();   // t-01e9: the Board and the pages are never closed here: nothing to close
-    else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage) showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board
+    else if (/^[nbfl]$/.test(k)) { ev.preventDefault(); if (mainPage && mainPage !== 'compose') showPage(null); else stepFrame(k); }   // t-af32: frames of this project; over a page, back to the board (t-73da: New task is a tab)
     else if (/^[1-9]$/.test(k)) {   // a tab key leaves Settings for the board, even the tab already behind it (user, VM walk)
       if (mainPage) showPage(null);
       const t = openTabs[+k - 1];   // t-e4e8: the web code switches to that project after this handler; a project tab shows its Board, not its last open tab

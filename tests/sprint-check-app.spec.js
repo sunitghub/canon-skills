@@ -25691,7 +25691,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await step('n', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' });
       await step('n', want, { msg: 'show-board:', id: '' });              // wraps to the Board
       await step('b', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' }); // and back
-      await step('f', want, { msg: 'open-ticket:t-wk01', id: 't-wk01' });
+      await step('f', want, { msg: 'show-board:', id: '' });              // t-73da (user 12-09): f is the first tab, the Board
       await step('l', want, { msg: 'open-scratch:s-ab12', id: 's-ab12' });
       await page.locator('#dk-gear').click();   // a page over the board: a frame key closes it and moves no frame
       await prefixKey(page, 'n');
@@ -26453,6 +26453,26 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(draftTab(page)).toHaveCount(0);
       await page.locator('#dk-new').click();
       await expect(page.locator('#cx-text')).toHaveValue('');
+    });
+    test('t-73da: Ctrl+. l and n reach the New task tab, f and b go back to the Board (user, Mac app 12-09)', async ({ page }) => {
+      const key = async k => { await page.keyboard.press('Control+.'); await page.keyboard.press(k); };
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('#cx-text').fill('Keyboard draft');
+      await page.locator('.dk-frames [data-frame="board"]').click();
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      await key('l');
+      await expect(page.locator('#dk-compose')).toBeVisible();
+      await expect(page.locator('#cx-text')).toHaveValue('Keyboard draft');
+      await page.locator('#cx-text').blur();
+      await key('f');
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      await expect(draftTab(page)).toHaveAttribute('aria-selected', 'false');
+      await key('n');
+      await expect(page.locator('#dk-compose')).toBeVisible();
+      await page.locator('#cx-text').blur();
+      await key('b');
+      await expect(page.locator('#dk-compose')).toBeHidden();
     });
   });
 });

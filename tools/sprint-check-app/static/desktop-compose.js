@@ -142,6 +142,7 @@ async function create(start) {
   if (!title) { st.err = 'Write the title line first: it is the ticket title.'; render(); focusTitle(); return; }
   const p = project(); if (!p) { st.err = 'Add a project first.'; render(); return; }
   st.busy = true; st.err = ''; render();
+  const mine = st;   // t-73da: the strip tab's x can end the draft while the POST runs
   const body = { title, type: typeNow(), status: 'open', priority: st.pri, body: st.title.trim() ? st.text.trim() : bodyOf(st.text), tags: st.tags,
     ci: st.pipe === 'ci', gate: 'full', demo: st.pipe === 'demo', manual: st.pipe === 'manual', full_check: st.pipe === 'full_check' };
   let r, d = {};
@@ -149,6 +150,7 @@ async function create(start) {
     r = await fetch('/api/tickets?project=' + encodeURIComponent(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     d = await r.json().catch(() => ({}));
   } catch (e) { d = { error: "the board server didn't answer" }; }
+  if (st !== mine) { ctx.refresh(); return; }   // the draft ended meanwhile: a created ticket still reaches the sidebar
   st.busy = false;
   if (!r || !r.ok || d.ok === false || !d.id) { st.err = "Couldn't create the ticket: " + ((d && d.error) || (r ? 'HTTP ' + r.status : 'no answer')) + '. Your text is kept.'; render(); return; }
   ctx.refresh();
@@ -206,11 +208,15 @@ export function initCompose(el, context) { ctx = context; el.addEventListener('c
 const blank = () => !st.title.trim() && untouched() && !st.saved;
 export function draftPid() { return st ? st.pid : ''; }
 export function draftHasText() { return !!st && !blank(); }
+export function draftSaved() { return !!(st && st.saved); }
 export function discardDraft() { setDraft(null); const el = box(); if (el) el.innerHTML = ''; }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
   if (!st || blank()) {
     setDraft(fresh(opts.pid || ctx.selectedPid()));
     if (opts.scratch === false) { st.scratch = false; st.text = skeleton('task'); }   // t-d1e0: Scratch is the default; a project menu's "New task here" asks for Ticket
+  } else if (opts.pid && opts.pid !== st.pid) {   // a project's menu asked, but another project's draft holds words: say where it is
+    const p = project();
+    ctx.note(`Your New task draft for ${p ? p.name : 'another project'} is still open: close its tab to start one here`);
   }
   render(); focusTitle();
   loadTiers().then(() => { if (st && !st.scratch && !st.saved) { const c = document.getElementById('cx-mod'); if (c) c.textContent = `Models: ${presetLabel()} ▾`; } });
