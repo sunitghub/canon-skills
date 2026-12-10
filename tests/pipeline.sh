@@ -85,6 +85,9 @@ refuse "unsupported line" 'extends: canon-default\nnote: "skip it"\n'
 refuse "wrapup-order must list exactly: code-simplifier, code-reviewer, doc-audit" 'extends: canon-default\nwrapup-order: [reviewer, doc-audit, code-reviewer]\n'
 refuse "wrapup-order must list exactly" 'extends: canon-default\nwrapup-order: [doc-audit, code-reviewer]\n'
 refuse "listed twice in off" 'extends: canon-default\noff: [break-it, break-it]\n'
+refuse "listed twice in on" 'extends: canon-default\non: [reviewer, reviewer]\n'   # t-1a01: a duplicate on: entry
+refuse "is not tier-gated" 'extends: canon-default\non: [eval]\n'   # t-1a01: on: only switches a tier-gated node
+refuse "is in both on and off" 'extends: canon-default\non: [spec-check]\noff: [spec-check]\n'   # t-1a01: one switch, one side
 refuse "missing 'extends: canon-default'" 'off: [break-it]\n'
 refuse "extends must be canon-default" 'extends: something-else\n'
 refuse "extends twice" 'extends: canon-default\nextends: canon-default\n'
