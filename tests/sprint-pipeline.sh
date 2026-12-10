@@ -87,17 +87,24 @@ ev="$(events_of)"
 assert_contains "$ev" '"gate":"break-it"'; assert_contains "$ev" '"gate":"mutation-test"'; assert_contains "$ev" '"result":"removed"'
 [[ "$ev" != *'"gate":"doc-audit"'* ]] || fail "an event was written for a node that was not removed: $ev"
 
-# ── t-1a01: a tier-gated node the project switches off (reviewer) is the default, not a removal: no row, summary line or event,
-#    on a normal plan; on a high-risk plan the floor still runs it, and the close still names no removal ──
+# ── t-1a01: a project that switches the reviewer off: on a normal plan it is the default (no row, summary line or event, and no
+#    reviewer demand); on a high-risk plan the floor still runs it, so a close with no review-notes.md refuses, naming the dispatch ──
 for tier in normal high-risk; do
   new_project; override 'extends: canon-default\noff: [reviewer]\n'; new_sprint
   sed -i.bak "s/^Tier: normal | Risk: low$/Tier: $tier | Risk: low/" ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
   "$SPRINT" approve "$ID" >/dev/null
   close_docs '' ''
-  out="$(confirm_active; "$SPRINT" complete 2>&1)" || true
-  [[ "$out" != *"needs the row: | reviewer |"* ]] || fail "$tier plan: a tier-gated reviewer switched off demanded a removal row: $out"
-  [[ "$out" != *"naming reviewer"* ]] || fail "$tier plan: a tier-gated reviewer switched off demanded a summary line: $out"
-  [[ "$(events_of)" != *'"gate":"reviewer"'* ]] || fail "$tier plan: a tier-gated reviewer switched off wrote a removed event"
+  rc=0; out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
+  [[ "$out" != *"needs the row: | reviewer |"* ]] || fail "$tier plan: a switched-off reviewer demanded a removal row: $out"
+  [[ "$out" != *"naming reviewer"* ]] || fail "$tier plan: a switched-off reviewer demanded a summary line: $out"
+  [[ "$(events_of)" != *'"gate":"reviewer"'* ]] || fail "$tier plan: a switched-off reviewer wrote a removed event"
+  if [[ "$tier" == high-risk ]]; then
+    (( rc != 0 )) || fail "high-risk plan with off: [reviewer] and no review-notes.md closed: $out"
+    assert_contains "$out" "the reviewer must run and left no review-notes.md"
+    assert_contains "$out" "missed: reviewer"
+  else
+    [[ "$out" != *"reviewer must run"* ]] || fail "normal plan with the reviewer switched off demanded the reviewer: $out"
+  fi
 done
 
 # ── drift after approval: refused naming what changed; fixed by restoring the file ──

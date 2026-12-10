@@ -1584,6 +1584,23 @@ _gate_close_evidence() {
   return 1
 }
 
+# _gate_reviewer_floor <id> <tdir> — t-1a01: the walk lists `reviewer` as missed when the advisory reviewer must run (high-risk always,
+# even when the project switches it off; normal when it is switched on) and no review-notes.md exists. The review-notes gates below
+# run only on a file that exists, so this is the refusal for the missing one. Other missed steps keep their own gates.
+_gate_reviewer_floor() {
+  local id="$1" tdir="$2" wout wrc=0
+  [[ -f "$tdir/review-notes.md" || "$(_signoff_tier "$tdir/plan.md" 2>/dev/null)" != high-risk ]] && return 0   # the floor is high-risk only; a plan with no tier keeps the close as before
+  wout="$(_walk "$(project_root)" "$tdir" --at close)" || wrc=$?
+  if (( wrc == 1 )) && grep -q '^missed: reviewer ' <<< "$wout"; then
+    echo "Sprint $id cannot close: the reviewer must run and left no review-notes.md (a high-risk sprint always runs it, even when canon-config/pipeline.yaml switches it off):"
+    grep '^missed: reviewer ' <<< "$wout"
+    _gate_reject "$id" "$tdir" reviewer missing_report; return 1
+  elif (( wrc > 1 )) && [[ "$wout" != *"no tools/pipeline.sh"* && "$wout" != *"has no walk"* ]]; then
+    echo "Sprint $id cannot close: the pipeline walk could not check the reviewer before the close: $wout"; return 1
+  fi
+  return 0   # an install that cannot walk (no pipeline.sh, or a board older than walk) closes with the pipeline gates skipped (t-2bfe; the old-board fail-open)
+}
+
 # _gate_review_notes_model <id> <tdir> — HARD RULE (t-072d): if the advisory
 # reviewer ran, its report must record the model too. Fires ONLY when
 # review-notes.md exists, so reviewer-skipped tiers (bugfix/demo/trivial, which
@@ -1873,6 +1890,7 @@ cmd_complete() {
   _gate_pipeline            "$id" "$tdir" "$acceptance" "$(project_root)" || { _gate_reject "$id" "$tdir" sprint pipeline; exit 1; }
   _gate_eval_report         "$id" "$tdir"                || exit 1
   _gate_close_evidence      "$id" "$tdir"                || exit 1
+  _gate_reviewer_floor      "$id" "$tdir"                || exit 1
   _gate_review_notes_model  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_model; exit 1; }
   _gate_review_notes_shape  "$id" "$tdir"                || { _gate_reject "$id" "$tdir" reviewer review_shape; exit 1; }
 
