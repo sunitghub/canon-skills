@@ -118,6 +118,23 @@ func TestAPIv1TicketsServeWorking(t *testing.T) {
 	}
 }
 
+// TestV1WorkingServesOnlyWellFormed protects the same route's guard: a `working` that is not {at int64, here bool} (a future annotator's
+// mistake) is left out of the reply, never served half-built or raw.
+func TestV1WorkingServesOnlyWellFormed(t *testing.T) {
+	for name, w := range map[string]any{
+		"not a map": "busy", "no at": map[string]any{"here": true}, "no here": map[string]any{"at": int64(5)},
+		"at not int64": map[string]any{"at": "5", "here": true}, "here not bool": map[string]any{"at": int64(5), "here": "yes"},
+	} {
+		if _, has := v1TicketOf(ticket{"id": "t-aa01", "working": w})["working"]; has {
+			t.Errorf("%s: served working for %v", name, w)
+		}
+	}
+	got := v1TicketOf(ticket{"id": "t-aa01", "working": map[string]any{"at": int64(5), "here": true, "host": "h", "pid": 7}})["working"]
+	if m, _ := got.(map[string]any); len(m) != 2 || m["at"] != int64(5) || m["here"] != true {
+		t.Errorf("well-formed working = %v, want {at: 5, here: true}", got)
+	}
+}
+
 func TestAPIv1RefusesBadInputBeforeUse(t *testing.T) {
 	setupTestProject(t)
 	for _, target := range []string{"/api/v1/tickets/..%2Fx", "/api/v1/tickets/t-AAAA", "/api/v1/tickets/t-aaaaa", "/api/v1/sessions/x-1", "/api/v1/sessions/..", "/api/v1/sprint/../x", "/api/v1/sprint/t-aa%00a", "/api/v1/tickets?project=ffffffffffff", "/api/v1/sprint/t-aaaa?project=nope"} {
