@@ -25350,11 +25350,13 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(new Set(tops).size).toBe(1);   // one row
     });
 
-    test('Settings opened from New task: the crumb names both and goes back to the task, its text kept', async ({ page }) => {
+    test('Settings opened from New task: the crumb names both and goes back to the task, its text kept; the Board tab leaves New task', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await expect(page.locator('#dk-crumb')).toBeHidden();
       await newTicket(page);
-      await expect(page.locator('#dk-crumb')).toHaveText(/Board\s*›\s*New task/);
+      // t-73da: on New task the strip's New task tab says where you are (no crumb); Settings over it keeps its crumb
+      await expect(page.locator('#dk-crumb')).toBeHidden();
+      await expect(page.locator('.dk-frames [data-frame="compose"]')).toHaveAttribute('aria-selected', 'true');
       await page.locator('#cx-title').fill('Keep this title');
       await page.locator('#dk-gear').click();
       await expect(page.locator('#dk-crumb')).toHaveText(/New task\s*›\s*Settings/);
@@ -25363,8 +25365,10 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-title')).toHaveValue('Keep this title');
       await page.locator('#dk-gear').click(); await page.locator('#dk-gear').click();   // the cog toggles back to where Settings came from, too
       await expect(page.locator('#cx-title')).toHaveValue('Keep this title');
-      await page.locator('#dk-back').click();   // New task's own crumb: back to the board
+      await page.locator('.dk-frames [data-frame="board"]').click();   // t-73da: the Board tab, back to the board; the draft stays a tab
+      await expect(page.locator('#dk-compose')).toBeHidden();
       await expect(page.locator('#dk-crumb')).toBeHidden();
+      await expect(page.locator('.dk-frames [data-frame="compose"]')).toHaveAttribute('aria-selected', 'false');
     });
 
     test('split view from the ⋯ menu: Open beside / below puts two projects on screen, Close split shows one again; Terminal beside asks the board @webkit', async ({ page }) => {
@@ -26375,6 +26379,70 @@ test.describe('desktop shell (t-ac13)', () => {
       const t0 = await page.evaluate(async () => { const t = Date.now(); await (await import('/static/cockpit-projects.js')).load(); return t; });
       await expect.poll(() => asked.find(a => a.pid === 'proj-b')?.t ?? null, { timeout: 3000 }).not.toBeNull();
       expect(asked.find(a => a.pid === 'proj-b').t - t0, 'a new project\'s cloud rows are asked at once, not at the next minute').toBeLessThan(1000);
+    });
+  });
+  // ── t-73da (folded, user 12-09): the New task draft outlives its page. desktop-compose.js owns it; the strip shows a shell-owned
+  // New task tab while it exists. Prod path: the desktop window's + New task and its frame strip. ──
+  test.describe('desktop New task draft (t-73da)', () => {
+    const strip = page => page.locator('.dk-frames [data-frame]');
+    const draftTab = page => page.locator('.dk-frames [data-frame="compose"]');
+    test('t-73da: a scratch draft left for a board comes back from its strip tab and from + New task, text unchanged', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#dk-crumb')).toBeHidden();   // the strip says where you are
+      await expect(draftTab(page)).toHaveAttribute('aria-selected', 'true');
+      await page.locator('#cx-text').fill('Testing this scratch ticket');
+      await page.locator('.dk-pname[data-board="proj-b"]').click();   // away: another project's board
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      await expect(strip(page)).toHaveText(['Board', 'New task']);
+      await expect(draftTab(page)).toHaveAttribute('aria-selected', 'false');
+      await draftTab(page).click();
+      await expect(page.locator('#dk-compose')).toBeVisible();
+      await expect(page.locator('#cx-text')).toHaveValue('Testing this scratch ticket');
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await page.locator('#dk-new').click();   // + New task returns to the draft, never wipes it
+      await expect(page.locator('#cx-text')).toHaveValue('Testing this scratch ticket');
+      await expect(page.locator('[data-cxkind="scratch"]')).toHaveAttribute('aria-pressed', 'true');
+    });
+    test('t-73da: a Ticket draft keeps its kind, project, title and text across a ticket row and Settings', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await newTicket(page);
+      await page.locator('#cx-proj').click(); await page.locator('[data-cxproj="proj-b"]').click();
+      await page.locator('#cx-title').fill('Add dark mode');
+      await page.locator('#cx-text').fill('## Problem\nNo dark theme.\n');
+      await page.locator('.dk-tk[data-id="t-ps04"]').click();   // a ticket row
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      await page.locator('#dk-gear').click(); await expect(page.locator('#dk-settings')).toBeVisible();
+      await page.locator('#dk-new').click();
+      await expect(page.locator('[data-cxkind="ticket"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('#cx-proj')).toContainText('proj-b');
+      await expect(page.locator('#cx-title')).toHaveValue('Add dark mode');
+      await expect(page.locator('#cx-text')).toHaveValue('## Problem\nNo dark theme.\n');
+    });
+    test('t-73da: the tab\'s x asks when the draft has text (Cancel keeps it, Discard ends it), asks nothing when empty; Start ends the draft', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('#cx-text').fill('Keep me');
+      await page.locator('.dk-frames [data-fclose="compose"]').click();
+      await expect(page.locator('#cconfirm')).toHaveClass(/show/);
+      await expect(page.locator('#cc-title')).toHaveText('Discard this New task draft?');
+      await page.locator('#cc-cancel').click();
+      await expect(draftTab(page)).toHaveCount(1);
+      await expect(page.locator('#cx-text')).toHaveValue('Keep me');
+      await page.locator('.dk-frames [data-fclose="compose"]').click();
+      await page.locator('#cc-ok').click();
+      await expect(draftTab(page)).toHaveCount(0);
+      await expect(page.locator('#dk-compose')).toBeHidden();   // back to the board it came from
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#cx-text')).toHaveValue('');   // a fresh draft
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await page.locator('.dk-frames [data-fclose="compose"]').click();   // an empty draft: no question
+      await expect(draftTab(page)).toHaveCount(0);
+      await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
+      await newScratch(page);   // Start ends the draft
+      await expect(draftTab(page)).toHaveCount(0);
+      await page.locator('#dk-new').click();
+      await expect(page.locator('#cx-text')).toHaveValue('');
     });
   });
 });

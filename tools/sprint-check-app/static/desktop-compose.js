@@ -28,7 +28,13 @@ const PIPES = [
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
-let st = null;        // the composer's state while it is open
+let st = null;        // the draft: the composer's state from New task until Start, Open, Deep or the strip tab's x (t-73da: it outlives its page)
+// t-73da: the one writer of the draft. A draft starting or ending dispatches a data-less `canon-compose`; the shell's frame strip
+// re-reads hasDraft() for its New task tab.
+function setDraft(next) {
+  const had = !!st; st = next;
+  if (had !== !!st) document.dispatchEvent(new Event('canon-compose'));
+}
 
 const tagChips = () => st.tags.map(t => `<span class="dk-tagc">${esc(tagLabel(t))}</span>`).join('');
 function fresh(pid) { return { pid, scratch: true, title: '', text: '', type: null, pri: 2, tags: [], pipe: 'default', det: true, menu: '', err: '', saved: null, busy: false }; }
@@ -146,7 +152,7 @@ async function create(start) {
   st.busy = false;
   if (!r || !r.ok || d.ok === false || !d.id) { st.err = "Couldn't create the ticket: " + ((d && d.error) || (r ? 'HTTP ' + r.status : 'no answer')) + '. Your text is kept.'; render(); return; }
   ctx.refresh();
-  if (start) { const pid = p.id; st = null; ctx.openTicket(pid, d.id); return; }
+  if (start) { const pid = p.id; setDraft(null); ctx.openTicket(pid, d.id); return; }
   st.saved = { id: d.id, title };
   render();
 }
@@ -184,20 +190,28 @@ function onClick(ev) {
     if (!st.scratch) { create(true); return; }
     if (!p) { st.err = 'Add a project first.'; render(); return; }
     const text = st.text.trim();
-    st = null;
+    setDraft(null);
     ctx.startScratch(p.id, text);   // the session page shows the text with its own Send to agent button
     return;
   }
-  if (b.dataset.cx === 'open' && st.saved) { const pid = st.pid, id = st.saved.id; st = null; ctx.openTicket(pid, id); return; }
-  if (b.dataset.cx === 'deep' && st.saved) { const pid = st.pid; st = null; ctx.openBoard(pid); return; }
+  if (b.dataset.cx === 'open' && st.saved) { const pid = st.pid, id = st.saved.id; setDraft(null); ctx.openTicket(pid, id); return; }
+  if (b.dataset.cx === 'deep' && st.saved) { const pid = st.pid; setDraft(null); ctx.openBoard(pid); return; }
   if (b.dataset.cx === 'again') { st = fresh(st.pid); render(); focusTitle(); return; }
 }
 
 // ── entry points for desktop-shell.js ────────────────────────────────────────
 export function initCompose(el, context) { ctx = context; el.addEventListener('click', onClick); }
+// t-73da: a draft holding the person's words (a title, text that is not a skeleton, a saved ticket) is shown again, never replaced; an
+// untouched one is, so New task still follows the selected project and a project menu's kind
+const blank = () => !st.title.trim() && untouched() && !st.saved;
+export function hasDraft() { return !!st; }
+export function draftHasText() { return !!st && !blank(); }
+export function discardDraft() { setDraft(null); const el = box(); if (el) el.innerHTML = ''; }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
-  st = fresh(opts.pid || ctx.selectedPid());
-  if (opts.scratch === false) { st.scratch = false; st.text = skeleton('task'); }   // t-d1e0: Scratch is the default; a project menu's "New task here" asks for Ticket
+  if (!st || blank()) {
+    setDraft(fresh(opts.pid || ctx.selectedPid()));
+    if (opts.scratch === false) { st.scratch = false; st.text = skeleton('task'); }   // t-d1e0: Scratch is the default; a project menu's "New task here" asks for Ticket
+  }
   render(); focusTitle();
   loadTiers().then(() => { if (st && !st.scratch && !st.saved) { const c = document.getElementById('cx-mod'); if (c) c.textContent = `Models: ${presetLabel()} ▾`; } });
 }

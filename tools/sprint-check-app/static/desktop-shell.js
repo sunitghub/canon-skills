@@ -2,7 +2,7 @@
 // Cockpit shell into the mockup's layout: title bar (canon, version, ‹, the frame strip), the sidebar (New task, Needs you,
 // Projects with their tickets and scratch sessions, each project's ⋯ menu, the footer buttons), the main area (a project's board, or one of its session tabs), Settings › Core process, and the status bar. It reuses the shell's own pieces: projects,
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
-import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
+import { cockpitConfirm, esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
 import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, openSplit, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
@@ -12,7 +12,7 @@ import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
 import { dereg, getProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
-import { initCompose, openCompose } from './desktop-compose.js';
+import { discardDraft, draftHasText, hasDraft, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
 
 const ROWS_PER_PROJECT = 5;
@@ -263,16 +263,22 @@ function frameProject() { return isProjectTab(activeTab) ? activeTab : selected 
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;
   const pid = frameProject();
-  box.hidden = !!mainPage || !pid || !getProjects().some(p => p.id === pid);
+  box.hidden = (!!mainPage && mainPage !== 'compose') || !pid || !getProjects().some(p => p.id === pid);
   if (box.hidden) return;
   // t-af32: one folder tab per frame (the web Cockpit's .tab look): the label and, for a session, its x live inside it
-  const cur = activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)}">×</button>` : ''}</span>`;
+  const cur = mainPage === 'compose' ? 'compose' : activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)}">×</button>` : ''}</span>`;
   setHTML(box, tab('board', 'Board', '', false) + frames(pid).map(id => {
     const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
     return tab(id, id, row && row.label ? row.label : '', true);
-  }).join(''));
+  }).join('') + (hasDraft() ? tab('compose', 'New task', 'Your unsent New task draft', true) : ''));   // t-73da: the shell's own tab, in every project's strip
 }
-function openFrame(pid, id) { if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id); }
+// t-73da: the New task tab's x ends the draft; words in it are asked about first (canon's dialog, Cancel keeps them)
+async function closeDraft() {
+  if (draftHasText() && !await cockpitConfirm({ title: 'Discard this New task draft?', body: 'Its text is not saved anywhere.', okLabel: 'Discard', danger: true, focusCancel: true })) return;
+  discardDraft();
+  if (mainPage === 'compose') goBack();
+}
+function openFrame(pid, id) { if (id === 'compose') { showPage('compose'); openCompose(); } else if (id === 'board') openBoard(pid); else if (/^t-/.test(id)) openTicket(pid, id); else openScratchRow(pid, id); }
 // Ctrl+. n / b / f / l: between the project's frames, the Board first, wrapping; the Board alone is nothing to move to (t-af32)
 function stepFrame(k) {
   const pid = frameProject(), sess = frames(pid);
@@ -326,8 +332,8 @@ function showPage(name) {
 function goBack() { const to = backTo; mainPage = null; showPage(to); }
 function renderCrumb() {
   const c = $('dk-crumb'); if (!c) return;
-  c.hidden = !mainPage;
-  setHTML(c, mainPage ? `<button type="button" id="dk-back" title="Back to ${escAttr(backTo ? PAGE_LABEL[backTo] : 'the board')}">${esc(backTo ? PAGE_LABEL[backTo] : 'Board')}</button><span aria-hidden="true">›</span><b>${esc(PAGE_LABEL[mainPage])}</b>` : '');
+  c.hidden = !mainPage || mainPage === 'compose';   // t-73da: the New task page is a tab in the strip, which says where you are
+  setHTML(c, mainPage && !c.hidden ? `<button type="button" id="dk-back" title="Back to ${escAttr(backTo ? PAGE_LABEL[backTo] : 'the board')}">${esc(backTo ? PAGE_LABEL[backTo] : 'Board')}</button><span aria-hidden="true">›</span><b>${esc(PAGE_LABEL[mainPage])}</b>` : '');
 }
 function showSettings(on, to, pid) {
   if (!on) { if (mainPage === 'settings') goBack(); return; }
@@ -456,6 +462,7 @@ function wire() {
     if (t.id === 'dk-week') { const p = weekProject() || getProjects()[0]; if (p) openLogbookFor(p.id); return; }   // t-df0a: no project on screen: the first one, never a stale selected row
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
       const pid = frameProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
+      if (t.dataset.fclose === 'compose') { closeDraft(); return; }
       if (t.dataset.fclose) { closing = { pid, id }; post(pid, { type: 'close-tab', id }); return; }   // t-01e9: the board closes it by its kind (a live session asks first); canon-frames tells us if it went
       openFrame(pid, id);
       return;
@@ -478,6 +485,7 @@ function wire() {
   });
   const frameMenu = (b, x, y) => {   // t-df0a: canon's own menu for a strip tab (Open beside / below wait for frame splits, t-be10)
     const pid = frameProject(), id = b.dataset.frame; if (!pid) return;
+    if (id === 'compose') { openMenu([{ label: 'Open', fn: () => openFrame(pid, id) }, { label: 'Discard', fn: closeDraft }], x, y); return; }   // t-73da
     const items = [{ label: 'Open', fn: () => openFrame(pid, id) }, { label: 'Copy id', fn: () => navigator.clipboard && navigator.clipboard.writeText(id).then(() => toast('Copied ' + id)).catch(() => toast('Could not copy ' + id)) }];
     if (id !== 'board') items.splice(1, 0, { label: 'Close', fn: () => { closing = { pid, id }; post(pid, { type: 'close-tab', id }); } });
     openMenu(items, x, y);
@@ -565,6 +573,7 @@ function wire() {
   });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
   document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); cloudTabsChanged(); });   // t-73da: a new project's cloud rows now
   document.addEventListener('canon-cloud', () => { renderSidebar(); renderStatus(); });
+  document.addEventListener('canon-compose', renderFrames);   // t-73da: a draft started or ended: the strip's New task tab
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again
 }
