@@ -1,0 +1,3 @@
+extends: canon-default
+# t-1a01: canon keeps the reviewer on for every sprint; the spec check takes the default (high-risk only)
+on: [reviewer]

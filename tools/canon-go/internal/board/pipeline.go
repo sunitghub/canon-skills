@@ -59,6 +59,8 @@ type pipelineNode struct {
 	Kind   string         `json:"kind"`
 	Order  int            `json:"order"`
 	On     bool           `json:"on"`
+	All    bool           `json:"all,omitempty"`        // t-1a01: a tier-gated node the project runs on every tier (on: in its file)
+	Tier   bool           `json:"tier_gated,omitempty"` // t-1a01: skip_on lists normal: skipped unless the plan's Tier is high-risk
 	Locked bool           `json:"locked"`
 	Group  string         `json:"group,omitempty"`
 	When   string         `json:"when,omitempty"`
@@ -149,20 +151,53 @@ func pipelineResolve(root string) ([]pipelineNode, error) {
 			}
 			return pipelineClean(s)
 		}
-		nodes = append(nodes, pipelineNode{ID: f[1], Kind: pipelineClean(f[2]), Order: order, On: f[3] == "on", Locked: f[4] == "locked",
+		nodes = append(nodes, pipelineNode{ID: f[1], Kind: pipelineClean(f[2]), Order: order, On: f[3] == "on" || f[3] == "all", All: f[3] == "all", Locked: f[4] == "locked",
 			Group: none(f[5]), When: none(f[6]), Prompt: none(f[7]), Reason: none(f[8]), SkipOn: none(f[9]), Only: none(f[10])})
+	}
+	// t-1a01: a tier-gated node is one canon's default gates by tier. A project's on: drops `normal` from its skip_on, so for a
+	// project the default names the gated nodes; a tier-gated node's switch reads whether the project runs it on every tier.
+	gated := map[string]bool{}
+	if root == "" {
+		for _, n := range nodes {
+			gated[n.ID] = strings.Contains(","+n.SkipOn+",", ",normal,")
+		}
+	} else {
+		def, derr := pipelineDefault()
+		if derr != nil {
+			return nil, derr
+		}
+		for _, n := range def {
+			gated[n.ID] = strings.Contains(","+n.SkipOn+",", ",normal,")
+		}
+	}
+	for i := range nodes {
+		if nodes[i].Tier = gated[nodes[i].ID]; nodes[i].Tier {
+			nodes[i].On = nodes[i].All
+		}
 	}
 	return nodes, nil
 }
 
+// pipelineOff lists the nodes a project switched off. A tier-gated node is never listed: its default is the tier, not a switch.
 func pipelineOff(nodes []pipelineNode) []string {
 	off := []string{}
 	for _, n := range nodes {
-		if !n.On {
+		if !n.On && !n.Tier {
 			off = append(off, n.ID)
 		}
 	}
 	return off
+}
+
+// pipelineOn lists the tier-gated nodes the project runs on every tier (its on: line).
+func pipelineOn(nodes []pipelineNode) []string {
+	on := []string{}
+	for _, n := range nodes {
+		if n.All {
+			on = append(on, n.ID)
+		}
+	}
+	return on
 }
 
 func pipelineWrapup(nodes []pipelineNode) []string {
@@ -198,18 +233,14 @@ type pipelineTemplate struct {
 }
 
 var pipelineTemplates = []pipelineTemplate{
-	{ID: "canon-default", Name: "canon's default", off: []string{}, Blurb: "Every check runs. The safest choice.",
-		Why: "Every optional gate runs: spec check, the wrapup gates, the reviewer, mutation testing and the evaluator."},
+	{ID: "canon-default", Name: "canon's default", off: []string{}, Blurb: "Every check runs on a high-risk sprint. The safest choice.",
+		Why: "Every optional gate runs on a high-risk sprint: spec check, the wrapup gates, the reviewer, mutation testing and the evaluator. " +
+			"On a normal sprint the spec check and the reviewer are skipped unless the project switches them on (t-1a01)."},
 	{ID: "trimmed-close", Name: "Trimmed close", off: []string{"code-simplifier", "skill-eval"},
 		Blurb: "Skips two tidy-up checks that rarely change anything.",
-		Why: "Switches off code-simplifier and skill-eval; the reviewer, spec check, the other wrapup gates and the evaluator stay. " +
+		Why: "Switches off code-simplifier and skill-eval; the spec check and the reviewer (on high-risk sprints), the other wrapup gates and the evaluator stay. " +
 			"In canon's own tickets the simplifier changed the code in about 1 run in 6, as tidying (dead code, duplication), " +
 			"and skill-eval failed none of its 28 reports."},
-	{ID: "lean-close", Name: "Lean close", off: []string{"reviewer"},
-		Blurb: "Skips the second reviewer. Faster, but it catches less.",
-		Why: "Switches off the reviewer; spec check, the wrapup gates and the evaluator stay. It saves about 53k fresh tokens " +
-			"and 2-6 min a step (to-do bench, Sonnet 5.5) and gives up the gate that catches most: in canon's own tickets the " +
-			"reviewer said NO on 37% of its verdicts (332 of 907) and on 53% of high-risk tickets."},
 }
 
 func pipelineTemplateByID(id string) *pipelineTemplate {
@@ -344,7 +375,7 @@ func pipelineView(root string) map[string]any {
 		nodes[i].Model = pipelineModelFor(nodes[i].ID)
 	}
 	out["nodes"] = nodes
-	out["changed"] = len(pipelineOff(nodes)) > 0 || !pipelineSame(pipelineWrapup(nodes), pipelineWrapup(def))
+	out["changed"] = len(pipelineOff(nodes)) > 0 || len(pipelineOn(nodes)) > 0 || !pipelineSame(pipelineWrapup(nodes), pipelineWrapup(def))
 	out["templates"] = pipelineTemplates
 	out["template"] = pipelineTemplateOf(nodes, def)
 	out["light"] = pipelineLightOrOff(pipelineLightOf(text)) // t-6027: the Pipeline tab's checkbox
@@ -520,11 +551,14 @@ func pipelineLightOf(text string) string {
 
 // pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed, and the light
 // check line when light is "on" or "off" ("" writes none).
-func pipelineRender(off, wrapup, defWrapup []string, light string) string {
+func pipelineRender(off, on, wrapup, defWrapup []string, light string) string {
 	var b strings.Builder
 	b.WriteString("extends: canon-default\n")
 	if light != "" {
 		b.WriteString(pipelineLightNote + "\nlight-check: " + light + "\n")
+	}
+	if len(on) > 0 {
+		b.WriteString("on: [" + strings.Join(on, ", ") + "]\n")
 	}
 	if len(off) > 0 {
 		b.WriteString("off: [" + strings.Join(off, ", ") + "]\n")
@@ -555,7 +589,10 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if rerr != nil && req.Op != "reset" {
 		return bad(http.StatusBadRequest, rerr.Error()) // a file the reader refuses is only repaired by Reset
 	}
-	var off, wrapup []string
+	var off, on, wrapup []string
+	if nodes != nil {
+		on = pipelineOn(nodes) // t-1a01: every save keeps the project's on: line, except Reset
+	}
 	light := pipelineLightOf(text) // t-7a51: every save keeps the project's light check line
 	oldLight := light
 	switch req.Op {
@@ -569,7 +606,7 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 			light = "on"
 		}
 	case "reset":
-		off, wrapup = []string{}, defWrapup
+		off, on, wrapup = []string{}, []string{}, defWrapup
 		if !exists {
 			return pipelineViewReply(root, false), http.StatusOK // nothing to rewrite, nothing is created
 		}
@@ -592,8 +629,14 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		if target.Locked {
 			return bad(http.StatusBadRequest, "node '"+req.ID+"' is locked: "+target.Reason)
 		}
-		off = []string{}
+		off, on = []string{}, []string{}
 		for _, n := range nodes {
+			if n.Tier { // t-1a01: a tier-gated node's switch writes on: (every tier); switched off it is the default, not an off: entry
+				if (n.ID == req.ID && *req.On) || (n.ID != req.ID && n.All) {
+					on = append(on, n.ID)
+				}
+				continue
+			}
 			isOff := !n.On
 			if n.ID == req.ID {
 				isOff = !*req.On
@@ -632,8 +675,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		}
 		off, wrapup = pipelineOff(nodes), req.Wrapup
 	}
-	content := pipelineRender(off, wrapup, defWrapup, light)
-	if !exists && len(off) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
+	content := pipelineRender(off, on, wrapup, defWrapup, light)
+	if !exists && len(off) == 0 && len(on) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
 		return pipelineViewReply(root, false), http.StatusOK // a change back to canon's default with no file: no file
 	}
 	if exists && content == text {

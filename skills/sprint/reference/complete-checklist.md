@@ -23,10 +23,10 @@ A broad "continue"/"finish" is not approval.
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
    - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, several triples in one call); `reviewer` and
      `code-reviewer` are separate.
-   - Push `origin/main` after the gates.
-2. **Reviewer** (advisory). `sprint gate-prompt <id> reviewer` (records the snapshot);
+   - Do not push `origin/main` until reviewer and evaluator both report.
+2. **Reviewer** (advisory; high-risk always, normal if switched on). `sprint gate-prompt <id> reviewer`;
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit):
-   `sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M` (from the final usage notice): post, subagent-log,
+   `sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M` (usage from the final notice): post, subagent-log,
    check-review-notes, the row. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:

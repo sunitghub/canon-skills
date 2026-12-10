@@ -407,3 +407,57 @@ func TestNothingAfterTheLastHoldingNode(t *testing.T) {
 		t.Errorf("exit %d %q, want 2 and the no-next-node error", code, got)
 	}
 }
+
+// t-1a01: a tier-gated node (skip_on normal) is skipped on trivial, bugfix and normal and runs on high-risk or when the Tier
+// is unknown; a project's off: on a tier-gated node stays on for high-risk only (the high-risk floor); on: is plain output
+// ("all", skip_on without normal) and runs on every tier.
+func TestTierGatedNodes(t *testing.T) {
+	spec := Node{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-"}
+	offSpec := Node{ID: "reviewer", On: "off", SkipOn: "lite,light,manual,normal", Only: "-"}
+	allSpec := Node{ID: "reviewer", On: "all", SkipOn: "lite,light,manual", Only: "-"}
+	cases := []struct {
+		name string
+		n    Node
+		t    Ticket
+		want bool
+	}{
+		{"normal tier skips", spec, Ticket{Tier: "normal"}, false},
+		{"bugfix tier skips", spec, Ticket{Tier: "bugfix"}, false},
+		{"trivial tier skips", spec, Ticket{Tier: "trivial"}, false},
+		{"high-risk runs", spec, Ticket{Tier: "high-risk"}, true},
+		{"missing tier runs", spec, Ticket{}, true},
+		{"lite still skips a high-risk spec check", Node{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-"}, Ticket{Tier: "high-risk", Demo: true}, false},
+		{"off, normal tier: skipped", offSpec, Ticket{Tier: "normal"}, false},
+		{"off, high-risk: floor keeps it on", offSpec, Ticket{Tier: "high-risk"}, true},
+		{"off, unknown tier: off", offSpec, Ticket{}, false},
+		{"on: runs on normal tier", allSpec, Ticket{Tier: "normal"}, true},
+		{"on: still skipped by lite", allSpec, Ticket{Tier: "normal", Demo: true}, false},
+	}
+	for _, c := range cases {
+		if got, err := Active(c.n, c.t); err != nil || got != c.want {
+			t.Errorf("%s: %v, %v; want %v", c.name, got, err, c.want)
+		}
+	}
+}
+
+// t-1a01: PlanTier reads the one Tier: line in ## Sign-off; a missing line, a second line or a value outside the four give "".
+func TestPlanTier(t *testing.T) {
+	plan := func(signoff string) string {
+		return ticket(t, map[string]string{"plan.md": "# Plan\n\n## Sign-off\n" + signoff + "\n\n## Approach\nTier: high-risk\n"})
+	}
+	cases := []struct{ name, signoff, want string }{
+		{"bold line", "**Tier: high-risk** | Risk: x", "high-risk"},
+		{"plain line", "Tier: normal | Risk: y", "normal"},
+		{"none", "- [ ] Plan approved", ""},
+		{"two lines", "Tier: normal\nTier: high-risk", ""},
+		{"unknown value", "Tier: huge", ""},
+	}
+	for _, c := range cases {
+		if got := PlanTier(plan(c.signoff)); got != c.want {
+			t.Errorf("%s: PlanTier = %q, want %q", c.name, got, c.want)
+		}
+	}
+	if got := PlanTier(t.TempDir()); got != "" {
+		t.Errorf("no plan.md: PlanTier = %q, want \"\"", got)
+	}
+}

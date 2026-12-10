@@ -28,7 +28,7 @@ Simple work stays light. canon chooses the lightest tier that still protects the
 |---|---|---|
 | **Trivial** | Single line, question, mechanical change (never a new file, test/build wiring, hook/pipeline edit, or coordinated multi-file intent) | Work directly |
 | **Bugfix** | Single logic file plus its covering test, none of the not-trivial triggers — a *complete-time downgrade* decided from the actual diff | Eval-only: keeps the binding evaluator + a lighter wrapup; skips the advisory reviewer |
-| **Normal** | Focused, reversible change | ticket + acceptance + plan + brief research → build → wrapup + reviewer + evaluator |
+| **Normal** | Focused, reversible change | ticket + acceptance + plan + brief research → build → wrapup + evaluator (spec check and reviewer on high-risk, or when the project switches them on) |
 | **High-risk** | Security, irreversible ops, broad blast radius | Full pipeline: orient (parallel) + grill + impact analysis + required mitigation tests |
 
 ## Generator-Evaluator Separation
@@ -101,7 +101,7 @@ Creates a ticket, defines acceptance criteria, and writes the plan before touchi
 
 **`sprint complete`** — Block close until every box is checked.
 
-Runs the close path: simplify → code-review → security → repo/doc audit → **reviewer** (fresh subagent, advisory) → **evaluator** (fresh subagent, binding) → acceptance check → close. The evaluator — Read and Bash tools only, no implementation history — grades each acceptance criterion against the actual code. It writes a machine-generated `evaluator-run-id` before grading; the CLI blocks close if the field is absent or the verdict isn't `pass`. Any `partial` or `not-run` criterion forces the verdict to `fail` — there's no separate non-blocking `partial`/`not-run` verdict — and either blocks close the same way.
+Runs the close path: simplify → code-review → security → repo/doc audit → **reviewer** (fresh subagent, advisory; high-risk, or normal when switched on) → **evaluator** (fresh subagent, binding) → acceptance check → close. The evaluator — Read and Bash tools only, no implementation history — grades each acceptance criterion against the actual code. It writes a machine-generated `evaluator-run-id` before grading; the CLI blocks close if the field is absent or the verdict isn't `pass`. Any `partial` or `not-run` criterion forces the verdict to `fail` — there's no separate non-blocking `partial`/`not-run` verdict — and either blocks close the same way.
 
 When the sprint closes, the agent writes `summary.md` — a plan-vs-actual table, one row per acceptance criterion, showing whether each was delivered, waived, deferred, or partial. Deviations must appear in the table; the agent can't bury them in prose. The **Summary** tab on the ticket board makes this permanent and queryable: find out whether the spec was fully met without scrolling through chat history.
 
@@ -112,7 +112,7 @@ Each sprint produces up to eight docs:
 | `acceptance.md` | sprint start | Done criteria · test plan · QA sign-off |
 | `plan.md` | sprint start | Approach · decisions made along the way |
 | `research.md` | sprint start | Objective truth: relevant files, system model, constraints, unknowns — brief for normal tier, full orient protocol for high-risk/brownfield |
-| `review-notes.md` | sprint complete (normal+) | Advisory reviewer findings — code quality, scope, standards — with a YES/NO verdict |
+| `review-notes.md` | sprint complete (high-risk, or normal when the reviewer is switched on) | Advisory reviewer findings — code quality, scope, standards — with a YES/NO verdict |
 | `eval-report.md` | sprint complete (normal+, incl. bugfix) | Adversarial criterion grades · pass/fail with file:line evidence |
 | `mutation-report.md` | sprint complete, before the evaluator, when logic files changed | Non-binding: surviving mutants and their triage (the final sweep is stamped in `evidence/`) — never close-gated |
 | `learnings.md` | sprint complete (optional, via `tkt learn`) | UNPROMOTED lessons candidate — the sprint's deviations + evaluator and reviewer findings + `NOTICED:` and "not checked" lines, for a non-builder to promote |
@@ -210,7 +210,7 @@ and every close uses it unless overridden. The chosen model and its source are r
 row as `(model: <id> — <source>)` for audit. (Applying the Admin default is confirmed only under Claude Code.) Full logic:
 [`skills/sprint/reference/complete.md`](../skills/sprint/reference/complete.md) → "Model tier for gates."
 
-**Spec check (t-9b13).** Before you approve a plan, a fresh read-only agent (`canon-spec-checker`, following
+**Spec check (t-9b13).** On a high-risk sprint (or a normal one the project switches on), before you approve a plan, a fresh read-only agent (`canon-spec-checker`, following
 `skills/sprint/reference/spec-check.md`) grades `acceptance.md` and `plan.md`: is each criterion testable and covered by a Test Plan
 line, does any clause rest on something nothing enforces, does each decision in the ticket show up in a criterion, can the plan deliver
 them. It writes `spec-review.md` (READY or GAPS) and its findings go in the brief; it never blocks, and you decide at approval. It is the

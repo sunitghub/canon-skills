@@ -22,7 +22,7 @@
   "kind": "agent",
   "order": 25,
   "on": true,
-  "skip_on": "lite",
+  "skip_on": "lite,normal",
   "only": "",
   "group": ""
  },
@@ -103,7 +103,7 @@
   "kind": "agent",
   "order": 70,
   "on": true,
-  "skip_on": "lite,light,manual",
+  "skip_on": "lite,light,manual,normal",
   "only": "",
   "group": ""
  },

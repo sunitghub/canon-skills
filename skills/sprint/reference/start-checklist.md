@@ -42,8 +42,8 @@ The normal path. `start.md` holds each rule's full text: read only the section t
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
-9. **Spec check:** (only Lite skips it; never skipped for size or for needing a subagent) `sprint gate-prompt <id> speccheck`
-   (records the start); dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
+9. **Spec check:** high-risk runs it (never skipped for size); normal skips it unless switched on; Lite too. `sprint gate-prompt <id> speccheck`;
+   dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
    `sprint gate-done <id> speccheck` + cost flags; it runs once.
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;

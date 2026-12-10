@@ -210,12 +210,12 @@ yt="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "your-test" { print $3 "|" $5 "|
 lite="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /lite/ { printf "%s ", $2 }')"; [[ "$lite" == "spec-check code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test " ]] || fail "pipeline: Lite skips $lite"
 man="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /manual/ { printf "%s ", $2 }')"; [[ "$man" == "reviewer mutation-test fast-evidence test-stamp " ]] || fail "pipeline: Manual skips $man"
 for locked in start plan approve-plan build your-test security-review eval close; do [[ "$(printf '%s\n' "$full" | awk -F'\t' -v n="$locked" '$2 == n { print $10 }')" == "-" ]] || fail "pipeline: locked node $locked is skipped by a ticket option"; done
-refuse_default "node 'a': skip_on must be lite, light and/or manual, comma-joined" "${N1}    skip_on: bogus\n"
+refuse_default "node 'a': skip_on must be lite, light, manual and/or normal (t-1a01), comma-joined" "${N1}    skip_on: bogus\n"
 refuse_default "node 'a': only must be manual" "${N1}    only: lite\n"
 
 # ── t-9b13: spec-check runs before approval, so it is left out of the approve-time pin; a node marked so must really run before it ──
 sc="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "spec-check" { print $1 "|" $3 "|" $4 "|" $5 "|" $8 "|" $10 }')"
-[[ "$sc" == "25|agent|on|open|skills/sprint/reference/spec-check.md|lite" ]] || fail "pipeline: spec-check is not the open pre-approval agent node: $sc"
+[[ "$sc" == "25|agent|on|open|skills/sprint/reference/spec-check.md|lite,normal" ]] || fail "pipeline: spec-check is not the open pre-approval agent node: $sc"
 [[ "$("$P" resolve)" != *spec-check* ]] || fail "pipeline: spec-check is in the plain list, so every approved ticket's pin would change"
 # the pinned list is the same as the default's without the node: adding it changes no project's pin (tools/sprint _pipeline_state hashes it)
 fakedef "$(awk '/^  - id: spec-check$/ { skip = 1; next } skip && /^  - id: / { skip = 0 } !skip' "$ROOT/skills/sprint/pipeline.yaml")" resolve

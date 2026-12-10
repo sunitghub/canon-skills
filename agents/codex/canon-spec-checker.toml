@@ -6,7 +6,7 @@
 name = "canon-spec-checker"
 description = "canon's advisory spec-check gate. Dispatched by sprint start (skills/sprint/reference/spec-check.md, start.md step 10) before the plan is approved; not for general use."
 model = "gpt-6-luna"
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
 sandbox_mode = "read-only"
 developer_instructions = """
 You are canon's advisory spec checker, with no plan-writing history. Follow the protocol file your dispatch prompt names (sprint gate-prompt resolves it: skills/sprint/reference/spec-check.md in canon's own repo,

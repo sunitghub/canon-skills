@@ -1387,7 +1387,7 @@ func TestCopilotSpawnMapsGateModel(t *testing.T) {
 		want    []string // expected leading argv before --session-id
 		logSkip bool
 	}{
-		{"haiku", []string{"--model", "claude-haiku-4.5"}, false},
+		{"haiku", []string{"--model", "claude-haiku-5.5"}, false},
 		{"opus", nil, true},
 		{"gpt-5.4", []string{"--model", "gpt-5.4"}, false},
 		{"openai:gpt-6-luna", nil, false}, // t-ef27: gates only, the session uses Copilot's default
@@ -3949,13 +3949,13 @@ func TestAgentSpawnArgs(t *testing.T) {
 	// t-d8b0: Copilot's --model takes its own ids, never Claude Code aliases.
 	eq("copilot haiku maps to Copilot's id",
 		agentSpawnArgs("copilot", "t-ab12", false, false, "SID", "haiku", ""),
-		[]string{"--model", "claude-haiku-4.5", "--session-id", "SID", "--interactive", "sprint start t-ab12"})
+		[]string{"--model", "claude-haiku-5.5", "--session-id", "SID", "--interactive", "sprint start t-ab12"})
 	eq("copilot sonnet maps to Copilot's id",
 		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "sonnet", ""),
-		[]string{"--model", "claude-sonnet-5", "--resume=SID"})
+		[]string{"--model", "claude-sonnet-5.5", "--resume=SID"})
 	eq("copilot alias match is case-insensitive",
 		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "HAIKU", ""),
-		[]string{"--model", "claude-haiku-4.5", "--resume=SID"})
+		[]string{"--model", "claude-haiku-5.5", "--resume=SID"})
 	eq("copilot opus has no verified id: no --model",
 		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "opus", ""),
 		[]string{"--resume=SID"})
@@ -9852,13 +9852,13 @@ func TestSwitchToBuildCopilotTypesCopilotID(t *testing.T) {
 		se.mu.Lock()
 		out, stage := string(se.buf), se.stage
 		se.mu.Unlock()
-		if strings.Contains(out, "/model claude-haiku-4.5") && !logged {
-			appendLog(t, se.copilotLog, nl(`{"type":"user.message","data":{"content":"/model claude-haiku-4.5"}}`, evModel)...)
+		if strings.Contains(out, "/model claude-haiku-5.5") && !logged {
+			appendLog(t, se.copilotLog, nl(`{"type":"user.message","data":{"content":"/model claude-haiku-5.5"}}`, evModel)...)
 			logged = true
 		}
 		if stage == "build" {
-			if strings.Count(out, "/model ") != 2 || strings.Contains(out, "/model haiku") || !strings.Contains(out, "Plan approved: continue the build (t-ab12) on claude-haiku-4.5.") {
-				t.Fatalf("copilot switch typed %q, want /model claude-haiku-4.5 once (the PTY echoes each typed line: 2), then the continue line", out)
+			if strings.Count(out, "/model ") != 2 || strings.Contains(out, "/model haiku") || !strings.Contains(out, "Plan approved: continue the build (t-ab12) on claude-haiku-5.5.") {
+				t.Fatalf("copilot switch typed %q, want /model claude-haiku-5.5 once (the PTY echoes each typed line: 2), then the continue line", out)
 			}
 			return
 		}

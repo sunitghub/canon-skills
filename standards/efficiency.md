@@ -31,10 +31,7 @@ Explain only when the fix isn't self-evident; security and architecture findings
 
 ## Git
 
-- Commits: imperative mood, 50-char target / 72 hard limit, no trailing period; type prefix (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`, `style`, `revert`); explain WHY, no "This commit…".
-- Sprint-backed change: `Closes: t-xxxx` in the body. Add a body for breaking changes, non-obvious reasoning or migrations.
-- Branches `feat/…`, `fix/…`; never force-push main. PRs: one concern, title under 70 chars, body = summary + test plan.
-- Never `git add -A`: stage specific files.
+- Never `git add -A`: stage specific files. Commit, branch and PR format: `efficiency-notes.md` ## Git.
 
 ## Triggers
 
@@ -52,7 +49,7 @@ Act on these when you see them.
 - A workaround or undocumented constraint found while fixing → note it in `HANDOFF.md ## Discoveries` now; route it to its permanent home before wrapup.
 - A guard is verified only by inputs it must reject and by a revert (in a scratch copy) that makes a test fail. A green run in which something did not run proves nothing.
 - Never `kill`/`pkill` by name or pattern: kill only a PID you recorded or resolved exactly.
-- **Domain rules live in `efficiency-notes.md`, beside this file. Read its section before working in that domain:** editing · duplication exceptions · workarounds found while fixing · shell strict mode and traps · tests, guards and hermetic runs · security checks and gates · destructive commands and user files · renames and doc sweeps · cross-backend parity · platforms · Go · commit messages for prompt changes · the always-on context budget · canon only: competitor analysis.
+- **Domain rules live in `efficiency-notes.md`, beside this file. Read its section before working in that domain:** editing · duplication exceptions · workarounds found while fixing · shell strict mode and traps · tests, guards and hermetic runs · security checks and gates · destructive commands and user files · renames and doc sweeps · cross-backend parity · platforms · Go · commit messages for prompt changes · Git · the always-on context budget · canon only: competitor analysis.
 
 ## Token Efficiency
 

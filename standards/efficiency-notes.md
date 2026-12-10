@@ -203,3 +203,9 @@ canon runs on four: every session's AGENTS.md carries a one-line pointer here (t
 The always-on line keeps the rule; this is its full text.
 
 - A workaround, rendering quirk, or undocumented constraint found while fixing → stage it in `HANDOFF.md ## Discoveries` immediately; route it to its permanent home yourself before wrapup (SKILL.md gotcha, `standards/`, DECISIONS.md, or the repo's bug-pattern log if one exists).
+
+## Git
+
+- Commits: imperative mood, 50-char target / 72 hard limit, no trailing period; type prefix (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`, `style`, `revert`); explain WHY, no "This commit…".
+- Sprint-backed change: `Closes: t-xxxx` in the body. Add a body for breaking changes, non-obvious reasoning or migrations.
+- Branches `feat/…`, `fix/…`; never force-push main. PRs: one concern, title under 70 chars, body = summary + test plan.

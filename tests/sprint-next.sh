@@ -16,12 +16,17 @@ cd "$project"
 
 id="$("$SPRINT" start "Walk me" | awk '/Sprint started:/ { print $3 }')"
 plan=".tickets/$id/plan.md"
-printf '# Plan\n\n## Sign-off\nTier: normal | Risk: low\n\n- [ ] Plan approved\n\n## Approach\nDo it.\n' > "$plan"
+printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: low\n\n- [ ] Plan approved\n\n## Approach\nDo it.\n' > "$plan"
 then_line="then: code-simplifier (gate) — no code-simplifier row: run it, then sprint wrapup-row $id code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
 
-# 1. a fresh ticket: the spec check is next, its note names this ticket
+# 1. a fresh high-risk ticket: the spec check is next, its note names this ticket (t-1a01: a normal-tier ticket skips it; see below)
 out="$("$SPRINT" next "$id")"
 assert_eq "next: spec-check (agent) — the spec check has not run: dispatch canon-spec-checker with sprint gate-prompt $id speccheck before the brief (start-checklist.md step 9)" "$out"
+
+# 1b. t-1a01: the same ticket on normal tier skips the spec check: approval is next
+sed -i.bak 's/^Tier: high-risk/Tier: normal/' "$plan"; rm -f "$plan.bak"
+assert_contains "$("$SPRINT" next "$id")" "next: approve-plan (you)"
+sed -i.bak 's/^Tier: normal/Tier: high-risk/' "$plan"; rm -f "$plan.bak"
 
 # 2. the verdict is written: approval is next
 printf '# Spec check: %s\n\n## Verdict\nREADY — no gap\n' "$id" > ".tickets/$id/spec-review.md"

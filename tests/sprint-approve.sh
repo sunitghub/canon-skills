@@ -176,11 +176,12 @@ assert_eq "" "$(buildline "$(COCKPIT_TICKET='' "$SPRINT" approve "$id")")"
 assert_grep '^- \[x\] Plan approved' "$plan"
 
 # t-2bfe: approve refuses while the spec check has not run (it was t-d826's warning, read past twice on Windows Copilot): exit 1,
-# the missed line naming the fix, plan.md byte for byte as it was. Only when the pipeline runs it for this ticket (Lite and off: skip).
+# the missed line naming the fix, plan.md byte for byte as it was. Only when the pipeline runs it for this ticket: Lite skips it, and
+# t-1a01: normal and trivial skip it too (the plan's Tier decides); high-risk runs it, a project's off: does not lift that floor.
 try() { set +e; err="$("$@" approve "$id" 2>&1)"; code=$?; set -e; }
 refused() { assert_eq 1 "$code"; assert_eq "$before" "$(cksum < "$plan")"; assert_contains "$err" "$1"; [[ "$err" != *"You approved"* ]] || fail "a refused approve echoed the plan: $err"; }
 printf '{}' > "$CANON_HOME/cockpit/model-tiers.json"
-signoff "Tier: normal"; rm -f ".tickets/$id/spec-review.md"; before="$(cksum < "$plan")"
+signoff "Tier: high-risk"; rm -f ".tickets/$id/spec-review.md"; before="$(cksum < "$plan")"
 try "$SPRINT"; refused "sprint approve: $id is not approved: a step before approval has not run (nothing written)"
 assert_contains "$err" "missed: spec-check — the spec check has not run: dispatch canon-spec-checker with sprint gate-prompt $id speccheck"
 [[ "$err" != *relay-report* ]] || fail "the refusal names the Copilot relay outside Copilot: $err"
@@ -191,11 +192,17 @@ spec_verdict ".tickets/$id"; try "$SPRINT"; assert_eq 0 "$code"; assert_grep '^A
 rm -f ".tickets/$id/spec-review.md"
 "$TKT" demo "$id" on >/dev/null; signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"   # Lite: skip_on: lite
 "$TKT" demo "$id" off >/dev/null
+signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"; rm -f ".tickets/$id/spec-review.md"   # t-1a01: normal tier skips the spec check
+signoff "Tier: normal | Risk: x"; try "$SPRINT"; assert_eq 0 "$code"
+signoff "Tier: high-risk"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # high-risk runs it (no verdict yet)
 awk 'NR == 1 || !d && /^---$/ { if (NR > 1) { print "manual: true"; d = 1 } } { print }' ".tickets/$id/ticket.md" > "$plan.tk" && mv "$plan.tk" ".tickets/$id/ticket.md"
-signoff "Tier: normal"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # canon's default skips it for Lite only
+signoff "Tier: high-risk"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # high-risk runs it under the default
 sed -i.bak '/^manual: true$/d' ".tickets/$id/ticket.md" && rm -f ".tickets/$id/ticket.md.bak"
 mkdir -p canon-config; printf 'extends: canon-default\noff: [spec-check]\n' > canon-config/pipeline.yaml
-signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"   # the project's pipeline turns it off
+signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"   # the project's pipeline turns it off (normal tier: skipped anyway)
+signoff "Tier: high-risk"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # the high-risk floor: off does not lift it
+printf 'extends: canon-default\non: [spec-check]\n' > canon-config/pipeline.yaml
+signoff "Tier: normal"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # on: runs it on every tier
 printf 'not: [a, valid\n' > canon-config/pipeline.yaml   # a pipeline the reader refuses: never read as "nothing to check"
 signoff "Tier: normal"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "sprint approve: "
 rm -rf canon-config

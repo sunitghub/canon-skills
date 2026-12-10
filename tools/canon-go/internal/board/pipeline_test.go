@@ -468,7 +468,7 @@ func TestPipelineRequestKeysAreStrict(t *testing.T) {
 		"mixed-case key":  `{"op":"toggle","Id":"doc-audit","on":false}`,
 		"duplicate op":    `{"op":"toggle","op":"reset"}`,
 		"duplicate id":    `{"op":"toggle","id":"doc-audit","id":"skill-eval","on":false}`,
-		"template ID":     `{"op":"template","ID":"lean-close"}`,
+		"template ID":     `{"op":"template","ID":"trimmed-close"}`,
 		"trailing brace":  `{"op":"reset"}}`,
 		"trailing text":   `{"op":"reset"} x`,
 		"trailing array":  `{"op":"reset"}[]`,
@@ -935,17 +935,17 @@ func TestPipelineTemplateMatchesTheResolvedState(t *testing.T) {
 			t.Errorf("the off list is the board's, not the page's: %v", m)
 		}
 	}
-	if strings.Join(ids, " ") != "canon-default trimmed-close lean-close" {
+	if strings.Join(ids, " ") != "canon-default trimmed-close" { // t-1a01: Lean close left the picker
 		t.Fatalf("templates = %v", ids)
 	}
 	for _, c := range []struct{ name, file, want string }{
 		{"no file", "", "canon-default"},
 		{"a default file", "extends: canon-default\n", "canon-default"},
-		{"exact Lean", "extends: canon-default\noff: [reviewer]\n", "lean-close"},
+		{"reviewer off is the default now (t-1a01)", "extends: canon-default\noff: [reviewer]\n", "canon-default"},
 		{"exact Trimmed", "extends: canon-default\noff: [code-simplifier, skill-eval]\n", "trimmed-close"},
 		{"Trimmed written in another order", "extends: canon-default\noff: [skill-eval, code-simplifier]\n", "trimmed-close"},
-		{"Lean plus another gate off", "extends: canon-default\noff: [reviewer, mutation-test]\n", ""},
-		{"Lean with a reorder", "extends: canon-default\noff: [reviewer]\nwrapup-order: [doc-audit, code-reviewer, code-simplifier]\n", ""},
+		{"another gate off with reviewer", "extends: canon-default\noff: [reviewer, mutation-test]\n", ""},
+		{"reviewer off with a reorder", "extends: canon-default\noff: [reviewer]\nwrapup-order: [doc-audit, code-reviewer, code-simplifier]\n", ""},
 		{"half of Trimmed", "extends: canon-default\noff: [skill-eval]\n", ""},
 	} {
 		os.RemoveAll(filepath.Join(root, "canon-config"))
@@ -968,14 +968,7 @@ func TestPipelineTemplateOpWritesTheTemplate(t *testing.T) {
 	id, root := pipelineEnv(t)
 	// from a custom file: the whole state is replaced
 	pipelineWriteFile(t, root, "extends: canon-default\noff: [mutation-test]\nwrapup-order: [doc-audit, code-reviewer, code-simplifier]\n")
-	code, m := post(id, `{"op":"template","id":"lean-close"}`)
-	if code != 200 || m["template"] != "lean-close" || m["created"] != false {
-		t.Fatalf("lean-close = %d %v", code, m)
-	}
-	if got := pipelineFileText(root); got != "extends: canon-default\noff: [reviewer]\n" {
-		t.Fatalf("file = %q", got)
-	}
-	code, m = post(id, `{"op":"template","id":"trimmed-close"}`)
+	code, m := post(id, `{"op":"template","id":"trimmed-close"}`)
 	if code != 200 || m["template"] != "trimmed-close" {
 		t.Fatalf("trimmed-close = %d %v", code, m)
 	}
@@ -1003,7 +996,7 @@ func TestPipelineTemplateFirstWriteAndNoFile(t *testing.T) {
 	if treeDigest(t, root) != before {
 		t.Fatal("canon-default with no file created something")
 	}
-	if code, m := post(id, `{"op":"template","id":"lean-close"}`); code != 200 || m["created"] != true {
+	if code, m := post(id, `{"op":"template","id":"trimmed-close"}`); code != 200 || m["created"] != true {
 		t.Fatalf("the first write must report created (the page's saved dialog): %d %v", code, m)
 	}
 }
@@ -1019,12 +1012,12 @@ func TestPipelineTemplateEventsAndNoOps(t *testing.T) {
 		}
 		return all
 	}
-	post(id, `{"op":"template","id":"lean-close"}`)
-	post(id, `{"op":"template","id":"lean-close"}`) // the same state again: nothing written, nothing logged
+	post(id, `{"op":"template","id":"trimmed-close"}`)
+	post(id, `{"op":"template","id":"trimmed-close"}`) // the same state again: nothing written, nothing logged
 	if n := strings.Count(events(), `"name":"pipeline.template"`); n != 1 {
 		t.Fatalf("pipeline.template lines = %d, want 1: %q", n, events())
 	}
-	if !strings.Contains(events(), `"new":"off=reviewer"`) {
+	if !strings.Contains(events(), `"new":"off=code-simplifier,skill-eval"`) {
 		t.Fatalf("the event lacks the new off list: %q", events())
 	}
 	post(id, `{"op":"template","id":"canon-default"}`)
@@ -1054,7 +1047,7 @@ func TestPipelineTemplateRefusalsWriteNothing(t *testing.T) {
 	// a file the reader refuses: only Reset repairs it, as for toggle
 	pipelineWriteFile(t, root, "extends: something-else\n")
 	before = treeDigest(t, root)
-	if code, _ := post(id, `{"op":"template","id":"lean-close"}`); code != 400 {
+	if code, _ := post(id, `{"op":"template","id":"trimmed-close"}`); code != 400 {
 		t.Errorf("template over an unreadable file = %d, want 400", code)
 	}
 	if treeDigest(t, root) != before {
@@ -1066,9 +1059,8 @@ func TestPipelineTemplateRefusalsWriteNothing(t *testing.T) {
 // commands reproduce (t-2087); t-e7f6 moved them behind "Why these three?" and gave each card one short line.
 func TestPipelineTemplateBlurbs(t *testing.T) {
 	short := map[string]string{
-		"canon-default": "Every check runs. The safest choice.",
+		"canon-default": "Every check runs on a high-risk sprint. The safest choice.",
 		"trimmed-close": "Skips two tidy-up checks that rarely change anything.",
-		"lean-close":    "Skips the second reviewer. Faster, but it catches less.",
 	}
 	for tid, b := range short {
 		if tp := pipelineTemplateByID(tid); tp == nil || tp.Blurb != b || tp.Why == "" {
@@ -1076,7 +1068,6 @@ func TestPipelineTemplateBlurbs(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"lean-close":    {"reviewer", "53k", "2-6 min", "37%", "evaluator"},
 		"trimmed-close": {"code-simplifier", "skill-eval", "1 run in 6", "28", "reviewer"},
 	}
 	for tid, words := range want {
@@ -1203,4 +1194,35 @@ func TestPipelineDefaultResolveIsCached(t *testing.T) {
 	appendTo(def)
 	get(4, "skills/sprint/pipeline.yaml changed")
 	get(4, "nothing changed again")
+}
+
+// t-1a01: a tier-gated node's switch writes on: when it is on and no off: entry when it is off; a saved Lean-close file's
+// reviewer entry is the default now, so the first save drops it; the on: line survives a later save.
+func TestPipelineTierGatedSwitch(t *testing.T) {
+	id, root := pipelineEnv(t)
+	if code, m := post(id, `{"op":"toggle","id":"reviewer","on":true}`); code != 200 {
+		t.Fatalf("switch reviewer on = %d %v", code, m)
+	}
+	if got := pipelineFileText(root); got != "extends: canon-default\non: [reviewer]\n" {
+		t.Fatalf("on: file = %q", got)
+	}
+	if code, _ := post(id, `{"op":"toggle","id":"reviewer","on":false}`); code != 200 {
+		t.Fatalf("switch reviewer off = %d", code)
+	}
+	if got := pipelineFileText(root); got != "extends: canon-default\n" {
+		t.Fatalf("switched off must write no off: entry, got %q", got)
+	}
+	pipelineWriteFile(t, root, "extends: canon-default\noff: [reviewer]\n")
+	if code, _ := post(id, `{"op":"toggle","id":"spec-check","on":true}`); code != 200 {
+		t.Fatalf("switch spec-check on over a Lean file = %d", code)
+	}
+	if got := pipelineFileText(root); got != "extends: canon-default\non: [spec-check]\n" {
+		t.Fatalf("a saved off: reviewer is the default now and drops: %q", got)
+	}
+	if code, _ := post(id, `{"op":"light","on":true}`); code != 200 {
+		t.Fatalf("light save = %d", code)
+	}
+	if got := pipelineFileText(root); !strings.Contains(got, "on: [spec-check]\n") {
+		t.Fatalf("a later save dropped on: %q", got)
+	}
 }

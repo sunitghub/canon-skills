@@ -23,12 +23,11 @@ table, so they're included here.
 | Close | Spec check | Reviewer | Wrapup | Evaluator |
 |---|---|---|---|---|
 | Lite (a ticket's `demo: true`) | off | off | security-review only | kept, on Admin's Light work pick (Haiku by default) |
-| Lean close (`off: [reviewer]`) | on | off | all kept | kept, its normal model |
 | Trimmed close (`off: [code-simplifier, skill-eval]`) | on | on | without code-simplifier; skill-eval off | kept, its normal model |
 | Default | on | on | all kept | kept |
 | Bugfix tier (decided from the diff at close) | on | off | kept (simplifier and doc-audit may skip) | kept |
 
-Lean close drops the gate that catches most (the reviewer said NO on 37% of its verdicts); Trimmed close drops the two that least often changed the work.
+The spec check and the reviewer are tier-gated (t-1a01): they run on a high-risk sprint, and on a normal one only when the project's pipeline switches them on. Trimmed close drops the two tidy-up gates that least often changed the work.
 
 **Demo mode.** When a ticket carries `demo: true` (a user-elected light-close for a live demo or a
 docs/research/UX sprint — see [`complete.md`](../skills/sprint/reference/complete.md)'s "Demo mode"),

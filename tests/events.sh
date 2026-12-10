@@ -222,7 +222,7 @@ assert_eq "" "$(cat "$EV"/*.jsonl 2>/dev/null | grep '"kind":"gate.started"' || 
 [[ ! -e "$gt/gate-snapshot.txt" && ! -e "$gt/gate-snapshot.txt.scope" ]] || fail "t-40a9: a refused pre wrote its snapshot or scope file"
 (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role speccheck >/dev/null)
 docs="$(cat "$gt/acceptance.md" "$gt/plan.md" | shasum -a 256 | cut -c1-12)"
-assert_contains "$(event_line gate.started "$gid")" '"data":{"attempt":"3","docs":"'"$docs"'","role":"speccheck","ticket":"'"$gid"'"}'
+assert_contains "$(event_line gate.started "$gid")" '"data":{"attempt":"3","docs":"'"$docs"'","model":"sonnet","role":"speccheck","ticket":"'"$gid"'"}'
 assert_contains "$(event_line gate.started "$gid")" '"source":"gate-snapshot"'
 rc=0; (cd "$G" && "$ROOT/tools/gate-snapshot.sh" pre ".tickets/$gid/gate-snapshot.txt" --role judge >/dev/null 2>&1) || rc=$?
 assert_eq 2 "$rc"
@@ -362,7 +362,7 @@ printf '# Review\n\n## Verdict\n\nYES\n' > "$at/review-notes.md"   # no Act On l
 [[ "$(event_line gate.finished "$aid")" != *act_on* ]] || fail "a review with no Act On line recorded act_on"
 git -C "$A" add -A; git -C "$A" -c user.email=t@t -c user.name=t commit -qm acted
 rc=0; (cd "$A" && "$ROOT/tools/evidence.sh" stamp "$aid" suite -- bash -c 'exit 0' >/dev/null 2>&1) || rc=$?; assert_eq 0 "$rc"
-assert_contains "$(event_line evidence.stamped "$aid")" '"data":{"exit":"0","name":"suite","seconds":"0","ticket":"'"$aid"'"}'
+grep -qE '"data":\{"exit":"0","name":"suite","seconds":"[0-9]+","ticket":"'"$aid"'"\}' <<< "$(event_line evidence.stamped "$aid")" || fail "the suite stamp's event lacks exit 0, the suite name and its ticket: $(event_line evidence.stamped "$aid")"   # seconds: any whole number (a stamp can take 1 s under load)
 assert_contains "$(event_line evidence.stamped "$aid")" '"source":"evidence"'
 rc=0; (cd "$A" && "$ROOT/tools/evidence.sh" stamp "$aid" suite -- bash -c 'exit 7' >/dev/null 2>&1) || rc=$?; assert_eq 7 "$rc"
 assert_contains "$(event_line evidence.stamped "$aid")" '"exit":"7"'
@@ -417,7 +417,7 @@ newsprint; pgc COCKPIT_TICKET= COCKPIT_AGENT=pi
 [[ "$out" != *"Close model"* ]] || fail "pre-gate-check named a Close model outside the Cockpit under pi: $out"
 printf '# Plan\n\n## Sign-off\nTier: normal\n\n## Approach\nx\n' > "$C/.tickets/$cid/plan.md"
 newsprint; pgc COCKPIT_TICKET="$cid" COCKPIT_AGENT=claude
-assert_contains "$out" "This session switches to the Close model (claude-sonnet-5-5, from Admin > Model tiers)"
+assert_contains "$out" "This session switches to the Close model (sonnet, from Admin > Model tiers)"
 mkdir -p "$CANON_HOME/cockpit"; python3 - "$ROOT/tools/sprint-check-app/model-tiers.json" "$CANON_HOME/cockpit/model-tiers.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1])); doc["defaults"]["close"] = {}

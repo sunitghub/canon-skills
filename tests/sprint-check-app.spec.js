@@ -23688,7 +23688,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   ];
   const wrapupIds = DEF.filter(n => n[3]).map(n => n[0]);
   // t-2087: the board's templates (stub blurbs: the real text is pinned by the Go test); a state is a template when its off-set and order match
-  const TPL = [['canon-default', "canon's default", []], ['trimmed-close', 'Trimmed close', ['code-simplifier', 'skill-eval']], ['lean-close', 'Lean close', ['reviewer']]];
+  const TPL = [['canon-default', "canon's default", []], ['trimmed-close', 'Trimmed close', ['code-simplifier', 'skill-eval']]];   // t-1a01: Lean close left the picker
   const tplOf = s => { if (s.wrapup.join() !== wrapupIds.join()) return ''; const off = DEF.map(n => n[0]).filter(x => s.off.has(x)).join(); const t = TPL.find(t => t[2].join() === off); return t ? t[0] : ''; };
 
   // one project's state and the routes that serve it; `log` collects every call
@@ -24169,7 +24169,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(link).toHaveAttribute('aria-expanded', 'false');
     await link.click();
     await expect(why).toBeVisible();
-    await expect(why.locator('p')).toHaveText(["canon's default. why of canon's default", 'Trimmed close. why of Trimmed close', 'Lean close. why of Lean close']);
+    await expect(why.locator('p')).toHaveText(["canon's default. why of canon's default", 'Trimmed close. why of Trimmed close']);
     await expect(link).toHaveText('Hide why');
     await expect(link).toHaveAttribute('aria-expanded', 'true');
     await link.click();
@@ -24192,32 +24192,32 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   test('the template choices list the board\'s templates in one row, each with its blurb @webkit', async ({ page }) => {
     const b = await board(page);
     await open(page);
-    await expect(page.locator('#fac-pipe-tpl .pl-tpl-n')).toHaveText(["canon's default", 'Trimmed close', 'Lean close']);
-    await expect(page.locator('#fac-pipe-tpl .pl-tpl-b')).toHaveText(["blurb of canon's default", 'blurb of Trimmed close', 'blurb of Lean close']);
+    await expect(page.locator('#fac-pipe-tpl .pl-tpl-n')).toHaveText(["canon's default", 'Trimmed close']);
+    await expect(page.locator('#fac-pipe-tpl .pl-tpl-b')).toHaveText(["blurb of canon's default", 'blurb of Trimmed close']);
     await expect(page.locator('#fac-pipe-tpl-d')).toBeHidden();   // no Custom line on a default state
     const tops = await page.locator('#fac-pipe-tpl .pl-tpl-o').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)));
-    expect(new Set(tops).size).toBe(1);   // the three cards share a row under the heading
-    await page.locator('#fac-pipe-tpl input[value="lean-close"]').click();
+    expect(new Set(tops).size).toBe(1);   // the two cards share a row under the heading
+    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
     await expect(page.locator('#cconfirm')).toHaveClass(/show/);   // a template is never saved straight away
-    await expect(page.locator('#cc-title')).toHaveText('Use Lean close?');
+    await expect(page.locator('#cc-title')).toHaveText('Use Trimmed close?');
     await expect(page.locator('#cc-body')).not.toContainText('replaces');   // nothing custom to replace
     await expect(page.locator('#cc-code')).toHaveValue('git add canon-config/pipeline.yaml');
     expect(b.log.filter(c => c[0] === 'POST')).toEqual([]);
     await page.locator('#cc-ok').click();
-    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'lean-close' }]);
-    await expect(page.locator('[data-pl-row="reviewer"]')).toHaveClass(/off/);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('lean-close');
+    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'trimmed-close' }]);
+    await expect(page.locator('[data-pl-row="code-simplifier"]')).toHaveClass(/off/);
+    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('trimmed-close');
     // the ticket preview still draws its card over the chosen template's rows
     await page.locator('[data-pl-prev="lite"]').click();
     await expect(page.locator('#fac-pipe-cardprev')).not.toBeEmpty();
-    await expect(page.locator('[data-pl-row="reviewer"]')).toHaveClass(/off/);
+    await expect(page.locator('[data-pl-row="code-simplifier"]')).toHaveClass(/off/);
     // back to canon's default: asks too, then op template canon-default
     await page.locator('#fac-pipe-tpl input[value="canon-default"]').click();
     await expect(page.locator('#cc-title')).toHaveText("Use canon's default?");
     await page.locator('#cc-ok').click();
     await expect.poll(() => b.log.filter(c => c[0] === 'POST').length).toBe(2);
     expect(b.log.filter(c => c[0] === 'POST')[1][2]).toEqual({ op: 'template', id: 'canon-default' });
-    await expect(page.locator('[data-pl-row="reviewer"]')).not.toHaveClass(/off/);
+    await expect(page.locator('[data-pl-row="code-simplifier"]')).not.toHaveClass(/off/);
     await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('canon-default');
   });
 
@@ -24228,8 +24228,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     let release; const held = new Promise(r => { release = r; });
     await page.route('**/api/pipeline**', async r => { if (r.request().method() === 'POST') await held; return r.fallback(); });
     await open(page);
-    await page.locator('#fac-pipe-tpl input[value="lean-close"]').click();
-    await expect(page.locator('#cc-ok')).toHaveText('Use Lean close');
+    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
+    await expect(page.locator('#cc-ok')).toHaveText('Use Trimmed close');
     await page.locator('#cc-ok').click();
     await expect(page.locator('#cc-ok')).toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('#cc-ok')).toHaveText('Saving…');
@@ -24239,8 +24239,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     release();
     await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
     await expect(page.locator('#cc-ok')).not.toHaveAttribute('aria-busy', 'true');
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('lean-close');
-    expect(b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'lean-close' }]);
+    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('trimmed-close');
+    expect(b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'trimmed-close' }]);
   });
 
   test('picking a template over custom changes asks first; Cancel sends nothing and puts the choices back', async ({ page }) => {

@@ -2,7 +2,7 @@
 name: canon-reviewer
 description: canon's advisory close-gate reviewer. Dispatched by sprint complete (skills/sprint/reference/complete.md step 2) only; not for general use.
 model: claude-sonnet-5
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Bash, execute
 purpose: Advisory close-gate review of a sprint's diff (no implementation history); findings only.
 writes: review-notes.md

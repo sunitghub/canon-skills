@@ -2,7 +2,7 @@
 name: canon-spec-checker
 description: canon's spec-check gate (sprint approve waits for its verdict; its findings are advisory). Dispatched by sprint start (skills/sprint/reference/start.md step 10) before the plan is approved; not for general use.
 model: claude-sonnet-5
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Bash, execute
 purpose: Advisory pre-approval grade of a ticket's acceptance.md and plan.md (no plan-writing history); findings only.
 writes: spec-review.md

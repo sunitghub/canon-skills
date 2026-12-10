@@ -83,31 +83,10 @@ High-risk sprints run orient, grill, impact-analysis, required mitigation tests,
 
 ### Lite (light close)
 
-**Orthogonal to the risk tiers above** — a user-elected close modifier, not a fifth risk level.
-Set by `demo: true` in ticket frontmatter (`tkt demo <id> on`, or the board's **Lite** option); it rides
-on top of a normal or high-risk sprint and is never chosen by the agent: the person elects it, at start with
-`sprint start --lite` (the spec check then never runs) or later with `tkt demo <id> on`.
+**Orthogonal to the risk tiers above:** a user-elected close modifier, never chosen by the agent. Set by `demo: true` (`tkt demo <id> on`, or the board's **Lite** option), or at start with `sprint start --lite` (the spec check then never runs). Two intents, both explicit: a **live demo** (20–30 min time-box), and **docs / research / UX work** (a sprint whose whole surface is `.md`/`.pen` plus exported visuals; the evaluator still grades it against its criteria). Docs-style requests get the light close **proposed** (`tkt demo <id> on`), never applied; a request that also touches code is normal or high-risk.
 
-One light-close covers **two intents**, both explicit and user-elected:
-- **Live demo** (20–30 min time-box) — trim the close so a demo isn't gated on full wrapup.
-- **Docs / research / UX work** — a sprint whose entire surface is `.md`/`.pen` (+ exported
-  visuals): research write-ups, feature docs, UX/screen mockups, wireframes. There is no code
-  to code-review or simplify, so the heavy wrapup + advisory reviewer add little; the binding
-  evaluator still earns its keep by grading the doc/mockup against its own acceptance criteria
-  (research questions answered with cites; required screens present, embedded, and fresh).
+The close-path: **keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).** The evaluator runs on Admin's Light work pick (Haiku by default) (`security-review` runs inline on the session model). It never drops below the binding evaluator, so it never sets `eval_override`. It is the one gate reduction set by a user flag, so it is loud (Lite markers on the Wrapup Gates rows, a `summary.md` demo line). Details: `reference/complete.md`'s "Demo mode".
 
-For either intent, `sprint complete` runs a **fast close-path**:
-**keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).**
-**The evaluator runs on Admin's Light work pick (Haiku by default)
-(`security-review` runs inline on the session model)** — only the dispatched evaluator takes a
-`model:` param; see `reference/complete.md`'s Model-tier section. It is a
-user-elected `bugfix`-lite and **never drops below the binding evaluator** — so it never needs,
-and must never set, `eval_override`.
-
-It is the one gate reduction set by a user flag rather than the diff, so it is loud (Lite markers on the
-Wrapup Gates rows, a `summary.md` demo line). Docs/research/UX requests (study, research, docs, mockup,
-wireframe) get the light close **proposed** with a reason (`tkt demo <id> on`), never auto-applied; a
-request that also touches code is a normal/high-risk sprint. The close-path is `reference/complete.md`'s "Demo mode" (step 1).
 **Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.**
 (ticket-id mode; explicit `--model` wins.)
 
@@ -141,18 +120,15 @@ case the checklist's "Read the detail when" table names, and only that section.
 
 ## Planning files
 
-Canonical layout:
 ```
 .tickets/<id>/
-  ticket.md        ← tkt-managed; never edit status directly — valid values: open, in_progress, closed, cancelled
-  acceptance.md    ← definition of done + test plan + ## QA (Tested locally); all three sections are seeded at sprint start with an unchecked box, which blocks close if left unchecked
-  plan.md          ← approach, decisions, grill/impact sections for high-risk; ## Sign-off skeleton (with an unchecked approval box) is created at sprint start, filled in and checked on approval, re-read after compaction
-  research.md      ← objective truth compression, written before ## Approach; brief bullets for normal-tier, full orient protocol for high-risk/brownfield
-  review-notes.md  ← advisory reviewer findings (code quality, scope, standards) + YES/NO verdict; written at sprint complete for normal+ sprints
-  eval-report.md   ← adversarial per-criterion grades (pass/fail with file:line) + evaluator-run-id; written at sprint complete for non-trivial sprints (normal, high-risk, and bugfix — bugfix is eval-only, so it keeps this)
-  skill-eval-<skill>.md ← optional advisory; the sprint's skill-eval report for a skill whose instructions it edited (run at sprint complete in the reviewer's batch, t-9e7a); never close-gated
-  mutation-report.md ← non-binding pre-evaluator step; written by the mutation-test skill at sprint complete when logic files changed (a skip needs a reason); never close-gated
-  learnings.md     ← optional UNPROMOTED lessons candidate; written by `tkt learn` from this sprint's deviations + evaluator and reviewer findings, for a non-builder to promote; never close-gated
+  ticket.md        ← tkt-managed; never edit status directly (open, in_progress, closed, cancelled)
+  acceptance.md    ← criteria, test plan and ## QA; seeded at start with unchecked boxes that block close
+  plan.md          ← approach, decisions, grill/impact (high-risk); ## Sign-off with the approval box, re-read after compaction
+  research.md      ← objective truth compression, before ## Approach
+  review-notes.md  ← advisory reviewer findings + YES/NO; high-risk, or normal when the reviewer is switched on (t-1a01)
+  eval-report.md   ← per-criterion grades (pass/fail, file:line) + evaluator-run-id; non-trivial sprints, incl. bugfix
+  skill-eval-<skill>.md, mutation-report.md, learnings.md ← advisory or optional; never close-gated
   summary.md       ← plan-vs-actual table; written at sprint complete
 ```
 

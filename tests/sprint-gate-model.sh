@@ -26,6 +26,7 @@ cleanup() {
 trap cleanup EXIT
 unset COCKPIT_AGENT COPILOT_CLI CANON_TICKETS_DIR
 cd "$project"
+mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer]\n' > canon-config/pipeline.yaml   # t-1a01: this project keeps the reviewer on for every tier
 git commit -q --allow-empty -m init
 id="$("$SPRINT" start "Gate models" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"
@@ -166,7 +167,7 @@ rm -rf "$LW/.tickets"
 (cd "$LW" && "$SPRINT" gate-snapshot pre ".tickets/$id/gate-snapshot.txt" >/dev/null 2>&1); (cd "$LW" && "$SPRINT" gate-snapshot post ".tickets/$id/gate-snapshot.txt" >/dev/null 2>&1) || fail "t-597f: post after the move failed"
 git worktree remove --force "$LW"
 # ...but an adopted worktree's own .tickets/ copy (t-3abc), on a branch that is not land/<id>, is legitimate: post goes on
-AW="$W/adopted-wt"; git worktree add -q "$AW" -b "sprint/$id"; mkdir -p "$AW/.tickets"; cp -R "$project/.tickets/$id" "$AW/.tickets/"
+AW="$W/adopted-wt"; git worktree add -q "$AW" -b "sprint/$id"; mkdir -p "$AW/.tickets"; cp -R "$project/.tickets/$id" "$AW/.tickets/"; cp -R "$project/canon-config" "$AW/"
 (cd "$AW" && "$SPRINT" gate-snapshot pre ".tickets/$id/gate-snapshot.txt" --role reviewer >/dev/null 2>&1) || fail "t-597f: pre in an adopted worktree failed"
 out="$(cd "$AW" && "$SPRINT" gate-snapshot post ".tickets/$id/gate-snapshot.txt" 2>&1)" || fail "t-597f: post refused an adopted worktree's own .tickets/: $out"
 git worktree remove --force "$AW"

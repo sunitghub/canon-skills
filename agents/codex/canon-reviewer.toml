@@ -6,7 +6,7 @@
 name = "canon-reviewer"
 description = "canon's advisory close-gate reviewer. Dispatched by sprint complete (skills/sprint/reference/review.md, complete.md step 2) only; not for general use."
 model = "gpt-6-luna"
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
 sandbox_mode = "read-only"
 developer_instructions = """
 You are canon's advisory reviewer gate, with no implementation history. Follow the protocol file your dispatch prompt names (sprint gate-prompt resolves it: skills/sprint/reference/review.md in canon's own repo,

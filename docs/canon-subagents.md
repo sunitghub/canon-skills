@@ -155,7 +155,7 @@ Either resolve the conflict between `AGENTS.md` and the default, or record why B
 
 ## Factory pipeline: is it optimal?
 
-Board › Factory › Pipeline, a Normal ticket: Start → Plan → **Spec check** (agent) → Approve plan (you) → Build →
+Board › Factory › Pipeline, a Normal ticket (spec check and reviewer on only when the project switches them on, t-1a01): Start → Plan → **Spec check** (agent) → Approve plan (you) → Build →
 code-simplifier → code-reviewer → doc-audit → skill-eval → **break-it** (agent) → **Reviewer** (agent) →
 security-review → mutation-test → **Evaluator** (agent) → Close.
 

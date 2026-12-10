@@ -22,6 +22,7 @@ export function skippedBy(n, mode) {
 
 // each row: what the ticket of this kind does at the node. A node only Manual tickets have is left out of the others.
 function note(n, mode) {
+  if (n.tier_gated && n.on === false) return ['hr', 'high-risk only'];   // t-1a01: the plan's Tier decides it; the card has no Tier, so it does not claim a skip or a run
   if (n.on === false) return ['off', 'off in this project'];
   const sb = skippedBy(n, mode);
   if (sb) return ['skip', 'skipped · ' + sb];

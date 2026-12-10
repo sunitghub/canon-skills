@@ -34,7 +34,7 @@ for g in reviewer evaluator spec-checker; do
   floor="$(fm "$md" model)"                                 # a full id (Copilot rejects aliases, t-bdce)
   [[ " $anth_ids " == *" $floor "* ]] || fail "$md floor $floor is not a current Anthropic model in the registry"
   [[ "$floor" == claude-sonnet-* && "$anth_id" == claude-sonnet-* ]] || fail "$md floor $floor and the $step default $anth_id are not both Sonnet"
-  assert_eq "high" "$(fm "$md" effort)"
+  assert_eq "medium" "$(fm "$md" effort)"
   tools="$(fm "$md" tools)"
   assert_eq "Read, Grep, Glob, Bash, execute" "$tools"      # Bash: Claude Code's shell; execute: Copilot's (t-bdce)
   for bad in Edit Write Agent; do [[ ", $tools," != *", $bad,"* ]] || fail "$md grants $bad"; done

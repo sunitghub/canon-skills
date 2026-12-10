@@ -45,7 +45,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    show the user and run `sprint approve` again; the refusal names what changed). The one exception is a node canon's default added after approval (t-4025): the pin lists `nodes=`, and a close that differs only by added nodes goes on with a notice and `pipeline_added=` on `sprint.completed`. A ticket approved before the pin only gets a notice. A passing close writes one
    `wrapup.gate_finished` event with `result=removed` per removed node. A removed node is a user-elected reduction, the same class as Lite and
    `eval_override`: the evaluator floor stays, and headless/CI ignores the file as it ignores `demo`. The refusals print the exact row or line to add.
-   Factory › Pipeline's picker writes two named templates (t-2087): Lean close (`off: [reviewer]`) and Trimmed close (`off: [code-simplifier, skill-eval]`); each is an ordinary project pipeline here, and `docs/wrapup-gates.md` compares them with Lite, the default and the bugfix tier.
+   Factory › Pipeline's picker writes two named templates (t-2087): Trimmed close (`off: [code-simplifier, skill-eval]`); the reviewer and spec check are tier-gated (t-1a01: `on:` switches them on for every tier, and a high-risk sprint runs them regardless); each is an ordinary project pipeline here, and `docs/wrapup-gates.md` compares them with Lite, the default and the bugfix tier.
 
    **Bugfix tier — lighter wrapup.** For a `Tier: bugfix` sprint (eval-only), run a reduced
    wrapup: keep `security-review` (a fix can still touch a trust boundary) and
@@ -322,8 +322,8 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
   explicit `Gate model:` override or full-tier review is the safe default until then.
 - **Copilot CLI dispatch (harness-scoped, `t-bdce`).** Copilot CLI loads canon's `.claude/agents` gate
   definitions, but it **rejects Claude Code's model aliases** (`sonnet`, `haiku`, …). Pass **Copilot's
-  model id** for the resolved tier instead: `sonnet` → `claude-sonnet-5`, `haiku` (demo mode) →
-  `claude-haiku-4.5`. This mapping is for a `Gate model:` alias and Lite's Haiku fallback only: an Admin Copilot CLI default is already
+  model id** for the resolved tier instead: `sonnet` → `claude-sonnet-5.5`, `haiku` (demo mode) →
+  `claude-haiku-5.5`. This mapping is for a `Gate model:` alias and Lite's Haiku fallback only: an Admin Copilot CLI default is already
   Copilot's id (`t-aba6`) and is passed as is. Copilot's ids can differ from the Admin registry's Anthropic ids, so don't copy the
   registry id blindly. If Copilot still rejects the id, its error lists the available ids: pick the
   **same family and version**, never silently switch families (the one exception is a per-ticket

@@ -57,8 +57,8 @@ func Parse(r io.Reader) ([]Node, error) {
 			return nil, fmt.Errorf("pipeline line %d: order %q is not a number", n, nd.Order)
 		case !idRe.MatchString(nd.ID):
 			return nil, fmt.Errorf("pipeline line %d: bad node id %q", n, nd.ID)
-		case nd.On != "on" && nd.On != "off":
-			return nil, fmt.Errorf("pipeline line %d: node %s: on/off is %q", n, nd.ID, nd.On)
+		case nd.On != "on" && nd.On != "off" && nd.On != "all": // all: a tier-gated node a project runs on every tier (t-1a01)
+			return nil, fmt.Errorf("pipeline line %d: node %s: on/off/all is %q", n, nd.ID, nd.On)
 		case nd.Produces != "-" && !artifact.Produces(nd.Produces):
 			return nil, fmt.Errorf("pipeline line %d: node %s produces %q, not a rule a node may produce", n, nd.ID, nd.Produces)
 		case nd.With != "-" && !idRe.MatchString(nd.With):
@@ -76,8 +76,44 @@ func Parse(r io.Reader) ([]Node, error) {
 }
 
 // Ticket is what a ticket's options change in the chain: Lite (`demo: true`), Manual (`manual: true`) and the light check
-// (`light: true`, written by sprint confirm-close for a two-way change, t-7a51).
-type Ticket struct{ Demo, Manual, Light bool }
+// (`light: true`, written by sprint confirm-close for a two-way change, t-7a51). Tier is the plan's `Tier:` in ## Sign-off
+// ("" when missing or not one of the four): a tier-gated node (skip_on: normal, t-1a01) is skipped on trivial, bugfix and
+// normal, and runs on high-risk or when the Tier is unknown.
+type Ticket struct {
+	Demo, Manual, Light bool
+	Tier                string
+}
+
+var tierLine = regexp.MustCompile(`^\s*tier\s*:\s*(trivial|bugfix|normal|high-risk)(\s|$)`)
+
+// PlanTier reads dir/plan.md's one `Tier:` line in its first ## Sign-off section. A missing plan, no line, or two lines give
+// "": the gate runs, never skips, on a guess.
+func PlanTier(dir string) string {
+	ls, err := artifact.ReadLines(filepath.Join(dir, "plan.md"))
+	if err != nil {
+		return ""
+	}
+	in, seen, tier := false, false, ""
+	for _, l := range ls {
+		if strings.HasPrefix(l, "## ") {
+			if seen {
+				break
+			}
+			in = strings.TrimSpace(l) == "## Sign-off"
+			continue
+		}
+		if !in {
+			continue
+		}
+		if m := tierLine.FindStringSubmatch(strings.ToLower(strings.ReplaceAll(l, "*", ""))); m != nil {
+			if tier != "" {
+				return ""
+			}
+			tier = m[1]
+		}
+	}
+	return tier
+}
 
 // ReadTicket reads dir/ticket.md's options. A missing frontmatter, or a `demo`/`manual`/`light` line the schema refuses (a
 // duplicate, not true or false), is an error: a guess could switch a check off. Other fields are not this walk's business.
@@ -116,7 +152,8 @@ func ReadTicket(dir string) (Ticket, error) {
 // Active says whether a node is ON for this ticket: on in the project's pipeline, not skipped by the ticket's options,
 // and, for a node with `only:`, the ticket has that option. A value it does not know is an error.
 func Active(n Node, t Ticket) (bool, error) {
-	if n.On == "off" {
+	gated := tierGated(n)
+	if n.On == "off" && !(gated && t.Tier == "high-risk") { // the high-risk floor: a tier-gated node stays on for high-risk even when a project turned it off
 		return false, nil
 	}
 	if n.SkipOn != "-" {
@@ -134,6 +171,10 @@ func Active(n Node, t Ticket) (bool, error) {
 				if t.Light {
 					return false, nil
 				}
+			case "normal":
+				if t.Tier == "trivial" || t.Tier == "bugfix" || t.Tier == "normal" {
+					return false, nil
+				}
 			default:
 				return false, fmt.Errorf("node %s: skip_on %q", n.ID, n.SkipOn)
 			}
@@ -146,6 +187,16 @@ func Active(n Node, t Ticket) (bool, error) {
 		return t.Manual, nil
 	}
 	return false, fmt.Errorf("node %s: only %q", n.ID, n.Only)
+}
+
+// tierGated says the node is skipped by the plan's Tier (skip_on lists normal).
+func tierGated(n Node) bool {
+	for _, o := range strings.Split(n.SkipOn, ",") {
+		if o == "normal" {
+			return true
+		}
+	}
+	return false
 }
 
 // Result is a walk: the earlier ON nodes whose `produces` fails, the node to do now and, when Next has no `produces` of its own
@@ -167,6 +218,7 @@ func chain(dir string, nodes []Node, stop string, ev []string) ([]checked, error
 	if err != nil {
 		return nil, err
 	}
+	t.Tier = PlanTier(dir)
 	var out []checked
 	read := true
 	for _, n := range nodes {

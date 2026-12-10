@@ -916,17 +916,17 @@ assert m["claude-sonnet-5-5"].get("alias")=="sonnet" and m["claude-sonnet-5"].ge
 assert d["defaults"]["evaluator"]["claude"]=="claude-sonnet-5-5" and d["defaults"]["reviewer"]["copilot"]=="claude-sonnet-5", d["defaults"]' || fail "sprint-check-api: retire did not move the Claude Code defaults (and left the Copilot ids alone) and mark the old entry legacy"
 [[ "$(shasum "$SEED_TIERS" | cut -d' ' -f1)" == "$seed_sha" ]] || fail "sprint-check-api: retire changed the tracked seed"
 retired_sha="$(shasum "$user_file" | cut -d' ' -f1)"
-for bad in retire:'{"old":"claude-sonnet-5","new":"claude-sonnet-5"}' retire:'{"old":"nope","new":"claude-sonnet-5-5"}' retire:'{"old":"claude-haiku-4-5-20251001","new":"gpt-6-sol"}' \
-           remove:'{"id":"claude-haiku-4-5-20251001"}' remove:'{"id":"claude-haiku-4-5-20251001","move_to":"claude-opus-5-5"}'; do
+for bad in retire:'{"old":"claude-sonnet-5","new":"claude-sonnet-5"}' retire:'{"old":"nope","new":"claude-sonnet-5-5"}' retire:'{"old":"claude-haiku-5-5","new":"gpt-6-sol"}' \
+           remove:'{"id":"claude-haiku-5-5"}' remove:'{"id":"claude-haiku-5-5","move_to":"claude-opus-5-5"}'; do
   [[ "$(tiers_act "${bad%%:*}" "${bad#*:}" | tail -1)" == 400 ]] || fail "sprint-check-api: ${bad%%:*} ${bad#*:} should 400"
   [[ "$(shasum "$user_file" | cut -d' ' -f1)" == "$retired_sha" ]] || fail "sprint-check-api: a refused ${bad%%:*} changed the data-dir copy"
 done
-first_line="$(tiers_act remove '{"id":"claude-haiku-4-5-20251001"}')"; first_line="${first_line%%$'\n'*}"
+first_line="$(tiers_act remove '{"id":"claude-haiku-5-5"}')"; first_line="${first_line%%$'\n'*}"
 [[ "$first_line" == *"holds the alias haiku"* ]] || fail "sprint-check-api: remove without a move target did not say what the entry holds"
-[[ "$(tiers_act remove '{"id":"claude-haiku-4-5-20251001","move_to":"claude-haiku-5-5"}' | tail -1)" == 200 ]] || fail "sprint-check-api: remove with a move target was rejected"
+[[ "$(tiers_act remove '{"id":"claude-haiku-5-5","move_to":"claude-haiku-4-5-20251001"}' | tail -1)" == 200 ]] || fail "sprint-check-api: remove with a move target was rejected"
 tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); m={e["id"]:e for e in d["models"]["anthropic"]}
-assert "claude-haiku-4-5-20251001" not in m and m["claude-haiku-5-5"].get("alias")=="haiku", m' || fail "sprint-check-api: remove-with-a-move did not delete the entry and hand over the alias"
+assert "claude-haiku-5-5" not in m and m["claude-haiku-4-5-20251001"].get("alias")=="haiku", m' || fail "sprint-check-api: remove-with-a-move did not delete the entry and hand over the alias"
 # a save that gives two active entries one alias, or points a default at a legacy entry, is refused
 dup="$(tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); m={e["id"]:e for e in d["models"]["anthropic"]}; m["claude-opus-5-5"]["alias"]="haiku"; print(json.dumps(d))')"
@@ -972,11 +972,11 @@ datetime.datetime.strptime(s[2]["checked_at"], "%Y-%m-%dT%H:%M:%SZ")' || fail "s
 printf '%s' "$out" | python3 -c 'import sys,json
 r=json.load(sys.stdin); assert r["data"]["sources"][2]["checked_at"], r' || fail "sprint-check-api: the refresh answer does not carry the registry with the check times"
 apply_ok="$(curl -s -w '\n%{http_code}' -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' \
-  -d '{"add":[{"id":"claude-haiku-5-6","provider":"anthropic","name":"Claude Haiku 5.6","input_price":0.1,"output_price":0.5}],"retire":[{"old":"claude-haiku-4-5-20251001","new":"claude-haiku-5-6"}]}' "$B/api/admin/model-tiers/apply")"
+  -d '{"add":[{"id":"claude-haiku-5-6","provider":"anthropic","name":"Claude Haiku 5.6","input_price":0.1,"output_price":0.5}],"retire":[{"old":"claude-haiku-5-5","new":"claude-haiku-5-6"}]}' "$B/api/admin/model-tiers/apply")"
 [[ "$(printf '%s' "$apply_ok" | tail -1)" == 200 ]] || fail "sprint-check-api: apply was rejected: $apply_ok"
 tiers_json | python3 -c 'import sys,json
 d=json.load(sys.stdin); m={e["id"]:e for e in d["models"]["anthropic"]}
-assert m["claude-haiku-5-6"].get("alias")=="haiku" and m["claude-haiku-4-5-20251001"].get("legacy") is True, m' || fail "sprint-check-api: apply did not add the model and retire the old one"
+assert m["claude-haiku-5-6"].get("alias")=="haiku" and m["claude-haiku-5-5"].get("legacy") is True, m' || fail "sprint-check-api: apply did not add the model and retire the old one"
 [[ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://localhost' -H 'Content-Type: application/json' -d '{"add":[{"id":"claude-opus-5-5","provider":"anthropic","name":"x"}]}' "$B/api/admin/model-tiers/apply")" == 400 ]] || fail "sprint-check-api: apply of an id already in the registry should 400"
 [[ "$(tiers_post '{"reset":true}')" == 200 ]] || fail "sprint-check-api: reset after the t-d40b checks failed"
 

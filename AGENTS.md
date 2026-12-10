@@ -31,7 +31,7 @@ Models per step come from Admin > Model Tiers on the board (Plan, Spec check, Bu
 
 Gate models, effort and the Codex/pi caveats: `skills/sprint/reference/complete.md` ("Model tier for gates", "Cross-harness caveat") and `agents/canon-reviewer.md` / `canon-evaluator.md`; the `Gate model:` dropdown and the Admin registry: `tools/sprint-check-app/CLAUDE.md`.
 
-**North-star (gate floor).** Only structural risk may reduce close gates, and a sprint never drops below the binding evaluator. The documented exceptions are two user-set ticket options that only skip optional gates, `demo: true` (Lite) and `manual: true` (Manual, the user's recorded testing is the evidence): the evaluator still runs (read-only on Manual) and no locked row is skipped. The full policy — demo mode, the model tier for gates, and the north-star amendments — lives in `skills/sprint/reference/complete.md` (see also `DECISIONS.md` 2026-07-25 / 07-30 / 08-02).
+**North-star (gate floor).** Only structural risk may reduce close gates, and a sprint never drops below the binding evaluator. The documented exceptions are two user-set ticket options that only skip optional gates, `demo: true` (Lite) and `manual: true` (Manual, the user's recorded testing is the evidence): the evaluator still runs (read-only on Manual) and no locked row is skipped. The full policy — demo mode, the model tier for gates, and the north-star amendments — lives in `skills/sprint/reference/complete.md` (see also `DECISIONS.md` 2026-07-25 / 07-30 / 08-02 / 12-10). The spec check and reviewer are tier-gated (t-1a01): high-risk always runs them; normal runs them only when the project's `on:` switches them on.
 
 <!-- AI-SKILLS:BEGIN -->
 ## Active canon skills

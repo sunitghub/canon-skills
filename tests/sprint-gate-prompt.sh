@@ -25,6 +25,7 @@ unset COCKPIT_AGENT COPILOT_CLI CLAUDECODE CANON_TICKETS_DIR
 cd "$project"
 # t-749b: a runner, a map and a pin, committed before the sprint starts, so section 10b's fast evidence selects suites from the ticket's change
 mkdir -p scripts tests src
+mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer]\n' > canon-config/pipeline.yaml   # t-1a01: this project keeps the reviewer on for every tier, as canon does
 printf '#!/usr/bin/env bash\ntests=(\n  "$ROOT/tests/a.sh"\n  "$ROOT/tests/b.sh"\n)\n' > scripts/test.sh; chmod +x scripts/test.sh
 echo 'echo a' > tests/a.sh; echo 'echo b' > tests/b.sh
 echo '*.txt  tests/a.sh' > tests/suite-map.txt; echo tests/b.sh > tests/pre-gate-suites.txt
@@ -46,11 +47,11 @@ assert_eq 0 "$code"
 assert_contains "$out" "You are canon's advisory reviewer for ticket $id (Gate prompts). Repo: $project, branch "
 assert_contains "$out" "Follow .claude/skills/sprint/reference/review.md for this ticket."
 assert_contains "$out" "
-Model: claude-sonnet-5 (definition floor)"
+Model: sonnet (Admin Reviewer default, claude)"
 assert_contains "$out" "Write your report to $project/$t/review-notes.md and return its verdict line."
 assert_contains "$out" "Never kill a process by name or pattern."
 assert_contains "$out" "HOME, CANON_HOME, TMPDIR and XDG_CONFIG_HOME pinned"
-assert_contains "$err" "gate-prompt: dispatch canon-reviewer with no model (its definition floor)"
+assert_contains "$err" "gate-snapshot: dispatch canon-reviewer with model: sonnet (Admin Reviewer default, claude)"
 assert_contains "$err" "gate-prompt: if the gate returns its report instead of writing it (the Plan fallback): sprint relay-report $id reviewer"
 absent "$out" "Under Copilot CLI"
 
@@ -116,7 +117,7 @@ signoff "Tier: normal | Risk: x | Gate model: haiku"
 gp reviewer; assert_contains "$out" "
 Model: haiku (Gate model override)"; assert_contains "$err" "with model: haiku"
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: claude-haiku-4.5 (Gate model override)"
+Model: claude-haiku-5.5 (Gate model override)"
 # Gate model: session -> the gate names its own model (only it knows it); openai:<id> -> as is under Copilot, else Admin's pick, loudly
 signoff "Tier: normal | Risk: x | Gate model: session"
 gp reviewer
@@ -167,11 +168,11 @@ COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
 Model: gpt-6-luna (Lite evaluator: Admin Light work default, copilot)"
 signoff "Tier: normal | Risk: x | Gate model: sonnet"
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: claude-sonnet-5 (Gate model override)"
+Model: claude-sonnet-5.5 (Gate model override)"
 signoff "Tier: normal | Risk: x"
 reg '{"defaults":{},'"$MODELS"'}'
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: claude-haiku-4.5 (Lite evaluator: Haiku fallback)"
+Model: claude-haiku-5.5 (Lite evaluator: Haiku fallback)"
 "$TKT" demo "$id" off >/dev/null
 cp "$W/tiers.saved" "$CANON_HOME/cockpit/model-tiers.json"
 

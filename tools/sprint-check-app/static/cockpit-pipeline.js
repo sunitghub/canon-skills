@@ -69,6 +69,13 @@ function renderEmpty() {
   $('fac-pipe-yaml').textContent = '';
 }
 
+// t-1a01: a tier-gated node runs on high-risk sprints by default; a project switches it on for every sprint. The reviewer also says what it is for.
+const REVIEWER_BLURB = 'A second fresh agent reads the change for quality, scope and your standards before the evaluator grades. It never blocks a close and adds a few minutes per sprint. Turn it on for shared or security-sensitive code, or when several people merge cloud work. The evaluator alone checks your acceptance criteria.';
+function TIER_WHY(n) {
+  const base = n.on ? 'Runs on every sprint: switched on for this project.' : 'Runs on high-risk sprints. Switch on to run it on every sprint.';
+  return n.id === 'reviewer' ? base + ' ' + REVIEWER_BLURB : base;
+}
+
 function rowHtml(n, group) {
   const gi = group.indexOf(n.id);
   const tag = `<span class="pl-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`;
@@ -78,12 +85,12 @@ function rowHtml(n, group) {
   const sw = n.locked
     ? `<span class="pl-lock" tabindex="0" title="${escAttr(n.reason)}" aria-label="${escAttr(label(n.id))} is locked: ${escAttr(n.reason)}">locked &middot; why</span>`
     : `<button type="button" class="pl-sw" role="switch" data-pl-tg="${escAttr(n.id)}" aria-checked="${n.on}" aria-label="${escAttr(label(n.id))} runs"></button>`;
-  const why = n.locked ? n.reason : (n.when ? 'Runs only when: ' + n.when : '');
+  const why = n.locked ? n.reason : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
   const sb = skippedBy(n, pipePrev), idle = n.only === 'manual' && !prevManual(), ro = n.id === 'eval' && prevManual();
   const chips = (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
     + (idle ? '<span class="pl-sk mn">Manual tickets only</span>' : '')
     + (ro ? '<span class="pl-sk mn">read-only audit &middot; Manual</span>' : '');
-  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'lite' ? 'Lite' : o === 'light' ? 'Light check' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
+  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'lite' ? 'Lite' : o === 'light' ? 'Light check' : o === 'normal' ? 'normal-tier' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
   const evalNote = n.id === 'eval' ? `<span class="pl-w">${ro ? 'On a Manual ticket it runs nothing and writes no tests: it checks your record is fresh, has no failing step, and matches the diff and the acceptance.' : 'On a Manual ticket it becomes a read-only audit of your record.'}</span>` : '';
   const model = n.model
     ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)};${n.id === 'eval' ? ' a Lite ticket runs it on the Light work pick, and' : ''} a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`

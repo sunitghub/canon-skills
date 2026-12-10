@@ -2,7 +2,7 @@
 name: canon-evaluator
 description: canon's binding close-gate evaluator. Dispatched by sprint complete (skills/sprint/reference/complete.md step 3) only; not for general use.
 model: claude-sonnet-5
-effort: high
+effort: medium
 tools: Read, Grep, Glob, Bash, execute
 purpose: Binding close-gate evaluation of a sprint's diff against its acceptance criteria.
 writes: eval-report.md

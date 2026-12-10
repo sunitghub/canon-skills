@@ -71,10 +71,10 @@
           "low",
           "medium",
           "high"
-        ]
+        ],
+        "alias": "sonnet"
       },
       {
-        "alias": "sonnet",
         "desc": "The best combination of speed and intelligence.",
         "id": "claude-sonnet-5",
         "input_price": 2,
@@ -98,10 +98,10 @@
           "low",
           "medium",
           "high"
-        ]
+        ],
+        "alias": "haiku"
       },
       {
-        "alias": "haiku",
         "desc": "The fastest model with near-frontier intelligence.",
         "id": "claude-haiku-4-5-20251001",
         "input_price": 1,

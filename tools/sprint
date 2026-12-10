@@ -687,6 +687,7 @@ _gate_pipeline() {
   local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup pin_nodes now_off now_wrapup now_nodes changed="" n
   local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c unknown_old=""
   local -a offs
+  local gated req_off
   PIPELINE_OFF_NODES=""; PIPELINE_ADDED_NODES=""
   state="$(_pipeline_state "$root")" || rc=$?
   case "$rc" in
@@ -697,8 +698,11 @@ _gate_pipeline() {
        return 1 ;;
   esac
   off="${state#* off=}"; off="${off%% wrapup=*}"
-  if [[ "$off" != "-" ]]; then
-    IFS=, read -r -a offs <<< "$off"
+  # t-1a01: a tier-gated node (skip_on normal) switched off by the project is the default, not a removal to show: no row or summary line
+  gated="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>/dev/null | awk -F'\t' '$10 ~ /(^|,)normal(,|$)/ { printf "%s%s", (n++ ? "," : ""), $2 }')"
+  req_off="$(_pipeline_ids_minus "$off" "${gated:--}")"
+  if [[ "$req_off" != "-" ]]; then
+    IFS=, read -r -a offs <<< "$req_off"
     for node in "${offs[@]}"; do
       if ! _acceptance_section "Wrapup Gates" "$acceptance" | awk -F'|' -v n="$node" -v p="$PIPELINE_REMOVED_PHRASE" '
         { g = $2; s = $3; r = $4; gsub(/^[[:space:]]+|[[:space:]]+$/, "", g); gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
@@ -710,11 +714,11 @@ _gate_pipeline() {
         { sub(/\r$/, "") }
         /^Pipeline: removed/ { gsub(/[,()]/, " "); k = split($0, w, " "); for (i = 1; i <= k; i++) if (w[i] == n) f = 1 }
         END { exit !f }' "$tdir/summary.md"; then
-        problems+="  - summary.md needs a line naming $node: Pipeline: removed $off (canon-config/pipeline.yaml)"$'\n'
+        problems+="  - summary.md needs a line naming $node: Pipeline: removed $req_off (canon-config/pipeline.yaml)"$'\n'
       fi
     done
     if [[ -n "$problems" ]]; then
-      echo "Sprint $id cannot close: this project's pipeline removes $off, and the close must show it."
+      echo "Sprint $id cannot close: this project's pipeline removes $req_off, and the close must show it."
       printf '%s' "$problems"
       return 1
     fi
@@ -754,7 +758,7 @@ _gate_pipeline() {
       if [[ -n "$added" && "$(_pipeline_digest_without "$plain" "$added")" == "$pin_digest" ]]; then
         PIPELINE_ADDED_NODES="$added"
         echo "[sprint] notice: canon update added $added since approval; they run in this close."
-        PIPELINE_OFF_NODES="$off"
+        PIPELINE_OFF_NODES="$req_off"
         return 0
       fi
       changed="canon update changed a node's settings; run sprint approve $id"
@@ -765,7 +769,7 @@ _gate_pipeline() {
     echo "Restore canon-config/pipeline.yaml (or undo the canon update), or show the user the change and run sprint approve $id."
     return 1
   fi
-  PIPELINE_OFF_NODES="$off"
+  PIPELINE_OFF_NODES="$req_off"
 }
 
 # _signoff_tier <plan.md> — the word after "Tier:" in ## Sign-off (trivial, bugfix, normal, high-risk), or nothing.
@@ -2705,7 +2709,7 @@ cmd_validate() {
 # _copilot_model_id <alias> — complete.md "Copilot CLI dispatch": Copilot rejects Claude Code's aliases, so a Sign-off or Lite alias is
 # named by Copilot's id; anything else (already an id) is unchanged.
 _copilot_model_id() {
-  case "$1" in sonnet) echo claude-sonnet-5 ;; haiku) echo claude-haiku-4.5 ;; opus) echo claude-opus-5 ;; *) echo "$1" ;; esac
+  case "$1" in sonnet) echo claude-sonnet-5.5 ;; haiku) echo claude-haiku-5.5 ;; opus) echo claude-opus-5 ;; *) echo "$1" ;; esac
 }
 
 # _gate_prompt_model <id> <role> — "<model to pass, or empty>\t<Model: line text>" for the gate. Always a Model line (t-072d refuses a

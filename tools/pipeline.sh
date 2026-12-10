@@ -8,7 +8,7 @@
 #   pipeline.sh ids                                  the default's node ids, one per line
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
 #   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off)
-# The project file: `extends: canon-default` (required), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
+# The project file: `extends: canon-default` (required), `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
 # list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
 # by awk as plain text, every line must match a shape listed here and in the default's header, and an id must be [a-z][a-z0-9-]*.
 # A refusal exits 2 with one line naming the file, the line and the problem (a locked node, an unknown node, a bad shape). A project with
@@ -80,7 +80,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if (!((i, "locked") in HAVE) || F[i, "locked"] !~ /^(true|false)$/) fail(f, 0, "node '" ID[i] "' needs locked: true or false")
     if (F[i, "locked"] == "true" && F[i, "reason"] == "") fail(f, 0, "locked node '" ID[i] "' needs a reason")
     if ((i, "group") in HAVE && F[i, "group"] != "wrapup") fail(f, 0, "node '" ID[i] "': group must be wrapup")
-    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(lite|light|manual)(,(lite|light|manual))*$/) fail(f, 0, "node '" ID[i] "': skip_on must be lite, light and/or manual, comma-joined")
+    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(lite|light|manual|normal)(,(lite|light|manual|normal))*$/) fail(f, 0, "node '" ID[i] "': skip_on must be lite, light, manual and/or normal (t-1a01), comma-joined")
     if ((i, "only") in HAVE && F[i, "only"] != "manual") fail(f, 0, "node '" ID[i] "': only must be manual")
     if ((i, "before_approval") in HAVE && F[i, "before_approval"] != "true") fail(f, 0, "node '" ID[i] "': before_approval must be true")
     if ((i, "produces") in HAVE && F[i, "produces"] !~ /^[a-z]+\.[a-z-]+$/) fail(f, 0, "node '" ID[i] "': produces must be an artifact rule id (internal/artifact)")
@@ -97,7 +97,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
   }
 }
 function parse_override(f,   st, cur, v, body, parts, m, j, t) {
-  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NW = 0; SAWOFF = 0; SAWWO = 0; LIGHT = ""
+  st["n"] = 0; cur = ""; EXT = 0; NO = 0; NON = 0; NW = 0; SAWOFF = 0; SAWON = 0; SAWWO = 0; LIGHT = ""
   while (readline(f, st) > 0) {
     ln = st["n"]
     if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) continue
@@ -113,9 +113,9 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
       if (body != "on" && body != "off") fail(f, ln, "light-check must be on or off")
       LIGHT = body; cur = ""; continue
     }
-    if (line ~ /^(off|wrapup-order):/) {
+    if (line ~ /^(on|off|wrapup-order):/) {
       key = line; sub(/:.*$/, "", key); body = line; sub(/^[a-z-]+:[ \t]*/, "", body); body = trim(body)
-      if (key == "off") { if (SAWOFF) fail(f, ln, "off twice"); SAWOFF = 1 } else { if (SAWWO) fail(f, ln, "wrapup-order twice"); SAWWO = 1 }
+      if (key == "off") { if (SAWOFF) fail(f, ln, "off twice"); SAWOFF = 1 } else if (key == "on") { if (SAWON) fail(f, ln, "on twice"); SAWON = 1 } else { if (SAWWO) fail(f, ln, "wrapup-order twice"); SAWWO = 1 }
       cur = ""
       if (body == "") { cur = key; continue }
       if (substr(body, 1, 1) != "[" || substr(body, length(body), 1) != "]") fail(f, ln, key " must be [id, id] or a '  - id' list")
@@ -131,7 +131,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
       if (!okid(t)) fail(f, ln, "bad node id '" t "'")
       push(f, ln, cur, t); continue
     }
-    fail(f, ln, "unsupported line (extends: canon-default, off: [..], wrapup-order: [..], light-check: on|off)")
+    fail(f, ln, "unsupported line (extends: canon-default, on: [..], off: [..], wrapup-order: [..], light-check: on|off)")
   }
   close(f)
   if (!EXT) fail(f, 0, "missing 'extends: canon-default'")
@@ -141,7 +141,11 @@ function push(f, ln, key, id) {
   if (key == "off") {
     if (id in OFFSET) fail(f, ln, "node '" id "' listed twice in off")
     if (F[SEEN[id], "locked"] == "true") fail(f, ln, "node '" id "' is locked: " F[SEEN[id], "reason"])
-    OFFSET[id] = 1; NO++
+    OFFSET[id] = 1; OFFLN[id] = ln; NO++
+  } else if (key == "on") {   # t-1a01: switches a tier-gated node (skip_on: normal) on for every tier
+    if (id in ONSET) fail(f, ln, "node '" id "' listed twice in on")
+    if (F[SEEN[id], "skip_on"] !~ /(^|,)normal(,|$)/) fail(f, ln, "node '" id "' is not tier-gated: on: switches only the spec check and the reviewer (skip_on: normal)")
+    ONSET[id] = 1; ONLN[id] = ln; NON++
   } else {
     if (id in WOSET) fail(f, ln, "node '" id "' listed twice in wrapup-order")
     WOSET[id] = 1; NW++; WO[NW] = id
@@ -150,7 +154,10 @@ function push(f, ln, key, id) {
 BEGIN {
   dflt = ENVIRON["PIPE_DEFAULT"]; proj = ENVIRON["PIPE_PROJECT"]; full = ENVIRON["PIPE_FULL"]
   parse_default(dflt)
-  if (proj != "") parse_override(proj)
+  if (proj != "") {
+    parse_override(proj)
+    for (id in ONSET) if (id in OFFSET) fail(proj, ONLN[id], "node '" id "' is in both on and off")
+  }
   # t-749b: the evaluator's fast evidence is the project's own test command, narrowed: a project that switches test-stamp off (no test
   # command) has none either, so fast-evidence goes off with it and shows as off (its Wrapup Gates row and summary line, like any off node)
   if (("test-stamp" in OFFSET) && ("fast-evidence" in SEEN) && !("fast-evidence" in OFFSET)) { OFFSET["fast-evidence"] = 1; NO++ }
@@ -176,12 +183,13 @@ BEGIN {
     x = S[i]; id = ID[x]
     if (full == "" && (((x, "only") in HAVE) || ((x, "before_approval") in HAVE))) continue
     ord = (x in OVERRIDEORDER) ? OVERRIDEORDER[x] : F[x, "order"]
-    on = (id in OFFSET) ? "off" : "on"
+    on = (id in OFFSET) ? "off" : ((id in ONSET) ? "all" : "on")   # t-1a01: "all" = a tier-gated node the project runs on every tier (plain output moves, so the pin catches a toggle)
     lk = (F[x, "locked"] == "true") ? "locked" : "open"
     if (full != "") {
       grp = ((x, "group") in HAVE) ? F[x, "group"] : "-"; wh = ((x, "when") in HAVE) ? F[x, "when"] : "-"
       pr = ((x, "prompt") in HAVE) ? F[x, "prompt"] : "-"; rs = ((x, "reason") in HAVE) ? F[x, "reason"] : "-"
       sk = ((x, "skip_on") in HAVE) ? F[x, "skip_on"] : "-"; ol = ((x, "only") in HAVE) ? F[x, "only"] : "-"
+      if (id in ONSET) { sk = ""; m2 = split(F[x, "skip_on"], SK, ","); for (q = 1; q <= m2; q++) if (SK[q] != "normal") sk = sk (sk == "" ? "" : ",") SK[q]; if (sk == "") sk = "-" }
       pd = ((x, "produces") in HAVE) ? F[x, "produces"] : "-"; nt = ((x, "note") in HAVE) ? F[x, "note"] : "-"
       wt = ((x, "with") in HAVE) ? F[x, "with"] : "-"
       printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", ord, id, F[x, "kind"], on, lk, grp, wh, pr, rs, sk, ol, pd, nt, wt

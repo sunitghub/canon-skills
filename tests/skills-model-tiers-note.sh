@@ -187,7 +187,7 @@ for owner in 'skills/sprint/reference/complete.md' 'agents/canon-reviewer.md' 't
   [[ "$pointer" == *"$owner"* ]] || fail "AGENTS.md's internals pointer lost $owner (t-21d8)"
 done
 for agent in canon-reviewer canon-evaluator; do
-  grep -qx 'effort: high' "$ROOT/agents/$agent.md" || fail "agents/$agent.md lost effort: high, which AGENTS.md now points at (t-21d8)"
+  grep -qx 'effort: medium' "$ROOT/agents/$agent.md" || fail "agents/$agent.md lost effort: medium, which AGENTS.md now points at (t-21d8)"
 done
 grep -qF '**Model tier for gates.**' "$ROOT/skills/sprint/reference/complete.md" || fail "complete.md lost its Model tier for gates note (t-21d8)"
 grep -qF -- '- **Cross-harness caveat.**' "$ROOT/skills/sprint/reference/complete.md" || fail "complete.md lost its Cross-harness caveat (t-7e5d, t-21d8)"

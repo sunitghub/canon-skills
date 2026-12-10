@@ -9,7 +9,8 @@
 #       group: wrapup           optional; the nodes a project may reorder among themselves
 #       when: "<condition>"     optional; the automatic skip condition (a node that does not apply is skipped, not removed)
 #       prompt: <path>          optional; the file a node's View prompt opens (relative to canon's folder)
-#       skip_on: lite|manual|light, comma-joined  optional; the ticket options that skip this node (Lite = `demo: true`, Manual = `manual: true`, light check = `light: true`, t-7a51): the one list the Pipeline tab and Sprint progress show; display only, the close protocol (complete.md) is what runs
+#       skip_on: lite|manual|light|normal, comma-joined  optional; the ticket options that skip this node (Lite = `demo: true`, Manual = `manual: true`, light check = `light: true`, t-7a51): the one list the Pipeline tab and Sprint progress show; display only, the close protocol (complete.md) is what runs.
+#                               `normal` (t-1a01) skips the node on every tier except high-risk: the plan's Tier decides it (canon-go walk), a missing or invalid Tier runs it, and a project opts it back on with `on:`
 #       only: manual            optional; the node exists for that ticket option alone (left out of the plain resolve list, so the approve-time pin is unchanged)
 #       before_approval: true   optional; the node runs before approve-plan (its order must be lower), so it cannot change after approval and is left out of the pin (t-9b13)
 #       produces: <rule id>     optional; the node's postcondition, an internal/artifact rule (`canon-go walk`; t-2bfe). A node's preconditions are every
@@ -41,7 +42,7 @@ nodes:
     locked: false
     before_approval: true
     prompt: skills/sprint/reference/spec-check.md
-    skip_on: lite
+    skip_on: lite,normal
     produces: spec.verdict
     note: "the spec check has not run: dispatch canon-spec-checker with sprint gate-prompt <id> speccheck before the brief (start-checklist.md step 9)"
   - id: approve-plan
@@ -118,7 +119,7 @@ nodes:
     order: 70
     locked: false
     prompt: skills/sprint/reference/review.md
-    skip_on: lite,light,manual
+    skip_on: lite,light,manual,normal
     produces: review.done
     note: "no review-notes.md verdict: dispatch canon-reviewer with sprint gate-prompt <id> reviewer (complete-checklist.md step 2)"
   - id: security-review

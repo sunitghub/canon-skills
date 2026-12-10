@@ -25,7 +25,7 @@ cd "$project"
 git commit -q --allow-empty -m init
 id="$("$SPRINT" start "Gate done" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"
-printf '# Plan\n\n## Sign-off\nTier: normal | Risk: x\n\n- [x] Plan approved\n\n## Approach\nx\n' > "$t/plan.md"; pin_plan "$t/plan.md"
+printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: x\n\n- [x] Plan approved\n\n## Approach\nx\n' > "$t/plan.md"; pin_plan "$t/plan.md"
 close_ready "$t"
 git add -A >/dev/null 2>&1 || true; git commit -q -m "sprint files" || true
 

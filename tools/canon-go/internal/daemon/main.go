@@ -1012,8 +1012,8 @@ func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, m
 // note. An alias with no verified id maps to "" — no --model, so the session
 // starts on Copilot's default instead of failing.
 var copilotModelIDs = map[string]string{
-	"sonnet": "claude-sonnet-5",
-	"haiku":  "claude-haiku-4.5",
+	"sonnet": "claude-sonnet-5.5",
+	"haiku":  "claude-haiku-5.5",
 	"opus":   "",
 	"fable":  "",
 }
