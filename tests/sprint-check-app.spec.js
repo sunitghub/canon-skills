@@ -25199,6 +25199,9 @@ test.describe('desktop shell (t-ac13)', () => {
       const t = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-tm01"]');
       await expect(t).toContainText('Terminal');
       await expect(t.locator('svg[aria-label="Terminal"]')).toHaveCount(1);
+      // t-73da (user 12-09): running things sit at the top: the live ticket rows, then the scratch session and the Terminal, then the rest
+      await expect.poll(() => page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id || e.dataset.scr)))
+        .toEqual(['t-wk01', 't-nd02', 's-ab12', 's-tm01', 't-dn03', 't-ps04', 't-ps05']);
       const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
       await expect(row).toContainText('Scratch s-ab12');   // "Scratch <id>", as the user asked; the title stays in the tooltip
       await expect(row).toHaveAttribute('title', /Try the export/);
@@ -26298,9 +26301,10 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(seen.light).not.toBe(seen.dark);   // the composer follows the theme's tokens
       expect(errors).toEqual([]);
     });
-  });  // ── t-73da: a ticket out on GitHub is a cloud row in the desktop sidebar. /api/remote-agents is stubbed with only the row keys the real
+  });
+  // ── t-73da: a ticket out on GitHub is a cloud row in the desktop sidebar. /api/remote-agents is stubbed with only the row keys the real
   // route serves (id,title,state,issue,since,pending, + checked once read: pinned against the real route by tests/sprint-check-poll-budget.sh §5).
-  // Prod path: the desktop app's sidebar and status bar, fed by cockpit-sessions.js's one cloud poll. ──
+  // Prod path: the desktop app's sidebar and status bar, fed by cockpit-cloud.js's one cloud poll. ──
   test.describe('desktop cloud rows (t-73da)', () => {
     const at = secs => new Date(Date.now() - secs * 1000).toISOString();
     const CLOUD = {
@@ -26369,6 +26373,7 @@ test.describe('desktop shell (t-ac13)', () => {
       }
       // the status bar counts every project's cloud rows; its click focuses the first one
       await expect(page.locator('.dk-cloudc[data-cloudp="github"]')).toHaveText('GitHub5');   // one count per provider (GitHub today)
+      await expect(page.locator('.dk-cloudc[data-cloudp="github"] .dk-sdot')).toHaveCount(1);   // the agent counts' dot (user 12-09)
       await page.locator('.dk-cloudc[data-cloudp="github"]').click();
       await expect(cloud(page, 't-cl01')).toBeFocused();
     });

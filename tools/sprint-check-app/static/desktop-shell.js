@@ -192,24 +192,28 @@ function renderSidebar() {
       + `<button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button></div>`;
     if (pmenu === p.id) h += projectMenu(p);
     if (f) continue;
+    // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
+    // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
+    let scratchHTML = '';
+    for (const s of liveFor(p.id)) {
+      const v = sessionView(s); if (!v.scratch) continue;
+      const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
+      scratchHTML += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
+        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
+    }
     const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
-    if (!nLive) h += cloudHTML;
+    // t-73da (user 12-09): everything running sits at the top: live ticket sessions, then live scratch sessions and Terminals, then the
+    // cloud rows, then the rest (done, paused, open)
+    const runningHTML = scratchHTML + cloudHTML;
+    if (!nLive) h += runningHTML;
     for (const [i, { t, s }] of rows.entries()) {
       const on = frameOn(p.id, t.id, selected && selected.pid === p.id && selected.id === t.id);
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
-      if (i + 1 === nLive) h += cloudHTML;   // after the live rows
-    }
-    // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
-    // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
-    for (const s of liveFor(p.id)) {
-      const v = sessionView(s); if (!v.scratch) continue;
-      const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
-      h += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
-        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
+      if (i + 1 === nLive) h += runningHTML;   // after the live ticket rows
     }
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)
     const moreText = [moreOpen ? `+${moreOpen} open` : '', moreProg ? `+${moreProg} in progress` : ''].filter(Boolean).join(' · ');
@@ -300,7 +304,7 @@ function renderStatus() {
   setHTML(box, [...counts].map(([a, n]) =>
     `<button type="button" class="dk-meter2 dk-ag" data-sbag="${escAttr(a)}" title="${escAttr((a === 'claude' ? 'Claude Code' : 'Copilot CLI') + ' sessions canon is running now. Open the sessions list')}"><span class="ag">${esc(agentName(a))}</span><span class="dk-sdot"></span><b>${n}</b> running</button>`).join('')
     + [...cloudN].map(([key, n]) => { const name = providerOf({ provider: key }).name;
-      return `<button type="button" class="dk-meter2 dk-ag dk-cloudc" data-cloudp="${escAttr(key)}" title="${escAttr('Tickets out on ' + name + ' (cloud sessions). Show them in the sidebar')}"><span class="ag">${esc(name)}</span><b>${n}</b></button>`; }).join(''));
+      return `<button type="button" class="dk-meter2 dk-ag dk-cloudc" data-cloudp="${escAttr(key)}" title="${escAttr('Tickets out on ' + name + ' (cloud sessions). Show them in the sidebar')}"><span class="ag">${esc(name)}</span><span class="dk-sdot"></span><b>${n}</b></button>`; }).join(''));   // the dot as the agent counts' (user 12-09)
   const core = $('dk-core'); if (core) { const c = coreState(); core.innerHTML = `<span class="dk-sdot ${c.cls}"></span>core ${c.word}`; }
 }
 function weekLine(w, name) {

@@ -359,7 +359,7 @@ THE SOFTWARE.
 
 ## @primer/octicons mark-github (an inline path, not a vendored file)
 
-Used in: `tools/sprint-check-app/static/cockpit-sessions.js` (`markGitHub`, the GitHub mark on a Cloud row in the Agents list).
+Used in: `tools/sprint-check-app/static/cockpit-cloud.js` (`PROVIDERS.github.mark`, the GitHub mark on a cloud row in the Agents list and the desktop sidebar).
 
 The path is Octicons' `mark-github` (16 px), copyright (c) GitHub, Inc., under the MIT licence:
 
