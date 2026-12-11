@@ -28,6 +28,18 @@ set +e; out="$(desktop_place windows "$WORK/v1.exe" "$(sha "$WORK/v2.exe")" "$WO
 assert_contains "$out" "does not match its checksum"
 assert_eq "exe v2" "$(cat "$dest")"
 
+# break-it (t-e37c close): whatever sits at the temp name never redirects the copy (a link outside, a folder), and a placed exe that
+# was changed is placed again rather than skipped
+mkdir -p "$WORK/outside"; echo ORIGINAL > "$WORK/outside/victim.txt"; d="$LOCALAPPDATA/Programs/canon"
+ln -s "$WORK/outside/victim.txt" "$d/.canon-desktop.exe.new"
+desktop_place windows "$WORK/v1.exe" "$(sha "$WORK/v1.exe")" "$WORK/placed-win3" >/dev/null
+assert_eq ORIGINAL "$(cat "$WORK/outside/victim.txt")"; [ -f "$dest" ] && [ ! -L "$dest" ] || fail "the placed exe is not a plain file after a link sat at the temp name"
+mkdir -p "$d/.canon-desktop.exe.new/sub"
+desktop_place windows "$WORK/v2.exe" "$(sha "$WORK/v2.exe")" "$WORK/placed-win4" >/dev/null
+[ -f "$dest" ] || fail "a folder at the temp name became the placed exe"; assert_eq "exe v2" "$(cat "$dest")"
+echo TAMPERED > "$dest"; out="$(desktop_place windows "$WORK/v2.exe" "$(sha "$WORK/v2.exe")" "$WORK/placed-win4")"
+assert_contains "$out" "placed canon-desktop.exe"; assert_eq "exe v2" "$(cat "$dest")"
+
 # ── macOS: canon.app goes to ~/Applications (created when missing), unpacked from the verified zip ──
 if ! command -v ditto >/dev/null 2>&1; then echo "desktop-place: ditto absent (not macOS): the macOS cases are skipped"; echo "desktop-place: ok"; exit 0; fi
 mkapp() { # <dir> <marker>: a zip holding canon.app with the executable canon-desktop
@@ -44,6 +56,15 @@ printf 'mine' > "$HOME/Applications/Other.txt"   # the person's own file beside 
 out="$(desktop_place darwin "$WORK/a2.zip" "$(sha "$WORK/a2.zip")" "$st")"
 assert_eq "app v2" "$(cat "$app/Contents/MacOS/canon-desktop")"
 for f in "$HOME/Applications"/.canon-app.*; do [ ! -e "$f" ] || fail "an update left its temp folder $f in ~/Applications"; done
+# break-it: a canon.app that is not canon's (no Contents/MacOS/canon-desktop, or a link) is the person's: never replaced or deleted;
+# and a release zip without canon's executable is not placed
+mkdir -p "$WORK/home3/Applications/canon.app/Contents/MacOS"; echo theirs > "$WORK/home3/Applications/canon.app/Contents/MacOS/OtherCanon"
+set +e; out="$(HOME="$WORK/home3" desktop_place darwin "$WORK/a2.zip" "$(sha "$WORK/a2.zip")" "$WORK/placed-mac3" 2>&1)"; rc=$?; set -e
+[ "$rc" = 1 ] || fail "replacing someone else's canon.app must refuse, got $rc: $out"; assert_contains "$out" "is not canon's app; it was left as it is"
+assert_eq theirs "$(cat "$WORK/home3/Applications/canon.app/Contents/MacOS/OtherCanon")"
+mkdir -p "$WORK/bad/canon.app/Contents/MacOS"; echo x > "$WORK/bad/canon.app/Contents/MacOS/Other"; (cd "$WORK/bad" && ditto -c -k --keepParent canon.app "$WORK/bad.zip")
+mkdir -p "$WORK/home4"; set +e; out="$(HOME="$WORK/home4" desktop_place darwin "$WORK/bad.zip" "$(sha "$WORK/bad.zip")" "$WORK/placed-mac4" 2>&1)"; rc=$?; set -e
+[ "$rc" = 1 ] && [ ! -e "$WORK/home4/Applications/canon.app" ] || fail "a zip without canon's executable was placed ($rc): $out"
 # a mismatch places nothing: a fresh HOME stays without the app
 mkdir -p "$WORK/home2"
 set +e; out="$(HOME="$WORK/home2" desktop_place darwin "$WORK/a1.zip" "$(sha "$WORK/a2.zip")" "$WORK/placed-mac2" 2>&1)"; rc=$?; set -e

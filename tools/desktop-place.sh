@@ -41,18 +41,29 @@ desktop_place() {
   dest="$(desktop_app_path "$os")"
   got="$(_dp_sha256 "$src" 2>/dev/null)" || got=""
   [ "${#want}" = 64 ] && [ "$got" = "$want" ] || { echo "canon-desktop: $(basename "$src") does not match its checksum (got ${got:0:12}..., want ${want:0:12}...); the app was not placed" >&2; return 1; }
-  if [ -e "$dest" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want $dest" ]; then return 0; fi
+  if [ -e "$dest" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want $dest" ]; then
+    # unchanged since it was placed; a Windows exe is a single file, so it is also re-hashed (a changed one is placed again)
+    if [ "$os" = darwin ]; then return 0; fi
+    if [ -f "$dest" ] && [ "$(_dp_sha256 "$dest" 2>/dev/null)" = "$want" ]; then return 0; fi
+  fi
+  # a ~/Applications/canon.app that is not canon's (a symlink, or no Contents/MacOS/canon-desktop) is the person's: never replaced
+  if [ "$os" = darwin ] && { [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest/Contents/MacOS/canon-desktop" ]; }; }; then
+    echo "canon-desktop: $dest is not canon's app; it was left as it is and the app was not placed (move it, then run canon update)" >&2; return 1
+  fi
   mkdir -p "$dir" || { echo "canon-desktop: could not create $dir; not placed" >&2; return 1; }
   case "$os" in
     darwin)
       tmpd="$(mktemp -d "$dir/.canon-app.XXXXXX")" || { echo "canon-desktop: could not write in $dir; not placed" >&2; return 1; }
-      if ! ditto -x -k "$src" "$tmpd" || [ ! -d "$tmpd/canon.app" ]; then rm -rf -- "$tmpd"; echo "canon-desktop: could not unpack $(basename "$src"); not placed" >&2; return 1; fi
+      if ! ditto -x -k "$src" "$tmpd" || [ -L "$tmpd/canon.app" ] || [ ! -f "$tmpd/canon.app/Contents/MacOS/canon-desktop" ] || [ -L "$tmpd/canon.app/Contents/MacOS/canon-desktop" ]; then
+        rm -rf -- "$tmpd"; echo "canon-desktop: $(basename "$src") does not hold canon.app with Contents/MacOS/canon-desktop; not placed" >&2; return 1
+      fi
       # the old copy moves aside first, so a failed move leaves the old app in place
       if [ -e "$dest" ] || [ -L "$dest" ]; then mv -- "$dest" "$tmpd/replaced.app" || { rm -rf -- "$tmpd"; echo "canon-desktop: could not replace $dest; not placed" >&2; return 1; }; fi
       mv -- "$tmpd/canon.app" "$dest" || { [ ! -e "$tmpd/replaced.app" ] || mv -- "$tmpd/replaced.app" "$dest"; rm -rf -- "$tmpd"; echo "canon-desktop: could not move the app into $dir" >&2; return 1; }
       rm -rf -- "$tmpd" ;;
     windows)
       rm -f -- "$dir"/canon-desktop.exe.old-* 2>/dev/null || true   # left by an earlier update while the app ran
+      rm -rf -- "$dir/.canon-desktop.exe.new"   # whatever sits at the temp name (a leftover, a folder, a link) goes first: cp never writes through it
       cp -- "$src" "$dir/.canon-desktop.exe.new" || { echo "canon-desktop: could not write in $dir; not placed" >&2; return 1; }
       old=""
       # a running exe cannot be overwritten but can be renamed: the running copy goes aside, the new one takes its name
