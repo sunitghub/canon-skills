@@ -10,12 +10,6 @@ cmd_add() {
 
   [ -z "$skill" ] && { echo "Usage: skills.sh add <skill-name> [project-dir]"; exit 1; }
   local gi_before; gi_before="$(_gi_fingerprint "$project_dir")"
-  # t-6a0f (t-8aad): what this registration writes is committed on its own (_add_commit at each return), as a refresh does
-  # (tools/canon-own-commit.sh); otherwise the first sprint's close stops at pre-gate on AGENTS.md it did not write. A dependency's own
-  # call is part of its parent's registration: the parent commits.
-  local own_before=""
-  if [ -z "$as_dep" ]; then own_before="$(mktemp)"; canon_own_snapshot "$project_dir" > "$own_before" || { rm -f "$own_before"; own_before=""; }; fi
-
   local skill_file
   skill_file=$(find_skill "$skill") || {
     echo "Error: skill '$skill' not found. Run 'sprint skills list' to see available skills."
@@ -33,6 +27,12 @@ cmd_add() {
     echo "It is loaded automatically when a parent skill (e.g. wrapup) is registered."
     exit 1
   fi
+
+  # t-6a0f (t-8aad): what this registration writes is committed on its own (_add_commit at each return), as a refresh does
+  # (tools/canon-own-commit.sh); otherwise the first sprint's close stops at pre-gate on AGENTS.md it did not write. A dependency's own
+  # call is part of its parent's registration: the parent commits.
+  local own_before=""
+  if [ -z "$as_dep" ]; then own_before="$(mktemp)"; canon_own_snapshot "$project_dir" > "$own_before" || { rm -f "$own_before"; own_before=""; }; fi
 
   # Inject-style skills: write @-import to AGENTS.md (for context injection) AND a
   # table row (for table-only discovery) — both point at the same file.
