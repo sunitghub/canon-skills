@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-11-2026 15:05
+learnings-sweep last run: 12-11-2026 16:10
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-11 | [t-6a0f](.tickets/t-6a0f/learnings.md) | A mktemp snapshot taken at the top of `cmd_add` leaked on its two validation exits (skill not found, hidden skill); the reviewer caught it, the evaluator passed: take such state after the checks that can exit, not before. | UNPROMOTED |
 | 2026-12-11 | [t-e37c](.tickets/t-e37c/learnings.md) | Placing a downloaded app into a user folder passed review and the evaluator's criteria, yet a history-free break-it pass reproduced three real defects: `cp` wrote through whatever sat at the temp name (a link or folder), a foreign `~/Applications/canon.app` was deleted, and a "placed" stamp skipped re-hashing a changed exe. Any copy into a shared user folder needs a break-it pass on what already sits at the target and temp paths, not only on the downloaded bytes. | UNPROMOTED |
 | 2026-12-10 | [t-591b](.tickets/t-591b/learnings.md) | A cloud-graded test asserted git's error wording (`not a git repository: <path>`), which Linux git prints and Apple git 2.54 replaces with `(null)`: merge-pr failed on the Mac. The first fix (match `not a git repository`) then failed CI, whose git says `gitfile does not point to a valid repository`: assert only git's `fatal:` prefix, never its wording, and check a wording claim on every git the suite runs on (Mac, cloud, CI). | UNPROMOTED |
 | 2026-12-10 | [t-e7b9](.tickets/t-e7b9/learnings.md) | A five-row test fixture let the row cap hide a duplicated sidebar row (the paused filter's beat check could be dropped and the case stayed green); a list-membership test needs fewer items than the cap, or it cannot see an extra one (evaluator). | UNPROMOTED |
