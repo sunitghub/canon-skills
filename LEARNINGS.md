@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-10-2026 05:15
+learnings-sweep last run: 12-11-2026 15:05
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-11 | [t-e37c](.tickets/t-e37c/learnings.md) | Placing a downloaded app into a user folder passed review and the evaluator's criteria, yet a history-free break-it pass reproduced three real defects: `cp` wrote through whatever sat at the temp name (a link or folder), a foreign `~/Applications/canon.app` was deleted, and a "placed" stamp skipped re-hashing a changed exe. Any copy into a shared user folder needs a break-it pass on what already sits at the target and temp paths, not only on the downloaded bytes. | UNPROMOTED |
 | 2026-12-10 | [t-591b](.tickets/t-591b/learnings.md) | A cloud-graded test asserted git's error wording (`not a git repository: <path>`), which Linux git prints and Apple git 2.54 replaces with `(null)`: merge-pr failed on the Mac. The first fix (match `not a git repository`) then failed CI, whose git says `gitfile does not point to a valid repository`: assert only git's `fatal:` prefix, never its wording, and check a wording claim on every git the suite runs on (Mac, cloud, CI). | UNPROMOTED |
 | 2026-12-10 | [t-e7b9](.tickets/t-e7b9/learnings.md) | A five-row test fixture let the row cap hide a duplicated sidebar row (the paused filter's beat check could be dropped and the case stayed green); a list-membership test needs fewer items than the cap, or it cannot see an extra one (evaluator). | UNPROMOTED |
 | 2026-12-09 | [t-73da](.tickets/t-73da/learnings.md) | Folding a code move into the close (cloud code to `cockpit-cloud.js`) left THIRD-PARTY-NOTICES, a spec describe comment and revert-proof names pointing at the old file and class; the reviewer caught it, no test did. A mid-close move needs the rename sweep (every doc, notice and evidence that names the old path) in the same commit, and its revert-proofs re-run. | UNPROMOTED |
