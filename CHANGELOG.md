@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.85] - 2026-12-11
+
+- Fixed: in the desktop app, a project whose folder was deleted or moved now shows an alert ("Folder not found") that opens Deregister, and a project without the sprint skill shows "Skills: sprint not set up". With no project board open, the app shows the Projects page (a card per project, with its alerts) instead of an empty area; "Projects" in the sidebar opens it. After Add a project, its board opens and offers to register the sprint skill. The card's and the board's Factory row open Settings › Project › GitHub, and the New task page no longer offers "Open in Deep (board)" (t-6a0f)
+- Fixed: registering a skill (`sprint skills add`, the card's + sprint, Register sprint) commits the files it writes (AGENTS.md, CLAUDE.md, PROMOTED.md, canon-config/pipeline.yaml, .claude/settings.json, .gitignore) as `chore: canon: register <skill>` when the tree was clean, through your pre-commit hook, so the first sprint's close no longer stops on them. A commit your hook refuses leaves nothing staged (t-6a0f)
+
 ## [0.91.84] - 2026-12-11
 
 - Added: the canon desktop app ships with every release. The installer and `canon update` put it in `~/Applications` on Apple Silicon Macs and in `%LOCALAPPDATA%\Programs\canon` on Windows (with a Start-menu entry), after checking it against the release's checksum; `canon uninstall` removes it, and `CANON_NO_DESKTOP=1` skips it. It is not signed yet, so the first open shows the system's warning (t-e37c)
