@@ -65,6 +65,18 @@ desktop_place() {
   echo "canon-desktop: placed $(basename "$dest") in $dir"
 }
 
+# desktop_running <darwin|windows>: 0 when the canon desktop app is running for this user (its process name, canon-desktop), 1 when not
+# or when that cannot be read. canon uninstall refuses while it runs: Windows cannot delete a running exe, and on macOS the app would
+# stay open after its bundle is gone.
+desktop_running() {
+  case "$1" in
+    windows) local out; out="$(tasklist.exe //FI "IMAGENAME eq canon-desktop.exe" //NH 2>/dev/null)" || return 1
+             [[ "$(printf '%s' "$out" | tr -d '\r' | tr 'A-Z' 'a-z')" == *canon-desktop.exe* ]] ;;
+    darwin) pgrep -x -u "$(id -u)" canon-desktop >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
 # desktop_unplace_darwin: remove ~/Applications/canon.app if it is canon's (its executable is canon-desktop); never follows a symlink,
 # never touches anything else in the folder. Prints what it did; returns 1 on a failure.
 desktop_unplace_darwin() {

@@ -300,6 +300,11 @@ probe_all() {
   if [ "$BOARD_STATUS" = unknown ]; then
     blockers="$blockers""something answers on port $PORT but it cannot be identified as this install's Cockpit board; close its window (the terminal running 'canon') and run this again."$'\n'
   fi
+  # t-e37c: the desktop app holds its exe (Windows) and keeps running without its bundle (macOS): it is quit first, never killed
+  local dos=darwin; ! _is_windows || dos=windows
+  if desktop_running "$dos"; then
+    blockers="$blockers""the canon desktop app is open; quit it from its menu-bar or tray icon (Quit), then run this again."$'\n'
+  fi
   local lh; [ "$LAYOUT" != 1 ] || lh="$(lock_holder)" || lh=""
   if [ -n "${lh:-}" ]; then
     blockers="$blockers""a canon update is running (pid $lh; its lock is $INSTALL/.update.lock); let it finish, then run this again."$'\n'

@@ -13,6 +13,9 @@ refute_contains() { [[ "$1" != *"$2"* ]] || fail "expected output NOT to contain
 case "$(uname -s)" in Darwin|Linux) ;; *) echo "canon-migrate: SKIPPED on $(uname -s): the versioned layout is macOS/Linux only"; exit 0 ;; esac
 
 W="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/canon-migrate.XXXXXX")" && pwd -P)"
+# t-e37c: canon uninstall refuses while the desktop app runs; this machine's own app must not count (pgrep / tasklist.exe stubs say none runs)
+mkdir -p "$W/pg"; printf '#!/bin/sh\nexit 1\n' > "$W/pg/pgrep"; printf '#!/bin/sh\necho "INFO: No tasks are running which match the specified criteria."\n' > "$W/pg/tasklist.exe"
+chmod +x "$W/pg/pgrep" "$W/pg/tasklist.exe"; export PATH="$W/pg:$PATH"
 PIDS=()
 cleanup() { local p; for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null || true; done; chmod -R u+w "$W" 2>/dev/null || true; rm -rf "$W"; }
 trap cleanup EXIT

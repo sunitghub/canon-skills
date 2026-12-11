@@ -55,6 +55,12 @@ mk_project() { mkdir -p "$1/.claude" "$1/.agents" "$1/.tickets"; echo "$1" >> "$
 
 # Run `canon uninstall` for a fixture; stdout+stderr in $out, exit code in $rc. Port 1 keeps it away from any real board on this machine.
 STUBS="$WORK/stubs"; mkdir -p "$STUBS"
+# t-e37c: whether the desktop app runs is a stub (pgrep on macOS/Linux, tasklist.exe on Windows), never this machine's own app
+PG="$WORK/pg"; mkdir -p "$PG"
+printf '#!/bin/sh\nexit "${STUB_DESKTOP_RUNNING:-1}"\n' > "$PG/pgrep"
+printf '#!/bin/sh\n[ "${STUB_DESKTOP_RUNNING:-1}" = 0 ] && echo "canon-desktop.exe   4242 Console   1   20,000 K" || echo "INFO: No tasks are running which match the specified criteria."\n' > "$PG/tasklist.exe"
+chmod +x "$PG/pgrep" "$PG/tasklist.exe"
+export PATH="$PG:$PATH"   # every call below, run() or direct: nothing else canon runs is named pgrep or tasklist.exe
 run() { # <home> <install> args...
   local h="$1" inst="$2"; shift 2
   set +e
@@ -74,6 +80,10 @@ assert_eq "$before" "$(digest "$WORK"; digest "$h")"
 run "$h" "$inst"; assert_eq 2 "$rc"; assert_contains "$out" "Not a terminal and no --yes: nothing was changed"
 assert_eq "$before" "$(digest "$WORK"; digest "$h")"
 run "$h" "$inst" --bogus; assert_eq 2 "$rc"; assert_contains "$out" "unknown option"
+# t-e37c: an open desktop app refuses before anything changes (Windows cannot delete its running exe). Protects canon uninstall.
+STUB_DESKTOP_RUNNING=0 run "$h" "$inst" --yes; assert_eq 1 "$rc"
+assert_contains "$out" "the canon desktop app is open; quit it from its menu-bar or tray icon (Quit)"; assert_contains "$out" "Nothing was changed."
+assert_eq "$before" "$(digest "$WORK"; digest "$h")"
 run "$h" "$inst" --help; assert_eq 0 "$rc"; assert_contains "$out" "canon uninstall — remove canon from this machine"
 
 # ── a zip-style install, --yes: projects cleaned (both registries), empty .claude/.agents folders removed, data and install gone ─────────────
@@ -529,6 +539,11 @@ rm -rf "$la"
 # a process whose executable is in the install folder (asked of PowerShell on Windows) blocks the run and is listed
 PROCS="4242 C:\\fake\\canon-go-win.exe" runw --dry-run; assert_contains "$out" "BLOCKED: processes are running from the install folder"; assert_contains "$out" "4242 C:\\fake\\canon-go-win.exe"
 before="$(digest "$inst"; digest "$h")"; PROCS="4242 C:\\fake\\canon-go-win.exe" runw --yes; assert_eq 1 "$rc"; assert_contains "$out" "processes are running from $inst"; assert_eq "$before" "$(digest "$inst"; digest "$h")"
+# t-e37c: the desktop removal runs in the visible part of canon-uninstall.ps1, before the hidden helper's script text starts (it once
+# sat inside the helper, whose output nobody sees). Protects what canon uninstall tells you on Windows.
+ps1="$ROOT/tools/canon-uninstall.ps1"; app_at="$(grep -m1 -n "Join-Path \$env:LOCALAPPDATA 'Programs" "$ps1")"; app_at="${app_at%%:*}"; helper_at="$(grep -m1 -n "^@'" "$ps1")"; helper_at="${helper_at%%:*}"
+[[ -n "$app_at" && -n "$helper_at" && "$app_at" -lt "$helper_at" ]] || fail "the desktop app removal must run before the hidden helper's script (line ${app_at:-none} vs ${helper_at:-none})"
+STUB_DESKTOP_RUNNING=0 runw --yes; assert_eq 1 "$rc"; assert_contains "$out" "the canon desktop app is open"   # t-e37c: Windows reads tasklist.exe
 runw --yes; [[ "$rc" == 0 ]] || fail "windows branch failed ($rc): $out"
 ps="$(cat "$WORK/psargs")"; assert_contains "$ps" "-File"; assert_contains "$ps" "-InstallDir C:$(printf '%s' "$inst" | tr '/' '\\')"; assert_contains "$ps" "-ToolsEntry $winentry"; assert_contains "$ps" "-KeepName cockpit"; assert_contains "$ps" "-KeepCockpit 0"; assert_contains "$ps" "-LogFile"
 [[ -d "$inst/tools" ]] || fail "on Windows bash must leave the install folder for the PowerShell helper"

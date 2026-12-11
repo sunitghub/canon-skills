@@ -46,11 +46,6 @@ if ($new -ne $old) {
   Write-Host "The user PATH has no entry $ToolsEntry."
 }
 
-# The helper: its own script file so quoting survives; runs hidden, detached from this console.
-$helper = Join-Path ([IO.Path]::GetDirectoryName($LogFile)) 'canon-uninstall-helper.ps1'
-@'
-param([string]$InstallDir, [int]$KeepCockpit, [string]$KeepName, [string]$LogFile)
-$ErrorActionPreference = 'Continue'
 # t-e37c: the desktop app that install.ps1 and canon update placed (tools/desktop-place.sh owns the path): its exe, any copy an update
 # left aside, the Start-menu shortcut, and the folder only when nothing else is in it. A running app holds its exe: named, never forced.
 $appDir = Join-Path $env:LOCALAPPDATA 'Programs\canon'
@@ -60,11 +55,16 @@ if (Test-Path -LiteralPath $appDir) {
   $mine = @(Get-ChildItem -LiteralPath $appDir -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'canon-desktop.exe*' -or $_.Name -eq '.canon-desktop.exe.new' })
   foreach ($f in $mine) {
     try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop; Write-Host "Removed $($f.FullName)" }
-    catch { Write-Host "Could not remove $($f.FullName) (is the canon app still open? close it, then delete the file)" }
+    catch { Write-Host "Could not remove $($f.FullName) (is the canon app still open? Quit it from its tray icon, then delete the file)" }
   }
   if (-not (Get-ChildItem -LiteralPath $appDir -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $appDir -Force -ErrorAction SilentlyContinue; Write-Host "Removed $appDir" }
 }
 
+# The helper: its own script file so quoting survives; runs hidden, detached from this console.
+$helper = Join-Path ([IO.Path]::GetDirectoryName($LogFile)) 'canon-uninstall-helper.ps1'
+@'
+param([string]$InstallDir, [int]$KeepCockpit, [string]$KeepName, [string]$LogFile)
+$ErrorActionPreference = 'Continue'
 function Log($m) { Add-Content -LiteralPath $LogFile -Value ("{0}  {1}" -f (Get-Date -Format s), $m) }
 Log "start: removing $InstallDir (keep cockpit: $KeepCockpit)"
 $deadline = (Get-Date).AddSeconds(60)
