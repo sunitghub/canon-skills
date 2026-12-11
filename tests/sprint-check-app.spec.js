@@ -15982,9 +15982,10 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     await expect(page.locator('#mt-step-light select option:checked')).toHaveText('Claude Haiku 5.5');
     await expect(haiku55.locator('.mt-badge')).toHaveText('Default');
     await expect(page.locator('.mt-card[data-id="claude-haiku-4-5-20251001"] .mt-badge')).toHaveCount(0);
-    // t-99b2: the new entries carry no alias, so they never reach the per-ticket Gate-model dropdown.
-    for (const id of ['claude-sonnet-5-5', 'claude-haiku-5-5']) {
-      await expect(page.locator(`.mt-card[data-id="${id}"] .mt-card-id`).nth(1)).toHaveText(/^Gate-model alias\s*$/);
+    // t-1a01 (5d094fa7) moved the sonnet and haiku aliases to the 5.5 entries (the per-ticket Gate-model dropdown reaches them);
+    // the older entries keep none
+    for (const [id, alias] of [['claude-sonnet-5-5', 'sonnet'], ['claude-haiku-5-5', 'haiku'], ['claude-sonnet-5', ''], ['claude-haiku-4-5-20251001', '']]) {
+      await expect(page.locator(`.mt-card[data-id="${id}"] .mt-card-id`).nth(1), id).toHaveText(new RegExp('^Gate-model alias\\s*' + alias + '\\s*$'));
     }
     // switching to OpenAI shows its 4 seeded models
     await page.locator('.mt-tab', { hasText: 'OpenAI' }).click();
@@ -16373,10 +16374,10 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await expect(page.locator('#toast, .toast').filter({ hasText: 'older than this page' }).first()).toBeVisible();
       await expect(page.locator('#mt-sources .mt-rf-all')).toBeEnabled();            // not stuck busy
       await expect(page.locator('#mt-proposal .mt-prop')).toHaveCount(0);
-      await page.locator('.mt-card[data-id="claude-sonnet-5"] .b-danger').click();   // holds the alias and the eval default: asks where it goes
+      await page.locator('.mt-card[data-id="claude-sonnet-5-5"] .b-danger').click();   // holds the alias and the eval default (t-1a01): asks where it goes
       await page.locator('#mt-move .mt-move-remove').click();
       await expect(page.locator('#toast, .toast').filter({ hasText: 'older than this page' }).first()).toBeVisible();
-      await expect(page.locator('.mt-grid .mt-card[data-id="claude-sonnet-5"]')).toHaveCount(1);   // nothing was removed
+      await expect(page.locator('.mt-grid .mt-card[data-id="claude-sonnet-5-5"]')).toHaveCount(1);   // nothing was removed
     } finally {
       await restoreModelTiers(page, canonical);
     }
@@ -16584,9 +16585,12 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
   test('Model Tiers: Remove on the alias and default holder asks where they go; Legacy lists it and Restore returns it (t-d40b)', async ({ page }) => {
     const canonical = readCanonicalModelTiers();
     try {
-      // the checkers on Sonnet 5, as a registry saved before the seed moved them to 5.5 (t-b809): Sonnet 5 holds defaults to move
+      // the checkers on Sonnet 5, as a registry saved before the seed moved them to 5.5 (t-b809): Sonnet 5 holds defaults to move;
+      // and the aliases where that registry had them, before t-1a01 moved them to the 5.5 entries (sonnet on Sonnet 5, haiku on Haiku 4.5)
       const start = JSON.parse(canonical);
       for (const step of ['speccheck', 'reviewer', 'evaluator']) start.defaults[step].claude = 'claude-sonnet-5';
+      const aliasAt = { 'claude-sonnet-5': 'sonnet', 'claude-haiku-4-5-20251001': 'haiku', 'claude-sonnet-5-5': '', 'claude-haiku-5-5': '' };
+      for (const m of start.models.anthropic) if (m.id in aliasAt) { if (aliasAt[m.id]) m.alias = aliasAt[m.id]; else delete m.alias; }
       expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: start })).ok()).toBe(true);
       await page.goto(BASE + '/cockpit');
       await page.waitForLoadState('networkidle');
@@ -16631,6 +16635,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       // the registry as one user's machine ended up: Sonnet 5 and Haiku 4.5 removed, taking the sonnet and haiku aliases with them
       const reg = JSON.parse(canonical);
       reg.models.anthropic = reg.models.anthropic.filter(m => !['claude-sonnet-5', 'claude-haiku-4-5-20251001'].includes(m.id));
+      for (const m of reg.models.anthropic) if (m.alias === 'sonnet' || m.alias === 'haiku') delete m.alias;   // t-1a01 put them on the 5.5 entries: that registry had them on the removed ones
       for (const step of ['speccheck', 'reviewer', 'evaluator']) reg.defaults[step].claude = 'claude-sonnet-5-5';   // t-9b13: the spec check holds sonnet 5 too   // a Copilot pick is Copilot's own id (t-aba6)
       expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: reg })).ok()).toBe(true);
       await page.goto(BASE + '/cockpit');
