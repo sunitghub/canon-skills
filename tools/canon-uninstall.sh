@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # Bumped on every change to this command, and shown in the plan and --help, so a stale copy of the script is obvious on a machine that was updated by hand.
-UNINSTALL_REV=14
+UNINSTALL_REV=15
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 INSTALL="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 # t-50f7: run from a package of the versioned layout, the install is the whole home (packages/, current, the tools compat link, the data):
@@ -372,6 +372,8 @@ if [ "$dry" = 1 ]; then echo ""; echo "Dry run: nothing was changed."; exit 0; f
 
 if [ "$yes" != 1 ]; then
   if [ -t 0 ]; then
+    # a BLOCKED line refuses after the prompt anyway: stop here instead of asking for a yes that cannot be used
+    if [ -n "$blockers" ] || [ -n "$procs" ]; then echo ""; echo "Nothing was changed. Fix what is BLOCKED above, then run canon uninstall again."; exit 1; fi
     printf '\nType yes to continue: '
     read -r answer || answer=""
     [ "$answer" = yes ] || { echo "Nothing was changed."; exit 1; }

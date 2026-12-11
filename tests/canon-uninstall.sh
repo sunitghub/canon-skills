@@ -360,6 +360,12 @@ PY
   out="$(HOME="$h" TMPDIR="$t" CANON_COCKPIT_PORT="$(free_port)" CANON_STOP_WAIT=3 CANON_HOME='' python3 "$WORK/ptydrive.py" "$inst/tools/canon" "$t/canon-cockpit-board" 2>&1)" || true
   assert_contains "$out" "EXIT=1"; assert_contains "$out" "1 live agent session(s)"; alive "$DPID" || fail "a session that appeared during the prompt was ended without --force"
   assert_eq "$before" "$(digest "$inst"; digest "$h")"; kill "$DPID" 2>/dev/null || true
+  # 13b. t-e37c (user, VM): a plan with a BLOCKED line ends there on a terminal: no "Type yes" for a run that would refuse anyway
+  inst="$WORK/L14b"; h="$WORK/hL14b"; t="$WORK/tL14b"; mkdir -p "$t/canon-cockpit-board"; mk_install "$inst"; mk_home "$h" "$inst"
+  before="$(digest "$inst"; digest "$h")"
+  out="$(STUB_DESKTOP_RUNNING=0 HOME="$h" TMPDIR="$t" CANON_COCKPIT_PORT="$(free_port)" CANON_HOME='' python3 "$WORK/ptydrive.py" "$inst/tools/canon" "$t/canon-cockpit-board" 2>&1)" || true
+  assert_contains "$out" "BLOCKED: the canon desktop app is open"; assert_contains "$out" "Nothing was changed. Fix what is BLOCKED above"; assert_contains "$out" "EXIT=1"
+  refute_contains "$out" "Type yes to continue"; assert_eq "$before" "$(digest "$inst"; digest "$h")"
   # 14. running INSIDE the Cockpit: this command's parent chain contains the daemon (a Scratch terminal is the daemon's child). Stopping the daemon would kill
   #     the command half-way and leave a silent half-stop, so it must refuse before the first signal and name why.
   cat > "$WORK/dstub2.sh" <<'SH'
