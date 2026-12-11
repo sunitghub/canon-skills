@@ -139,9 +139,22 @@ printf 'node_modules/\n' > "$H/.gitignore"; git -C "$H" add .gitignore; git -C "
   unset SKILLS_ROOT
   export HOME="$H_HOME" SHELL=/bin/zsh SKILLS_SH_NO_TTY=1
   touch "$H_HOME/.zshrc"
+  printf 'wip\n' > "$H/wip.txt"   # t-6a0f: a dirty tree, so the registration cannot commit its own writes and must say so
   out="$("$ROOT/tools/skills.sh" add sprint "$H" 2>&1)"
   [[ "$out" == *"Next: commit .gitignore"* ]] || fail "a registration that changed .gitignore did not say to commit it: $out"
-  git -C "$H" add .gitignore; git -C "$H" commit -qm "canon setup"
+  [[ "$out" == *"canon: not committed: the tree had uncommitted changes before the registration"* ]] || fail "t-6a0f: a dirty tree's refusal is not named: $out"
+  rm -f "$H/wip.txt"; git -C "$H" add -A; git -C "$H" commit -qm "canon setup"
+  # t-6a0f: on a clean tree the registration commits its own writes (.gitignore among them), so there is nothing to tell the person
+  H2="$(mktemp -d)"; git -C "$H2" init -q; git -C "$H2" config user.email t@example.com; git -C "$H2" config user.name test
+  printf 'node_modules/\n' > "$H2/.gitignore"; git -C "$H2" add .gitignore; git -C "$H2" commit -qm base
+  out="$("$ROOT/tools/skills.sh" add sprint "$H2" 2>&1)"
+  [[ "$out" == *"canon: committed"*"chore: canon: register sprint"* ]] || fail "t-6a0f: a clean-tree registration did not commit its own writes: $out"
+  [[ "$out" != *"Next: commit .gitignore"* ]] || fail "t-6a0f: a committed .gitignore still got the commit hint: $out"
+  [ -z "$(git -C "$H2" status --porcelain)" ] || fail "t-6a0f: the registration left the tree dirty: $(git -C "$H2" status --porcelain)"
+  git -C "$H2" show --name-only --format= HEAD > "$H2.files"
+  for f in AGENTS.md CLAUDE.md PROMOTED.md canon-config/pipeline.yaml .gitignore; do grep -Fxq -- "$f" "$H2.files" || fail "t-6a0f: the registration commit lacks $f: $(cat "$H2.files")"; done
+  rm -f "$H2.files"
+  rm -rf "$H2"
   out="$("$ROOT/tools/skills.sh" add sprint "$H" 2>&1)"
   [[ "$out" != *"Next: commit .gitignore"* ]] || fail "a registration that changed nothing still said to commit .gitignore: $out"
   echo 'foo' >> "$H/.gitignore"      # the user's own edit: not canon's to mention, and refresh must stay quiet about it

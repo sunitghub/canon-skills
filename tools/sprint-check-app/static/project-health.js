@@ -35,18 +35,25 @@ export function githubState(res) {
   if (checks.some(c => (c.id === 'origin' || c.id === 'repo') && c.status === 'bad')) return 'notset';
   return checks.some(c => c.status === 'bad') ? 'needs' : 'ready';
 }
+// none: the check ran and the project has no sprint skill, the skill that runs canon's sprints (t-6a0f); bad: a skill reports problems
 export function skillsState(h) {
   if (!h || !h.ok) return { state: 'unknown', problems: [] };
-  const problems = (h.skills || []).filter(s => s.problems && s.problems.length).map(s => s.name + ': ' + s.problems.join(', '));
-  return { state: problems.length ? 'bad' : 'ok', problems };
+  const list = h.skills || [];
+  const problems = list.filter(s => s.problems && s.problems.length).map(s => s.name + ': ' + s.problems.join(', '));
+  if (problems.length) return { state: 'bad', problems };
+  return { state: list.some(s => s.name === 'sprint') ? 'ok' : 'none', problems };
 }
-export async function projectHealth(pid, force) {
+// `proj` (the /api/projects entry) when the caller has it: a project whose folder is gone is `missing` and nothing is read from it (t-3ba0)
+export async function projectHealth(pid, force, proj) {
+  if (proj && proj.missing) return { missing: true, path: proj.path || '', skills: { state: 'unknown', problems: [] }, github: { state: 'unknown' } };
   const [sk, gh] = await Promise.all([fetchSkills(pid, force), fetchDoctor(pid, force)]);
   return { skills: skillsState(sk), github: { state: githubState(gh) } };
 }
 // What is not set up, one line each; empty when healthy or unknown.
 export function healthIssues(h) {
   const out = [];
+  if (h && h.missing) out.push('Folder not found: ' + h.path);
+  if (h && h.skills && h.skills.state === 'none') out.push('Skills: sprint not set up');
   if (h && h.skills && h.skills.state === 'bad') for (const p of h.skills.problems) out.push('Skills: ' + p);
   if (h && h.github && h.github.state === 'notset') out.push('GitHub: not set up');
   else if (h && h.github && h.github.state === 'needs') out.push('GitHub: needs setup');

@@ -12,7 +12,7 @@ html.desktop body{min-height:0}
 html.desktop .below{grid-template-columns:var(--sbw) minmax(0,1fr)}
 html.desktop.dk-side-off .below{grid-template-columns:minmax(0,1fr)}
 html.desktop.dk-side-off .dk-side{display:none}
-html.desktop .below>aside.side,html.desktop #tabstrip,html.desktop #panebar,html.desktop #view-projects,html.desktop #view-admin,
+html.desktop .below>aside.side,html.desktop #tabstrip,html.desktop #panebar,html.desktop #view-admin,
 html.desktop.dk-side-off .side-resize{display:none!important}
 /* the shell's own resize handle (cockpit-sidebar.js: limits, stored width, keys), moved onto the desktop sidebar's edge; it sets --side-w */
 html.desktop .below{position:relative}
@@ -26,6 +26,8 @@ html.desktop:is(.dk-settings-on,.dk-add-on,.dk-compose-on) #views{display:none}
 html.desktop .main{container-type:inline-size;--dk-gutter-x:clamp(18px,3.6cqi,72px);--dk-gutter-y:clamp(14px,2.4cqi,32px)}
 html.desktop :is(.dk-settings,.dk-addproj,.dk-compose){display:none;flex:1;overflow:auto;padding:var(--dk-gutter-y) var(--dk-gutter-x)}
 html.desktop :is(.dk-settings,.dk-addproj,.dk-compose)>*{max-width:var(--dk-read)}
+/* t-6a0f: the Projects page (the Cockpit's cards) is what the main area shows when no project board is open; it sits in the same frame */
+html.desktop #view-projects{overflow:auto;padding:var(--dk-gutter-y) var(--dk-gutter-x)}
 .dk-settings{--dk-read:none}   /* grids and side columns reflow into the width: the whole frame */
 /* What may stretch in that width (user, VM walk: "the dropdowns are all stretched"): containers reflow, controls and prose do not.
    Card grids take as many columns as fit; a picker, select or text field stops at a working width; a paragraph at a reading line. */
@@ -80,6 +82,10 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-sech2:hover{background:var(--surface-hover)}
 .dk-sech2 small{font-size:var(--dk-num);font-weight:600;color:var(--text-muted);background:var(--surface-raised);border:1px solid var(--border);border-radius:999px;padding:0 7px}
 .dk-sech2 .dk-caret{margin-left:auto}
+/* t-6a0f: the header is two buttons: "Projects" (its icon and count) opens the Projects page, the caret folds the list */
+.dk-sech2>#dk-projh{flex:1;display:flex;align-items:center;gap:9px;border:0;background:transparent;color:inherit;font:inherit;padding:0;cursor:pointer;text-align:left}
+.dk-sech2>#dk-projh.on{color:var(--accent)}
+.dk-projfold{margin-left:auto;display:flex;border:0;background:transparent;padding:0;cursor:pointer}
 .dk-padd{width:22px;height:22px;flex:none;display:grid;place-items:center;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text-muted);font-size:14px;line-height:1;cursor:pointer;padding:0}
 .dk-padd:hover{color:var(--accent);border-color:var(--accent)}
 .dk-noproj{font-size:12px;color:var(--text-muted);padding:6px 8px}
@@ -91,7 +97,7 @@ html.dk-side-off .dk-brand{width:auto}
 /* the one fold caret (user, VM walk: "tiny"; DRY: the Projects header and each project use it): 22 px hit box, 12 px chevron */
 .dk-caret{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;color:var(--text-muted);flex:none}
 .dk-caret svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
-:is(.dk-sech2,.dk-pc):hover .dk-caret{color:var(--text);background:var(--surface-hover)}
+:is(.dk-projfold,.dk-pc):hover .dk-caret{color:var(--text);background:var(--surface-hover)}
 :is(.dk-sech2.fold,.dk-proj.fold .dk-pc) .dk-caret svg{transform:rotate(-90deg)}
 .dk-alert{border:0;background:transparent;color:var(--warn-ink);cursor:pointer;padding:0 2px;font-size:13px;line-height:18px}
 .dk-pname{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
@@ -286,8 +292,6 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px;--d
 .ap-head h2{font-size:15px;color:var(--text);margin:0}
 .ap-card{border:1px solid var(--border);border-radius:12px;background:var(--surface-raised);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .ap-card h3{font-size:13px;color:var(--text);margin:0}
-.ap-seg{align-self:flex-start;display:inline-flex;border:1px solid var(--border);border-radius:999px;overflow:hidden}
-.ap-seg button{font-size:12px;padding:4px 12px;border:0;background:var(--accent);color:var(--th-on-accent,var(--on-accent));cursor:default}
 .ap-pick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ap-note{font-size:12px;color:var(--text-muted)}
 .ap-also{font-size:12px;color:var(--text-muted);margin-top:14px;margin-bottom:0}

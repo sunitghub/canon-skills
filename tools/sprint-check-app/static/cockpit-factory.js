@@ -1,6 +1,6 @@
 // t-9641: the Cockpit shell's Factory page (per project; GitHub moved here from Admin, t-90a3). Declarations only:
 // the load-time code is initFactory(), which cockpit-main.js runs in order once every module has loaded.
-import { esc, escAttr, toast } from './cockpit-core.js';
+import { esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { withBusy } from './busy.js';
 import { activeTab, isProjectTab, openProject } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
@@ -51,6 +51,11 @@ const shown=id=>{ const el=document.getElementById(id); return !!el&&el.offsetPa
 let ghPid=null, ghDoctor=null, ghGen=0;
 // t-24b1: a board's "GitHub · set up first" row, or a Projects card's Factory row, asks for that project's checks.
 export function openFactoryGithub(pid){ ghPid=null; setFactoryProject(pid); facTab('gh'); showView('factory'); }   // ghPid first: one fresh read, whether or not the project changed
+// t-6a0f: "set up GitHub for this project": the desktop app has Settings › Project › GitHub for it (it listens), the browser Cockpit this page
+export function openGithubSetup(pid){
+  if(IS_DESKTOP) document.dispatchEvent(new CustomEvent('canon-open-settings',{detail:{page:'github',pid}}));
+  else openFactoryGithub(pid);
+}
 export function loadFactory(){   // opening the Factory page loads the tab that is showing
   const a=document.querySelector('[data-fac-tab][aria-selected="true"]'), w=a&&a.dataset.facTab;
   if(w==='pipe') loadPipeline(true); else if(w!=='line') ghLoad(false);

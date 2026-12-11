@@ -26,6 +26,7 @@
   .card .scratchbtn:disabled{opacity:.5;cursor:not-allowed}
   .card.is-missing{border-color:var(--warn-ink,var(--border))}
   .card .miss-bang{margin-left:8px;color:var(--warn-ink,var(--text));font-size:13px;font-weight:700;font-family:inherit}
+  .card .card-issues{list-style:none;margin:4px 0 0;padding:0;color:var(--warn-ink,var(--text));font-size:12.5px;font-weight:600}   /* t-6a0f */
   .card .miss-msg{margin-top:4px;color:var(--warn-ink,var(--text));font-size:12.5px;font-weight:600}
   .dereg{width:40px;height:40px;border-radius:9px;font-size:15px;cursor:pointer}
   /* A visible + <skill> button means that skill is missing here: a sub-action (buttons.css .b-accent, t-e523). Busy/disabled keeps the accent (below). */

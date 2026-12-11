@@ -4,14 +4,14 @@
 // the session poll, project tabs, scratch start, Logbook, theme, keys, help and Admin's Restart. On /cockpit it does nothing.
 import { cockpitConfirm, esc, escAttr, IS_DESKTOP, toast } from './cockpit-core.js';
 import { prefixLabel } from './cockpit-keys.js';
-import { closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
+import { activateTab, closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
 import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
 import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
-import { dereg, getProjects, openAdd } from './cockpit-projects.js';
+import { dereg, getProjects, load as loadProjects, openAdd } from './cockpit-projects.js';
 import { initSettings, openSettings, renderCore, projectsChanged } from './desktop-settings.js';
 import { discardDraft, draftHasText, draftPid, draftSaved, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
@@ -155,9 +155,17 @@ function alertIcon(p) {
 async function loadHealth(force, only) {
   for (const p of getProjects()) {
     if (only && p.id !== only) continue;
-    try { health.set(p.id, await projectHealth(p.id, force)); } catch { /* keep what is shown */ }
+    try { health.set(p.id, await projectHealth(p.id, force, p)); } catch { /* keep what is shown */ }
     renderSidebar();
   }
+}
+// t-6a0f: the poll re-reads the project list, and the Projects module reloads (cards, sidebar, health) only when a project came, went, or
+// its folder went missing or came back: a folder restored while the app is open clears its alert within one poll
+export async function pollProjects() {
+  let list; try { list = await getJSON('/api/projects'); } catch (e) { return loadHealth(false); }
+  const key = ps => (Array.isArray(ps) ? ps : []).map(p => p.id + (p.missing ? '!' : '')).sort().join('|');
+  if (key(list) !== key(getProjects())) return loadProjects();   // its canon-projects event runs loadHealth
+  return loadHealth(false);
 }
 // t-138a: a project's row marks the frame its board reports in view (each project's own, not only the one on screen); the clicked row
 // stands in until the board has reported
@@ -177,9 +185,10 @@ function renderSidebar() {
       h += `<button type="button" class="dk-th dk-needrow" data-pid="${escAttr(v.pid)}" data-id="${escAttr(v.ticket)}"><span class="dk-dot ask"></span>${esc(v.label || 'Needs you')}<small>${esc(v.ticket)}</small></button>`;
     }
   }
-  h += `<div class="dk-sec2"><button type="button" class="dk-sech2${projectsFolded ? ' fold' : ''}" id="dk-projh" aria-expanded="${!projectsFolded}">`
+  // t-6a0f: "Projects" opens the Projects page (a card per project, with its alerts); the caret alone folds the list
+  h += `<div class="dk-sec2"><div class="dk-sech2${projectsFolded ? ' fold' : ''}"><button type="button" id="dk-projh"${!mainPage && activeTab === 'projects' ? ' class="on" aria-current="page"' : ''} title="Open the Projects page">`
     + '<span class="st-ic"><svg viewBox="0 0 16 16"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z"/></svg></span>'
-    + `Projects <small>${projects.length}</small>${CARET}</button>`
+    + `Projects <small>${projects.length}</small></button><button type="button" class="dk-projfold" id="dk-projfold" aria-expanded="${!projectsFolded}" aria-label="${projectsFolded ? 'Show' : 'Hide'} the projects">${CARET}</button></div>`
     + '<button type="button" class="dk-padd" id="dk-padd" title="Add a project" aria-label="Add a project">+</button></div>';
   const cur = mainPage ? '' : activeTab;   // the project on screen (its tab: a board or one of its tickets): its row is marked (user, VM walk, like Orca)
   if (!projects.length) h += '<div class="dk-noproj">No projects yet. Add one with <b>+</b>.</div>';
@@ -234,6 +243,8 @@ function renderSidebar() {
 // when it is not on screen; they replace a plain Terminal item (user: "This is getting long"). The split itself is the keyboard's (v, V).
 function projectMenu(p) {
   const it = (act, text) => `<button type="button" role="menuitem" data-pact="${act}" data-pid="${escAttr(p.id)}">${esc(text)}</button>`;
+  // t-6a0f: a project whose folder is gone can only be deregistered (nothing else has a folder to act in)
+  if (p.missing) return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead dk-pn" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('dereg', 'Deregister…')}</div>`;
   // the project it acts on, named first (user, VM walk: a right-click left no hint which project the menu was for)
   return `<div class="dk-pmenu" role="menu" aria-label="${escAttr(p.name)}"><div class="dk-pmhead dk-pn" title="${escAttr(p.path || '')}">${esc(p.name)}</div>${it('task', 'New task here')}${it('scratch', 'Scratch here, no ticket')}<hr>`
     + `${it('tbeside', 'Terminal beside')}${it('tbelow', 'Terminal below')}<hr>${it('gh-sync', 'GitHub Sync')}${it('ci', 'Set up CI gate')}<hr>${it('settings', 'Project settings')}${it('dereg', 'Deregister…')}</div>`;
@@ -261,7 +272,7 @@ function renderTitle() {
 // Board is always there and has no x; a session tab's x asks the board to close it by its kind (a live session asks first).
 // t-73da: the strip's project: the draft's own on the New task page, else the project on screen
 function stripProject() { return (mainPage === 'compose' && draftPid()) || frameProject(); }
-function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : (getProjects()[0] || {}).id || ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
+function frameProject() { return isProjectTab(activeTab) ? activeTab : selected ? selected.pid : (getProjects().find(p => !p.missing) || {}).id || ''; }   // the project on screen: a prefix-key tab switch leaves `selected` on the old project
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;
   const pid = stripProject();
@@ -342,18 +353,20 @@ function goBack() { const to = backTo; mainPage = null; showPage(to); }
 function renderCrumb() {
   const c = $('dk-crumb'); if (!c) return;
   c.hidden = !mainPage || mainPage === 'compose';   // t-73da: the New task page is a tab in the strip, which says where you are
-  setHTML(c, mainPage && !c.hidden ? `<button type="button" id="dk-back" title="Back to ${escAttr(backTo ? PAGE_LABEL[backTo] : 'the board')}">${esc(backTo ? PAGE_LABEL[backTo] : 'Board')}</button><span aria-hidden="true">›</span><b>${esc(PAGE_LABEL[mainPage])}</b>` : '');
+  // t-6a0f: with no project board open, going back shows the Projects page, and the crumb says so
+  const home = isProjectTab(activeTab) ? 'Board' : 'Projects';
+  setHTML(c, mainPage && !c.hidden ? `<button type="button" id="dk-back" title="Back to ${escAttr(backTo ? PAGE_LABEL[backTo] : home === 'Board' ? 'the board' : 'the Projects page')}">${esc(backTo ? PAGE_LABEL[backTo] : home)}</button><span aria-hidden="true">›</span><b>${esc(PAGE_LABEL[mainPage])}</b>` : '');
 }
 function showSettings(on, to, pid) {
   if (!on) { if (mainPage === 'settings') goBack(); return; }
   showPage('settings'); openSettings(to, pid); loadCore();
 }
-// "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built
+// "Add a project" (mockup): today's Add Project dialog behind Choose folder…; Recent repos, Clone from GitHub and the drop zone are not built,
+// so there is no source switch yet (t-6a0f: a one-option switch read as a second Choose folder… button)
 function showAddProject() {
   showPage('add');
   setHTML($('dk-addproj'), `<div class="ap-head"><h2>Add a project</h2></div>
     <div class="ap-card"><h3>1 · Where is it?</h3>
-      <div class="ap-seg" role="group" aria-label="Source"><button type="button" aria-pressed="true" tabindex="-1">Choose folder…</button></div>
       <div class="ap-pick"><button type="button" class="dk-b" id="dk-choose">Choose folder…</button><span class="ap-note">Opens canon's folder browser. canon registers the folder; your files are not changed.</span></div></div>
     <p class="ap-also">Also: <code>canon</code> in a terminal in the project folder. Both write the same project list in core, so the app, the Cockpit and the CLI see the same projects.</p>`);
 }
@@ -381,16 +394,17 @@ function openScratchRow(pid, id) {   // a running scratch session: its own sessi
   openSessionInTab({ proot: proj.path, scratch: id });
   renderSidebar(); renderTitle();
 }
-function openBoard(pid) {
+function openBoard(pid, nudge) {
   const proj = getProjects().find(p => p.id === pid); if (!proj) return;
   if (mainPage) showPage(null);
   selected = null;   // the board alone: no ticket on screen
-  openProject(proj.id, proj.name, { quiet: true });
+  openProject(proj.id, proj.name, nudge ? { nudge: true } : { quiet: true });   // t-6a0f: a new project or a card's › offers Register sprint
   post(pid, { type: 'show-board' });
   renderSidebar(); renderTitle();
 }
+function showProjects() { if (mainPage) showPage(null); selected = null; activateTab('projects'); renderSidebar(); renderTitle(); }   // t-6a0f
 function selectedProject() {
-  const ps = getProjects();
+  const ps = getProjects().filter(p => !p.missing);   // t-6a0f: never a project whose folder is gone
   // the selected row's project, else the project on screen (user 12-08, t-d798: on B's board "This week B" and + New task are B's), else the first
   return (selected && ps.find(p => p.id === selected.pid)) || (isProjectTab(activeTab) && ps.find(p => p.id === activeTab)) || ps[0] || null;
 }
@@ -430,7 +444,7 @@ function build() {
   document.querySelector('.main').append(settings, addproj, compose);
   initCompose(compose, {
     openTicket: (pid, id) => { loadTickets().then(() => openTicket(pid, id)); },
-    openBoard, refresh: () => loadTickets(),
+    refresh: () => loadTickets(),
     startScratch: (pid, text) => { showPage(null); startScratch(pid, text); },
     selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
   });
@@ -469,7 +483,8 @@ function wire() {
       const c = document.documentElement.classList.toggle('dk-side-off');   // its own name: .dk-coll is the button's class, and its 22 px box once sized <html> itself
       t.textContent = c ? '›' : '‹'; t.title = c ? 'Expand sidebar' : 'Collapse sidebar'; t.setAttribute('aria-label', t.title); return;
     }
-    if (t.id === 'dk-projh') { projectsFolded = !projectsFolded; renderSidebar(); return; }
+    if (t.id === 'dk-projfold') { projectsFolded = !projectsFolded; renderSidebar(); return; }
+    if (t.id === 'dk-projh') { showProjects(); return; }
     if (t.id === 'dk-restart') { Promise.resolve(restartDaemon()).then(() => setTimeout(loadCore, 800)); return; }
     if (t.id === 'dk-diag') {
       const show = label => { t.textContent = label; setTimeout(() => { t.textContent = 'Copy diagnostics'; }, 1500); };
@@ -477,7 +492,7 @@ function wire() {
       copy.then(() => show('Copied'), () => show('Copy failed'));   // a failed copy says so, not a dead click
       return;
     }
-    if (t.id === 'dk-week') { const p = weekProject() || getProjects()[0]; if (p) openLogbookFor(p.id); return; }   // t-df0a: no project on screen: the first one, never a stale selected row
+    if (t.id === 'dk-week') { const p = weekProject() || getProjects().find(x => !x.missing); if (p) openLogbookFor(p.id); return; }   // t-df0a: no project on screen: the first one, never a stale selected row
     if (t.dataset.frame || t.dataset.fclose) {   // t-6f1d: the frame strip
       const pid = stripProject(), id = t.dataset.frame || t.dataset.fclose; if (!pid) return;
       if (t.dataset.fclose === 'compose') { closeDraft(); return; }
@@ -486,7 +501,11 @@ function wire() {
       return;
     }
     if (t.dataset.fold) { const id = t.dataset.fold; folded.has(id) ? folded.delete(id) : folded.add(id); save(FOLD_KEY, [...folded]); renderSidebar(); return; }
-    if (t.dataset.alert) { const h = health.get(t.dataset.alert); showSettings(true, h && h.skills.state === 'bad' ? 'skills' : 'github', t.dataset.alert); return; }
+    if (t.dataset.alert) {   // the first problem picks the page that fixes it (t-6a0f: a missing folder can only be deregistered)
+      const pid = t.dataset.alert, h = health.get(pid), proj = getProjects().find(p => p.id === pid);
+      if (h && h.missing) { if (proj) dereg(pid, proj.name); return; }
+      showSettings(true, h && (h.skills.state === 'bad' || h.skills.state === 'none') ? 'skills' : 'github', pid); return;
+    }
     if (t.dataset.board) { openBoard(t.dataset.board); return; }
     if (t.dataset.log) { openLogbookFor(t.dataset.log); return; }
     if (t.dataset.sbag) { showSettings(true, 'core'); return; }
@@ -601,6 +620,8 @@ function wire() {
   document.addEventListener('canon-cloud', () => { renderSidebar(); renderStatus(); });
   document.addEventListener('canon-compose', renderFrames);   // t-73da: a draft started or ended: the strip's New task tab
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
+  // t-6a0f: the Projects page's card and + Add Project, and a project just added, open the app's own pages
+  document.addEventListener('canon-desktop-open', ev => { const d = ev.detail || {}; if (d.page === 'add') showAddProject(); else if (d.page === 'board' && d.pid) openBoard(d.pid, d.nudge); });
   document.addEventListener('canon-project-health', ev => { loadHealth(false, ev.detail && ev.detail.pid); if (ev.detail && ev.detail.pid) postToBoard(ev.detail.pid, { source: 'canon-cockpit-shell', type: 'project-health' }); });   // t-65ed: Refresh skills, Register, Check again
 }
 
@@ -621,5 +642,5 @@ export function initDesktop() {
   setInterval(loadTickets, 30000);
   setInterval(loadWeek, 300000);
   setInterval(loadCore, 60000);
-  setInterval(() => loadHealth(false), 60000);
+  setInterval(pollProjects, 60000);
 }

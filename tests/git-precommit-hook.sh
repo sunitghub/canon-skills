@@ -401,7 +401,7 @@ chmod +x "$pc_project/scripts/test.sh"
 printf 'runs.log*\ntmp-rel/\n.tickets/\n' > "$pc_project/.gitignore"; mkdir -p "$pc_project/.tickets"; printf 'a\n' > "$pc_project/app.sh"; mkdir -p "$pc_project/tmp-rel"
 git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base
 "$SKILLS" add sprint "$pc_project" >/dev/null
-git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "canon setup"
+git -C "$pc_project" add -A; git -C "$pc_project" -c user.email=t@t -c user.name=t commit -q --no-verify --allow-empty -m "canon setup"   # t-6a0f: skills.sh add commits its own files on a clean tree
 pc_cache="$(cd "$pc_project" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/canon/full-suite"
 pc_n=0
 pc_commit() {   # pc_commit [env...]: change app.sh, stage it, commit through the hook; sets pc_rc, pc_out, pc_ran (the dirs the suite ran in)
@@ -521,7 +521,7 @@ printf 'docs/*.md tests/a.sh\n' > "$fe_project/tests/suite-map.txt"
 printf '.tickets/\n' > "$fe_project/.gitignore"
 git -C "$fe_project" add -A; git -C "$fe_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base
 "$SKILLS" add sprint "$fe_project" >/dev/null
-git -C "$fe_project" add -A; git -C "$fe_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "canon setup"
+git -C "$fe_project" add -A; git -C "$fe_project" -c user.email=t@t -c user.name=t commit -q --no-verify --allow-empty -m "canon setup"   # t-6a0f: skills.sh add commits its own files on a clean tree
 fe_proj_p="$(cd "$fe_project" && pwd -P)"
 fe_runs() {   # each test.run of the project: trigger tree scope suites
   cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | python3 -c '
@@ -546,7 +546,7 @@ assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') f
 fe_commit docs/g.md
 assert_eq 0 "$fe_rc"
 assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') only 1" "$(fe_runs | tail -1)" "--only coverage: scope only"
-assert_eq 4 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit"
+assert_eq 5 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit (t-6a0f: the registration's own commit goes through the hook too)"
 unset CANON_HOME
 
 printf 'git-precommit-hook: ok\n'

@@ -347,7 +347,7 @@ grep -q "nudge:true" <<<"$restore_body" && fail "canon: restoreTabs must not nud
 grep -qF "openProject(proj.id,proj.name,{nudge:true,quiet:true})" <<<"$page" || fail "canon: session-driven opens must nudge quietly (openSessionInTab)"
 grep -qF "nudgeDismissed" <<<"$page" || fail "canon: a dismissed nudge must be remembered for session-driven opens"
 nudge_true_count="$(grep -c "nudge:true" <<<"$page")"
-[[ "$nudge_true_count" == "3" ]] || fail "canon: expected exactly 3 uses of nudge:true (card open + #open= deep link + session-driven opens), got $nudge_true_count"
+[[ "$nudge_true_count" == "4" ]] || fail "canon: expected exactly 4 lines with nudge:true (card open + #open= deep link + session-driven opens + t-6a0f: the desktop's new project after Add), got $nudge_true_count"
 # Register reuses the existing registerSkill/cockpitConfirm flow; Dismiss clears the banner
 grep -qE "registerSkill\(id, *name, *proj\.path" <<<"$page" || fail "canon: nudge Register button must reuse registerSkill(id,name,path,'sprint')"
 grep -qF "bar.remove(); v.classList.remove('has-nudge')" <<<"$page" || fail "canon: nudge Dismiss/Register-success must remove the banner and has-nudge class"

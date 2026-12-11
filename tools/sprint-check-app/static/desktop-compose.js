@@ -28,7 +28,7 @@ const PIPES = [
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
-let st = null;        // the draft: the composer's state from New task until Start, Open, Deep or the strip tab's x (t-73da: it outlives its page)
+let st = null;        // the draft: the composer's state from New task until Start, Open or the strip tab's x (t-73da: it outlives its page)
 // t-73da: the one writer of the draft. A draft starting, ending or moving to another project dispatches a data-less `canon-compose`;
 // the shell's frame strip re-reads draftPid() for its New task tab, which sits in that project's strip only.
 function setDraft(next) {
@@ -87,7 +87,7 @@ function render() {
   if (st.saved) {
     el.innerHTML = `<div class="dk-sys">Quick Flow · <b class="dk-pn">${esc(name)}</b></div>
       <div class="dk-comp dk-saved"><b>Saved to the backlog</b><span>${esc(st.saved.id)} · ${esc(st.saved.title)} · ${esc(name)} · no sprint started</span>
-      <div class="row"><button type="button" class="dk-b" data-cx="open">Open ticket</button><button type="button" class="dk-b" data-cx="deep">Open in Deep (board)</button><button type="button" class="dk-b p" data-cx="again">New task</button></div></div>`;
+      <div class="row"><button type="button" class="dk-b" data-cx="open">Open ticket</button><button type="button" class="dk-b p" data-cx="again">New task</button></div></div>`;
     return;
   }
   const sys = st.scratch ? `Scratch · <b class="dk-pn">${esc(name)}</b> · no ticket, no gates`
@@ -197,7 +197,6 @@ function onClick(ev) {
     return;
   }
   if (b.dataset.cx === 'open' && st.saved) { const pid = st.pid, id = st.saved.id; setDraft(null); ctx.openTicket(pid, id); return; }
-  if (b.dataset.cx === 'deep' && st.saved) { const pid = st.pid; setDraft(null); ctx.openBoard(pid); return; }
   if (b.dataset.cx === 'again') { st = fresh(st.pid); render(); focusTitle(); return; }
 }
 

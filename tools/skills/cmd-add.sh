@@ -10,6 +10,11 @@ cmd_add() {
 
   [ -z "$skill" ] && { echo "Usage: skills.sh add <skill-name> [project-dir]"; exit 1; }
   local gi_before; gi_before="$(_gi_fingerprint "$project_dir")"
+  # t-6a0f (t-8aad): what this registration writes is committed on its own (_add_commit at each return), as a refresh does
+  # (tools/canon-own-commit.sh); otherwise the first sprint's close stops at pre-gate on AGENTS.md it did not write. A dependency's own
+  # call is part of its parent's registration: the parent commits.
+  local own_before=""
+  if [ -z "$as_dep" ]; then own_before="$(mktemp)"; canon_own_snapshot "$project_dir" > "$own_before" || { rm -f "$own_before"; own_before=""; }; fi
 
   local skill_file
   skill_file=$(find_skill "$skill") || {
@@ -47,6 +52,7 @@ cmd_add() {
     echo ""
     echo "Done. $desc"
     [ "$name" = "efficiency" ] && offer_model_tiers_note "$project_dir"
+    _add_commit "$project_dir" "$name" "$own_before"
     return 0
   fi
 
@@ -81,10 +87,19 @@ cmd_add() {
 
   register_project "$project_dir"
   upsert_skills_symlinks "$project_dir" "$skill_file"
-  # t-ae3b: a registration that changed the tracked .gitignore leaves it uncommitted; commit it before a sprint's gates run. No word
-  # refresh greps as a change (cmd-refresh.sh), and only when THIS call changed the file (a user's own edit is not canon's to mention).
-  if [ -z "$as_dep" ] && [ "$(_gi_fingerprint "$project_dir")" != "$gi_before" ]; then
+  _add_commit "$project_dir" "$name" "$own_before"
+  # t-ae3b: a registration that changed the tracked .gitignore and could not commit it (t-6a0f) leaves it uncommitted; commit it before a
+  # sprint's gates run. No word refresh greps as a change (cmd-refresh.sh), and only when THIS call changed the file.
+  if [ -z "$as_dep" ] && [ "$(_gi_fingerprint "$project_dir")" != "$gi_before" ] \
+     && [ -n "$(git -C "$project_dir" status --porcelain -- .gitignore 2>/dev/null)" ]; then
     echo "Next: commit .gitignore before you start a sprint, so its close is not asked to grade again."
   fi
   return 0
+}
+
+# _add_commit <project-dir> <skill> <before-file>: commit the paths this registration changed (canon_own_commit's whole-tree rule)
+_add_commit() {
+  [ -n "$3" ] || return 0
+  canon_own_commit "$1" "chore: canon: register $2" "$3" "$CANON_ADD_MANAGED_RE" "the registration"
+  rm -f "$3"
 }

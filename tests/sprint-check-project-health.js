@@ -24,6 +24,17 @@ const ok = (name, cond, detail) => { if (cond) console.log('  ok   ' + name); el
   ok('healthIssues: needs setup', H.healthIssues({ skills: { state: 'ok', problems: [] }, github: { state: 'needs' } })[0] === 'GitHub: needs setup');
   ok('healthIssues: unknown and healthy are silent', !H.healthIssues({ skills: { state: 'unknown', problems: [] }, github: { state: 'unknown' } }).length && !H.healthIssues({ skills: { state: 'ok', problems: [] }, github: { state: 'ready' } }).length);
 
+  // t-6a0f: no sprint skill is a setup gap (none), a folder that is gone comes first and reads nothing
+  ok('no skills at all: none', H.skillsState({ ok: true, skills: [], issues: 0 }).state === 'none');
+  ok('other skills but no sprint: none', H.skillsState({ ok: true, skills: [{ name: 'efficiency', problems: [] }] }).state === 'none');
+  ok('none names the gap', JSON.stringify(H.healthIssues({ skills: { state: 'none', problems: [] }, github: { state: 'ready' } })) === JSON.stringify(['Skills: sprint not set up']));
+  ok('missing first, then the rest', JSON.stringify(H.healthIssues({ missing: true, path: '/p/ToDo', skills: { state: 'none', problems: [] }, github: { state: 'notset' } })) === JSON.stringify(['Folder not found: /p/ToDo', 'Skills: sprint not set up', 'GitHub: not set up']));
+  {
+    let asked = 0; const was = global.fetch; global.fetch = async () => { asked++; return { ok: true, json: async () => ({}) }; };
+    const m = await H.projectHealth('gone', true, { id: 'gone', path: '/p/gone', missing: true });
+    ok('a missing project: no skills or doctor read', asked === 0 && m.missing === true && JSON.stringify(H.healthIssues(m)) === JSON.stringify(['Folder not found: /p/gone']), { asked, m });
+    global.fetch = was;
+  }
   // the read: one fetch per project inside the TTL, doctor runs one at a time, a failed doctor is not cached
   let live = 0, maxLive = 0; const calls = { doctor: 0, skills: 0 };
   global.fetch = async url => {

@@ -1033,9 +1033,10 @@ export async function fillProjectSetup(pid, force) {
     .then(lb => { learn.textContent = lb ? learningsText(lb) : '—'; });
   try {
     const h = await projectHealth(pid, force);
-    const bad = h.skills.state === 'bad';
-    sk.classList.toggle('proj-bad', bad); sk.title = bad ? h.skills.problems.join('\n') : '';
+    const bad = h.skills.state === 'bad', none = h.skills.state === 'none';   // t-6a0f: no sprint skill is a setup gap, as the sidebar says
+    sk.classList.toggle('proj-bad', bad || none); sk.title = bad ? h.skills.problems.join('\n') : none ? 'Register the sprint skill: Settings › Project › Skills' : '';
     if (bad) sk.textContent = '\u26a0\ufe0e ' + h.skills.problems.join('; ');
+    else if (none) sk.textContent = 'Not set up';
     fac.dataset.state = h.github.state;
     setText('s-proj-fac-t', FAC_TEXT[h.github.state]);
   } catch (e) { /* keep what is shown */ }

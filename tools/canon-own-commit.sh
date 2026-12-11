@@ -10,6 +10,11 @@
 # .tickets/.gitignore, and the linked skill folders. Anything else a refresh changes is not canon's to commit.
 # shellcheck disable=SC2034 # read by tools/skills/cmd-refresh.sh
 CANON_REFRESH_MANAGED_RE='^(AGENTS\.md|CLAUDE\.md|\.gitignore|\.gitattributes|\.tickets/\.gitignore|\.claude/skills/.+|\.agents/skills/.+)$'
+# t-6a0f (t-8aad): registering a skill (`skills.sh add`: the Projects card's + sprint, Register sprint, Settings › Skills) writes the same
+# paths, and the sprint skill also seeds PROMOTED.md, canon-config/pipeline.yaml and .claude/settings.json (_init_claude; the VM walk's
+# close stopped on the last two). Same whole-tree rule as a refresh.
+# shellcheck disable=SC2034 # read by tools/skills/cmd-add.sh
+CANON_ADD_MANAGED_RE='^(AGENTS\.md|CLAUDE\.md|PROMOTED\.md|canon-config/pipeline\.yaml|\.claude/settings\.json|\.gitignore|\.gitattributes|\.tickets/\.gitignore|\.claude/skills/.+|\.agents/skills/.+)$'
 
 # canon_own_snapshot <root> — prints the paths with any change (tracked or untracked, staged or not), one per line. A failed `git status`
 # returns 1: an empty "before" would read as a clean tree and let the user's edits into canon's commit, so callers drop the file then.
@@ -18,9 +23,10 @@ canon_own_snapshot() {
   [[ -z "$s" ]] || sed -n 's/^.. //p' <<<"$s"
 }
 
-# canon_own_commit <root> <subject> <before-file> [managed-regex] — commits the paths this step changed (see the header for each mode).
+# canon_own_commit <root> <subject> <before-file> [managed-regex] [step] — commits the paths this step changed (see the header for each
+# mode); `step` names it in the refusal lines (default "the refresh"; registering says "the registration").
 canon_own_commit() {
-  local root="$1" subject="$2" before="$3" managed="${4:-}" top after p mine=() outside=()
+  local root="$1" subject="$2" before="$3" managed="${4:-}" step="${5:-the refresh}" top after p mine=() outside=()
   [[ -f "$before" ]] || return 0   # no snapshot of the tree before this step: nothing can be told apart from the user's edits
   top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || return 0
   after="$(canon_own_snapshot "$top")"
@@ -38,16 +44,16 @@ canon_own_commit() {
   if [[ -n "$managed" ]]; then
     for p in "${mine[@]}"; do [[ "$p" =~ $managed ]] || outside+=("$p"); done
     if (( ${#outside[@]} )); then
-      echo "canon: not committed: the refresh changed ${outside[*]}, which canon does not own; commit the refresh by hand after reviewing them."
+      echo "canon: not committed: $step changed ${outside[*]}, which canon does not own; commit $step by hand after reviewing them."
       return 0
     fi
     local manual="git add -- ${mine[*]} && git commit -m '$subject'"
     if [[ -s "$before" ]]; then
-      echo "canon: not committed: the tree had uncommitted changes before the refresh; commit the refresh by hand: $manual"
+      echo "canon: not committed: the tree had uncommitted changes before $step; commit $step by hand: $manual"
       return 0
     fi
     if ! git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1; then
-      echo "canon: not committed: HEAD is detached; commit the refresh by hand: $manual"
+      echo "canon: not committed: HEAD is detached; commit $step by hand: $manual"
       return 0
     fi
   fi
@@ -61,6 +67,9 @@ canon_own_commit() {
     echo "canon: committed ${#mine[@]} canon-owned path(s) as $(git -C "$top" rev-parse --short HEAD): $subject"
   else
     err="${err:-$out}"
+    # t-6a0f: unstage what this step staged, so a refused commit (the project's own pre-commit hook, which a registration has just
+    # installed) never rides along in the user's next commit
+    "${g[@]}" reset -q -- "${mine[@]}" >/dev/null 2>&1 || true
     echo "canon: could not commit ${mine[*]} ($subject); they stay uncommitted. git: ${err%%$'\n'*}"
   fi
   return 0

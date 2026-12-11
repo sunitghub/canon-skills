@@ -431,7 +431,9 @@ e2e_dir="$(mktemp -d)"
   export HOME="$e2e_dir/home" CANON_HOME="$e2e_dir/home/.canon" XDG_CONFIG_HOME="$e2e_dir/home/.config" TMPDIR="$e2e_dir/tmp" SHELL=/bin/zsh SKILLS_SH_NO_TTY=1
   cd "$e2e_dir/proj"; git init -q; git config user.email t@example.com; git config user.name test
   printf 'node_modules/\n' > .gitignore; echo 'a' > app.js; git add .gitignore app.js; git commit -qm base
+  echo wip > wip.txt   # t-6a0f: a dirty tree, so the registration leaves its .gitignore edit uncommitted (this case is that state)
   "$SKILLS" add sprint "$e2e_dir/proj" >/dev/null 2>&1 || fail "skills.sh add sprint failed in the fixture"
+  rm -f wip.txt
   [[ "$(git status --porcelain -- .gitignore)" == " M .gitignore" ]] || fail "fixture: skills.sh add should leave .gitignore modified: $(git status --porcelain)"
   # t-323f: the seed turns the light check on, and with it confirm-close refuses an uncommitted tree (tests/sprint-light.sh); this case
   # is t-52f0's (canon's own .gitignore edit, uncommitted, never blocks the close), so it runs with the light check off

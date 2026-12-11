@@ -270,9 +270,11 @@ echo "tkt-commit-push: a stale ticked file is left out; other unlisted paths sti
 git init -q --bare "$W/o2.git"; Q="$W/q"; git clone -q "$W/o2.git" "$Q" 2>/dev/null; cd "$Q"
 printf '# app\n' > AGENTS.md; printf 'node_modules\n' > .gitignore; git add -A; git commit -qm base; git push -q origin HEAD:main; git branch -q -u origin/main
 touch "$W/releases.txt"
+printf 'wip\n' > wip.txt   # t-6a0f: a dirty tree, so the registration leaves its writes uncommitted (on a clean tree it commits them itself)
 env -u XDG_RUNTIME_DIR TMPDIR="$W/tmp" XDG_CACHE_HOME="$W/cache" COCKPIT_STATE_DIR="$W/state" CANON_COCKPIT_PORT=1 \
   CANON_MANIFEST_URL="file://$W/releases.txt" CANON_RELEASE_BASE="file://$W/nowhere" CANON_DAEMON_RELEASE_BASE="file://$W/nowhere" \
   CANON_FETCH_NO_BUILD=1 SKILLS_SH_NO_TTY=1 bash "$SKILLS" add sprint "$Q" </dev/null >/dev/null 2>&1 || fail "t-a1f8: skills.sh add sprint failed"
+rm -f wip.txt
 qid="$("$TKT" create "Setup check" -t task)"; "$SPRINT" start "$qid" </dev/null >/dev/null 2>&1 || true
 dry() { "$TKT" commit-push "$qid" --dry-run 2>&1; }
 has_line() { [[ $'\n'"$1"$'\n' == *$'\n'"$2"$'\n'* ]]; }   # no pipe into grep -q (pipefail-early-exit)

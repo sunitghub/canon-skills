@@ -23419,6 +23419,17 @@ test.describe('Projects card: a missing folder, a skill problem, git first (t-3b
   const go = (page, pid) => page.locator(`.go[data-open="${pid}"]`);
   const scratch = (page, pid) => page.locator(`.scratchbtn[data-scratch="${pid}"]`);
 
+  // t-6a0f: the card lists what is not set up, the desktop sidebar alert's lines (project-health.js); the browser keeps its Factory page
+  test('a card lists its setup alerts ("Skills: sprint not set up"); a healthy card and a missing one show no list; Factory opens the Factory page (t-6a0f)', async ({ page }) => {
+    await stub(page, { projects: [P('nosk1'), P('ok1'), P('gone2', { missing: true })], health: pid => ({ ok: true, skills: pid === 'nosk1' ? [] : [{ name: 'sprint', problems: [] }], issues: 0 }) });
+    await expect(page.locator('[data-issues="nosk1"]')).toBeVisible();
+    await expect(page.locator('[data-issues="nosk1"] li').first()).toHaveText('⚠︎ Skills: sprint not set up');
+    await expect(page.locator('[data-issues="ok1"]')).toBeHidden();
+    await expect(page.locator('.card.is-missing .card-issues')).toHaveCount(0);   // its own banner says it
+    await page.locator('.card:has([data-issues="nosk1"]) .fac-row').click();
+    await expect(page.locator('#view-factory')).toHaveClass(/\bactive\b/);
+  });
+
   test('a deleted folder: a ! alert and message, open and Scratch disabled, the x deregisters, nothing is read for it', async ({ page }) => {
     const calls = await stub(page, { projects: [P('gone1', { missing: true }), P('here1')] });
     const card = page.locator('.card.is-missing');
@@ -24439,8 +24450,9 @@ test.describe('desktop shell (t-ac13)', () => {
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
     // t-65ed: a test names a project's setup answer in `health` ({ 'proj-a': { skills: [...problems], doctor: [...checks] | 500 } }); the rest are healthy (beforeEach below)
+    // t-6a0f: `noSprint: true` answers a project with no skills at all ({"skills":[]}, what skills.sh status --json says)
     if (Object.keys(health).length) {
-      await page.route('**/api/skills-health*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: [{ name: 'sprint', problems: (h && h.skills) || [] }] }) }); });
+      await page.route('**/api/skills-health*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, skills: h && h.noSprint ? [] : [{ name: 'sprint', problems: (h && h.skills) || [] }] }) }); });
       await page.route('**/api/github/doctor*', r => { const h = health[new URL(r.request().url()).searchParams.get('project')]; if (h && h.doctor === 500) return r.fulfill({ status: 500, body: '' }); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, exit_code: 0, output: '', doctor: { checks: (h && h.doctor) || [{ id: 'gh', status: 'ok' }, { id: 'origin', status: 'ok' }], cloud: { domains: [], setup_script: '' } } }) }); });
     }
     await page.route('**/api/v1/sessions*', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'X-Cockpit-Daemon': 'up' }, body: v1SessionsBody(sessions) }));
@@ -25013,6 +25025,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-proj')).toHaveText('proj-b ▾');
       await page.locator('#cx-save').click();
       await expect(page.locator('.dk-saved')).toContainText('Saved to the backlog');
+      await expect(page.locator('.dk-saved button')).toHaveText(['Open ticket', 'New task']);   // t-6a0f: no "Open in Deep (board)": there is no Deep board
       expect(posts).toHaveLength(1);
       expect(new URL(posts[0].url).searchParams.get('project')).toBe('proj-b');
       expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['github', 'perf'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
@@ -25191,7 +25204,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(f.locator('#logbook-modal')).toBeVisible();   // Learnings opens the Logbook
       await page.keyboard.press('Escape');
       await f.locator('#s-proj-fac').click();
-      await expect(page.locator('#fac-gh')).toBeVisible();   // Factory opens Factory > GitHub in the shell
+      await expect(page.locator('#fac-gh')).toBeVisible();   // Factory opens the GitHub checks: in the desktop app on Settings › Project › GitHub (t-6a0f)
+      await expect(page.locator('html')).toHaveClass(/\bdk-settings-on\b/);
       await page.locator('.dk-pname[data-board="proj-a"]').click();
       if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();   // the rail starts collapsed on a board in a tab
       await f.locator('#s-proj-skills').click();
@@ -25219,6 +25233,151 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(f.locator('#s-proj-fac')).toHaveAttribute('data-state', 'ready');
     });
 
+
+    // ── t-6a0f: setup alerts for no sprint skill and a missing folder, the Projects page, Add a project (user, VM walk 2026-12-10/11) ──
+    // Prod path: the desktop sidebar's project rows and alert (shipped UI, /desktop).
+    test('a project with no sprint skill shows the alert "Skills: sprint not set up", and a click opens Settings on Skills (t-6a0f)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { noSprint: true } } });
+      const a = page.locator('.dk-alert[data-alert="proj-a"]');
+      await expect(a).toHaveAttribute('title', 'Skills: sprint not set up');
+      await expect(page.locator('.dk-alert[data-alert="proj-b"]')).toHaveCount(0);   // sprint present, GitHub ready: no alert
+      await a.click();
+      await expect(page.locator('#dk-settings h3', { hasText: 'Skills' })).toBeVisible();
+    });
+    // Prod path: the desktop sidebar (/desktop) for a registered project whose folder is gone (/api/projects `missing`, t-3ba0).
+    test('a project whose folder is gone shows "Folder not found", reads nothing from it, offers only Deregister, and its alert opens the Deregister confirm (t-6a0f)', async ({ page }) => {
+      const asked = [];
+      page.on('request', r => { const u = new URL(r.url()); if (/^\/api\/(skills-health|github\/doctor)$/.test(u.pathname)) asked.push(u.searchParams.get('project')); });
+      await openDesktop(page, { realBoardTickets: false, projects: [PA, { ...PB, missing: true }], health: { 'proj-b': { noSprint: true } } });
+      const a = page.locator('.dk-alert[data-alert="proj-b"]');
+      await expect(a).toHaveAttribute('title', 'Folder not found: /tmp/proj-b');   // first and only: nothing else is read from a folder that is gone
+      await expect.poll(() => asked.includes('proj-a')).toBe(true);
+      expect(asked).not.toContain('proj-b');
+      await page.locator('.dk-proj[data-pid="proj-b"]').hover();
+      await page.locator('[data-pmenu="proj-b"]').click();
+      await expect(page.locator('.dk-pmenu [role="menuitem"]')).toHaveText(['Deregister…']);
+      await page.keyboard.press('Escape');
+      await a.click();
+      await expect(page.locator('#cconfirm')).toBeVisible();
+      await expect(page.locator('#cconfirm')).toContainText('Deregister “proj-b”?');
+      await page.locator('#cc-cancel').click();
+      // + New task never lands on it: with proj-b first in the list, the composer's project is proj-a
+      await page.unroute('**/api/projects');
+      await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ ...PB, missing: true }, PA]) }));
+      await page.evaluate(async () => (await import('/static/cockpit-projects.js')).load());
+      await page.locator('#dk-projh').click();   // no board on screen and no row selected: the composer falls back to the first project that can open
+      await page.locator('#dk-new').click();
+      await expect.poll(async () => page.evaluate(async () => (await import('/static/desktop-compose.js')).draftPid())).toBe('proj-a');
+    });
+    // Prod path: the desktop main area (/desktop) at launch when no project can open (the VM walk: the only project's folder was deleted).
+    test('at launch with no project that can open, the main area shows the Projects page, not an empty area (t-6a0f)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, projects: [{ ...PA, missing: true }] });
+      const grid = page.locator('#view-projects');
+      await expect(grid).toBeVisible();   // was an empty area: launchProject opens no missing project, and desktop-shell.css hid this page
+      await expect(grid.locator('.card.is-missing')).toHaveCount(1);
+      await expect(grid.locator('#add-open')).toBeVisible();
+      await expect(page.locator('#view-admin')).toBeHidden();
+      await expect(page.locator('#dk-projh')).toHaveClass(/\bon\b/);
+    });
+    // Prod path: the desktop sidebar's Projects header and the title bar crumb (/desktop).
+    test('"Projects" opens the Projects page and the caret folds; the crumb says Projects or Board and goes there (t-6a0f)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, projects: [PA, { ...PB, missing: true }] });
+      const grid = page.locator('#view-projects');
+      await expect(page.locator('#view-proj-a')).toBeVisible();   // t-138a: the app opens on the first project that can open
+      await page.locator('#dk-projh').click();
+      await expect(grid).toBeVisible();
+      await expect(grid.locator('.card')).toHaveCount(2);
+      await expect(page.locator('#dk-projh')).toHaveClass(/\bon\b/);
+      await page.locator('#dk-padd').click();
+      await expect(page.locator('#dk-back')).toHaveText('Projects');
+      await page.locator('#dk-back').click();
+      await expect(grid).toBeVisible();
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await expect(page.locator('#dk-projh')).not.toHaveClass(/\bon\b/);
+      await page.locator('#dk-padd').click();
+      await expect(page.locator('#dk-back')).toHaveText('Board');
+      await page.locator('#dk-back').click();
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await page.locator('#dk-projh').click();
+      await expect(grid).toBeVisible();
+      await expect(page.locator('.dk-proj')).toHaveCount(2);
+      await page.locator('#dk-projfold').click();
+      await expect(page.locator('.dk-proj')).toHaveCount(0);
+      await expect(grid).toBeVisible();   // folding the list does not leave the page
+      await page.locator('#dk-projfold').click();
+      await expect(page.locator('.dk-proj')).toHaveCount(2);
+    });
+    // Prod path: the Projects page's cards inside the desktop app (shipped UI): alert lines and the card's controls.
+    test('the Projects page cards list each project\'s alerts, and in the app + Add Project, Factory and › open the app\'s own pages (t-6a0f)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { noSprint: true, doctor: [{ id: 'origin', status: 'bad' }] } } });
+      const card = pid => page.locator(`#grid .card:has([data-issues="${pid}"])`);
+      await page.locator('#dk-projh').click();   // the app opened proj-a's board at launch (t-138a)
+      await expect(page.locator('[data-issues="proj-a"]')).toBeVisible();
+      await expect(page.locator('[data-issues="proj-a"] li')).toHaveText(['⚠︎ Skills: sprint not set up', '⚠︎ GitHub: not set up']);
+      await expect(page.locator('[data-issues="proj-b"]')).toBeHidden();   // healthy: no block
+      await page.locator('#add-open').click();
+      await expect(page.locator('html')).toHaveClass(/\bdk-add-on\b/);
+      await expect(page.locator('#addModal')).not.toHaveClass(/\bshow\b/);   // the app's page, not the browser Cockpit's modal
+      await page.locator('#dk-back').click();
+      await card('proj-a').locator('.fac-row').click();
+      await expect(page.locator('#fac-gh-checks')).toBeVisible();
+      await expect(page.locator('html')).toHaveClass(/\bdk-settings-on\b/);
+      await expect(page.locator('#view-factory')).toBeHidden();   // never the old Factory page
+      await page.locator('#dk-back').click();
+      await card('proj-a').locator('.go').click();
+      await expect(page.locator('#view-proj-a')).toBeVisible();
+      await expect(page.locator('#view-proj-a .skill-nudge')).toBeVisible();   // › offers Register sprint, as the browser card does
+    });
+    // Prod path: the desktop poll (every 60 s, pollProjects) re-reads /api/projects: a folder that comes back or goes is shown without a reload.
+    test('a folder that comes back clears its alert, and one that goes gets it, on the next poll with no reload (t-6a0f)', async ({ page }) => {
+      let list = [PA, { ...PB, missing: true }];
+      await openDesktop(page, { realBoardTickets: false, projects: list });
+      await page.unroute('**/api/projects');
+      await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) }));
+      await expect(page.locator('.dk-alert[data-alert="proj-b"]')).toHaveAttribute('title', 'Folder not found: /tmp/proj-b');
+      list = [PA, PB];   // put back
+      await page.evaluate(async () => (await import('/static/desktop-shell.js')).pollProjects());
+      await expect(page.locator('.dk-alert[data-alert="proj-b"]')).toHaveCount(0);
+      await expect(page.locator('#grid .card.is-missing')).toHaveCount(0);
+      list = [{ ...PA, missing: true }, PB];   // and one goes
+      await page.evaluate(async () => (await import('/static/desktop-shell.js')).pollProjects());
+      await expect(page.locator('.dk-alert[data-alert="proj-a"]')).toHaveAttribute('title', 'Folder not found: /tmp/proj-a');
+      await expect(page.locator('#grid .card.is-missing')).toHaveCount(1);
+    });
+    // Prod path: the desktop Add a project page and POST /api/projects (shipped UI).
+    test('Add a project has one Choose folder…; after an add the new project\'s board opens with the Register sprint offer (t-6a0f)', async ({ page }) => {
+      const PC = { id: 'proj-c', path: '/tmp/proj-c', name: 'proj-c', description: '', added: '2026-12-11' };
+      let list = [PA, PB];
+      await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: 'now', ticket_count: 0, skills: [] }) }));
+      await openDesktop(page, { realBoardTickets: false, projects: list });
+      await page.unroute('**/api/projects');
+      await page.route('**/api/projects', r => {
+        if (r.request().method() === 'POST') { list = [PA, PB, PC]; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, project: PC }) }); }
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list) });
+      });
+      await page.locator('#dk-padd').click();
+      await expect(page.locator('#dk-addproj button', { hasText: 'Choose folder…' })).toHaveCount(1);
+      await page.locator('#dk-choose').click();
+      await page.locator('#addPath').fill('/tmp/proj-c');
+      await page.locator('#add-submit').click();
+      await expect(page.locator('#view-proj-c')).toBeVisible();
+      await expect(page.locator('html')).not.toHaveClass(/\bdk-add-on\b/);
+      await expect(page.locator('#view-proj-c .skill-nudge')).toBeVisible();
+      await expect(page.locator('.dk-proj[data-pid="proj-c"]')).toHaveCount(1);
+    });
+    // Prod path: the project board's rail Project panel in the desktop app (shipped UI).
+    test('the rail Skills row says Not set up for a project with no sprint skill and opens Settings on Skills (t-6a0f)', async ({ page }) => {
+      await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: [] }) }));
+      await openDesktop(page, { realBoardTickets: false, health: { 'proj-a': { noSprint: true } } });
+      await page.locator('.dk-pname[data-board="proj-a"]').click();
+      const f = page.frameLocator('#view-proj-a iframe');
+      await expect(f.locator('#s-proj-skills')).toHaveText('Not set up');
+      await expect(f.locator('#s-proj-skills')).toHaveClass(/proj-bad/);
+      if (await f.locator('#sidebar').evaluate(e => e.classList.contains('collapsed'))) await f.locator('#sidebar-toggle').click();
+      await f.locator('#s-proj-skills').click();
+      await expect(page.locator('#dk-settings h3', { hasText: 'Skills' })).toBeVisible();
+    });
 
     // ── VM walk 2026-12-06 (user's findings on v0.91.44) ──
     const pmenu = async (page, pid) => { await page.locator(`.dk-proj[data-pid="${pid}"]`).hover(); await page.locator(`[data-pmenu="${pid}"]`).click(); return page.locator('.dk-pmenu'); };

@@ -1,15 +1,15 @@
 // t-565f: the Cockpit shell's projects code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initProjects(), which cockpit-main.js runs in order once every module has loaded.
 import { withBusy } from './busy.js';
-import { cockpitConfirm, esc, escAttr, openHelp, toast } from './cockpit-core.js';
+import { cockpitConfirm, esc, escAttr, IS_DESKTOP, openHelp, toast } from './cockpit-core.js';
 import { GIT_ICON, SCRATCH_ICON, renderSessionSurfaces, startScratch, startSessionPoll } from './cockpit-sessions.js';
 import { showView } from './cockpit-views.js';
 import { openSkillEvalFor } from './cockpit-skill-eval.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { LOGBOOK_ICON } from './logbook-icon.js';
 import { learningsText } from './learnings-parse.js';
-import { fillCardFactory, openFactoryGithub } from './cockpit-factory.js';
-import { invalidateHealth } from './project-health.js';
+import { fillCardFactory, openGithubSetup } from './cockpit-factory.js';
+import { healthIssues, invalidateHealth, projectHealth } from './project-health.js';
 import { closeTab, openProject, openTabs, restoreTabs, updateActiveCount } from './cockpit-tabs.js';
 
 // t-96c3: the "important" onboarding skills the card offers to register, in
@@ -47,7 +47,7 @@ export async function load(){
       <div class="card${p.missing?' is-missing':''}">
         <div class="cardhead"><h3 title="${escAttr(p.name)}">${esc(p.name)}</h3><button type="button" class="gitstate" hidden data-id="${escAttr(p.id)}" data-name="${escAttr(p.name)}">${GIT_ICON}</button></div>
         <div class="path" title="${escAttr(p.path)}">${esc(p.path)}${p.missing?`<span class="miss-bang" role="img" aria-label="Folder missing" title="${escAttr(MISSING_MSG)}">\u26a0</span>`:''}</div>
-        ${p.missing?`<div class="miss-msg" role="alert">${esc(MISSING_MSG)}</div>`:''}
+        ${p.missing?`<div class="miss-msg" role="alert">${esc(MISSING_MSG)}</div>`:`<ul class="card-issues" data-issues="${escAttr(p.id)}" hidden></ul>`}
         <div class="desc">${esc(p.description||'')}</div>
         <div class="cardfoot">
           <div class="meta" data-stats="${escAttr(p.id)}">
@@ -79,16 +79,27 @@ export async function load(){
   // JS-string/attribute injection from a maliciously-named registered path).
   grid.querySelectorAll('.dereg').forEach(b=>b.addEventListener('click',()=>dereg(b.dataset.id,b.dataset.name)));
   grid.querySelectorAll('.scratchbtn').forEach(b=>b.addEventListener('click',()=>startScratch(b.dataset.scratch)));
-  grid.querySelectorAll('.go').forEach(b=>b.addEventListener('click',()=>openProject(b.dataset.open,b.dataset.name,{nudge:true})));
+  grid.querySelectorAll('.go').forEach(b=>b.addEventListener('click',()=>IS_DESKTOP?desktopOpen({page:'board',pid:b.dataset.open,nudge:true}):openProject(b.dataset.open,b.dataset.name,{nudge:true})));
   grid.querySelectorAll('.se-link-row').forEach(r=>r.addEventListener('click',()=>openSkillEvalFor(r.dataset.skillEval)));
   grid.querySelectorAll('.skrefresh').forEach(b=>b.addEventListener('click',()=>refreshSkills(b.dataset.skrefresh,b.dataset.name,b.dataset.path,b)));
   grid.querySelectorAll('.lb-link-row').forEach(r=>r.addEventListener('click',()=>openLogbookFor(r.dataset.logbook)));
-  grid.querySelectorAll('.fac-row').forEach(r=>r.addEventListener('click',()=>openFactoryGithub(r.dataset.factory)));
+  grid.querySelectorAll('.fac-row').forEach(r=>r.addEventListener('click',()=>openGithubSetup(r.dataset.factory)));
   grid.querySelectorAll('.regskill').forEach(b=>b.addEventListener('click',()=>registerSkill(b.dataset.id,b.dataset.name,b.dataset.path,b.dataset.skill,b)));
   grid.querySelectorAll('.gitstate').forEach(b=>b.addEventListener('click',async()=>{ if(b.classList.contains('is-off')&&await trackChanges(b.dataset.id,b.dataset.name,b)) firstSnapshot(b.dataset.id,b.dataset.name); }));
-  projects.forEach(p=>{ if(!p.missing) fillCardStats(p.id); });   // t-3ba0: nothing to read in a folder that is gone
+  projects.forEach(p=>{ if(!p.missing){ fillCardStats(p.id); fillCardIssues(p); } });   // t-3ba0: nothing to read in a folder that is gone
   renderSessionSurfaces();
 }
+
+// t-6a0f: the card names what is not set up, the same lines as the desktop sidebar's alert (project-health.js is the one owner); a missing
+// folder has its own banner above. A read that could not run shows nothing.
+async function fillCardIssues(p,force){
+  const ul=document.querySelector('.card-issues[data-issues="'+(window.CSS&&CSS.escape?CSS.escape(p.id):p.id)+'"]'); if(!ul) return;
+  let lines=[]; try{ lines=healthIssues(await projectHealth(p.id,force,p)); }catch(e){ return; }
+  ul.innerHTML=lines.map(l=>'<li>\u26a0\ufe0e '+esc(l)+'</li>').join(''); ul.hidden=!lines.length;
+}
+// t-6a0f: the desktop app has its own pages for these (Add a project, a project's board, Settings › Project › GitHub); it listens, since
+// it imports this module and not the other way round. The browser Cockpit keeps its modal (and its Factory page: openGithubSetup).
+function desktopOpen(detail){ document.dispatchEvent(new CustomEvent('canon-desktop-open',{detail})); }
 
 // t-8381: the card's Learnings row, from the project's LEARNINGS.md (one parser, learnings-parse.js). It says whether lessons wait for
 // /promote-learnings and when the sweep last ran; a failed read shows "—", never a count. A failed refresh keeps what is shown.
@@ -110,6 +121,7 @@ export function refreshStats(){
   registeredProjects.forEach(p=>{
     if(statsBusy.has(p.id)){ statsAgain.add(p.id); return; }
     statsBusy.add(p.id);
+    if(!p.missing) fillCardIssues(p);   // t-6a0f: inside its TTL this is the cached answer
     fillCardStats(p.id,true).finally(()=>{
       statsBusy.delete(p.id);
       if(statsAgain.delete(p.id)) refreshStats();
@@ -403,7 +415,8 @@ async function submitAdd(){
     closeAdd();
     // t-07c8: a non-git folder registers with a non-blocking warning.
     toast(res.warning ? ('⚠ Added '+nm+' — '+res.warning) : ('Added '+nm));
-    load();
+    await load();
+    if(IS_DESKTOP&&res.project&&res.project.id) desktopOpen({page:'board',pid:res.project.id,nudge:true});   // t-6a0f: land on the new board
   }catch(e){err.textContent='Request failed.';}
 }
 
@@ -429,7 +442,7 @@ function openFromHash(){
 // t-565f: projects's load-time code, run once at the end (the module version keeps it in initProjects()).
 export function initProjects(){
 document.addEventListener('DOMContentLoaded',()=>{
-  document.getElementById('add-open').addEventListener('click',()=>openAdd());
+  document.getElementById('add-open').addEventListener('click',()=>IS_DESKTOP?desktopOpen({page:'add'}):openAdd());
   document.getElementById('add-browse').addEventListener('click',()=>toggleBrowse());
   document.getElementById('dirnav-hidden').addEventListener('change',()=>loadBrowse(_browseCwd));
   document.getElementById('add-use-dir').addEventListener('click',()=>useBrowseDir());
@@ -438,6 +451,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 
 setInterval(()=>{ if(projectsPageShown()) refreshStats(); },30000);
+document.addEventListener('canon-project-health',ev=>{ const p=registeredProjects.find(x=>x.id===(ev.detail&&ev.detail.pid)); if(p&&!p.missing) fillCardIssues(p); });   // t-6a0f: Register, Refresh skills, Check again
 document.addEventListener('visibilitychange',()=>{ if(projectsPageShown()) refreshStats(); });
 document.addEventListener('DOMContentLoaded',()=>{   // switching back to the Projects tab shows the grid again
   const g=document.getElementById('grid');

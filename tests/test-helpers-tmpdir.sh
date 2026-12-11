@@ -44,7 +44,7 @@ loads_before() {   # <loader> <lib rel path>: a platform-lib-reaching line befor
     $0 ~ /^[[:space:]]*(source|[.])[[:space:]]/ && index($0, lib) { if (!seen) bad = 1; any = 1 }
     END { exit (bad || !any) }' "$1"
 }
-LIBS=" gate-scope-lib.sh skills/cmd-refresh.sh skills/project.sh skills/prompts.sh "
+LIBS=" gate-scope-lib.sh skills/cmd-add.sh skills/cmd-refresh.sh skills/project.sh skills/prompts.sh "
 n=0
 while IFS= read -r f; do
   rel="${f#"$ROOT/tools/"}"
