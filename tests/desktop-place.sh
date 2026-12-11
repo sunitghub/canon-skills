@@ -21,7 +21,7 @@ out="$(desktop_place windows "$WORK/v1.exe" "$(sha "$WORK/v1.exe")" "$st")"
 assert_eq "" "$out"   # the stamp names this file at this place: nothing is copied again
 out="$(desktop_place windows "$WORK/v2.exe" "$(sha "$WORK/v2.exe")" "$st")"   # an update replaces it; no copy is left aside
 assert_eq "exe v2" "$(cat "$dest")"
-[ -z "$(ls "$LOCALAPPDATA/Programs/canon" | grep -v '^canon-desktop.exe$' || true)" ] || fail "an update left files beside the exe: $(ls -a "$LOCALAPPDATA/Programs/canon")"
+for f in "$LOCALAPPDATA/Programs/canon"/* "$LOCALAPPDATA/Programs/canon"/.[!.]*; do [ -e "$f" ] || continue; [ "$(basename "$f")" = canon-desktop.exe ] || fail "an update left $(basename "$f") beside the exe"; done
 # a file that does not match its manifest line is never placed, and the placed app stays as it was
 set +e; out="$(desktop_place windows "$WORK/v1.exe" "$(sha "$WORK/v2.exe")" "$WORK/placed-win2" 2>&1)"; rc=$?; set -e
 [ "$rc" = 1 ] || fail "a checksum mismatch must return 1, got $rc"
@@ -43,7 +43,7 @@ assert_eq "app v1" "$(cat "$app/Contents/MacOS/canon-desktop")"
 printf 'mine' > "$HOME/Applications/Other.txt"   # the person's own file beside it
 out="$(desktop_place darwin "$WORK/a2.zip" "$(sha "$WORK/a2.zip")" "$st")"
 assert_eq "app v2" "$(cat "$app/Contents/MacOS/canon-desktop")"
-[ -z "$(ls -a "$HOME/Applications" | grep -E '^\.canon-app\.' || true)" ] || fail "an update left its temp folder in ~/Applications"
+for f in "$HOME/Applications"/.canon-app.*; do [ ! -e "$f" ] || fail "an update left its temp folder $f in ~/Applications"; done
 # a mismatch places nothing: a fresh HOME stays without the app
 mkdir -p "$WORK/home2"
 set +e; out="$(HOME="$WORK/home2" desktop_place darwin "$WORK/a1.zip" "$(sha "$WORK/a2.zip")" "$WORK/placed-mac2" 2>&1)"; rc=$?; set -e
