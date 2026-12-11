@@ -25248,8 +25248,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#dk-settings')).toBeVisible();
       await expect(page.locator('#fac-gh-project')).toHaveValue('proj-b');
       await expect(page.locator('#st-pchip')).toHaveText('proj-b');
-      // Logbook: the Logbook for that project
-      await (await pmenu(page, 'proj-a')).locator('[data-pact="log"]').click();
+      // Logbook: the Logbook for that project, from its sidebar leaf (bd7a850f took it out of the ⋯ menu; t-6a0f found this step still clicking it)
+      await page.locator('.dk-log[data-log="proj-a"]').click();
       await expect(page.locator('#dk-settings')).toBeHidden();   // the Logbook is the board's dialog: the board shows
       await expect(page.frameLocator('#view-proj-a iframe').locator('#logbook-modal')).toBeVisible();
     });
