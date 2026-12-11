@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.84] - 2026-12-11
+
+- Added: the canon desktop app ships with every release. The installer and `canon update` put it in `~/Applications` on Apple Silicon Macs and in `%LOCALAPPDATA%\Programs\canon` on Windows (with a Start-menu entry), after checking it against the release's checksum; `canon uninstall` removes it, and `CANON_NO_DESKTOP=1` skips it. It is not signed yet, so the first open shows the system's warning (t-e37c)
+- Security: canon's prebuilt program and the desktop app are built with Go 1.27.5, which fixes GO-2026-7038 (encoding/json) and GO-2026-7049, GO-2026-7051 and GO-2026-7052 (net/http). A release now refuses to ship the desktop app with a known vulnerability or an older Wails than the newest stable one (t-e37c)
+
 ## [0.91.83] - 2026-12-10
 
 - Changed: Settings › Core process lists each session as the sidebar does, with its agent mark and an Open and a Kill button. Kill asks first, as it does in the Admin table, and Open focuses the session's tab (one double click opens it once) (t-05f7)
