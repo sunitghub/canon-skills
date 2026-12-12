@@ -244,3 +244,41 @@ func TestSettingsRouteWarnsWhenGitCannotBeKeptClean(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
+
+// t-9c10. Protects the audit trail of the Remote Control switch: turning claude.remote_control on, then off, through /api/settings
+// writes exactly one setting.changed line each (name, old, new, actor user, the project), and a non-boolean is refused without a line.
+func TestSettingsRouteRemoteControlIsLogged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	root := t.TempDir()
+	old := projectRoot
+	projectRoot = root
+	defer func() { projectRoot = old }()
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://127.0.0.1:8423")
+		w := httptest.NewRecorder()
+		handlePost(w, req)
+		return w.Code
+	}
+	if c := post(`{"key":"claude.remote_control","value":"yes"}`); c != 400 || len(settingEvents(t, home)) != 0 {
+		t.Fatalf("a non-boolean: %d, %d line(s)", c, len(settingEvents(t, home)))
+	}
+	for i, step := range []struct{ body, old, new string }{
+		{`{"key":"claude.remote_control","value":true}`, "false", "true"},
+		{`{"key":"claude.remote_control","value":false}`, "true", "false"},
+	} {
+		if c := post(step.body); c != 200 {
+			t.Fatalf("step %d: %d", i, c)
+		}
+		got := settingEvents(t, home)
+		if len(got) != i+1 {
+			t.Fatalf("step %d logged %d line(s) in total, want %d", i, len(got), i+1)
+		}
+		d := got[i]["data"].(map[string]any)
+		if d["name"] != "claude.remote_control" || d["old"] != step.old || d["new"] != step.new || got[i]["actor"] != "user" || got[i]["project"] == "" {
+			t.Fatalf("step %d line: %v", i, got[i])
+		}
+	}
+}

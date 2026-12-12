@@ -204,6 +204,8 @@ html.desktop .below>.theme-pop{left:10px;bottom:58px;top:auto}   /* above the si
 html.desktop .st-page .gh-wrap{padding:0;max-width:none}
 html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project]{display:none}
 .st-skills .st-skill{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border)}
+.st-cfg{border:1px solid var(--border);border-radius:14px;background:var(--surface-raised);padding:16px 18px}
+.st-opt{display:flex;align-items:center;gap:8px;cursor:pointer}
 .st-skill b{font:600 12px var(--mono);color:var(--text)}
 .st-skill span{color:var(--text-muted)}
 .st-skill.bad span{color:var(--amber)}

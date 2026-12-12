@@ -370,7 +370,7 @@ func TestSessionModelCopilotAccountList(t *testing.T) {
 	if stage != "plan" || m != "claude-sonnet-5.5" || src != "Admin Plan default: claude-opus-5.5 is not on this Copilot account (Admin > Model tiers), so claude-sonnet-5.5" {
 		t.Fatalf("off-list plan pick: %s on %q (%s)", stage, m, src)
 	}
-	if args := strings.Join(agentSpawnArgs("copilot", "t-ab12", false, false, "sid", m, ""), " "); !strings.Contains(args, "--model claude-sonnet-5.5") {
+	if args := strings.Join(agentSpawnArgs("copilot", "t-ab12", false, false, "sid", m, "", ""), " "); !strings.Contains(args, "--model claude-sonnet-5.5") {
 		t.Fatalf("spawn args: %s", args)
 	}
 	if m, _, _ := s.sessionModel(root, "t-ab12", "claude"); m != "claude-opus-5-5" { // Claude Code's pick is never the Copilot account's business

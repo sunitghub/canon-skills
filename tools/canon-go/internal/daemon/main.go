@@ -24,6 +24,7 @@ package daemon
 import (
 	"canon/internal/common"
 	"canon/internal/events"
+	"canon/internal/settings"
 	"canon/internal/term"
 	"crypto/rand"
 	"crypto/sha256"
@@ -954,8 +955,9 @@ func termArgs(sid, ticket, projectRoot string) []string {
 // arguments but got 1". continuing (t-577e): an in_progress ticket with no
 // resumable conversation gets "sprint continue <id>", since "sprint start"
 // refuses it. Pure/side-effect-free so it is unit-testable on any
-// host.
-func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, model, settingsPath string) []string {
+// host. remoteName (t-9c10) is claude's `--remote-control <name>` value, "" for none; only claude takes it,
+// and it sits before --session-id/--resume so a trailing positional prompt stays last.
+func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, model, settingsPath, remoteName string) []string {
 	prompt := "sprint start " + ticket
 	if continuing {
 		prompt = "sprint continue " + ticket // t-577e: `sprint start` refuses an in_progress ticket
@@ -984,6 +986,9 @@ func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, m
 	}
 	if settingsPath != "" {
 		args = append(args, "--settings", settingsPath)
+	}
+	if remoteName != "" && kind == "claude" {
+		args = append(args, "--remote-control", remoteName)
 	}
 	switch {
 	case !resuming && kind == "copilot":
@@ -1086,6 +1091,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	copilotResuming := false                 // t-6ce0: surfaced onto the session below
 	copilotLog := ""                         // t-c723: the copilot session's events.jsonl, read for its turn ends
 	copilotPick := ""                        // t-d8b0: logged below when copilot can't take it
+	remoteEvent := ""                        // t-9c10: session.remote_control's state, set for a claude session
 	claudeModel, stage, source := "", "", "" // t-3425: the session's model, the stage it is for and where it came from
 	inProgress := s.ticketStatusIn(projectRoot, ticket) == "in_progress"
 	switch kind {
@@ -1101,14 +1107,14 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 		program = common.EnvOr("COCKPIT_PI_BIN", "pi")
 		// Resume (pi -c) when the ticket is already in_progress; else a fresh
 		// positional "sprint start <ticket>". Option B — see agentSpawnArgs.
-		args = agentSpawnArgs("pi", ticket, inProgress, false, "", "", "")
+		args = agentSpawnArgs("pi", ticket, inProgress, false, "", "", "", "")
 	case "copilot":
 		program = common.EnvOr("COCKPIT_COPILOT_BIN", "copilot")
 		copilotSessionID, resuming := s.resolveCopilotSessionIDIn(projectRoot, ticket)
 		copilotResuming = resuming
 		copilotLog = copilotEventsPath(copilotHomeDir(), copilotSessionID)
 		copilotPick, stage, source = s.sessionModel(projectRoot, ticket, tierAgent(kind)) // t-3425: the stage's model, never Gate model's
-		args = agentSpawnArgs("copilot", ticket, resuming, !resuming && inProgress, copilotSessionID, copilotPick, "")
+		args = agentSpawnArgs("copilot", ticket, resuming, !resuming && inProgress, copilotSessionID, copilotPick, "", "")
 	default:
 		// t-393e: before anything else is made, so a refusal leaves nothing to clean up
 		if ga, err = githubAccessFor(projectRoot); err != nil {
@@ -1134,7 +1140,22 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 		claudeSessionID, resuming := s.resolveClaudeSessionIDIn(projectRoot, ticket)
 		convID = claudeSessionID
 		claudeModel, stage, source = s.sessionModel(projectRoot, ticket, tierAgent(kind)) // t-3425: the stage's model, never Gate model's
-		args = agentSpawnArgs("claude", ticket, resuming, !resuming && inProgress, claudeSessionID, claudeModel, settingsPath)
+		// t-9c10: Remote Control, named with the session's id so the Claude app lists t-xxxx; projectRoot is the main checkout,
+		// where the board wrote the setting, also for a session in a ticket worktree
+		remoteState, rerr := settings.RemoteControl(projectRoot)
+		remoteName := ""
+		switch {
+		case rerr != nil:
+			fmt.Fprintf(os.Stderr, "cockpit: remote control off, settings unreadable: %v\n", rerr)
+		case remoteState == settings.RemoteRefusedTracked:
+			fmt.Fprintf(os.Stderr, "cockpit: remote control off: %s is tracked by git in %s, so a clone could have turned it on; untrack it (git rm --cached) and set it in the Config page\n", settings.LocalRel, projectRoot)
+		case remoteState == settings.RemoteOn:
+			remoteName = ticket
+		}
+		if remoteState == settings.RemoteOn || remoteState == settings.RemoteRefusedTracked {
+			remoteEvent = remoteState
+		}
+		args = agentSpawnArgs("claude", ticket, resuming, !resuming && inProgress, claudeSessionID, claudeModel, settingsPath, remoteName)
 		if resuming && s.adoptedTicket(projectRoot, ticket) && s.ticketStatusIn(projectRoot, ticket) == "open" {
 			// t-f553: the scratch conversation continues — as this ticket's sprint.
 			args = append(args, "sprint start "+ticket)
@@ -1178,6 +1199,9 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	if ga != nil { // t-393e: before readLoop starts, so the line is the scrollback's first; the state only, never the token
 		se.buf = append(se.buf, ga.notice()...)
 		se.emit("session.github", map[string]string{"state": ga.state})
+	}
+	if remoteEvent != "" { // t-9c10: the exposure is on the record, after the spawn succeeded
+		se.emit("session.remote_control", map[string]string{"state": remoteEvent})
 	}
 	if stage == "build" && se.model != "" { // t-3425: a Start on an approved plan begins the build on its model
 		se.emit("implement.started", map[string]string{"model": se.model, "tier": stage, "source": source})

@@ -19,6 +19,7 @@ const ICONS = {
   github: 'M5 3v7M5 10a2 2 0 1 0 0 3 2 2 0 0 0 0-3zM11 3a2 2 0 1 0 0 3 2 2 0 0 0 0-3zM11 6c0 3-6 2-6 4',
   pipeline: 'M2.5 8h3M10.5 8h3M5.5 6h5v4h-5zM13.5 5.5v5',
   factory: 'M2 13.67V7l4 2.33v-2.33l4 2.33V3.33h3v10.33zM4.67 11.67h1M8 11.67h1M11 11.67h0.67',   // the Cockpit's Factory nav icon (cockpit.html #nav-factory), scaled from 24 to 16 units
+  config: 'M3 5h10M3 11h10M9 3v4M5.5 9v4',   // two sliders: a track each with its knob
   skills: 'M8 2.5l1.7 3.5 3.8.5-2.8 2.6.7 3.8L8 11.1 4.6 12.9l.7-3.8L2.5 6.5l3.8-.5z',
   dereg: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9',
 };
@@ -33,6 +34,7 @@ const PAGES = [
   { tab: 'project', id: 'pipeline', wide: true, label: 'Pipeline', icon: 'pipeline', node: 'fac-pipe', show: () => facTab('pipe') },
   { tab: 'project', id: 'factory', wide: true, label: 'Agentic factory', icon: 'factory', node: 'fac-line', show: () => facTab('line') },
   { tab: 'project', id: 'skills', label: 'Skills', icon: 'skills', show: () => loadSkills() },
+  { tab: 'project', id: 'config', label: 'Config', icon: 'config', show: () => loadConfig() },
   { tab: 'project', id: 'dereg', label: 'Deregister or remove', icon: 'dereg', sep: true, danger: true, show: () => renderDereg() },
 ];
 const TAB_ICON = { canon: 'M8 2l5.5 3v6L8 14l-5.5-3V5z', project: 'M2 4.5h4l1.5 1.5H14v6.5H2z' };
@@ -60,6 +62,7 @@ function build(box) {
     if (b.id === 'st-skrefresh') { const p = project(); if (p) refreshSkills(p.id, p.name, p.path, b).then(loadSkills); return; }
     if (b.id === 'st-dereg') { const p = project(); if (p) dereg(p.id, p.name); return; }
   });
+  box.addEventListener('change', ev => { if (ev.target.id === 'st-rc') saveRemoteControl(ev.target); });   // t-9c10
   // t-6276: Factory refreshes its own panels (GitHub, Pipeline); Settings redraws the chip and its own project pages
   document.addEventListener('canon-factory-project', () => {
     drawChip();
@@ -166,6 +169,42 @@ async function loadSkills() {
   const noSprint = h && h.ok && !(h.skills || []).some(s => s.name === 'sprint');
   sec.innerHTML = `<h3>Skills</h3><p class="st-src">The canon skills installed in <b>${esc(p.name)}</b>, and any problem Refresh can fix.</p>
     <div class="cv-sess st-skills">${list}</div><div class="cv-acts">${noSprint ? '<button type="button" class="dk-b p" id="st-skreg" title="Add canon\'s sprint skill to this project (skills.sh add sprint)">Register sprint</button>' : ''}<button type="button" class="dk-b" id="st-skrefresh">Refresh skills</button></div>`;
+}
+// ── Config (t-9c10) ──────────────────────────────────────────────────────────
+// claude.remote_control of the project's .canon/settings.local.json, through /api/settings (loopback Origin, one setting.changed event).
+const RC_KEY = 'claude.remote_control';
+let configGen = 0;
+async function loadConfig() {
+  const sec = document.querySelector('.st-page[data-stsec="config"]'), p = project(); if (!sec || !p) return;
+  const gen = ++configGen;
+  let on = false, problem = '';
+  try {
+    const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id)), d = await r.json().catch(() => null);
+    if (!r.ok || !d || d.ok === false) problem = (d && d.error) || `The settings could not be read (HTTP ${r.status}).`;
+    else { on = !!(d.values && d.values[RC_KEY] && d.values[RC_KEY].value); if (d.warnings && d.warnings.length) problem = d.warnings[0]; }
+  } catch (e) { problem = 'The settings could not be read: the board server did not answer.'; }
+  if (gen !== configGen) return;   // a later project or save owns the page
+  sec.innerHTML = `<h3>Config</h3><p class="st-src">Settings for <b>${esc(p.name)}</b> only, saved in its <code>.canon/settings.local.json</code> (not committed).</p>
+    <div class="st-cfg">
+      <label class="st-opt"><input type="checkbox" id="st-rc" data-was="${on ? '1' : ''}"${on ? ' checked' : ''}${problem && !on ? ' disabled' : ''}> <b>Start Claude sessions with Remote Control on</b></label>
+      <div class="cv-note">Claude sessions canon starts or resumes here carry <code>--remote-control &lt;ticket id&gt;</code>, so the Claude Code app lists them by ticket id and you can reach them away from this computer without typing /rc. Off by default. It applies to the next Claude session; pi, Copilot and Codex are not affected. It needs a Claude Code version and a plan that have Remote Control. A folder Claude does not trust yet stops at Claude's trust prompt before Remote Control starts.</div>
+      <div class="cv-note" id="st-rc-msg" role="status">${esc(problem)}</div>
+    </div>`;
+}
+async function saveRemoteControl(box) {
+  const p = project(); if (!p) return;
+  const msg = $('st-rc-msg'), was = box.dataset.was === '1', want = box.checked;
+  box.disabled = true; msg.textContent = '';
+  let ok = false, why = '';
+  try {
+    const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: RC_KEY, value: want }) });
+    const d = await r.json().catch(() => ({}));
+    ok = r.ok && d.ok !== false; why = (d && d.error) || `HTTP ${r.status}`;
+  } catch (e) { why = 'the board server did not answer'; }
+  box.disabled = false;
+  if (ok) { box.dataset.was = want ? '1' : ''; msg.textContent = 'Saved: applies to the next Claude session.'; return; }
+  box.checked = was;
+  msg.textContent = `Could not save: ${why}`;
 }
 function renderDereg() {
   const sec = document.querySelector('.st-page[data-stsec="dereg"]'), p = project(); if (!sec || !p) return;

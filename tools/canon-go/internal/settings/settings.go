@@ -371,13 +371,45 @@ func validatePaging(v any) (any, error) {
 	return nil, bad
 }
 
+// RemoteControlKey is claude.remote_control (t-9c10): Cockpit claude sessions in the project start with Remote Control on. It exposes
+// a session to the person's Claude account, so it is never Shareable: a cloned repo's settings.json cannot turn it on.
+const RemoteControlKey = "claude.remote_control"
+
 // ProjectSet is the settings of one project: `.canon/settings.json` (shared) and `.canon/settings.local.json` (local).
 func ProjectSet(root string) Set {
 	return Set{
-		Schema: Schema{"terminal.paging": {Validate: validatePaging, Shareable: true, Default: "auto"}},
+		Schema: Schema{
+			"terminal.paging": {Validate: validatePaging, Shareable: true, Default: "auto"},
+			RemoteControlKey:  {Validate: validateBool, Shareable: false, Default: false},
+		},
 		Shared: filepath.Join(root, ".canon", "settings.json"),
 		Local:  filepath.Join(root, ".canon", "settings.local.json"),
 	}
+}
+
+// Remote Control states (t-9c10): what the daemon does for a claude session in a project, and the value of session.remote_control's state.
+const (
+	RemoteOn             = "on"
+	RemoteOff            = "off"
+	RemoteRefusedTracked = "refused-tracked"
+)
+
+// RemoteControl is the project's claude.remote_control decision. "on" only when the LOCAL file says true and git does not track that
+// file (a repo could commit it, which would turn the switch on for whoever clones it); a tracked file is "refused-tracked". A
+// missing, malformed or unreadable file is "off" with the error: an exposure switch fails closed.
+func RemoteControl(root string) (string, error) {
+	res, err := ProjectSet(root).Load()
+	if err != nil {
+		return RemoteOff, err
+	}
+	v := res.Values[RemoteControlKey]
+	if on, _ := v.V.(bool); !on || v.Source != SourceLocal {
+		return RemoteOff, nil
+	}
+	if exec.Command("git", "-C", root, "ls-files", "--error-unmatch", "--", LocalRel).Run() == nil {
+		return RemoteRefusedTracked, nil
+	}
+	return RemoteOn, nil
 }
 
 // LocalRel is the local file's path relative to the project root (what IgnoreInGit takes).

@@ -25615,6 +25615,65 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#st-skreg')).toHaveCount(0);
     });
 
+    // t-9c10. Protects desktop Settings › Project › Config, the only UI for claude.remote_control: it reads and writes the selected
+    // project's setting through /api/settings, says what it does, and never shows a save that did not happen.
+    test('Settings › Project › Config: the Remote Control switch reads, saves per project, and reverts a failed save', async ({ page }) => {
+      const values = { 'proj-a': false, 'proj-b': true };
+      const writes = [];
+      let failNext = false;
+      await page.route(/\/api\/settings\?project=/, r => {
+        const pid = new URL(r.request().url()).searchParams.get('project');
+        if (r.request().method() === 'POST') {
+          const b = r.request().postDataJSON();
+          writes.push({ pid, ...b });
+          if (failNext) { failNext = false; return r.fulfill({ status: 422, json: { ok: false, error: '.canon/settings.local.json: is malformed' } }); }
+          values[pid] = b.value;
+        }
+        return r.fulfill({ json: { ok: true, values: { 'claude.remote_control': { value: values[pid], source: values[pid] ? 'local' : 'default' } }, warnings: [] } });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await page.locator('.st-ni[data-stpage="config"]').click();
+      const box = page.locator('#st-rc');
+      await expect(page.locator('.st-ni[data-stpage="config"]')).toHaveText('Config');
+      await expect(page.locator('.st-ni[data-stpage="config"] .st-ic svg path')).toHaveCount(1);   // its own SVG icon
+      await expect(page.locator('.st-page[data-stsec="config"]')).toContainText('Start Claude sessions with Remote Control on');
+      await expect(box).not.toBeChecked();   // proj-a: off by default
+      const help = page.locator('.st-page[data-stsec="config"] .st-cfg');
+      for (const part of ['<ticket id>', 'next Claude session', 'pi, Copilot and Codex are not affected', 'Claude Code version and a plan that have Remote Control', "Claude's trust prompt"]) {
+        await expect(help).toContainText(part.replace('<ticket id>', '--remote-control <ticket id>'));
+      }
+      await box.check();
+      await expect(page.locator('#st-rc-msg')).toHaveText('Saved: applies to the next Claude session.');
+      expect(writes).toEqual([{ pid: 'proj-a', key: 'claude.remote_control', value: true }]);
+      failNext = true;
+      await box.uncheck();
+      await expect(page.locator('#st-rc-msg')).toContainText('Could not save: .canon/settings.local.json: is malformed');
+      await expect(box).toBeChecked();   // back to what is saved
+      await page.locator('#fac-gh-project').selectOption('proj-b');   // the nav's project picker
+      await expect(box).toBeChecked();
+      expect(writes.at(-1).pid).toBe('proj-a');   // reading proj-b wrote nothing
+      await page.locator('#fac-gh-project').selectOption('proj-a');
+      await expect(box).toBeChecked();   // proj-a's saved true
+    });
+
+    test('Settings › Project › Config nav icon matches the Skills icon in both themes @webkit', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      const geo = sel => page.locator(`.st-ni[data-stpage="${sel}"]`).evaluate(b => {
+        const i = b.querySelector('.st-ic').getBoundingClientRect(), s = b.querySelector('.st-ic svg').getBoundingClientRect(), r = b.getBoundingClientRect();
+        return { w: i.width, h: i.height, left: i.left - r.left, sw: s.width, sh: s.height };
+      });
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        const [cfg, sk] = [await geo('config'), await geo('skills')];
+        expect(cfg, theme).toEqual(sk);
+        expect(cfg.w, theme).toBeGreaterThan(0);
+      }
+    });
+
     test('Settings › Project › Pipeline: the Sprint progress card stays in view while the page scrolls @webkit', async ({ page }) => {
       await page.setViewportSize({ width: 1600, height: 900 });
       // canon's 18 nodes, each row as tall as a real one (a reason of several lines): the list is well taller than the card that names them

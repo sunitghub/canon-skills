@@ -819,3 +819,62 @@ func TestRestrictedProjects(t *testing.T) {
 		t.Error("another spelling (a symlink) of the listed folder did not match")
 	}
 }
+
+// t-9c10. Protects the Cockpit spawn's exposure switch (daemon spawn calls RemoteControl): the key is a boolean, off by default, and
+// a cloned repo cannot turn it on, through its shared settings.json or by committing .canon/settings.local.json.
+func TestRemoteControlKey(t *testing.T) {
+	root := t.TempDir()
+	if k := ProjectSet(root).Schema[RemoteControlKey]; k.Shareable || k.Default != false {
+		t.Fatalf("claude.remote_control must be non-shareable and default false: %+v", k)
+	}
+	for _, bad := range []any{"true", 1, 0, nil, []any{}, map[string]any{}, "NaN"} {
+		if _, err := ProjectSet(root).SetLocal(RemoteControlKey, bad); err == nil || !strings.Contains(err.Error(), "must be true or false") {
+			t.Errorf("%#v: got %v, want a must-be-true-or-false refusal", bad, err)
+		}
+	}
+	if got, err := RemoteControl(root); got != RemoteOff || err != nil {
+		t.Fatalf("absent: %q %v", got, err)
+	}
+	write(t, filepath.Join(root, ".canon", "settings.json"), `{"claude":{"remote_control":true}}`)
+	r, err := ProjectSet(root).Load()
+	if err != nil || r.Values[RemoteControlKey].V != false || len(r.Warnings) != 1 ||
+		r.Warnings[0] != ".canon/settings.json: claude.remote_control may not be set in a shared file; ignored (set it in the local file)" {
+		t.Fatalf("shared true: %v %v", r.Values[RemoteControlKey], r.Warnings)
+	}
+	if got, _ := RemoteControl(root); got != RemoteOff {
+		t.Fatalf("shared file turned it on: %q", got)
+	}
+	if _, err := ProjectSet(root).SetLocal(RemoteControlKey, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := RemoteControl(root); got != RemoteOn {
+		t.Fatalf("local true, no git: %q", got)
+	}
+	write(t, filepath.Join(root, ".canon", "settings.local.json"), `{"claude":`) // malformed: off, with the error
+	if got, err := RemoteControl(root); got != RemoteOff || err == nil {
+		t.Fatalf("malformed: %q %v", got, err)
+	}
+}
+
+// t-9c10. Protects the same switch against a repo that commits .canon/settings.local.json: tracked means refused, untracked honored.
+func TestRemoteControlRefusesATrackedLocalFile(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	for _, a := range [][]string{{"init", "-q"}, {"config", "user.email", "t@t"}, {"config", "user.name", "t"}} {
+		if out, err := exec.Command("git", append([]string{"-C", root}, a...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", a, err, out)
+		}
+	}
+	write(t, filepath.Join(root, LocalRel), `{"claude":{"remote_control":true}}`)
+	if got, _ := RemoteControl(root); got != RemoteOn {
+		t.Fatalf("untracked local file in a git repo: %q", got)
+	}
+	if out, err := exec.Command("git", "-C", root, "add", "-f", LocalRel).CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	if got, _ := RemoteControl(root); got != RemoteRefusedTracked {
+		t.Fatalf("tracked local file: %q", got)
+	}
+}

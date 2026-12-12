@@ -178,7 +178,7 @@ func TestHomeAndKinds(t *testing.T) {
 	if got := Home(); got != "/pinned" {
 		t.Errorf("Home() with CANON_HOME = %q", got)
 	}
-	want := "branch.merged budget.exceeded budget.warned build.switch close.confirmed close.started context.threshold eval.compared evidence.stamped gate.cost gate.finished gate.rejected gate.started github.merged github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded plan.approved plan.written rule.deviation session.exited session.github session.needs_you session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
+	want := "branch.merged budget.exceeded budget.warned build.switch close.confirmed close.started context.threshold eval.compared evidence.stamped gate.cost gate.finished gate.rejected gate.started github.merged github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded plan.approved plan.written rule.deviation session.exited session.github session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
 	if got := strings.Join(Kinds(), " "); got != want {
 		t.Errorf("kinds %q, want %q", got, want)
 	}
@@ -224,13 +224,14 @@ func TestKindFieldsAndSources(t *testing.T) {
 			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools"}, // t-0abe
 		"step.cost": {"ticket", "step", "calls", "input", "cache_read", "cache_write", "output", "peak", "floor", "growth", "tool_calls", "tools", // t-0abe
 			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools"},
-		"gate.rejected":     {"ticket", "role", "reason", "check"},
-		"budget.warned":     {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990
-		"budget.exceeded":   {"ticket", "cap", "used", "limit", "unit", "stage"},
-		"session.needs_you": {"session", "ticket", "agent"},
-		"session.exited":    {"session", "ticket", "agent", "reason", "models", "peak_context_pct", "tokens_new", "turns"},
-		"session.saved":     {"session", "ticket", "agent", "by"},
-		"session.github":    {"session", "ticket", "agent", "state"},
+		"gate.rejected":          {"ticket", "role", "reason", "check"},
+		"budget.warned":          {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990
+		"budget.exceeded":        {"ticket", "cap", "used", "limit", "unit", "stage"},
+		"session.needs_you":      {"session", "ticket", "agent"},
+		"session.exited":         {"session", "ticket", "agent", "reason", "models", "peak_context_pct", "tokens_new", "turns"},
+		"session.saved":          {"session", "ticket", "agent", "by"},
+		"session.github":         {"session", "ticket", "agent", "state"},
+		"session.remote_control": {"session", "ticket", "agent", "state"},
 		// t-4c09 audit kinds
 		"plan.approved":           {"ticket", "tier"},
 		"close.confirmed":         {"ticket", "tier", "check"}, // t-7a51
