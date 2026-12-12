@@ -1,2 +1,4 @@
 extends: canon-default
+# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check
+light-check: on
 on: [reviewer]
