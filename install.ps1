@@ -182,6 +182,7 @@ function Add-CanonDesktopShortcut {
 
 # t-d250: is the desktop app placed? tools\desktop-place.sh owns the answer (desktop_is_placed); this only asks it through Git Bash.
 function Test-CanonDesktopPlaced {
+  $ErrorActionPreference = "Continue"  # a native command's stderr must not become a terminating error under "Stop" (PowerShell 5.1), as in Install-CanonBinaries
   $bash = Find-GitBash
   if (-not $bash -or -not (Test-Path (Join-Path $ToolsPath "desktop-place.sh"))) { return $false }
   & $bash -c 'T="$(cygpath -u "$1")"; source "$T/desktop-place.sh" && desktop_is_placed windows "$T/canon-desktop/placed"' _ $ToolsPath 2>$null | Out-Null
