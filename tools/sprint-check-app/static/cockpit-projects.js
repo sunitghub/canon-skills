@@ -230,7 +230,9 @@ export async function refreshSkills(id,name,path,btn){
       const r=await fetch('/api/skills-refresh?project='+encodeURIComponent(id),{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       return r.json().catch(()=>({}));
     });
-    if(res&&res.ok){ toast('\u2713 Refreshed the skills in '+name); }
+    const refused=res&&res.ok&&String(res.output||'').split('\n').find(l=>l.startsWith('canon: not committed:')||l.startsWith('canon: could not commit'));
+    if(refused){ await cockpitConfirm({title:'Refreshed, not committed', body:'The skills in '+name+' were refreshed, but canon did not commit them:', code:refused, okOnly:true, okLabel:'Close'}); }   // t-d250: a refused commit is never a silent success
+    else if(res&&res.ok){ toast('\u2713 Refreshed the skills in '+name); }
     else if(res&&res.unsupported){ await cockpitConfirm({title:'Refresh the skills manually', body:'This host can\u2019t run it \u2014 run this in Git Bash, then reopen the project:', code: res.cmd||('skills.sh refresh '+path), okOnly:true, okLabel:'Done'}); }
     else await cockpitConfirm({title:'Refresh did not finish', body:(res&&res.error)||'skills.sh refresh failed', code:(res&&res.output)||'', okOnly:true, okLabel:'Close'});
   }catch(e){ toast('Request failed'); }

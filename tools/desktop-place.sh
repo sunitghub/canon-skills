@@ -76,6 +76,15 @@ desktop_place() {
   echo "canon-desktop: placed $(basename "$dest") in $dir"
 }
 
+# desktop_is_placed <darwin|windows> <stamp file>: 0 when the app was placed here (new or unchanged since: both write the stamp) and is
+# still there, and CANON_NO_DESKTOP is not 1. The one owner of "is an app placed" for the installers' next-step line (t-d250).
+desktop_is_placed() {
+  local os="$1" stamp="$2" dest
+  [ "${CANON_NO_DESKTOP:-0}" != 1 ] || return 1
+  dest="$(desktop_app_path "$os")" || return 1
+  [ "$(cut -d' ' -f2- "$stamp" 2>/dev/null)" = "$dest" ] && [ -e "$dest" ]
+}
+
 # desktop_running <darwin|windows>: 0 when the canon desktop app is running for this user (its process name, canon-desktop), 1 when not
 # or when that cannot be read. canon uninstall refuses while it runs: Windows cannot delete a running exe, and on macOS the app would
 # stay open after its bundle is gone.

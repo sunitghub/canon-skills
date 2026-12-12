@@ -154,6 +154,9 @@ printf 'node_modules/\n' > "$H/.gitignore"; git -C "$H" add .gitignore; git -C "
   git -C "$H2" show --name-only --format= HEAD > "$H2.files"
   for f in AGENTS.md CLAUDE.md PROMOTED.md canon-config/pipeline.yaml .gitignore; do grep -Fxq -- "$f" "$H2.files" || fail "t-6a0f: the registration commit lacks $f: $(cat "$H2.files")"; done
   rm -f "$H2.files"
+  # t-d250: registration and refresh share ONE managed-paths list (they were two lists for one fact)
+  [ "$(grep -rhoE 'CANON_(ADD|REFRESH)_MANAGED_RE' "$ROOT/tools" | wc -l | tr -d ' ')" = 0 ] || fail "t-d250: a second managed-paths list is back (CANON_ADD_/CANON_REFRESH_MANAGED_RE)"
+  grep -q 'CANON_MANAGED_RE' "$ROOT/tools/skills/cmd-add.sh" && grep -q 'CANON_MANAGED_RE' "$ROOT/tools/skills/cmd-refresh.sh" || fail "t-d250: add and refresh must both use CANON_MANAGED_RE"
   rm -rf "$H2"
   out="$("$ROOT/tools/skills.sh" add sprint "$H" 2>&1)"
   [[ "$out" != *"Next: commit .gitignore"* ]] || fail "a registration that changed nothing still said to commit .gitignore: $out"

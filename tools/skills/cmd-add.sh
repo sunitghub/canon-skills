@@ -100,6 +100,6 @@ cmd_add() {
 # _add_commit <project-dir> <skill> <before-file>: commit the paths this registration changed (canon_own_commit's whole-tree rule)
 _add_commit() {
   [ -n "$3" ] || return 0
-  canon_own_commit "$1" "chore: canon: register $2" "$3" "$CANON_ADD_MANAGED_RE" "the registration"
+  canon_own_commit "$1" "chore: canon: register $2" "$3" "$CANON_MANAGED_RE" "the registration"
   rm -f "$3"
 }

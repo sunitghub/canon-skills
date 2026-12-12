@@ -122,4 +122,11 @@ else
 fi
 printf '\nDone.\n\n'
 # t-5738: a first-time user has no project folder yet; say where to go (canon works in the home folder too, but a project folder keeps tickets with the project)
-printf 'Next: open a terminal in your project folder (for example %s/projects/demo) and run: canon\n\n' "$HOME"
+# t-d250: when the desktop app was placed (desktop-place.sh's own answer), it is the front door; the terminal line stays as the second way
+# shellcheck source=tools/desktop-place.sh
+if [[ "$(uname -s)" == Darwin && -f "$TOOLS/desktop-place.sh" ]] && source "$TOOLS/desktop-place.sh" && desktop_is_placed darwin "$TOOLS/canon-desktop/placed"; then
+  printf 'Next: open canon from ~/Applications/canon.app, then Add a project\n'
+  printf 'or from a terminal in your project folder (for example %s/projects/demo): canon\n\n' "$HOME"
+else
+  printf 'Next: open a terminal in your project folder (for example %s/projects/demo) and run: canon\n\n' "$HOME"
+fi

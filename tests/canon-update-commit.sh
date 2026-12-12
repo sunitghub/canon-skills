@@ -32,7 +32,7 @@ last_subject() { git -C "$R" log -1 --format=%s; }
 head_count() { git -C "$R" rev-list --count HEAD; }
 in_last_commit() { git -C "$R" show --name-only --format= HEAD > "$WORK/last-files"; grep -Fqx -- "$1" "$WORK/last-files"; }   # a file, not a pipe: grep -q would SIGPIPE git under pipefail
 refresh() {   # refresh <before-file> <subject>: the same call cmd-refresh.sh makes, with its managed-path regex
-  canon_own_commit "$R" "chore: canon 9.9.9 install update" "$1" "$CANON_REFRESH_MANAGED_RE"
+  canon_own_commit "$R" "chore: canon 9.9.9 install update" "$1" "$CANON_MANAGED_RE"
 }
 
 # --- fix 1: refresh ---
@@ -43,6 +43,17 @@ out="$(refresh "$before")"
 [[ "$(last_subject)" == "chore: canon 9.9.9 install update" ]] || fail "refresh: no install-update commit on a clean tree: $out"
 in_last_commit AGENTS.md || fail "refresh: AGENTS.md not in the commit"
 [[ "$(git -C "$R" status --porcelain)" == "" ]] || fail "refresh: tree not clean after the commit"
+
+# t-d250: a refresh also writes .claude/settings.json, PROMOTED.md and canon-config/pipeline.yaml (the VM walk's refresh stopped on
+# settings.json): the refresh's one managed list covers them, so the project is clean afterwards. Protects `sprint skills refresh` and `canon update`.
+newrepo r1b
+before="$WORK/b-r1b"; canon_own_snapshot "$R" > "$before"
+printf 'agents v2\n' > "$R/AGENTS.md"; mkdir -p "$R/.claude" "$R/canon-config"
+printf '{}\n' > "$R/.claude/settings.json"; printf 'p\n' > "$R/PROMOTED.md"; printf 'x: 1\n' > "$R/canon-config/pipeline.yaml"
+out="$(refresh "$before")"
+[[ "$(last_subject)" == "chore: canon 9.9.9 install update" ]] || fail "refresh: settings.json/PROMOTED.md/pipeline.yaml were not committed: $out"
+for f in .claude/settings.json PROMOTED.md canon-config/pipeline.yaml; do in_last_commit "$f" || fail "refresh: $f not in the commit"; done
+[[ "$(git -C "$R" status --porcelain)" == "" ]] || fail "refresh: tree not clean after a refresh that wrote settings.json"
 
 newrepo r2
 printf 'staged\n' > "$R/notes.txt"; git -C "$R" add notes.txt
@@ -102,7 +113,7 @@ n="$(head_count)"; rc=0; out="$(refresh "$before")" || rc=$?
 # run from inside another repo with a canon-managed change: a non-repo root must never fall through to the caller's repo (git -C "")
 NR="$WORK/not-a-repo"; mkdir -p "$NR"; : > "$WORK/b-nr"
 newrepo nr-cwd; printf 'agents v2\n' > "$R/AGENTS.md"; n="$(head_count)"
-rc=0; out="$(cd "$R" && canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b-nr" "$CANON_REFRESH_MANAGED_RE")" || rc=$?
+rc=0; out="$(cd "$R" && canon_own_commit "$NR" "chore: canon 9.9.9 install update" "$WORK/b-nr" "$CANON_MANAGED_RE")" || rc=$?
 [[ "$rc" == 0 && -z "$out" && "$(head_count)" == "$n" ]] || fail "non-repo: rc=$rc out=[$out] (a commit landed in the caller's repo?)"
 
 # --- fix 2: compaction (no managed regex: path rule) ---

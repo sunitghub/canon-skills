@@ -161,5 +161,23 @@ grep -qi 'git init' <<<"$ps1_code" && fail "folder-guard: install.ps1 still tell
 [[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'Next: open a terminal in your project folder (for example \$HOME\\projects\\demo')" == 2 ]] || fail "folder-guard: install.ps1 must print the next step in both its bootstrap and its file ending"
 awk '/^[[:space:]]*#/{next} /^if [(][$]Bootstrap[)] [{]/{b=1; f=0} b&&/Next: open a terminal/{f=1} b&&/canon installed successfully/{ok=f} b&&/^  return/{b=0} END{exit !ok}' "$ROOT/install.ps1" || fail "folder-guard: the bootstrap ending of install.ps1 does not print the next step before it returns"
 
+# t-d250: with the desktop app placed, the next step opens the app and keeps the terminal as the second way; the decision is
+# desktop-place.sh's own (desktop_is_placed), never an installer's own Test-Path. Protects the install and `canon update` last lines.
+grep -q 'Next: open canon from ~/Applications/canon.app, then Add a project' "$ROOT/install.sh" || fail "folder-guard: install.sh lacks the app next step"
+[[ "$(grep -c 'desktop_is_placed' "$ROOT/install.sh")" -ge 1 ]] || fail "folder-guard: install.sh must ask desktop_is_placed"
+[[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'Next: open canon from the Start menu, then Add a project')" == 2 ]] || fail "folder-guard: install.ps1 must print the app next step in both endings"
+[[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'desktop_is_placed windows')" == 1 ]] || fail "folder-guard: install.ps1 must ask desktop_is_placed"
+# the PowerShell run-canon lines show only when no app was placed
+awk '/^[[:space:]]*#/{next} /\$placed = Test-CanonDesktopPlaced/{p=1} p&&/This PowerShell window: run canon/{ok=1} p&&/if \(-not \$placed\)/{g=1} END{exit !(ok&&g)}' "$ROOT/install.ps1" || fail "folder-guard: install.ps1's 'run canon' lines must sit under if (-not \$placed)"
+dp_tmp="$(mktemp -d)"; dp_stamp="$dp_tmp/placed"
+( HOME="$dp_tmp" ; export HOME; mkdir -p "$HOME/Applications/canon.app"; source "$ROOT/tools/desktop-place.sh"
+  ! desktop_is_placed darwin "$dp_stamp" || exit 1                                   # no stamp: not placed
+  printf 'abc %s\n' "$HOME/Applications/canon.app" > "$dp_stamp"
+  desktop_is_placed darwin "$dp_stamp" || exit 2                                     # stamped and there: placed
+  ! CANON_NO_DESKTOP=1 desktop_is_placed darwin "$dp_stamp" || exit 3               # CANON_NO_DESKTOP=1 keeps the terminal line
+  rm -rf "$HOME/Applications/canon.app"; ! desktop_is_placed darwin "$dp_stamp" || exit 4   # the app is gone: not placed
+) || fail "folder-guard: desktop_is_placed answered wrong (exit $?)"
+rm -rf "$dp_tmp"
+
 [[ ${#absent[@]} -eq 0 ]] || echo "folder-guard: not on this machine, so not checked: ${absent[*]}"
 echo "folder-guard: ok"

@@ -180,6 +180,23 @@ function Add-CanonDesktopShortcut {
   } catch { Write-Host "    Could not add the Start-menu shortcut for $exe ($($_.Exception.Message)); open the app from that folder." }
 }
 
+# t-d250: is the desktop app placed? tools\desktop-place.sh owns the answer (desktop_is_placed); this only asks it through Git Bash.
+function Test-CanonDesktopPlaced {
+  $bash = Find-GitBash
+  if (-not $bash -or -not (Test-Path (Join-Path $ToolsPath "desktop-place.sh"))) { return $false }
+  & $bash -c 'T="$(cygpath -u "$1")"; source "$T/desktop-place.sh" && desktop_is_placed windows "$T/canon-desktop/placed"' _ $ToolsPath 2>$null | Out-Null
+  return ($LASTEXITCODE -eq 0)
+}
+
+function Write-CanonNextStep {
+  if (Test-CanonDesktopPlaced) {
+    Write-Host "Next: open canon from the Start menu, then Add a project"
+    Write-Host "or from a terminal in your project folder (for example $HOME\projects\demo): canon"
+  } else {
+    Write-Host "Next: open a terminal in your project folder (for example $HOME\projects\demo) and run: canon"
+  }
+}
+
 function Install-CanonBinaries($Dest) {
   $ErrorActionPreference = "Continue"  # bash writes its messages to stderr; PowerShell 5.1 would turn each line into a terminating error under "Stop"
   $bash = Find-GitBash
@@ -278,14 +295,22 @@ if (-not $Bootstrap -and -not (Get-Command bash -ErrorAction SilentlyContinue)) 
 
 if ($Bootstrap) {
   Write-Host "==> Your user PATH includes $ToolsPath"
-  if (-not $ScriptPath) {
-    Write-Host "==> This PowerShell window: run canon"
-    Write-Host "==> Future PowerShell windows: open a new window and run canon"
-  } else {
-    Write-Host "==> Open a new PowerShell window and run: canon"
+  $placed = Test-CanonDesktopPlaced
+  if (-not $placed) {   # with the app placed, the next-step lines below are the way in
+    if (-not $ScriptPath) {
+      Write-Host "==> This PowerShell window: run canon"
+      Write-Host "==> Future PowerShell windows: open a new window and run canon"
+    } else {
+      Write-Host "==> Open a new PowerShell window and run: canon"
+    }
   }
   # t-5738: this branch is `irm https://getcanon.dev/install.ps1 | iex` and `canon update`, the first-run path
-  Write-Host "==> Next: open a terminal in your project folder (for example $HOME\projects\demo) and run: canon"
+  if ($placed) {
+    Write-Host "==> Next: open canon from the Start menu, then Add a project"
+    Write-Host "==> or from a terminal in your project folder (for example $HOME\projects\demo): canon"
+  } else {
+    Write-Host "==> Next: open a terminal in your project folder (for example $HOME\projects\demo) and run: canon"
+  }
   Write-Host "canon installed successfully."
   return
 }
@@ -298,7 +323,7 @@ Write-Host "Fully quit and reopen VS Code, then from your project folder run:"
 Write-Host "  skills add sprint"
 Write-Host ""
 # t-5738: a first-time user has no project folder yet (canon works in the home folder too, but a project folder keeps tickets with the project)
-Write-Host "Next: open a terminal in your project folder (for example $HOME\projects\demo) and run: canon"
+Write-CanonNextStep
 Write-Host ""
 Write-Host "For this terminal only, you can also run:"
 Write-Host "  `$env:Path += `";$ToolsPath`""

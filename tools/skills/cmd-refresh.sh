@@ -256,6 +256,6 @@ cmd_refresh() {
   fi
 
   local canon_ver; canon_ver="$(tr -d '[:space:]' 2>/dev/null < "$(dirname "$SCRIPT")/../VERSION" || echo unknown)"
-  canon_own_commit "$project_dir" "chore: canon $canon_ver install update" "$own_before" "$CANON_REFRESH_MANAGED_RE"
+  canon_own_commit "$project_dir" "chore: canon $canon_ver install update" "$own_before" "$CANON_MANAGED_RE"
   rm -f "$own_before"
 }

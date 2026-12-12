@@ -7674,6 +7674,27 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
+    // t-d250: Refresh can succeed and still leave its commit undone (a dirty tree, an unmanaged change); the card shows that line, never a bare
+    // toast. Prod path: POST /api/skills-refresh's output and the Projects card's Refresh (the desktop Settings button shares refreshSkills).
+    test('Projects card (t-d250): a Refresh that was not committed shows the "canon: not committed:" line; a committed one only toasts', async ({ page }) => {
+      const health = { 'proj-a': { ok: true, skills: [{ name: 'sprint', problems: ['stale path'] }], issues: 1 } };
+      let answer = { ok: true, output: 'refreshed\ncanon: not committed: the tree had uncommitted changes before the refresh; commit the refresh by hand: git add -- AGENTS.md && git commit -m x' };
+      await page.route('**/api/skills-health?*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(health[new URL(r.request().url()).searchParams.get('project')] || { ok: true, skills: [], issues: 0 }) }));
+      await page.route('**/api/skills-refresh?*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) }));
+      await openShell(page, []);
+      await page.locator('.tab.pinned').click();
+      const btn = page.locator('.meta[data-stats="proj-a"] [data-f="skhealth-row"] .skrefresh');
+      await expect(btn).toBeVisible();
+      await btn.click();
+      await expect(page.locator('#cconfirm')).toContainText('Refreshed, not committed');
+      await expect(page.locator('#cc-code')).toHaveValue(/^canon: not committed: the tree had uncommitted changes/);
+      await page.locator('#cconfirm button:has-text("Close")').click();
+      answer = { ok: true, output: 'refreshed\ncanon: committed 2 canon-owned path(s) as abc1234: chore: canon 9.9.9 install update' };
+      await btn.click();
+      await expect(page.locator('#cconfirm')).toBeHidden();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+
     // t-8381: the Learnings row says whether lessons wait for /promote-learnings and when the sweep ran, from LEARNINGS.md (the one parser,
     // learnings-parse.js). Prod path: GET /api/logbook and the Cockpit's Projects page.
     test('Projects card (t-8381): the Learnings row reads LEARNINGS.md: to promote, none to promote, not needed yet, a failed read', async ({ page }) => {

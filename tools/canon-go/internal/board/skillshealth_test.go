@@ -23,7 +23,7 @@ func TestSkillsHealthAndRefresh(t *testing.T) {
 	log := filepath.Join(dir, "calls")
 	stub := filepath.Join(dir, "skills.sh")
 	os.WriteFile(stub, []byte(`#!/usr/bin/env bash
-printf '%s|%s\n' "$*" "${SKILLS_SH_ASSUME_YES:-}" >> "`+log+`"
+printf '%s|%s|%s\n' "$*" "${SKILLS_SH_ASSUME_YES:-}" "${SKILLS_SH_NO_TTY:-}" >> "`+log+`"
 case "$1" in
   status) [ -n "${STUB_FAIL:-}" ] && { echo boom >&2; exit 3; }
           echo '{"skills":[{"name":"sprint","problems":["missing link .claude/skills"]}],"issues":1}' ;;
@@ -63,8 +63,8 @@ esac
 	}
 	b, _ := os.ReadFile(log)
 	last := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if got := last[len(last)-1]; got != "refresh "+root+"|1" {
-		t.Fatalf("refresh ran %q, want the fixed `refresh <root>` with SKILLS_SH_ASSUME_YES=1", got)
+	if got := last[len(last)-1]; got != "refresh "+root+"|1|1" {
+		t.Fatalf("refresh ran %q, want the fixed `refresh <root>` with SKILLS_SH_ASSUME_YES=1 and SKILLS_SH_NO_TTY=1 (the card's y/N prompts must never wait)", got)
 	}
 	n := calls()
 	if skillsHealth(root); calls() != n+1 {
