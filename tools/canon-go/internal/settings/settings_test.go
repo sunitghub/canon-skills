@@ -956,4 +956,8 @@ func TestRemoteControlRefusesACaseVariantTrackedPath(t *testing.T) {
 	if got, _ := RemoteControl(root); got != RemoteRefusedTracked {
 		t.Fatalf("a tracked case variant: %q, want %q", got, RemoteRefusedTracked)
 	}
+	t.Setenv("GIT_LITERAL_PATHSPECS", "1") // would make ":(icase)..." a plain name that matches nothing
+	if got, _ := RemoteControl(root); got != RemoteRefusedTracked {
+		t.Fatalf("with GIT_LITERAL_PATHSPECS=1: %q, want %q", got, RemoteRefusedTracked)
+	}
 }

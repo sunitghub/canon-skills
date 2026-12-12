@@ -418,7 +418,13 @@ func RemoteControl(root string) (string, error) {
 	}
 	git := func(args ...string) (code int, out, msg string) {
 		c := exec.Command("git", append([]string{"-C", root}, args...)...)
-		c.Env = append(os.Environ(), "LC_ALL=C")
+		// GIT_*_PATHSPECS would change what ":(icase)" means (LITERAL makes it a plain name that matches nothing: "untracked")
+		c.Env = []string{"LC_ALL=C"}
+		for _, kv := range os.Environ() {
+			if name, _, _ := strings.Cut(kv, "="); !strings.HasSuffix(name, "_PATHSPECS") || !strings.HasPrefix(name, "GIT_") {
+				c.Env = append(c.Env, kv)
+			}
+		}
 		var stdout, stderr bytes.Buffer
 		c.Stdout, c.Stderr = &stdout, &stderr
 		err := c.Run()
