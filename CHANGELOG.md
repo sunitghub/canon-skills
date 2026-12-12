@@ -6,6 +6,13 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.86] - 2026-12-12
+
+- Fixed: after an install or update that placed the desktop app, the last line says to open canon from the Start menu (Mac: `~/Applications/canon.app`), with the terminal as the second way; without the app it still says to run `canon` in a terminal (t-d250).
+- Fixed: `sprint skills refresh` and `canon update` commit everything canon wrote, including `.claude/settings.json`, PROMOTED.md and canon-config/pipeline.yaml, so a refreshed project starts clean. Registration and refresh now share one list of canon-owned paths (t-d250).
+- Fixed: the Projects card's Refresh (and Settings › Skills › Refresh skills) shows the `canon: not committed:` line when the refresh could not be committed, instead of a plain "Refreshed" toast (t-d250).
+- Restart the daemon after updating (Admin's **Restart Daemon** button): this release carries a new `canon-go` build (a test-file change moved its source key); a running daemon stays on the old one until restarted.
+
 ## [0.91.85] - 2026-12-11
 
 - Fixed: in the desktop app, a project whose folder was deleted or moved now shows an alert ("Folder not found") that opens Deregister, and a project without the sprint skill shows "Skills: sprint not set up". With no project board open, the app shows the Projects page (a card per project, with its alerts) instead of an empty area; "Projects" in the sidebar opens it. After Add a project, its board opens and offers to register the sprint skill. The card's and the board's Factory row open Settings › Project › GitHub, and the New task page no longer offers "Open in Deep (board)" (t-6a0f)
