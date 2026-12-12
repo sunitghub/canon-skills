@@ -18,6 +18,7 @@ import { closeTab, openProject, openTabs, restoreTabs, updateActiveCount } from 
 const IMPORTANT_SKILLS=['efficiency','sprint'];
 // t-3ba0: a registered project whose folder was deleted or moved.
 const MISSING_MSG='This folder no longer exists. Restore it, or deregister the project (\u2715).';
+const DASH='\u2014';   // t-29e6: a missing folder has nothing to read: a dash, never a pending "\u2026"
 // Per-skill confirm() copy for the register action (co-located with the list).
 const REG_SKILL_DETAIL={
   sprint:'wires the sprint workflow into the project — updates AGENTS.md/CLAUDE.md, installs a git pre-commit hook, creates .tickets/, and links the skills dir',
@@ -52,23 +53,24 @@ export async function load(){
         <div class="cardfoot">
           <div class="meta" data-stats="${escAttr(p.id)}">
             <div class="metarow"><span class="k">Added</span><span class="v">${esc(p.added||'')}</span></div>
-            <div class="metarow"><span class="k">Updated</span><span class="v" data-f="updated">…</span></div>
-            <div class="metarow"><span class="k">Total Tickets</span><span class="v" data-f="count">…</span></div>
-            <div class="metarow"><span class="k">Skills</span><span class="v" data-f="skills">…</span></div>
+            <div class="metarow"><span class="k">Updated</span><span class="v" data-f="updated">${p.missing?DASH:'…'}</span></div>
+            <div class="metarow"><span class="k">Total Tickets</span><span class="v" data-f="count">${p.missing?DASH:'…'}</span></div>
+            <div class="metarow"><span class="k">Skills</span><span class="v" data-f="skills">${p.missing?DASH:'…'}</span></div>
             <div class="metarow skhealth-row" data-f="skhealth-row" hidden><span class="k">Skill issue</span><span class="v"><span class="skhealth-text" data-f="skhealth"></span><button type="button" class="skrefresh b-accent" data-skrefresh="${escAttr(p.id)}" data-name="${escAttr(p.name)}" data-path="${escAttr(p.path)}" title="Run skills.sh refresh in this project: it re-links the skills and fixes the AGENTS.md rows">Refresh</button></span></div>
             <div class="metarow" data-f="sessions-row" hidden><span class="k">Sessions</span><span class="v" data-f="sessions"></span></div>
-            <div class="metarow" data-f="stopped-row" hidden><span class="k">Stopped</span><span class="v" data-f="stopped"></span></div>
+            ${p.missing?`<div class="metarow"><span class="k">Learnings</span><span class="v"><span data-f="learnings">${DASH}</span></span></div>
+            <div class="metarow"><span class="k">Factory</span><span class="v" data-f="factory">${DASH}</span></div>`:`<div class="metarow" data-f="stopped-row" hidden><span class="k">Stopped</span><span class="v" data-f="stopped"></span></div>
             <div class="metarow lb-link-row" data-logbook="${escAttr(p.id)}" title="Open the Logbook: this project's Handoff and Learnings"><span class="k">Learnings</span><span class="v">${LOGBOOK_ICON}<span data-f="learnings">…</span></span></div>
             <div class="metarow se-link-row" data-skill-eval="${escAttr(p.id)}" title="Check a skill folder in this project"><span class="k">Skill Eval</span><span class="v">Open</span></div>
-            <div class="metarow fac-row" data-factory="${escAttr(p.id)}" title="Open this project's Factory"><span class="k">Factory</span><span class="v" data-f="factory">…</span></div>
+            <div class="metarow fac-row" data-factory="${escAttr(p.id)}" title="Open this project's Factory"><span class="k">Factory</span><span class="v" data-f="factory">…</span></div>`}
           </div>
           <div class="card-divider"></div>
           <div class="cardbottom">
-            <div class="regbtns" data-reg="${escAttr(p.id)}" aria-live="polite" style="display:none">
+            ${IS_DESKTOP?'':`<div class="regbtns" data-reg="${escAttr(p.id)}" aria-live="polite" style="display:none">
               ${IMPORTANT_SKILLS.map(sk=>`<button class="regskill b-accent" data-skill="${sk}" title="Not set up in this project yet — click to register the ${sk} skill" data-id="${escAttr(p.id)}" data-name="${escAttr(p.name)}" data-path="${escAttr(p.path)}" style="display:none">+ ${sk}${sk==='efficiency'?' (optional)':''}</button>`).join('')}
-            </div>
+            </div>`}
             <div class="actions">
-              <button class="scratchbtn b-accent" ${p.missing?`disabled title="${escAttr('Cannot start here: '+MISSING_MSG)}"`:'title="Start an agent in this project with no ticket"'} data-scratch="${escAttr(p.id)}">${SCRATCH_ICON}Scratch</button>
+              ${IS_DESKTOP?'':`<button class="scratchbtn b-accent" ${p.missing?`disabled title="${escAttr('Cannot start here: '+MISSING_MSG)}"`:'title="Start an agent in this project with no ticket"'} data-scratch="${escAttr(p.id)}">${SCRATCH_ICON}Scratch</button>`}
               <button class="dereg b-danger-main" title="Deregister" data-id="${escAttr(p.id)}" data-name="${escAttr(p.name)}">&#10005;</button>
               <button class="go" ${p.missing?`disabled title="${escAttr('Cannot open: '+MISSING_MSG)}"`:'title="Open project"'} data-open="${escAttr(p.id)}" data-name="${escAttr(p.name)}">&#8250;</button>
             </div>

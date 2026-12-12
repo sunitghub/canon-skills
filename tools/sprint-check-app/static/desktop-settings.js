@@ -101,7 +101,7 @@ let lastOpen = { key: '', at: 0 };
 const OPEN_REPEAT_MS = 600;
 export function renderCore() {
   const sec = document.querySelector('.st-page[data-stsec="core"]'); if (!sec || !ctx) return;
-  const { hello = {}, cockpit = {}, sessions = [], appVersion = '', windows = false, state = { cls: '', label: 'Running' } } = ctx.core();
+  const { hello = {}, cockpit = {}, sessions = [], windows = false, state = { cls: '', label: 'Running' } } = ctx.core();
   const n = sessions.length;
   // t-05f7: each row is the sidebar's session row (agent mark, title, project · kind · where · time) with Open and Kill, the Admin table's paths
   const views = sessions.map(s => sessionView(s));
@@ -125,7 +125,7 @@ export function renderCore() {
       <span class="st-orb cv-orb" aria-hidden="true"><i class="o1"></i><i class="o2"></i><b></b><u></u></span>
       <div class="cv-main">
         <div class="cv-h"><b>canon core</b><span class="cv-st ${state.cls}">${state.label}</span></div>
-        <div class="cv-r"><span>Desktop app</span><b id="dk-app-ver">${esc(appVersion || '—')}</b></div>
+        <div class="cv-r"><span>Desktop app</span><b id="dk-app-ver">${esc(hello.version || '—')}</b></div>
         <div class="cv-r"><span>Core</span><b>canon-go ${esc(hello.version || '—')} <span class="cv-hash" title="Build of core and its board; also in Copy diagnostics">(${esc(hello.commit || '—')})</span></b></div>
         <div class="cv-r"><span>Address</span><b><code>${esc(location.host)}</code> · ${windows ? 'this PC only' : 'this Mac only'}</b></div>
         <div class="cv-r"><span>Uptime</span><b>${esc(fmtUptime(cockpit.shell_uptime_secs))}</b></div>

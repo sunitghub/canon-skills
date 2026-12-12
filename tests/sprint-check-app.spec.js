@@ -23457,6 +23457,9 @@ test.describe('Projects card: a missing folder, a skill problem, git first (t-3b
   });
 
   test('a deleted folder: a ! alert and message, open and Scratch disabled, the x deregisters, nothing is read for it', async ({ page }) => {
+    // t-29e6: the daemon lists a stopped session for the missing folder and one for the present project: only the present card shows it
+    const stopped = (id, root) => ({ id, project_root: root, cwd: root, agent: 'claude', started: '2026-10-12T10:00:00Z', resumable: true, reason: '' });
+    await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([stopped('t-aaa1', '/tmp/gone1'), stopped('t-aaa2', '/tmp/here1')]) }));
     const calls = await stub(page, { projects: [P('gone1', { missing: true }), P('here1')] });
     const card = page.locator('.card.is-missing');
     await expect(card).toHaveCount(1);
@@ -23475,6 +23478,11 @@ test.describe('Projects card: a missing folder, a skill problem, git first (t-3b
     expect(seen.filter(s => s.endsWith(' gone1'))).toEqual([]);                                    // a refresh does not read it either
     await expect(card.locator('.regskill:visible')).toHaveCount(0);                                // no + sprint for a folder that is gone
     await expect(card.locator('.gitstate:not([hidden])')).toHaveCount(0);
+    // t-29e6: nothing to read is a dash, never a pending "…"; the rows that open something are not there; no Stopped or Skill Eval row
+    for (const f of ['updated', 'count', 'skills', 'learnings', 'factory']) await expect(card.locator(`[data-f="${f}"]`)).toHaveText('\u2014');
+    await expect(card.locator('.lb-link-row, .fac-row, .se-link-row, [data-f="stopped-row"]')).toHaveCount(0);
+    await expect(page.locator('.card:not(.is-missing) [data-f="stopped"]')).toHaveText('1');   // the present card shows its stopped session (the row is not vacuously absent)
+    await expect(page.locator('.card:not(.is-missing) .se-link-row')).toHaveCount(1);
     await card.locator('.dereg').click();
     await expect(page.locator('#cc-title')).toHaveText('Deregister “gone1”?');
     await page.locator('#cc-ok').click();
@@ -24729,6 +24737,8 @@ test.describe('desktop shell (t-ac13)', () => {
 
   test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    // t-29e6: core's own version differs from the ?app= build stamp (0.1.4): the labels must follow core
+    await page.route('**/api/v1/hello', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, version: '9.8.7', commit: 'abc1234', protocol: 1 }) }));
     await openDesktop(page);
     await page.locator('#dk-gear').click();
     await expect(page.locator('#dk-gear')).toHaveClass(/\bon\b/);
@@ -24742,7 +24752,10 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(s.locator('.st-src')).toHaveText('Started by the desktop app. The CLI and the browser Cockpit use this same core.');
     await expect(s.locator('.cv-h')).toHaveText(/canon core\s*Running/);
     await expect(s.locator('.cv-r > span')).toHaveText(['Desktop app', 'Core', 'Address', 'Uptime']);
-    await expect(s.locator('#dk-app-ver')).toHaveText('0.1.4');
+    // t-29e6: "Desktop app" is the installed canon (core's hello, what the title bar shows), never the ?app= build stamp
+    const installed = '9.8.7';
+    await expect(page.locator('#dk-ver')).toHaveText('v' + installed);
+    await expect(s.locator('#dk-app-ver')).toHaveText(installed);
     await expect(s.locator('.cv-r').nth(1)).toContainText('canon-go');
     await expect(s.locator('.cv-r').nth(2)).toContainText(/127\.0\.0\.1:\d+ · this Mac only|localhost:\d+ · this Mac only/);
     await expect(s.locator('.cv-r').nth(3)).toContainText('3h 12m');
@@ -24753,7 +24766,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(s.locator('.st-find')).toHaveCount(0);
     await expect(s.locator('#dk-stop')).toHaveText('■ Stop core');
     await s.locator('#dk-diag').click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Desktop app: 0\.1\.4[\s\S]*Core: canon-go[\s\S]*t-wk01 · proj-a/);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Desktop app: ${installed} (build 0.1.4)`);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Core: canon-go[\s\S]*t-wk01 · proj-a/);
     // two live sessions: Restart core asks first, as Admin's Restart Daemon does
     await s.locator('#dk-restart').click();
     await expect(page.locator('#cc-title')).toHaveText('Restart the Cockpit daemon?');
@@ -24764,14 +24778,15 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect.poll(() => posted).toEqual([{ force: true }]);
   });
 
-  test('Settings names a Windows PC and shows — with no app version', async ({ browser }) => {
+  test('Settings names a Windows PC, and shows the installed version with no ?app= build stamp (t-29e6)', async ({ browser }) => {
     const ctx = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' });
     const page = await ctx.newPage();
     try {
+      await page.route('**/api/v1/hello', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, version: '9.8.7', commit: 'abc1234', protocol: 1 }) }));
       await openDesktop(page, { query: '' });
       await page.keyboard.press('Control+,');
       await expect(page.locator('#dk-settings .cv-r').nth(2)).toContainText('this PC only');
-      await expect(page.locator('#dk-app-ver')).toHaveText('—');
+      await expect(page.locator('#dk-app-ver')).toHaveText('9.8.7');
     } finally { await ctx.close(); }
   });
 
@@ -25355,6 +25370,19 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#view-proj-a')).toBeVisible();
       await expect(page.locator('#view-proj-a .skill-nudge')).toBeVisible();   // › offers Register sprint, as the browser card does
     });
+    // Prod path: the Projects page's cards inside the desktop app (shipped UI). The browser Cockpit's card keeps Scratch and the skill buttons
+    // (the Projects card tests above, `regskill` and `scratchbtn` on /cockpit); in the app + New task and the project menu start scratch work and
+    // Settings > Project > Skills registers a skill.
+    test('the Projects page card footer in the app is only the x and the ›: no Scratch, no + skill buttons, even for a project with no skills (t-29e6)', async ({ page }) => {
+      await page.route('**/api/project-stats*', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ updated: '5m ago', ticket_count: 3, skills: [] }) }));
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-projh').click();
+      const card = page.locator('#grid .card:has([data-stats="proj-a"])');
+      await expect(card.locator('[data-f="count"]')).toHaveText('3');   // the card is read: the skill buttons would show by now
+      await expect(card.locator('.cardbottom button')).toHaveText(['\u2715', '\u203a']);
+      await expect(page.locator('#grid .regbtns, #grid .regskill, #grid .scratchbtn')).toHaveCount(0);
+      await expect(page.locator('#dk-new')).toBeVisible();   // another way to start a scratch session stays
+    });
     // Prod path: the desktop poll (every 60 s, pollProjects) re-reads /api/projects: a folder that comes back or goes is shown without a reload.
     test('a folder that comes back clears its alert, and one that goes gets it, on the next poll with no reload (t-6a0f)', async ({ page }) => {
       let list = [PA, { ...PB, missing: true }];
@@ -25595,14 +25623,50 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(b.cardTop).toBeGreaterThanOrEqual(0); expect(b.cardTop).toBeLessThan(60);
     });
 
-    test('Settings: every page spans the frame, the Core page too (t-af32: the 880 px reading cap is gone, user 2026-12-09) @webkit', async ({ page }) => {
-      await page.setViewportSize({ width: 2400, height: 900 });
-      await openDesktop(page, { realBoardTickets: false });
-      await page.locator('#dk-gear').click();
+    // t-29e6 (user 2026-12-11, replaces t-af32's "no cap"): the registry's `wide` flag decides. Prod path: the desktop Settings pages.
+    test('Settings: a page of rows stops at clamp(640px, 55vw, 820px); a wide page fills the pane up to 1500 px; no sideways scroll at 1100 (t-29e6) @webkit', async ({ page }) => {
       const width = id => page.locator(`.st-page[data-stsec="${id}"]`).evaluate(e => e.getBoundingClientRect().width);
-      expect(await width('core')).toBeGreaterThan(1400);
-      await page.locator('.st-ni[data-stpage="tiers"]').click();
-      expect(await width('tiers')).toBeGreaterThan(1400);     // the step cards reflow into the frame
+      const px = async id => (await width(id)) / (await page.locator('.st-body').evaluate(e => parseFloat(getComputedStyle(e).zoom) || 1));   // CSS px before the body zoom
+      const sideways = () => page.evaluate(() => { const st = document.getElementById('dk-settings'); return st.scrollWidth <= st.clientWidth && document.documentElement.scrollWidth <= innerWidth; });
+      for (const vw of [1100, 1500, 2500]) {
+        await page.setViewportSize({ width: vw, height: 900 });
+        await openDesktop(page, { realBoardTickets: false });
+        await page.locator('#dk-gear').click();
+        const rows = {};
+        for (const id of ['core', 'logging', 'integrity']) { await page.locator(`.st-ni[data-stpage="${id}"]`).click(); rows[id] = await px(id); }
+        await page.locator('.st-ni[data-stpage="tiers"]').click();
+        const tiers = await px('tiers');
+        const pane = await page.locator('#st-body').evaluate(e => e.clientWidth - parseFloat(getComputedStyle(e).paddingLeft) - parseFloat(getComputedStyle(e).paddingRight));
+        for (const id of ['core', 'logging', 'integrity']) {
+          if (vw >= 1500) expect(rows[id], `${id} at ${vw}`).toBeCloseTo(820, 0);   // the cap bites: exactly 820
+          else expect(rows[id], `${id} at ${vw}`).toBeLessThanOrEqual(820.5);
+        }
+        if (vw === 2500) expect(tiers, 'tiers at 2500').toBeCloseTo(1500, 0);        // the wide page stops at its ceiling
+        else expect(tiers, `tiers at ${vw}`).toBeGreaterThan(rows.core - 1);          // never narrower than a page of rows
+        if (vw === 1500) expect(tiers, 'tiers at 1500').toBeGreaterThan(820);          // and fills past the reading width
+        expect(tiers).toBeLessThanOrEqual(Math.min(1500, pane / 1) + 0.5);
+        expect(await sideways(), `no sideways scroll at ${vw}`).toBe(true);
+      }
+    });
+
+    // Prod path: Settings > Core process in the desktop app. A value used to sit at the far edge of a wide card, a page-width from its label.
+    test('Settings > Core process: each row is a label column and its value beside it, close at 1100 and 2500 px (t-29e6) @webkit', async ({ page }) => {
+      for (const vw of [1100, 2500]) {
+        await page.setViewportSize({ width: vw, height: 900 });
+        await openDesktop(page, { realBoardTickets: false });
+        await page.locator('#dk-gear').click();
+        await expect(page.locator('.st-page[data-stsec="core"] .cv-r')).toHaveCount(4);
+        const gaps = await page.locator('.st-page[data-stsec="core"] .cv-r').evaluateAll(rows => rows.map(r => {
+          const l = r.querySelector('span').getBoundingClientRect(), v = r.querySelector('b').getBoundingClientRect();
+          return { gap: v.left - l.right, label: l.width, top: [Math.round(l.top), Math.round(v.top)], align: getComputedStyle(r.querySelector('b')).textAlign };
+        }));
+        for (const g of gaps) {
+          expect(g.gap, `value left edge beside its label at ${vw}`).toBeLessThanOrEqual(200);
+          expect(g.gap).toBeGreaterThanOrEqual(0);
+          expect(g.align).toBe('left');
+          expect(Math.abs(g.top[0] - g.top[1]), 'one line').toBeLessThanOrEqual(6);
+        }
+      }
     });
 
     test('Settings in a narrow window: the page list goes above the page, which keeps the width @webkit', async ({ page }) => {
@@ -26236,14 +26300,14 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(g.xIn).toBe(true);
       expect(g.flush).toBe(true);
     });
-    test('t-af32: Settings fills the pane: no width cap, 16 px sides, no sideways scroll at 1100 and 1400; Add a project and New task keep their gutters @webkit', async ({ page }) => {
+    test('t-af32: Settings keeps 16 px sides and does not scroll sideways at 1100 and 1400; Add a project and New task keep their gutters (the page caps are t-29e6) @webkit', async ({ page }) => {
       for (const w of [1100, 1400]) {
         await page.setViewportSize({ width: w, height: 900 });
         await openDesktop(page, { realBoardTickets: false });
         await page.locator('#dk-gear').click();
-        const s = await page.evaluate(() => { const st = document.getElementById('dk-settings'), pg = st.querySelector('.st-page:not(.st-wide)');
-          return { cap: getComputedStyle(pg).maxWidth, l: getComputedStyle(st).paddingLeft, r: getComputedStyle(st).paddingRight, scroll: st.scrollWidth <= st.clientWidth }; });
-        expect(s).toEqual({ cap: 'none', l: '16px', r: '16px', scroll: true });
+        const s = await page.evaluate(() => { const st = document.getElementById('dk-settings');
+          return { l: getComputedStyle(st).paddingLeft, r: getComputedStyle(st).paddingRight, scroll: st.scrollWidth <= st.clientWidth }; });
+        expect(s).toEqual({ l: '16px', r: '16px', scroll: true });
       }
       const gutter = await page.evaluate(() => { const i = document.createElement('i'); i.style.paddingLeft = 'var(--dk-gutter-x)'; document.querySelector('.main').append(i); const v = getComputedStyle(i).paddingLeft; i.remove(); return v; });
       expect(gutter).not.toBe('16px');

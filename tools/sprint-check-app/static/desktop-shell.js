@@ -329,7 +329,7 @@ function weekLine(w, name) {
 
 export function diagnostics() {
   const hello = coreInfo.hello || {}, ck = coreInfo.cockpit || {};
-  const lines = ['canon desktop diagnostics', 'Desktop app: ' + (appVersion() || '—'), 'Core: canon-go ' + (hello.version || '—') + ' (' + (hello.commit || '—') + ')',
+  const lines = ['canon desktop diagnostics', 'Desktop app: ' + (hello.version || '—') + ' (build ' + (appVersion() || '—') + ')', 'Core: canon-go ' + (hello.version || '—') + ' (' + (hello.commit || '—') + ')',
     'Address: ' + location.host, 'Uptime: ' + fmtUptime(ck.shell_uptime_secs), 'Daemon: ' + (ck.running ? 'running' : 'not started'), 'Sessions:'];
   for (const s of sessions) { const v = sessionView(s); lines.push('  ' + (v.ticket || v.scratch || '?') + ' · ' + (v.projName || v.name) + ' · ' + (v.label || '') + ' · ' + (v.agent || '')); }
   if (!sessions.length) lines.push('  none');
@@ -449,7 +449,7 @@ function build() {
     selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
   });
   initSettings(settings, {
-    core: () => ({ hello: coreInfo.hello || {}, cockpit: coreInfo.cockpit || {}, sessions, appVersion: appVersion(), windows: onWindows(), state: coreState() }),
+    core: () => ({ hello: coreInfo.hello || {}, cockpit: coreInfo.cockpit || {}, sessions, windows: onWindows(), state: coreState() }),
     setHTML, addProject: showAddProject,
   });
   // the shell's footer buttons move into the icon grid: Theme ◐, Keyboard, Help (the shell modules find them by id)

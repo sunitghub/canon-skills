@@ -28,7 +28,6 @@ html.desktop :is(.dk-settings,.dk-addproj,.dk-compose){display:none;flex:1;overf
 html.desktop :is(.dk-settings,.dk-addproj,.dk-compose)>*{max-width:var(--dk-read)}
 /* t-6a0f: the Projects page (the Cockpit's cards) is what the main area shows when no project board is open; it sits in the same frame */
 html.desktop #view-projects{overflow:auto;padding:var(--dk-gutter-y) var(--dk-gutter-x)}
-.dk-settings{--dk-read:none}   /* grids and side columns reflow into the width: the whole frame */
 /* What may stretch in that width (user, VM walk: "the dropdowns are all stretched"): containers reflow, controls and prose do not.
    Card grids take as many columns as fit; a picker, select or text field stops at a working width; a paragraph at a reading line. */
 /* Model tiers: the step cards (a subgrid per card, cockpit-admin.css, keeps their rows lined up) take as many columns of at least
@@ -38,7 +37,10 @@ html.desktop .dk-settings .mt-defaults{grid-template-columns:repeat(auto-fill,mi
 html.desktop .dk-settings :is(select,input:not([type=checkbox]):not([type=radio]),textarea){max-width:440px}
 html.desktop .dk-settings .mt-picker select{max-width:none}   /* inside its card's picker: fills it */
 html.desktop .dk-settings .st-body :is(p,.setting-d){max-width:72ch}
-/* t-af32: Settings spans the pane (the 880 px reading cap on a page of rows is gone, user 2026-12-09); the sides are 16 px */
+/* t-29e6 (user 2026-12-11, replaces t-af32's no-cap rule): a page of rows or a form stops at a reading width; a wide page (the registry's
+   `wide` flag, desktop-settings.js) of grids fills the pane up to 1500 px. The frame itself spans the pane, with 16 px sides. */
+html.desktop .dk-settings .st-page{max-width:clamp(640px,55vw,820px)}
+html.desktop .dk-settings .st-page.st-wide{max-width:1500px}
 html.desktop .dk-settings{padding-inline:16px}
 /* One type scale for the desktop's Settings pages (user, VM walk: "the text is tiny"). The moved Cockpit panels set ~130 fixed sizes
    from 9 to 14 px for the browser's denser page; a zoom on the page body scales them all in proportion (12 px reads as 13.2), where
@@ -233,9 +235,9 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .cv-h b{flex:1;font-size:15px;color:var(--text)}
 .cv-st{font-weight:600;font-size:12px;color:var(--st-ok);display:flex;align-items:center;gap:6px}
 .cv-st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok)}
-.cv-r{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--border);font-size:12.5px}
+.cv-r{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:7px 0;border-top:1px solid var(--border);font-size:12.5px}   /* t-29e6: the value sits beside its label, not at the far edge */
 .cv-r span{color:var(--text-muted)}
-.cv-r b{font:600 12px var(--mono);color:var(--text);text-align:right}
+.cv-r b{font:600 12px var(--mono);color:var(--text);text-align:left}
 .cv-r code{color:var(--st-acc);font-family:var(--mono)}
 .cv-hash{color:var(--text-muted);font-weight:400}
 .cv-note{font-size:11.5px;color:var(--text-muted);margin:4px 0 10px}
