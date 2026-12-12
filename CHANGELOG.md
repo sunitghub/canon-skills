@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.91] - 2026-12-12
+
+- Changed: desktop Settings › Core process: Stop core and Restart core now split the card width and are slightly larger; the Core row reads `canon-go <version>` without the build commit (Copy diagnostics still has it) (t-d889). Restart core after updating.
+
 ## [0.91.90] - 2026-12-12
 
 - Changed: the Lite evaluator has its own Admin > Model tiers row (Lite evaluator, Sonnet 5.5 by default, any model); Simple / Light work now offers every model with Haiku 5.5 first and no longer sets the Lite evaluator (t-cd14). Restart core after updating.
