@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.88] - 2026-12-12
+
+- Fixed: the desktop app's tray line and Settings › Core process "Desktop app" now show the installed canon version (the one in the title bar), never an older build stamp; Copy diagnostics keeps the build as `(build x)`. A new canon-desktop (macOS and Windows) ships with this release (t-29e6).
+- Fixed: the desktop Projects card footer is only ✕ and ›; a project whose folder is missing shows `—` with no Stopped or Skill Eval row; Settings pages stop at a readable width and Core process rows sit beside their labels (t-29e6).
+
 ## [0.91.87] - 2026-12-12
 
 - Fixed: on Windows, `canon update` with the desktop app placed now ends with "Next: open canon from the Start menu". The placed-app check no longer hands Git Bash an inline script that PowerShell 5.1 strips the quotes from; it runs `tools/desktop-place.sh is-placed` with plain path arguments (t-1773).
