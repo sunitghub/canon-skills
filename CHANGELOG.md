@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.90] - 2026-12-12
+
+- Changed: the Lite evaluator has its own Admin > Model tiers row (Lite evaluator, Sonnet 5.5 by default, any model); Simple / Light work now offers every model with Haiku 5.5 first and no longer sets the Lite evaluator (t-cd14). Restart core after updating.
+
 ## [0.91.89] - 2026-12-12
 
 - Fixed: every gate dispatch prompt now lists the lines the close parses (the evaluator's full 40-character `graded-head:`, run-id, Model and verdict lines; the spec check's `## Verdict`), not only under Copilot, and the evaluator agent files state the graded-head rule, so a short hash no longer costs an evaluator re-run (t-dffa).

@@ -1,1 +1,0 @@
-- Changed: the Lite evaluator has its own Admin > Model tiers row (Lite evaluator, Sonnet 5.5 by default, any model); Simple / Light work now offers every model with Haiku 5.5 first and no longer sets the Lite evaluator (t-cd14). Restart core after updating.
