@@ -416,35 +416,38 @@ func RemoteControl(root string) (string, error) {
 	if _, err := exec.LookPath("git"); err != nil {
 		return RemoteOn, nil
 	}
-	git := func(args ...string) (int, string) {
+	git := func(args ...string) (code int, out, msg string) {
 		c := exec.Command("git", append([]string{"-C", root}, args...)...)
 		c.Env = append(os.Environ(), "LC_ALL=C")
-		var stderr bytes.Buffer
-		c.Stderr = &stderr
+		var stdout, stderr bytes.Buffer
+		c.Stdout, c.Stderr = &stdout, &stderr
 		err := c.Run()
 		var ee *exec.ExitError
 		switch {
 		case err == nil:
-			return 0, ""
+			return 0, stdout.String(), ""
 		case errors.As(err, &ee):
-			return ee.ExitCode(), stderr.String()
+			return ee.ExitCode(), "", stderr.String()
 		}
-		return -1, err.Error()
+		return -1, "", err.Error()
 	}
-	switch code, msg := git("rev-parse", "--is-inside-work-tree"); {
+	switch code, _, msg := git("rev-parse", "--is-inside-work-tree"); {
 	case code == 0:
 	case strings.Contains(msg, "not a git repository"):
 		return RemoteOn, nil
 	default:
 		return RemoteRefusedUnknown, nil
 	}
-	switch code, _ := git("ls-files", "--error-unmatch", "--", LocalRel); code {
-	case 0:
+	// icase: on a case-insensitive disk (macOS, Windows) a repo can track .Canon/Settings.Local.json, the same file as ours, which an
+	// exact pathspec would call untracked. No --error-unmatch: a clean answer is empty (untracked) or a path (tracked).
+	code, out, _ := git("ls-files", "-z", "--", ":(icase)"+LocalRel)
+	switch {
+	case code != 0:
+		return RemoteRefusedUnknown, nil
+	case out != "":
 		return RemoteRefusedTracked, nil
-	case 1: // pathspec did not match: git says the file is not tracked
-		return RemoteOn, nil
 	}
-	return RemoteRefusedUnknown, nil
+	return RemoteOn, nil
 }
 
 // LocalRel is the local file's path relative to the project root (what IgnoreInGit takes).

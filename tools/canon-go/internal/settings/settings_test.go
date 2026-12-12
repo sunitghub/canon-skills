@@ -928,3 +928,32 @@ func TestRemoteControlFailsClosedOnAGitError(t *testing.T) {
 		t.Fatalf("not a repository: %q, want %q", got, RemoteOn)
 	}
 }
+
+// t-9c10 (security review). Protects the same switch against a case-variant path: a repo that tracks .Canon/Settings.Local.json is the
+// same file as .canon/settings.local.json on a case-insensitive disk, so it is refused (the index is edited directly, so the test does
+// not depend on the disk's case rules).
+func TestRemoteControlRefusesACaseVariantTrackedPath(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	run := func(stdin string, args ...string) string {
+		c := exec.Command("git", append([]string{"-C", root}, args...)...)
+		c.Stdin = strings.NewReader(stdin)
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("", "init", "-q")
+	write(t, filepath.Join(root, LocalRel), `{"claude":{"remote_control":true}}`)
+	if got, _ := RemoteControl(root); got != RemoteOn {
+		t.Fatalf("untracked: %q", got)
+	}
+	blob := run(`{"claude":{"remote_control":true}}`, "hash-object", "-w", "--stdin")
+	run("", "update-index", "--add", "--cacheinfo", "100644,"+blob+",.Canon/Settings.Local.json")
+	if got, _ := RemoteControl(root); got != RemoteRefusedTracked {
+		t.Fatalf("a tracked case variant: %q, want %q", got, RemoteRefusedTracked)
+	}
+}
