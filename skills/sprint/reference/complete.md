@@ -90,7 +90,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    - `security-review` still gets a real `ran` row with checked evidence, so `_gate_wrapup_gates`
      (which requires ≥1 non-placeholder `ran` row) and `_gate_eval_report` are both satisfied
      with **no CLI change** — the CLI floor is unchanged; demo only trims agent-run/advisory gates.
-     `security-review` runs inline on the session model (only the evaluator runs on Admin's Light work pick (Haiku by default) —
+     `security-review` runs inline on the session model (only the evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default) —
      see the Model-tier section below). If the diff has no security surface, `security-review`
      still *runs* as the one retained wrapup gate, and its `ran` row records the honest evidence —
      e.g. `ran | reviewed diff — no security-sensitive files changed` — rather than a manufactured
@@ -112,7 +112,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    **Manual mode — the user's testing is the evidence (t-51c6).** When `ticket.md` has `manual: true` (`tkt manual <id> on`, or the board's **Manual** chip), the user tests by hand and the gates re-test nothing. It is independent of Lite and, like Lite, only skips optional gates: never `security-review`, never the binding evaluator, never a locked row of the pipeline. `sprint check-evidence` refuses it for a high-risk plan and, in canon's own checkout, for a diff that touches a gate file or gate prompt (`scripts/integrity-list.sh`'s lists), and prints why: those keep the full close (`tkt manual <id> off`).
    - **Skipped, rows read `skipped | Manual mode`:** the advisory reviewer (step 2), the mutation sweep and the clean-clone full-suite stamp (step 3). The wrapup gates (code-simplifier, code-reviewer, doc-audit, skill-eval) still run unless the ticket is also Lite.
    - **Before the evaluator,** `sprint check-evidence <id>` must be ok, and `sprint complete` itself refuses a Manual ticket the same way (a fresh record with a passing step, work Manual mode is allowed for). It refuses with "waiting for your test" until a fresh `evidence/manual-qa.md` exists: ask the user what they tested and what they saw, record it with `sprint manual-qa`, and re-run it. Logs are not required (a stale one is a note).
-   - **The evaluator is dispatched read-only.** Its prompt (`sprint gate-prompt`, which adds this for a Manual ticket) says it runs and creates no tests, no mutants and no command that writes, and pastes the pre-flight output; `eval.md`'s "Manual mode" is its rule. The model is the Admin Evaluator default (the Light work pick when the ticket is also Lite); the stale-eval and run-id rules are unchanged.
+   - **The evaluator is dispatched read-only.** Its prompt (`sprint gate-prompt`, which adds this for a Manual ticket) says it runs and creates no tests, no mutants and no command that writes, and pastes the pre-flight output; `eval.md`'s "Manual mode" is its rule. The model is the Admin Evaluator default (the Lite evaluator pick when the ticket is also Lite); the stale-eval and run-id rules are unchanged.
    - **The close question reads the record back:** "Ready to close sprint `<id>`? You tested N steps (P pass) at `<sha7>`, by `<who>`. Your yes is the sign-off: this closes on your testing." Only the user's yes to that question closes it; a record an agent wrote never closes by itself. A waiver reads back as "You waived the manual check at `<sha7>` (`<reason>`)" (t-a238).
    - `summary.md` says "closed on manual sign-off by `<who>`". Headless/CI ignores `manual` (as it ignores `demo`), and `tkt send-issue` refuses a Manual ticket: a person cannot test in the cloud.
    - **Sent with `--manual-after-merge` (t-e790, t-788f):** the cloud copy runs the full close with Manual off; after Import results and Check & merge the ticket is open here, Manual, `cloud_status: closed`. `sprint complete <id>` (or the card's **Test & close**) closes it after one local gate, the user's fresh all-pass `sprint manual-qa` record, and only when the merge commit's PR head is the graded commit plus late docs, the report has a `pass:` line and nothing but `[manual]` criteria is unchecked; it ticks those criteria citing manual-qa.md and records `close.confirmed` with `tier=manual-merged`. Anything else is refused and changes nothing.
@@ -259,9 +259,9 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
     `(model: <alias> — fallback: openai:<id> needs Copilot CLI)`. This recorded switch is the one explicit
     exception to the Copilot note's "never silently switch families" — an OpenAI pick is a deliberate
     cross-family choice, so it is announced, not silent.
-- **Demo mode takes the Light work pick (evaluator only, `t-11b2`).** If `ticket.md` has `demo: true` and `plan.md`
-  has **no** explicit `Gate model:`, the **binding evaluator** runs on Admin's **Light work** pick (`sprint gate-prompt`
-  resolves it), else Haiku with a "Haiku fallback" Model line, on any diff. Only the evaluator: `security-review` runs
+- **Demo mode takes the Lite evaluator pick (evaluator only, `t-cd14`; `t-11b2` had it on the Light work row).** If `ticket.md` has `demo: true` and `plan.md`
+  has **no** explicit `Gate model:`, the **binding evaluator** runs on Admin's **Lite evaluator** pick (any model, Sonnet 5.5 by default; `sprint gate-model` prints it and `sprint gate-prompt`
+  resolves it; with no usable pick, the agent file's floor), on any diff. Only the evaluator: `security-review` runs
   inline on the session model (`/model` to make it cheap). An explicit `Gate model:` still wins (above).
 - **Admin Reviewer and Evaluator defaults (`t-4b5a`, per role and agent since `t-8f6d`) — applies unconditionally, no risk exception.**
   Read the registry **directly from disk** (not an HTTP fetch — the board/server isn't guaranteed
@@ -322,8 +322,8 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
   explicit `Gate model:` override or full-tier review is the safe default until then.
 - **Copilot CLI dispatch (harness-scoped, `t-bdce`).** Copilot CLI loads canon's `.claude/agents` gate
   definitions, but it **rejects Claude Code's model aliases** (`sonnet`, `haiku`, …). Pass **Copilot's
-  model id** for the resolved tier instead: `sonnet` → `claude-sonnet-5.5`, `haiku` (demo mode) →
-  `claude-haiku-5.5`. This mapping is for a `Gate model:` alias and Lite's Haiku fallback only: an Admin Copilot CLI default is already
+  model id** for the resolved tier instead: `sonnet` → `claude-sonnet-5.5`, `haiku` →
+  `claude-haiku-5.5`. This mapping is for a `Gate model:` alias only: an Admin Copilot CLI default is already
   Copilot's id (`t-aba6`) and is passed as is. Copilot's ids can differ from the Admin registry's Anthropic ids, so don't copy the
   registry id blindly. If Copilot still rejects the id, its error lists the available ids: pick the
   **same family and version**, never silently switch families (the one exception is a per-ticket

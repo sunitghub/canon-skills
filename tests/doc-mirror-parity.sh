@@ -248,7 +248,7 @@ done
 # through: Check I only locked the evaluator-floor phrase, not the gate list
 # or the headless carve-out that actually drifted.
 DEMO_GATE_LIST='keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).'
-DEMO_HAIKU="evaluator runs on Admin's Light work pick (Haiku by default)"   # t-11b2
+DEMO_HAIKU="evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default)"   # t-11b2, t-cd14
 DEMO_HEADLESS='Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.'
 
 for file in "$SPRINT_SKILL" "$COMPLETE"; do

@@ -55,10 +55,12 @@ func tierCandidates(doc map[string]any, agent string) []tierOption {
 	return out
 }
 
-// lightLine: the cheap line Simple / Light work offers (a Haiku model, or a Luna one under Copilot). An offer only; validation does not
-// require it, so a person's own pick from before stays valid.
-func lightLine(id string) bool {
-	return common.HaikuClass(id, nil) || strings.Contains(strings.ToLower(id), "luna")
+// haikuRank sorts a Haiku model before the rest; Haiku is Anthropic, the first group, so the Claude-then-GPT grouping holds.
+func haikuRank(id string) int {
+	if common.HaikuClass(id, nil) {
+		return 0
+	}
+	return 1
 }
 
 // tierOptions (t-aba6, DRY with validation): what each step's picker offers each agent, built from common.TierPickProblem so Admin can never
@@ -80,11 +82,14 @@ func tierOptions(doc map[string]any) map[string]map[string][]tierOption {
 				opts = append(opts, tierOption{ID: "", Name: "Off", Group: "Off"})
 			}
 			for _, c := range cands[agent] {
-				if common.TierPickProblem(doc, step, agent, c.ID) != "" || (step == "light" && !lightLine(c.ID) && c.ID != cur) {
+				if common.TierPickProblem(doc, step, agent, c.ID) != "" {
 					continue
 				}
 				has = has || c.ID == cur
 				opts = append(opts, c)
+			}
+			if step == "light" { // t-cd14: Simple / Light work offers every model, Haiku first (the default stays the cheap line)
+				slices.SortStableFunc(opts, func(a, b tierOption) int { return haikuRank(a.ID) - haikuRank(b.ID) })
 			}
 			if cur != "" && !has {
 				opts = append(opts, tierOption{ID: cur, Name: cur, Group: "Saved", Saved: true})

@@ -891,8 +891,9 @@ cp_json | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["source"
   || fail "sprint-check-api: GET copilot-models without a read is not the seed fallback"
 curl -s "$B/api/admin/model-tiers/options" | python3 -c 'import sys,json,shutil
 d=json.load(sys.stdin); o=d["options"]
-assert [s["id"] for s in d["steps"]]==["plan","speccheck","build","close","reviewer","evaluator","evaluator2","light"] and [a["id"] for a in d["agents"]]==(["claude","copilot"] if shutil.which("copilot") else ["claude"]), d
+assert [s["id"] for s in d["steps"]]==["plan","speccheck","build","close","reviewer","evaluator","evaluator2","liteeval","light"] and [a["id"] for a in d["agents"]]==(["claude","copilot"] if shutil.which("copilot") else ["claude"]), d
 assert not any("haiku" in x["id"] for x in o["evaluator"]["claude"]+o["evaluator"]["copilot"]), o["evaluator"]
+assert any("haiku" in x["id"] for x in o["liteeval"]["claude"]) and "haiku" in o["light"]["claude"][0]["id"] and any("sonnet" in x["id"] for x in o["light"]["claude"]), o["light"]   # t-cd14: the Lite evaluator may be Haiku; Light work offers every model, Haiku first
 assert all(x["id"].startswith(("claude-","gpt-")) for x in o["reviewer"]["copilot"]) and all("." not in x["id"] or x["group"] for x in o["reviewer"]["copilot"]), o' \
   || fail "sprint-check-api: the options route does not follow the pick rules"
 # the read starts a program: like every such route it needs a loopback Origin (agentOriginOK, t-d42a): a foreign one and none are refused

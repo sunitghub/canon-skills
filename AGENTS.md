@@ -24,7 +24,7 @@ See `standards/efficiency.md` for the full agent standards (code quality, securi
 
 <!-- MODEL-TIERS:BEGIN -->
 ## Model Tiers
-Models per step come from Admin > Model Tiers on the board (Plan, Spec check, Build, Reviewer, Evaluator, Simple / Light work); the close applies the gate models (`skills/sprint/reference/complete.md`). A read-only search or explore subagent you start yourself runs on the Light work model (Haiku by default).
+Models per step come from Admin > Model Tiers on the board (Plan, Spec check, Build, Reviewer, Evaluator, Lite evaluator, Simple / Light work); the close applies the gate models (`skills/sprint/reference/complete.md`). A read-only search or explore subagent you start yourself runs on the Light work model (Haiku by default).
 <!-- MODEL-TIERS:END -->
 
 ## Model Tiers: canon internals (not copied to projects)

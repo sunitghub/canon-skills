@@ -112,10 +112,12 @@ signoff "Tier: normal | Risk: x | Gate model: session"
 assert_eq "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\"" "$(gm evaluator)"
 signoff "Tier: normal | Risk: x"
 awk 'NR==1 { print; print "demo: true"; next } 1' "$t/ticket.md" > "$t/ticket.tmp" && mv "$t/ticket.tmp" "$t/ticket.md"
-assert_eq "ticket rule: Lite (demo: true) evaluator on Admin's Light work pick — complete.md \"Model tier for gates\"" "$(gm evaluator)"
-snap evaluator >/dev/null   # t-e7f6: a ticket rule names no model, so its gate.started has none
-started="$(event_line gate.started "$id")"; assert_contains "$started" '"role":"evaluator"'
-[[ "$started" != *'"model"'* ]] || fail "a ticket rule's gate.started must carry no model: $started"
+# t-cd14: a Lite ticket's evaluator is Admin's own Lite evaluator pick (an old file without it starts from its Evaluator pick), never Light work's
+assert_eq "model: sonnet (Admin Lite evaluator default, claude)" "$(gm evaluator)"
+reg '{"defaults":{"reviewer":{"claude":"claude-opus-5-5"},"evaluator":{"claude":"claude-sonnet-5-5"},"liteeval":{"claude":"claude-haiku-5-5"},"light":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'
+assert_eq "model: haiku (Admin Lite evaluator default, claude)" "$(gm evaluator)"   # a Haiku Lite evaluator is allowed; the Evaluator never is
+snap evaluator >/dev/null   # t-e7f6: the Lite evaluator's gate.started names its model like any Admin pick
+started="$(event_line gate.started "$id")"; assert_contains "$started" '"role":"evaluator"'; assert_contains "$started" '"model":"haiku"'
 assert_eq "model: opus (Admin Reviewer default, claude)" "$(gm reviewer)"                           # Lite changes only the evaluator
 
 # 4. complete-checklist.md tells the agent to dispatch with canon's printed prompt, whose stderr names the model (t-63c6), inside its cap

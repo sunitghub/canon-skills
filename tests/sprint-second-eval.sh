@@ -40,6 +40,15 @@ signoff "Tier: high-risk | Risk: x | Second eval: yes"
 out="$(second)"; assert_contains "$out" "ignoring 'Second eval: yes'"; assert_contains "$out" "opus"   # an unknown value is said, then ignored
 signoff "Tier: high-risk | Risk: x | Gate model: opus"
 assert_eq "skip: the ticket's Gate model already put the binding evaluator on opus" "$(second)"
+# t-cd14: a Lite ticket's binding evaluator runs on the Lite evaluator pick, so a Second eval on that same model is no second opinion
+signoff "Tier: high-risk | Risk: x"
+awk 'NR==1 { print; print "demo: true"; next } 1' "$t/ticket.md" > "$t/ticket.tmp" && mv "$t/ticket.tmp" "$t/ticket.md"
+LMODELS='"models":{"anthropic":[{"id":"claude-sonnet-5-5"},{"id":"claude-opus-5-5","alias":"opus"}]}'
+reg '{"defaults":{"evaluator":{"claude":"claude-sonnet-5-5"},"liteeval":{"claude":"claude-opus-5-5"},"evaluator2":{"claude":"claude-opus-5-5"}},'"$LMODELS"'}'
+assert_eq "skip: the Lite evaluator already runs on opus" "$(second)"
+reg '{"defaults":{"evaluator":{"claude":"claude-sonnet-5-5"},"liteeval":{"claude":"claude-sonnet-5-5"},"evaluator2":{"claude":"claude-opus-5-5"}},'"$LMODELS"'}'
+assert_eq "opus" "$(second)"                                   # a different Lite evaluator model: the second eval runs
+awk '$0 != "demo: true"' "$t/ticket.md" > "$t/ticket.tmp" && mv "$t/ticket.tmp" "$t/ticket.md"
 
 # 2. sprint eval-compare: rows matched by their first cell; a different status, and a row only one side has, are disagreements
 report() {   # report <model> <file> <criterion 1 status> <criterion 2 status> [extra criterion row] [test plan status]

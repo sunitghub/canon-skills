@@ -2610,7 +2610,7 @@ test.describe('board modal', () => {
       // Demo is on (frontmatter): an explicit model replaces the forced-Haiku evaluator, and the Plan tab says so.
       const hint = page.locator('.model-tier-demo-hint');
       await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');
-      await expect(hint).toHaveText('Overrides Lite’s Light pick');
+      await expect(hint).toHaveText('Overrides Lite’s pick');
       await expect(hint).toHaveAttribute('title', /Copilot CLI/);
       await select.selectOption('sonnet');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).toContain('Gate model: sonnet');
@@ -2618,13 +2618,13 @@ test.describe('board modal', () => {
       await expect(hint).not.toHaveAttribute('title', /Copilot CLI/);
       await select.selectOption('haiku');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).toContain('Gate model: haiku');
-      await expect(hint).toHaveCount(0);   // Demo's evaluator is already Haiku, nothing is overridden
+      await expect(hint).toHaveText('Overrides Lite’s pick');   // t-cd14: the Lite evaluator defaults to Sonnet, so Haiku overrides it too
       await select.selectOption('default');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).not.toContain('Gate model');
       await expect(hint).toHaveCount(0);   // Default = no override, nothing to warn about
       // With demo off there is nothing to override either.
       await select.selectOption('sonnet');
-      await expect(hint).toHaveText('Overrides Lite’s Light pick');
+      await expect(hint).toHaveText('Overrides Lite’s pick');
       await page.locator('.signoff-demo-toggle').click();
       await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'false');
       await expect(hint).toHaveCount(0);
@@ -15315,7 +15315,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   const OPTIONS = {
     ok: true,
     steps: [{ id: 'plan', label: 'Plan', seq: '1' }, { id: 'speccheck', label: 'Spec check', role: 'advisory', checks: 'plan', seq: '2' }, { id: 'build', label: 'Build', seq: '3' }, { id: 'close', label: 'Close', seq: '4' }, { id: 'reviewer', label: 'Reviewer', role: 'advisory', checks: 'build', seq: '5' },
-      { id: 'evaluator', label: 'Evaluator', role: 'binding', checks: 'build', seq: '6' }, { id: 'evaluator2', label: 'Second eval', role: 'advisory', seq: '7' }, { id: 'light', label: 'Simple / Light work', seq: '' }],
+      { id: 'evaluator', label: 'Evaluator', role: 'binding', checks: 'build', seq: '6' }, { id: 'evaluator2', label: 'Second eval', role: 'advisory', seq: '7' }, { id: 'liteeval', label: 'Lite evaluator', role: 'binding', checks: 'build', seq: '8' }, { id: 'light', label: 'Simple / Light work', seq: '' }],
     agents: [{ id: 'claude', label: 'Claude Code' }, { id: 'copilot', label: 'Copilot CLI' }],
     user_file: '/home/u/.canon/cockpit/model-tiers.json',   // t-b809: named in the Save hint
     // t-f5fa: the board's resolved presets (common.ResolvePreset): one matching FIXTURE's picks, one that changes Build, with a note
@@ -15325,10 +15325,10 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
         notes: ['Copilot CLI · Plan: no opus model, so claude-sonnet-5.5'] },
     ],
     // t-864c: the board's Second eval lists: Off first, never the Evaluator's pick (m-sonnet; claude-sonnet-5.5) or a Haiku model
-    options: Object.fromEntries(['plan', 'build', 'speccheck', 'reviewer', 'evaluator', 'evaluator2', 'light'].map(st => st === 'evaluator2'
+    options: Object.fromEntries(['plan', 'build', 'speccheck', 'reviewer', 'evaluator', 'evaluator2', 'liteeval', 'light'].map(st => st === 'evaluator2'
       ? [st, { claude: [{ id: '', name: 'Off', group: 'Off' }], copilot: [{ id: '', name: 'Off', group: 'Off' }, ...OPT([['gpt-6-luna', 'GPT-6 Luna', '1x']])] }] : [st, {
-      claude: OPT(st === 'evaluator' ? [['m-sonnet', 'Sonnet Test']] : st === 'light' ? [['m-haiku', 'Haiku Test']] : [['m-sonnet', 'Sonnet Test'], ['m-haiku', 'Haiku Test']]),
-      copilot: OPT(st === 'evaluator' ? [['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']] : st === 'light' ? [['claude-haiku-4.5', 'Claude Haiku 4.5', '0.33x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']]
+      claude: OPT(st === 'evaluator' ? [['m-sonnet', 'Sonnet Test']] : st === 'light' ? [['m-haiku', 'Haiku Test'], ['m-sonnet', 'Sonnet Test']] : [['m-sonnet', 'Sonnet Test'], ['m-haiku', 'Haiku Test']]),
+      copilot: OPT(st === 'evaluator' ? [['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']] : st === 'light' ? [['claude-haiku-4.5', 'Claude Haiku 4.5', '0.33x'], ['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']]
         : [['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['claude-haiku-4.5', 'Claude Haiku 4.5', '0.33x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']]),
     }])),
   };
@@ -15379,11 +15379,26 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   // t-a811: each step card says whether it runs in your own session or in a fresh subagent, for both agents.
   test('Model tiers step cards say your session or fresh subagent (t-a811)', async ({ page }) => {
     await openModelTiers(page);
-    const want = { plan: 'your session', build: 'your session', speccheck: 'fresh subagent', reviewer: 'fresh subagent', evaluator: 'fresh subagent', evaluator2: 'fresh subagent', light: 'light work' };
+    const want = { plan: 'your session', build: 'your session', speccheck: 'fresh subagent', reviewer: 'fresh subagent', evaluator: 'fresh subagent', evaluator2: 'fresh subagent', liteeval: 'fresh subagent', light: 'light work' };
     for (const agent of ['claude', 'copilot']) {
       if (agent === 'copilot') await page.locator('#mt-agent').selectOption('copilot');
       for (const [step, tag] of Object.entries(want)) await expect(page.locator(`#mt-step-${step} .mt-runs`)).toHaveText(tag);
     }
+  });
+
+  // t-cd14: the Lite evaluator has its own card (numbered 8, binding), Simple / Light work offers every model with a note pointing at it, and
+  // the Evaluator card says where a Lite ticket's evaluator is picked. Prod path: Admin > Model tiers.
+  test('Model tiers: Lite evaluator card and Light work offers every model (t-cd14)', async ({ page }) => {
+    await openModelTiers(page);
+    await expect(page.locator('#mt-step-liteeval .setting-k')).toHaveText('8. Lite evaluator (binding)');
+    await expect(page.locator('#mt-step-liteeval .setting-d').first()).toContainText('on a Lite ticket');
+    await expect(page.locator('#mt-step-liteeval select option')).toHaveText(['Sonnet Test', 'Haiku Test']);   // any model, Haiku included
+    await expect(page.locator('#mt-step-light select option')).toHaveText(['Haiku Test', 'Sonnet Test']);     // every model, Haiku first
+    await expect(page.locator('#mt-step-light .setting-d').first()).not.toContainText('evaluator');
+    await expect(page.locator('#mt-step-light .mt-used')).toHaveText('The evaluator on Lite tickets has its own pick: Lite evaluator.');
+    await expect(page.locator('#mt-step-evaluator .setting-d').first()).toContainText('Lite evaluator pick');
+    await page.locator('#mt-agent').selectOption('copilot');
+    await expect(page.locator('#mt-step-light select option')).toHaveText(['Claude Haiku 4.5 \u00b7 0.33x', 'Claude Sonnet 5.5 \u00b7 1x', 'GPT-6 Luna \u00b7 1x']);
   });
 
   // t-b809 (user): while a preset waits for Apply, the step cards show it: a changing card is outlined with "→ <model> on Apply", the others
@@ -15702,7 +15717,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await page.locator('#mt-agent').selectOption('claude');
     const panel = page.locator('#mt-panel');
     await expect(panel.locator('#mt-agent')).toHaveCount(1);
-    await expect(panel.locator('#mt-defaults .mt-default-card')).toHaveCount(8);   // t-3e06: + Close
+    await expect(panel.locator('#mt-defaults .mt-default-card')).toHaveCount(9);   // t-3e06: + Close; t-cd14: + Lite evaluator
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme });
       const b = await panel.evaluate(el => { const c = getComputedStyle(el); return [parseFloat(c.borderTopWidth), c.borderTopStyle, c.borderTopColor, getComputedStyle(document.body).backgroundColor]; });
@@ -15710,7 +15725,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     const top = async id => (await page.locator(`#mt-step-${id} select`).boundingBox()).y;
-    for (const [a, b] of [['plan', 'speccheck'], ['build', 'close'], ['reviewer', 'evaluator'], ['evaluator2', 'light']]) {
+    for (const [a, b] of [['plan', 'speccheck'], ['build', 'close'], ['reviewer', 'evaluator'], ['evaluator2', 'liteeval']]) {
       expect(Math.abs(await top(a) - await top(b))).toBeLessThan(1);   // descriptions of different lengths, one line of pickers
     }
   });
@@ -15718,12 +15733,12 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   test('Model tiers shows one card per step for the chosen agent, with each step\'s list (t-8f6d)', async ({ page }) => {
     const posts = await openModelTiers(page);
     const opts = async step => page.locator(`#mt-step-${step} select option`).evaluateAll(o => o.map(x => x.value));
-    await expect(page.locator('#mt-defaults .mt-default-card')).toHaveCount(8);   // t-3e06: + Close
-    await expect(page.locator('#mt-defaults .mt-default-card .setting-k')).toHaveText(['1. Plan', '2. Spec check (advisory)', '3. Build', '4. Close', '5. Reviewer (advisory)', '6. Evaluator (binding)', '7. Second eval (advisory)', 'Simple / Light work']);   // t-864c (user): numbered in run order; t-3e06: Close after Build
+    await expect(page.locator('#mt-defaults .mt-default-card')).toHaveCount(9);   // t-3e06: + Close; t-cd14: + Lite evaluator
+    await expect(page.locator('#mt-defaults .mt-default-card .setting-k')).toHaveText(['1. Plan', '2. Spec check (advisory)', '3. Build', '4. Close', '5. Reviewer (advisory)', '6. Evaluator (binding)', '7. Second eval (advisory)', '8. Lite evaluator (binding)', 'Simple / Light work']);   // t-864c (user): numbered in run order; t-3e06: Close after Build
     await expect(page.locator('#mt-agent')).toHaveValue('claude');
     expect(await opts('reviewer')).toEqual(['m-sonnet', 'm-haiku']);   // Claude Code: Anthropic only
     expect(await opts('evaluator')).toEqual(['m-sonnet']);             // never a Haiku model
-    expect(await opts('light')).toEqual(['m-haiku']);                  // the cheap line
+    expect(await opts('light')).toEqual(['m-haiku', 'm-sonnet']);   // t-cd14: every model, Haiku first
     // t-3425: Plan and Build are used now (no badge, no "later" line) and say where
     await expect(page.locator('#mt-step-plan .mt-used')).toHaveCount(0);
     await expect(page.locator('#mt-step-build .setting-d').first()).toHaveText('Used by: a Cockpit session after sprint approve (it switches with /model when the turn ends).');
@@ -15992,7 +16007,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     expect(light[0]).toBe(light[1]);
     expect(dark[0]).not.toBe(light[0]);
     // t-8f6d: one default card per step, each with one picker for the chosen agent (Claude Code first)
-    await expect(page.locator('#mt-defaults .mt-default-card .mt-picker')).toHaveCount(8);   // t-9b13: six steps; t-864c: the Second eval; t-3e06: Close
+    await expect(page.locator('#mt-defaults .mt-default-card .mt-picker')).toHaveCount(9);   // t-9b13: six steps; t-864c: the Second eval; t-3e06: Close; t-cd14: the Lite evaluator
     await expect(page.locator('#mt-agent option')).toHaveText(['Claude Code', 'Copilot CLI']);
     // Anthropic tab active by default with the 6 seeded models (t-99b2: the 5.5 models sit before their predecessors)
     await expect(page.locator('.mt-tab.active')).toContainText('Anthropic');
@@ -18408,7 +18423,7 @@ test.describe('ticket modal polish (t-612f)', () => {
     await openModalFor(page, id);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
     await page.locator('.model-tier-select').selectOption('opus');
-    await expect(page.locator('.model-tier-demo-hint')).toHaveText('Overrides Lite’s Light pick');
+    await expect(page.locator('.model-tier-demo-hint')).toHaveText('Overrides Lite’s pick');
     await expect.poll(() => page.evaluate(() => document.getElementById('modal').getAnimations().length)).toBe(0);
     const r = await page.evaluate(() => {
       const q = s => document.querySelector(s).getBoundingClientRect();
@@ -23819,7 +23834,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Opus 5.5\u2002Copilot CLI \u00b7 GPT-6 Luna');
     await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Sonnet 5\u2002Copilot CLI \u00b7 Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Light work pick');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Lite evaluator pick');
   });
 
   // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Lite and Manual skip for a ticket; the page
@@ -23972,7 +23987,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await page.locator('#fac-pipe-prev [data-pl-prev="lite"]').click();
     await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Lite ticket');
     for (const id of ['spec-check', 'code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'reviewer', 'mutation-test']) { await expect(note(id)).toHaveText('skipped \u00b7 Lite'); await expect(row(id)).toHaveClass(/gone/); }
-    await expect(note('eval')).toHaveText('Light pick');
+    await expect(note('eval')).toHaveText('Lite pick');
     await expect(row('security-review')).not.toHaveClass(/gone/);
     await expect(row('your-test')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
@@ -24076,7 +24091,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="skill-eval"] .pl-mv')).toHaveCount(0);
     // models: display only, on the agent rows that run on the Admin default; inline gates read "session model"
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toContainText('Claude Sonnet 5');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Light work pick');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Lite evaluator pick');
     await expect(page.locator('[data-pl-row="reviewer"]')).not.toContainText('Lite ticket');
     await expect(page.locator('[data-pl-row="security-review"]')).toContainText('session model');
     // mutation-test says it needs python3 (a machine without it records a skip with a reason at close)

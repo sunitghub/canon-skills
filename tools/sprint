@@ -2534,7 +2534,7 @@ _gate_agent() {
 # sprint gate-model <id> <reviewer|evaluator|speccheck> — t-c723: the model to dispatch that gate with, resolved by canon so the agent
 # does not have to (a Copilot session that skipped complete.md's lookup ran its gates on the agent file's floor). One line, exit 0:
 #   model: <id> (Admin <Role> default, <agent>)
-#   ticket rule: <why> — complete.md "Model tier for gates"   (a Gate model: line, or a Lite evaluator: the agent applies that rule)
+#   ticket rule: <why> — complete.md "Model tier for gates"   (a Gate model: line: the agent applies that rule)
 #   none: omit model (<why>)                                    (the agent file's floor)
 # The fail-safes are complete.md's: a Haiku evaluator pick and a Claude pick with no Agent-tool alias are omitted; the spec checker
 # gets the reviewer pick when the registry has no speccheck default (the loader fills it, as Admin shows); pi has no pick.
@@ -2547,8 +2547,8 @@ cmd_gate_model() {
   if [[ -n "$(signoff_model_parse "$plan" gate 2>/dev/null)" ]]; then
     echo "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\""; return 0
   fi
-  if [[ "$role" == evaluator && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then
-    echo "ticket rule: Lite (demo: true) evaluator on Admin's Light work pick — complete.md \"Model tier for gates\""; return 0
+  if [[ "$role" == evaluator && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then   # t-cd14: a Lite ticket's evaluator has its own Admin pick
+    _gate_admin_line liteeval "Lite evaluator" "$(_gate_agent)"; return 0
   fi
   _gate_admin_line "$role" "$label" "$(_gate_agent)"
 }
@@ -2731,7 +2731,7 @@ _copilot_model_id() {
 }
 
 # _gate_prompt_model <id> <role> — "<model to pass, or empty>\t<Model: line text>" for the gate. Always a Model line (t-072d refuses a
-# report without one): Admin's pick; a ticket rule resolved here (the Sign-off's Gate model, or the Lite evaluator's Light work pick); else the
+# report without one): Admin's pick (the Lite evaluator's own, t-cd14); a ticket rule resolved here (the Sign-off's Gate model); else the
 # agent file's floor, passed as no model. evaluator2 takes `sprint second-eval`'s model and fails when it says skip.
 _gate_prompt_model() {
   local id="$1" role="$2" tdir plan line v agent floor
@@ -2765,14 +2765,6 @@ _gate_prompt_model() {
           [[ "$agent" != copilot ]] || v="$(_copilot_model_id "$v")"
           printf '%s\t%s\n' "$v" "$v (Gate model override)"; return 0
         fi
-      else   # the Lite evaluator (gate-model's other ticket rule): t-11b2, Admin's Simple / Light work pick, else Haiku
-        line="$(_gate_admin_line light "Light work" "$agent")"
-        if [[ "$line" == "model: "* ]]; then
-          line="${line#model: }"; v="${line%% *}"; line="${line#"$v" (Admin Light work default, }"
-          printf '%s\t%s\n' "$v" "$v (Lite evaluator: Admin Light work default, $line"; return 0
-        fi
-        v=haiku; [[ "$agent" != copilot ]] || v="$(_copilot_model_id haiku)"
-        printf '%s\t%s\n' "$v" "$v (Lite evaluator: Haiku fallback)"; return 0
       fi ;;
   esac
   case "$role" in speccheck) agent=canon-spec-checker ;; *) agent="canon-$role" ;; esac
@@ -2963,6 +2955,9 @@ cmd_second_eval() {
   [[ "$sel" != off ]] || { echo "skip: Second eval: off on this ticket"; return 0; }
   # the binding evaluator already ran on this model when the ticket's Gate model set it: a second run on it is no second opinion
   [[ "$(signoff_model_resolve "$plan" gate 2>/dev/null)" != "$m" ]] || { echo "skip: the ticket's Gate model already put the binding evaluator on $m"; return 0; }
+  if [[ "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true && -z "$(signoff_model_parse "$plan" gate 2>/dev/null)" ]]; then   # t-cd14: a Lite ticket's binding evaluator runs on the Lite evaluator pick
+    [[ "$(_admin_stage_model liteeval "$agent")" != "$m" ]] || { echo "skip: the Lite evaluator already runs on $m"; return 0; }
+  fi
   if [[ "$sel" != on && "$(_signoff_tier "$plan")" != high-risk ]]; then echo "skip: not high-risk (add | Second eval: on to run it)"; return 0; fi
   echo "$m"
 }

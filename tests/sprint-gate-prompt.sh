@@ -112,7 +112,7 @@ COPILOT_CLI=1 gp evaluator
 assert_contains "$out" "Follow skills/sprint/reference/eval.md for this ticket."
 rm -rf skills
 
-# 4. A ticket rule is resolved here, never dropped: the Sign-off's Gate model (Copilot's id under Copilot), the Lite evaluator's Light pick (4c)
+# 4. A ticket rule is resolved here, never dropped: the Sign-off's Gate model (Copilot's id under Copilot), the Lite evaluator's own Admin pick (4c)
 signoff "Tier: normal | Risk: x | Gate model: haiku"
 gp reviewer; assert_contains "$out" "
 Model: haiku (Gate model override)"; assert_contains "$err" "with model: haiku"
@@ -131,12 +131,11 @@ gp reviewer; assert_contains "$out" "
 Model: opus (fallback: openai:gpt-6-luna needs Copilot CLI)"; assert_contains "$err" "with model: opus"
 signoff "Tier: normal | Risk: x"
 "$TKT" demo "$id" on >/dev/null
-gp evaluator; assert_contains "$out" "
-Model: haiku (Lite evaluator: Haiku fallback)"
+gp evaluator; assert_contains "$out" "(Admin Lite evaluator default, claude"; absent "$out" "Haiku fallback"
 "$TKT" demo "$id" off >/dev/null
 
 # 4b. t-3e06: the Close pick is the session's model, never a gate's: with Admin's Close on a model no gate step picks (and a ticket Close
-# model line), the reviewer, evaluator and spec check prompts name their own steps' models, and a Lite evaluator with no Light pick stays on the Haiku fallback.
+# model line), the reviewer, evaluator and spec check prompts name their own steps' models, and a Lite evaluator takes its own Lite evaluator pick, never the Close model.
 cp "$CANON_HOME/cockpit/model-tiers.json" "$W/tiers.saved"
 reg '{"defaults":{"reviewer":{"claude":"claude-sonnet-5-5"},"evaluator":{"claude":"claude-sonnet-5-5"},"speccheck":{"claude":"claude-sonnet-5-5"},"close":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'
 signoff "Tier: normal | Risk: x | Close model: opus"
@@ -144,35 +143,34 @@ for g in reviewer evaluator speccheck; do
   gp "$g"; absent "$out" "opus"; absent "$err" "opus"; assert_contains "$err" "with model: sonnet"
 done
 "$TKT" demo "$id" on >/dev/null
-gp evaluator; assert_contains "$out" "
-Model: haiku (Lite evaluator: Haiku fallback)"; absent "$err" "opus"
+gp evaluator; assert_contains "$out" "(Admin Lite evaluator default, claude"; absent "$out" "Haiku fallback"; absent "$err" "opus"
 "$TKT" demo "$id" off >/dev/null
 signoff "Tier: normal | Risk: x"; cp "$W/tiers.saved" "$CANON_HOME/cockpit/model-tiers.json"
 
-# 4c. t-11b2: a Lite ticket's evaluator runs on Admin's Simple / Light work pick for the session's agent (Windows VM, 2026-12-04: the
-# hard-coded haiku ran the evaluator on Copilot's Haiku 4.5 while the registry's Light pick was Haiku 5.5); a non-Haiku Light pick is
-# taken too (the user's GPT-6 Luna ask, 2026-11-17); a Gate model line still wins; with no Light pick, the Haiku fallback says so.
+# 4c. t-cd14 (supersedes t-11b2's Light pick): a Lite ticket's evaluator runs on its own Admin pick, Lite evaluator, for the session's agent
+# (Windows VM, 2026-12-04: the hard-coded haiku ran it on Copilot's Haiku 4.5 while the registry said Haiku 5.5); any model is allowed, Haiku
+# included; Simple / Light work's pick is never read; a Gate model line still wins; with no pick at all the agent file's floor says so.
 cp "$CANON_HOME/cockpit/model-tiers.json" "$W/tiers.saved"
 "$TKT" demo "$id" on >/dev/null
-reg '{"defaults":{"light":{"claude":"claude-haiku-5-5","copilot":"claude-haiku-5.5"}},'"$MODELS"',"copilot_models":["claude-sonnet-5.5","claude-haiku-5.5","claude-haiku-4.5","gpt-6-luna"]}'
+reg '{"defaults":{"liteeval":{"claude":"claude-haiku-5-5","copilot":"claude-haiku-5.5"},"light":{"claude":"claude-opus-5-5","copilot":"claude-opus-5.5"}},'"$MODELS"',"copilot_models":["claude-sonnet-5.5","claude-haiku-5.5","claude-haiku-4.5","gpt-6-luna"]}'
 gp evaluator; assert_contains "$out" "
-Model: haiku (Lite evaluator: Admin Light work default, claude)"; assert_contains "$err" "with model: haiku"
+Model: haiku (Admin Lite evaluator default, claude)"; assert_contains "$err" "with model: haiku"; absent "$out" "opus"
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: claude-haiku-5.5 (Lite evaluator: Admin Light work default, copilot)"; assert_contains "$err" "with model: claude-haiku-5.5"
+Model: claude-haiku-5.5 (Admin Lite evaluator default, copilot)"; assert_contains "$err" "with model: claude-haiku-5.5"
 # the account's list lacks the pick: stage-model substitutes and its note stays in the Model line (t-ae76)
 printf '{"models":[{"id":"claude-sonnet-5.5"},{"id":"claude-haiku-4.5"}]}' > "$CANON_HOME/cockpit/copilot-models.json"
-COPILOT_CLI=1 gp evaluator; assert_contains "$out" "(Lite evaluator: Admin Light work default, copilot; "; absent "$out" "claude-haiku-5.5 (Lite"
+COPILOT_CLI=1 gp evaluator; assert_contains "$out" "(Admin Lite evaluator default, copilot; "; absent "$out" "claude-haiku-5.5 (Admin"
 rm "$CANON_HOME/cockpit/copilot-models.json"
-reg '{"defaults":{"light":{"copilot":"gpt-6-luna"}},'"$MODELS"',"copilot_models":["claude-sonnet-5.5","claude-haiku-5.5","gpt-6-luna"]}'
+reg '{"defaults":{"liteeval":{"claude":"claude-sonnet-5-5","copilot":"gpt-6-luna"}},'"$MODELS"',"copilot_models":["claude-sonnet-5.5","claude-haiku-5.5","gpt-6-luna"]}'
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: gpt-6-luna (Lite evaluator: Admin Light work default, copilot)"
+Model: gpt-6-luna (Admin Lite evaluator default, copilot)"
 signoff "Tier: normal | Risk: x | Gate model: sonnet"
 COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
 Model: claude-sonnet-5.5 (Gate model override)"
 signoff "Tier: normal | Risk: x"
+# no Lite evaluator pick and no Evaluator pick to start from: the agent file's floor, never a Haiku fallback
 reg '{"defaults":{},'"$MODELS"'}'
-COPILOT_CLI=1 gp evaluator; assert_contains "$out" "
-Model: claude-haiku-5.5 (Lite evaluator: Haiku fallback)"
+COPILOT_CLI=1 gp evaluator; assert_contains "$out" "(definition floor)"; absent "$out" "Haiku fallback"; absent "$out" "claude-haiku"
 "$TKT" demo "$id" off >/dev/null
 cp "$W/tiers.saved" "$CANON_HOME/cockpit/model-tiers.json"
 

@@ -124,7 +124,7 @@ edit, it gets the active branch only, and it returns the `subagent-report.md` sh
 ## Model tiers: is the Balanced preset optimal?
 
 Board › Admin › Model tiers, preset `Balanced (default)` (`tools/sprint-check-app/model-tiers.json` `presets[0]`):
-plan `top`, spec check / build / reviewer / evaluator `mid`, second eval `off`, light work `cheap`.
+plan `top`, spec check / build / reviewer / evaluator / lite evaluator `mid`, second eval `off`, light work `cheap`.
 
 **Which steps are sessions and which are subagents: optimal.** It matches the article.
 - Plan (Opus) and Build (Sonnet) are the *same session*: `/model` switches when the turn ends, and the

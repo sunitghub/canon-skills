@@ -25,19 +25,19 @@ var ModelValueRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // (validation, the migration, retire/remove, the Refresh flag, the audit names and the Pipeline rows read it; static/cockpit-admin.js
 // mirrors it for the cards). A claude pick is an Anthropic model; a copilot pick is an Anthropic or an OpenAI model (Copilot CLI runs both).
 var (
-	TierSteps     = []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator", "evaluator2", "light"} // the order a sprint runs them (Admin numbers them so)
+	TierSteps     = []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator", "evaluator2", "liteeval", "light"} // the order a sprint runs them (Admin numbers them so)
 	TierAgents    = []string{"claude", "copilot"}
-	TierStepLabel = map[string]string{"plan": "Plan", "build": "Build", "close": "Close", "speccheck": "Spec check", "reviewer": "Reviewer", "evaluator": "Evaluator", "evaluator2": "Second eval", "light": "Simple / Light work"}
-	TierStepRole  = map[string]string{"speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory"} // shown after the label in Admin
+	TierStepLabel = map[string]string{"plan": "Plan", "build": "Build", "close": "Close", "speccheck": "Spec check", "reviewer": "Reviewer", "evaluator": "Evaluator", "evaluator2": "Second eval", "liteeval": "Lite evaluator", "light": "Simple / Light work"}
+	TierStepRole  = map[string]string{"speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory", "liteeval": "binding"} // shown after the label in Admin
 	// TierStepChecks: the step whose work this one checks (t-3425): Admin notes a checker picked the same as the maker (never blocks).
 	// t-9b13: the spec check grades the plan, so it is compared with Plan.
-	TierStepChecks = map[string]string{"speccheck": "plan", "reviewer": "build", "evaluator": "build"}
+	TierStepChecks = map[string]string{"speccheck": "plan", "reviewer": "build", "evaluator": "build", "liteeval": "build"}
 	// GateAgentStep: the Admin step that picks each gate agent's model (t-9b13), so a page never guesses it from the agent's role
 	GateAgentStep = map[string]string{"canon-spec-checker": "speccheck", "canon-reviewer": "reviewer", "canon-evaluator": "evaluator"}
 	// TierStepFrom: a step added after a registry was saved starts from this step's picks (t-9b13: the spec check from the Reviewer's)
 	// t-3e06: the Close step (the session's model from close.started) from the Reviewer's: a judgment model in every preset, where Build's
-	// would put an Economy close on Haiku (the t-c3gi failure)
-	TierStepFrom   = map[string]string{"speccheck": "reviewer", "close": "reviewer"}
+	// would put an Economy close on Haiku (the t-c3gi failure); t-cd14: the Lite evaluator from the Evaluator's picks
+	TierStepFrom   = map[string]string{"speccheck": "reviewer", "close": "reviewer", "liteeval": "evaluator"}
 	TierAgentLabel = map[string]string{"claude": "Claude Code", "copilot": "Copilot CLI"}
 	// TierStepAnytime: a step used throughout a sprint, not at one point in it: Admin gives it no number (t-864c, user)
 	TierStepAnytime = map[string]bool{"light": true}
@@ -75,8 +75,8 @@ func RegistryModel(doc map[string]any, id string) (prov string, entry map[string
 
 func IsLegacy(m map[string]any) bool { b, _ := m["legacy"].(bool); return b }
 
-// HaikuClass: a Haiku model (its alias is haiku, or its id names haiku). The binding evaluator is never one, under any agent (user,
-// 2026-11-14); a Lite ticket's forced Haiku evaluator is a per-ticket rule at close, not a default.
+// HaikuClass: a Haiku model (its alias is haiku, or its id names haiku). The Evaluator and the Second eval are never one, under any agent
+// (user, 2026-11-14); the Lite evaluator (t-cd14) has its own pick and may be any model.
 func HaikuClass(id string, m map[string]any) bool {
 	return strings.EqualFold(AliasOf(m), "haiku") || strings.Contains(strings.ToLower(id), "haiku")
 }

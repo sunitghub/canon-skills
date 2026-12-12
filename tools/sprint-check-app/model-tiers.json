@@ -25,6 +25,10 @@
       "copilot": "claude-sonnet-5.5"
     },
     "evaluator2": {},
+    "liteeval": {
+      "claude": "claude-sonnet-5-5",
+      "copilot": "claude-sonnet-5.5"
+    },
     "light": {
       "claude": "claude-haiku-5-5",
       "copilot": "claude-haiku-5.5"
@@ -250,6 +254,7 @@
         "reviewer": "mid",
         "evaluator": "mid",
         "evaluator2": "off",
+        "liteeval": "mid",
         "light": "cheap"
       }
     },
@@ -265,6 +270,7 @@
         "reviewer": "mid",
         "evaluator": "mid",
         "evaluator2": "off",
+        "liteeval": "mid",
         "light": "cheap"
       }
     },
@@ -280,6 +286,7 @@
         "reviewer": "top",
         "evaluator": "top",
         "evaluator2": "off",
+        "liteeval": "top",
         "light": "cheap"
       }
     },
@@ -295,6 +302,7 @@
         "reviewer": "top",
         "evaluator": "top",
         "evaluator2": "mid",
+        "liteeval": "top",
         "light": "cheap"
       }
     }
