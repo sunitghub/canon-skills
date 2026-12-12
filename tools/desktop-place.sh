@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# desktop-place.sh — t-e37c: where canon puts its desktop app on this machine, and how it is placed and removed. Source, don't execute.
+# desktop-place.sh — t-e37c: where canon puts its desktop app on this machine, and how it is placed and removed. Source it; run as a program it only answers `is-placed <darwin|windows> <stamp file>` (exit 0/1, t-1773).
 # tools/fetch-daemon.sh fetches and verifies the app into the install (tools/canon-desktop/); desktop_place then copies it to where a
 # person opens apps, and canon uninstall removes it (desktop_unplace). One owner of the paths; install.ps1 and canon-uninstall.ps1
 # spell the Windows ones in PowerShell (the Start-menu shortcut needs it).
@@ -105,3 +105,17 @@ desktop_unplace_darwin() {
   if [ -L "$dest" ] || [ ! -f "$dest/Contents/MacOS/canon-desktop" ]; then echo "  [kept]  $dest (not canon's app)"; return 0; fi
   rm -rf -- "$dest" && echo "  [removed]  $dest" || { echo "  [fail]  could not remove $dest" >&2; return 1; }
 }
+
+# Run as a program (t-1773): `desktop-place.sh is-placed <darwin|windows> <stamp file>` exits 0/1 through desktop_is_placed. install.ps1 calls it
+# with plain path arguments: Windows PowerShell 5.1 strips the double quotes from an inline `bash -c` script. The stamp path is converted
+# with cygpath when there is one (a Windows path in, a Git Bash path out). Sourcing runs none of this and returns 0.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if [[ "${1:-}" == is-placed && $# -eq 3 ]]; then
+    dp_stamp="$3"
+    if command -v cygpath >/dev/null 2>&1; then dp_stamp="$(cygpath -u "$dp_stamp")" || exit 1; fi
+    desktop_is_placed "$2" "$dp_stamp"
+    exit $?
+  fi
+  echo "usage: desktop-place.sh is-placed <darwin|windows> <stamp file>" >&2
+  exit 2
+fi

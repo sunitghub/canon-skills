@@ -184,8 +184,10 @@ function Add-CanonDesktopShortcut {
 function Test-CanonDesktopPlaced {
   $ErrorActionPreference = "Continue"  # a native command's stderr must not become a terminating error under "Stop" (PowerShell 5.1), as in Install-CanonBinaries
   $bash = Find-GitBash
-  if (-not $bash -or -not (Test-Path (Join-Path $ToolsPath "desktop-place.sh"))) { return $false }
-  & $bash -c 'T="$(cygpath -u "$1")"; source "$T/desktop-place.sh" && desktop_is_placed windows "$T/canon-desktop/placed"' _ $ToolsPath 2>$null | Out-Null
+  $placer = Join-Path $ToolsPath "desktop-place.sh"
+  if (-not $bash -or -not (Test-Path $placer)) { return $false }
+  # plain path arguments only: PowerShell 5.1 strips the double quotes from an inline `bash -c` script (t-1773)
+  & $bash $placer is-placed windows (Join-Path $ToolsPath "canon-desktop\placed") 2>$null | Out-Null
   return ($LASTEXITCODE -eq 0)
 }
 

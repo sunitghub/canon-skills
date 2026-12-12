@@ -166,17 +166,32 @@ awk '/^[[:space:]]*#/{next} /^if [(][$]Bootstrap[)] [{]/{b=1; f=0} b&&/Next: ope
 grep -q 'Next: open canon from ~/Applications/canon.app, then Add a project' "$ROOT/install.sh" || fail "folder-guard: install.sh lacks the app next step"
 [[ "$(grep -c 'desktop_is_placed' "$ROOT/install.sh")" -ge 1 ]] || fail "folder-guard: install.sh must ask desktop_is_placed"
 [[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'Next: open canon from the Start menu, then Add a project')" == 2 ]] || fail "folder-guard: install.ps1 must print the app next step in both endings"
-[[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'desktop_is_placed windows')" == 1 ]] || fail "folder-guard: install.ps1 must ask desktop_is_placed"
+# t-1773: install.ps1 asks through the entry point with plain path arguments; Windows PowerShell 5.1 strips the double quotes from an inline bash -c script
+[[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c 'is-placed windows')" == 1 ]] || fail "folder-guard: install.ps1 must ask desktop-place.sh is-placed windows"
+[[ "$(grep -v '^[[:space:]]*#' "$ROOT/install.ps1" | grep -c "bash -c '[^']*\"")" == 0 ]] || fail "folder-guard: install.ps1 passes bash -c a script with a double quote (PowerShell 5.1 strips it)"
+grep -q 'is-placed' <(sed -n 2p "$ROOT/tools/desktop-place.sh") || fail "folder-guard: desktop-place.sh's header must name the is-placed entry point"
 # the PowerShell run-canon lines show only when no app was placed
 awk '/^[[:space:]]*#/{next} /\$placed = Test-CanonDesktopPlaced/{p=1} p&&/This PowerShell window: run canon/{ok=1} p&&/if \(-not \$placed\)/{g=1} END{exit !(ok&&g)}' "$ROOT/install.ps1" || fail "folder-guard: install.ps1's 'run canon' lines must sit under if (-not \$placed)"
-dp_tmp="$(mktemp -d)"; dp_stamp="$dp_tmp/placed"
-( HOME="$dp_tmp" ; export HOME; mkdir -p "$HOME/Applications/canon.app"; source "$ROOT/tools/desktop-place.sh"
-  ! desktop_is_placed darwin "$dp_stamp" || exit 1                                   # no stamp: not placed
+dp_tmp="$(mktemp -d)"; dp_stamp="$dp_tmp/placed"; dp_run() { bash "$ROOT/tools/desktop-place.sh" "$@"; }   # the entry point, as install.ps1 runs it
+( HOME="$dp_tmp" ; export HOME; mkdir -p "$HOME/Applications/canon.app"; unset CANON_NO_DESKTOP
+  ! dp_run is-placed darwin "$dp_stamp" || exit 1                                    # no stamp: not placed
   printf 'abc %s\n' "$HOME/Applications/canon.app" > "$dp_stamp"
-  desktop_is_placed darwin "$dp_stamp" || exit 2                                     # stamped and there: placed
-  ! CANON_NO_DESKTOP=1 desktop_is_placed darwin "$dp_stamp" || exit 3               # CANON_NO_DESKTOP=1 keeps the terminal line
-  rm -rf "$HOME/Applications/canon.app"; ! desktop_is_placed darwin "$dp_stamp" || exit 4   # the app is gone: not placed
-) || fail "folder-guard: desktop_is_placed answered wrong (exit $?)"
+  dp_run is-placed darwin "$dp_stamp" || exit 2                                      # stamped and there: placed
+  ! CANON_NO_DESKTOP=1 dp_run is-placed darwin "$dp_stamp" || exit 3                 # CANON_NO_DESKTOP=1 keeps the terminal line
+  printf 'abc /elsewhere/canon.app\n' > "$dp_stamp"; ! dp_run is-placed darwin "$dp_stamp" || exit 4   # a stamp for another path
+  printf 'abc %s\n' "$HOME/Applications/canon.app" > "$dp_stamp"
+  rm -rf "$HOME/Applications/canon.app"; ! dp_run is-placed darwin "$dp_stamp" || exit 5   # the app is gone: not placed
+  dp_run is-placed darwin >/dev/null 2>&1; [[ $? == 2 ]] || exit 6                   # wrong argument count: usage, 2
+  dp_run nope darwin "$dp_stamp" >/dev/null 2>&1; [[ $? == 2 ]] || exit 7            # unknown subcommand: usage, 2
+  # sourced under set -e with positional args (fetch-daemon.sh --with-desktop): returns 0, runs no entry point
+  dp_out="$(bash -c 'set -euo pipefail; source "$1"; echo sourced' _ "$ROOT/tools/desktop-place.sh" --with-desktop)" || exit 8
+  [[ "$dp_out" == sourced ]] || exit 8
+  # windows: the stamp arrives in Windows form; only the cygpath conversion finds it
+  mkdir -p "$dp_tmp/bin" "$dp_tmp/la/Programs/canon"; : > "$dp_tmp/la/Programs/canon/canon-desktop.exe"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$2" | tr "\\\\" "/"\n' > "$dp_tmp/bin/cygpath"; chmod +x "$dp_tmp/bin/cygpath"
+  printf 'abc %s\n' "$dp_tmp/la/Programs/canon/canon-desktop.exe" > "$dp_tmp/win placed"
+  LOCALAPPDATA="$dp_tmp/la" PATH="$dp_tmp/bin:$PATH" dp_run is-placed windows "${dp_tmp//\//\\}\\win placed" || exit 9
+) || fail "folder-guard: the desktop-place.sh is-placed entry point answered wrong (exit $?)"
 rm -rf "$dp_tmp"
 
 [[ ${#absent[@]} -eq 0 ]] || echo "folder-guard: not on this machine, so not checked: ${absent[*]}"
