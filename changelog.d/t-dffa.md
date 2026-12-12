@@ -1,1 +1,0 @@
-- Fixed: every gate dispatch prompt now lists the lines the close parses (the evaluator's full 40-character `graded-head:`, run-id, Model and verdict lines; the spec check's `## Verdict`), not only under Copilot, and the evaluator agent files state the graded-head rule, so a short hash no longer costs an evaluator re-run (t-dffa).

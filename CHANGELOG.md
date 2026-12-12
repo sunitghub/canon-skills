@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.89] - 2026-12-12
+
+- Fixed: every gate dispatch prompt now lists the lines the close parses (the evaluator's full 40-character `graded-head:`, run-id, Model and verdict lines; the spec check's `## Verdict`), not only under Copilot, and the evaluator agent files state the graded-head rule, so a short hash no longer costs an evaluator re-run (t-dffa).
+
 ## [0.91.88] - 2026-12-12
 
 - Fixed: the desktop app's tray line and Settings › Core process "Desktop app" now show the installed canon version (the one in the title bar), never an older build stamp; Copy diagnostics keeps the build as `(build x)`. A new canon-desktop (macOS and Windows) ships with this release (t-29e6).
