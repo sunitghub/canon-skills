@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.87] - 2026-12-12
+
+- Fixed: on Windows, `canon update` with the desktop app placed now ends with "Next: open canon from the Start menu". The placed-app check no longer hands Git Bash an inline script that PowerShell 5.1 strips the quotes from; it runs `tools/desktop-place.sh is-placed` with plain path arguments (t-1773).
+
 ## [0.91.86] - 2026-12-12
 
 - Fixed: after an install or update that placed the desktop app, the last line says to open canon from the Start menu (Mac: `~/Applications/canon.app`), with the terminal as the second way; without the app it still says to run `canon` in a terminal (t-d250).
