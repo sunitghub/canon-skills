@@ -19,4 +19,8 @@ When running multiple Claude Code instances in parallel worktrees:
 - After a PR merges, reset the tracking branch from inside the worktree: `tkt worktree-reset` (fetches first, refuses on uncommitted, untracked or unpushed work, shows what goes and asks; `--dry-run` only prints)
 - The worktree keeps its identity across sprints — only the work branch changes
 
+## Releases
+
+Before saying whether a change needs a release or a new `canon-go` build, run `scripts/check-binaries-released.sh` and read `docs/releasing.md`: a `_test.go` edit under `tools/canon-go` moves the build key too, so the diff is not the test. Order, commands and the site steps live in that doc only.
+
 @AGENTS.md
