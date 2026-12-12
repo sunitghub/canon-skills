@@ -318,6 +318,11 @@ done
 grep -qF -- 'If the harness moves a command to the background' "$SHARED" && grep -qF -- 'never poll it: no `sleep`' "$SHARED" || fail "doc-mirror-parity: shared-gate-protocol.md lost the move clause (t-47b3, Check M)"
 grep -qF -- 'waiting on its own background work' "$ROOT/skills/sprint/reference/complete.md" || fail "doc-mirror-parity: complete.md lost the 'waiting on its own background work' not-a-report line (t-47b3, Check M)"
 grep -qF -- '**Pin the environment**' "$SHARED" || fail "doc-mirror-parity: shared-gate-protocol.md is missing the '**Pin the environment**' paragraph (t-ce0b, Check M)"
+# t-dffa: the evaluator's graded-head rule is in its agent file and Codex mirror, one physical line each (a gate may read only its agent file;
+# t-d250's evaluator wrote a short graded-head from a gitStatus hash and never read eval.md:111).
+for file in "$ROOT"/agents/canon-evaluator.md "$ROOT"/agents/codex/canon-evaluator.toml; do
+  awk 'index($0,"graded-head:") && index($0,"git rev-parse HEAD") && index($0,"40-character") {f=1} END {exit !f}' "$file" || fail "doc-mirror-parity: ${file#"$ROOT"/} has no line stating the graded-head rule (graded-head:, git rev-parse HEAD, 40-character) (t-dffa, Check M)"
+done
 # t-2dc4: these files reach every project through the .claude/agents link, where canon's skills/ path does not exist, so none names a
 # protocol path as its own: each follows the one `sprint gate-prompt` resolves (ToDo-Demo t-6x4z under Copilot: the gates searched for
 # their protocol, the evaluator never read eval.md, 4 runs). Read with lines joined: the .md files wrap the sentence across lines.
