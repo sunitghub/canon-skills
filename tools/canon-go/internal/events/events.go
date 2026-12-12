@@ -80,7 +80,7 @@ var kinds = map[string][]field{
 	"session.saved": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"by", 16}},
 	// t-393e: a restricted-GitHub session started; state is token | no-token | error | unsupported, never the token itself
 	"session.github": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"state", 16}},
-	// t-9c10: a claude session started with Remote Control on (state on), or the daemon refused a git-tracked settings.local.json (refused-tracked)
+	// t-9c10: a claude session started with Remote Control on (state on), or the daemon refused its settings.local.json (refused-tracked: git tracks it; refused-unknown: git or a symlinked .canon would not let it be verified)
 	"session.remote_control": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"state", 16}},
 	// t-4c09: audit kinds. Ids, numbers and names of non-secret settings only: a sealed day cannot be edited, and a
 	// reader treats the log as untrusted input. No PR or issue title, no imported result text, no token or URL.

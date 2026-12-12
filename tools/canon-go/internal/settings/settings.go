@@ -421,7 +421,7 @@ func RemoteControl(root string) (string, error) {
 		// GIT_*_PATHSPECS would change what ":(icase)" means (LITERAL makes it a plain name that matches nothing: "untracked")
 		c.Env = []string{"LC_ALL=C"}
 		for _, kv := range os.Environ() {
-			if name, _, _ := strings.Cut(kv, "="); !strings.HasSuffix(name, "_PATHSPECS") || !strings.HasPrefix(name, "GIT_") {
+			if name, _, _ := strings.Cut(strings.ToUpper(kv), "="); !strings.HasSuffix(name, "_PATHSPECS") || !strings.HasPrefix(name, "GIT_") { // Windows env names are case-insensitive
 				c.Env = append(c.Env, kv)
 			}
 		}
