@@ -126,7 +126,7 @@ export function renderCore() {
       <div class="cv-main">
         <div class="cv-h"><b>canon core</b><span class="cv-st ${state.cls}">${state.label}</span></div>
         <div class="cv-r"><span>Desktop app</span><b id="dk-app-ver">${esc(hello.version || '—')}</b></div>
-        <div class="cv-r"><span>Core</span><b>canon-go ${esc(hello.version || '—')} <span class="cv-hash" title="Build of core and its board; also in Copy diagnostics">(${esc(hello.commit || '—')})</span></b></div>
+        <div class="cv-r"><span>Core</span><b>canon-go ${esc(hello.version || '—')}</b></div>
         <div class="cv-r"><span>Address</span><b><code>${esc(location.host)}</code> · ${windows ? 'this PC only' : 'this Mac only'}</b></div>
         <div class="cv-r"><span>Uptime</span><b>${esc(fmtUptime(cockpit.shell_uptime_secs))}</b></div>
         <div class="cv-note">${n} agent${n === 1 ? '' : 's'} running. Closing the window keeps them going.</div>

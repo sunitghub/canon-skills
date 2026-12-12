@@ -24771,7 +24771,8 @@ test.describe('desktop shell (t-ac13)', () => {
     const installed = '9.8.7';
     await expect(page.locator('#dk-ver')).toHaveText('v' + installed);
     await expect(s.locator('#dk-app-ver')).toHaveText(installed);
-    await expect(s.locator('.cv-r').nth(1)).toContainText('canon-go');
+    await expect(s.locator('.cv-r').nth(1).locator('b')).toHaveText('canon-go 9.8.7');   // t-d889: no (commit) here, the build is in Copy diagnostics
+    await expect(s.locator('.cv-hash')).toHaveCount(0);
     await expect(s.locator('.cv-r').nth(2)).toContainText(/127\.0\.0\.1:\d+ · this Mac only|localhost:\d+ · this Mac only/);
     await expect(s.locator('.cv-r').nth(3)).toContainText('3h 12m');
     await expect(s.locator('.cv-note')).toHaveText('2 agents running. Closing the window keeps them going.');
@@ -24782,7 +24783,7 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(s.locator('#dk-stop')).toHaveText('■ Stop core');
     await s.locator('#dk-diag').click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Desktop app: ${installed} (build 0.1.4)`);
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Core: canon-go[\s\S]*t-wk01 · proj-a/);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(/Core: canon-go 9\.8\.7 \(abc1234\)[\s\S]*t-wk01 · proj-a/);
     // two live sessions: Restart core asks first, as Admin's Restart Daemon does
     await s.locator('#dk-restart').click();
     await expect(page.locator('#cc-title')).toHaveText('Restart the Cockpit daemon?');
@@ -24852,12 +24853,16 @@ test.describe('desktop shell (t-ac13)', () => {
 
   // t-89a5. Protects the desktop window's Settings page, composer, sidebar rows, footer and core status (static/desktop-*.js, desktop-shell.css).
   const box = (page, sel) => page.locator(sel).first().evaluate(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, fs: getComputedStyle(e).fontSize }; });
-  test('Settings: Stop core and Restart core have room between them and are not stretched (t-89a5)', async ({ page }) => {
+  test('Settings: Stop core and Restart core split the card width to its right edge, 13px, with room between (t-d889, was t-89a5)', async ({ page }) => {
     await openDesktop(page);
     await page.locator('#dk-gear').click();
-    const stop = await box(page, '#dk-stop'), restart = await box(page, '#dk-restart'), card = await box(page, '.cv-card');
+    const stop = await box(page, '#dk-stop'), restart = await box(page, '#dk-restart'), main = await box(page, '.cv-main');
+    expect(await page.locator('.cv-btns').evaluate(e => { const c = getComputedStyle(e); return [c.display, c.columnGap, c.gridTemplateColumns.split(' ').length]; })).toEqual(['grid', '12px', 2]);
+    expect(Math.abs((restart.x + restart.w) - (main.x + main.w))).toBeLessThanOrEqual(1);
+    expect(Math.abs(stop.x - main.x)).toBeLessThanOrEqual(1);
     expect(restart.x - (stop.x + stop.w)).toBeGreaterThanOrEqual(12);
-    expect(stop.w).toBeLessThan(card.w / 2); expect(restart.w).toBeLessThan(card.w / 2);
+    expect(Math.abs(stop.y - restart.y)).toBeLessThan(2);
+    for (const sel of ['#dk-stop', '#dk-restart']) expect(await page.locator(sel).evaluate(e => { const c = getComputedStyle(e); return [c.fontSize, c.paddingTop, c.paddingLeft]; })).toEqual(['13px', '10px', '16px']);
   });
   test('the composer\'s Save ticket and Start are the normal button size, not smaller than the chips (t-89a5)', async ({ page }) => {
     await openDesktop(page);
@@ -26438,7 +26443,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(s.locator('.st-ni', { hasText: 'Agents' })).toHaveCount(0);
     });
 
-    test('Core process: Stop and Restart sit side by side (t-89a5: no longer a 50/50 split), the tiles lead with a large numeral, Stop core asks first @webkit', async ({ page }) => {
+    test('Core process: Stop and Restart sit side by side on one row (t-d889: a 1fr 1fr grid), the tiles lead with a large numeral, Stop core asks first @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
       const row = await page.locator('.cv-btns').evaluate(e => {
