@@ -9,12 +9,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 target="${1:-all}"
 mkdir -p bin
 # One version for canon and the app (as Herdr and VS Code do): canon's VERSION plus the commit, '-dirty' when desktop/ has
-# uncommitted changes. Shown in the tray menu, the macOS About box and the exe's Properties.
+# uncommitted changes. Shown in the macOS About box and the exe's Properties (the tray line names the installed canon, t-29e6).
 version="$(tr -d '[:space:]' < ../VERSION)"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "build.sh: ../VERSION is not x.y.z: $version" >&2; exit 1; }
 commit="$(git rev-parse --short HEAD)"
 git diff --quiet HEAD -- . || commit="$commit-dirty"
-ldflags="-X main.version=$version -X main.commit=$commit"
+ldflags="-X main.version=$version"
 # t-e37c: the wails3 tool matches the module's pinned Wails (go.mod's require line), so a pin bump moves the tool with it
 wails="$(awk '{ for (i = 1; i < NF; i++) if ($i == "github.com/wailsapp/wails/v3") { print $(i + 1); exit } }' go.mod)"
 [[ "$wails" =~ ^v3\.[0-9]+\.[0-9]+$ ]] || { echo "build.sh: go.mod does not pin github.com/wailsapp/wails/v3 to a release (found '$wails')" >&2; exit 1; }

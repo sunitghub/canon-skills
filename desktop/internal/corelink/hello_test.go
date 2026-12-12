@@ -293,3 +293,36 @@ func TestCheckDoesNotFollowRedirects(t *testing.T) {
 		t.Errorf("got %v %q, followed=%v", r.Verdict, r.Reason, hit)
 	}
 }
+
+// Protects the tray line (desktop/main.go showVersion): the installed canon version is core's own /api/version answer, and any read
+// that cannot say gives "" so the tray never falls back to a number it did not read (t-29e6).
+func TestInstalledVersion(t *testing.T) {
+	serve := func(code int, body string) int {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/version" {
+				http.NotFound(w, r)
+				return
+			}
+			w.WriteHeader(code)
+			io.WriteString(w, body)
+		}))
+		t.Cleanup(srv.Close)
+		port, _ := strconv.Atoi(srv.URL[strings.LastIndex(srv.URL, ":")+1:])
+		return port
+	}
+	for _, c := range []struct {
+		name string
+		port int
+		want string
+	}{
+		{"answer", serve(200, `{"version":"0.91.85","commit":"abc"}`), "0.91.85"},
+		{"server error", serve(500, `{"version":"0.91.85"}`), ""},
+		{"not json", serve(200, `nope`), ""},
+		{"no version", serve(200, `{}`), ""},
+		{"nothing listening", 1, ""},
+	} {
+		if got := InstalledVersion(context.Background(), c.port); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

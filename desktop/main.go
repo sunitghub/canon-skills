@@ -25,18 +25,17 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// version and commit are stamped by build.sh from canon's VERSION and git; a plain `go build` says dev.
-var (
-	version = "dev"
-	commit  = ""
-)
+// version is stamped by build.sh from canon's VERSION; a plain `go build` says dev. It names this binary's build for the mismatch
+// pages: a release reuses the binary when desktop/ did not change, so it can lag the install (t-29e6).
+var version = "dev"
 
-// versionLabel is the tray menu's first line, so a glance says which build is running.
-func versionLabel() string {
-	if commit == "" {
-		return "canon desktop " + version
+// versionLabel is the tray menu's first line: the installed canon version core reports, the number the window's title bar shows.
+// "" (core not answering yet, or the read failed) says no number rather than the build stamp.
+func versionLabel(installed string) string {
+	if installed == "" {
+		return "canon desktop"
 	}
-	return "canon desktop " + version + " (" + commit + ")"
+	return "canon desktop " + installed
 }
 
 // Icons rendered from the Cockpit logo (desktop/build/). The tray icon on macOS is a template: black, tinted by the menu bar.
@@ -217,7 +216,8 @@ func main() {
 	}
 
 	st := &status{page: startingPage}
-	var open func() // set below, before Run; a second launch only arrives once the app runs
+	var open func()        // set below, before Run; a second launch only arrives once the app runs
+	var showVersion func() // the tray's first line from core's own answer; set with the tray, below
 	app := application.New(application.Options{
 		Name:        "canon",
 		Description: "canon Cockpit",
@@ -268,12 +268,18 @@ func main() {
 		st.mu.Unlock()
 		url, _, err := corelink.Ensure(context.Background(), cfg)
 		win.SetURL(st.result(url, err, cfg.Launcher))
+		if err == nil && showVersion != nil {
+			showVersion()
+		}
 	}
 	open = func() {
 		go func() {
 			showInDock()
 			win.Show()
 			win.Focus()
+			if showVersion != nil {
+				showVersion() // core may have been updated since the last look
+			}
 			if st.wantsRetry() {
 				win.SetURL(st.show(startingPage))
 				load()
@@ -288,7 +294,8 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
-	menu.Add(versionLabel()).SetEnabled(false)
+	verItem := menu.Add(versionLabel("")).SetEnabled(false)
+	showVersion = func() { verItem.SetLabel(versionLabel(corelink.InstalledVersion(context.Background(), cfg.Port))) }
 	menu.AddSeparator()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()

@@ -98,3 +98,13 @@ func TestNextZoomStepsAndClamps(t *testing.T) {
 		t.Errorf("windowsZoomSteps = %v, want %v", got, want)
 	}
 }
+
+// Protects the tray menu's first line: the installed canon version, and no number at all (never the build stamp) before core answers (t-29e6).
+func TestVersionLabel(t *testing.T) {
+	if got := versionLabel("0.91.85"); got != "canon desktop 0.91.85" {
+		t.Errorf("installed: %q", got)
+	}
+	if got := versionLabel(""); got != "canon desktop" || strings.Contains(got, version) {
+		t.Errorf("unknown: %q", got)
+	}
+}

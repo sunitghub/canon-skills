@@ -233,3 +233,9 @@ func KeyDir(env []string, goos string) string {
 	}
 	return filepath.Join(home, ".canon", "cockpit")
 }
+
+// InstalledVersion is the canon version core reports on port (the install's VERSION, what the window's title bar shows), or ""
+// when core does not answer or says nothing usable. The tray line and Settings name it, never this app's own build stamp (t-29e6).
+func InstalledVersion(ctx context.Context, port int) string {
+	return olderVersion(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+}
