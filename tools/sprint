@@ -2907,21 +2907,22 @@ cmd_gate_prompt() {
   if [[ "$harness" == copilot ]]; then
     [[ "$role" != evaluator2 ]] || echo "You are the second evaluator: your report is .tickets/$id/eval-report-2.md."
     echo "Under Copilot CLI write no file: your final message is the whole report, from its first line (\`$marker\`) to the end, nothing after it."
-    # t-2dc4: the lines the close parses, here too, so a gate that cannot read its protocol still returns a closeable report (ToDo-Demo
-    # t-6x4z: 4 evaluator runs). Never a hash here: a hash in the prompt was recorded as graded-head for a commit the gate never graded.
-    case "$role" in
-      evaluator|evaluator2)
-        echo "Your report must carry these lines (the close parses them):"
-        echo "- line 1: \`evaluator-run-id: <the output of sprint run-id>\`"
-        echo "- \`graded-head: <the full 40-character output of git rev-parse HEAD>\`: run it yourself and grade the diff up to that commit; never a short hash, never a hash taken from this prompt or your inputs"
-        echo "- the Model line above"
-        echo "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary" ;;
-      speccheck)
-        echo "Your report must carry a \`## Verdict\` section whose line starts with \`READY\` (no finding) or \`GAPS\` (at least one), then \` — <one sentence>\`." ;;
-    esac
   else
     echo "Write your report to $tdir/$name and return its verdict line."
   fi
+  # t-2dc4, t-dffa: the lines the close parses, under every harness, so a gate that cannot read its protocol (or truncates the read) still
+  # returns a closeable report (ToDo-Demo t-6x4z: 4 evaluator runs; t-d250: a short graded-head). Never a hash here: a hash in the prompt was
+  # recorded as graded-head for a commit the gate never graded.
+  case "$role" in
+    evaluator|evaluator2)
+      echo "Your report must carry these lines (the close parses them):"
+      echo "- line 1: \`evaluator-run-id: <the output of sprint run-id>\`"
+      echo "- \`graded-head: <the full 40-character output of git rev-parse HEAD>\`: run it yourself and grade the diff up to that commit; never a short hash, never a hash taken from this prompt or your inputs"
+      echo "- the Model line above"
+      echo "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary" ;;
+    speccheck)
+      echo "Your report must carry a \`## Verdict\` section whose line starts with \`READY\` (no finding) or \`GAPS\` (at least one), then \` — <one sentence>\`." ;;
+  esac
   local ro="You are read-only except that report."
   [[ "$harness" != copilot ]] || ro="You are read-only: write no file at all."   # one rule, never "except that report" beside "write no file"
   echo "$ro Never kill a process by name or pattern. Run every test, mutant and probe only in a scratch copy, with HOME, CANON_HOME, TMPDIR and XDG_CONFIG_HOME pinned for any canon command you run there."
