@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-12-2026 08:05
+learnings-sweep last run: 12-12-2026 10:37
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-12 | [t-dffa](.tickets/t-dffa/learnings.md) | A value canon can read itself (gate usage, graded-head, the stage model) must be derived or checked when its node ends, not typed by the agent: `gate-done` accepted invented usage and a Claude prompt without the graded-head rule cost an evaluator re-run; t-2f0b holds the derive and `verifies:` fix. | UNPROMOTED |
 | 2026-12-12 | [t-29e6](.tickets/t-29e6/learnings.md) | A release reuses the canon-desktop binary when `desktop/` is unchanged, so its build stamp lags the install; the tray and Settings must read the installed version from core (`/api/version`), and the tray line is proved only by running a rebuilt app (the Go tests cover the label, not the wiring); a stale UI test asserted the bug itself. | UNPROMOTED |
 | 2026-12-11 | [t-1773](.tickets/t-1773/learnings.md) | PowerShell 5.1 strips double quotes from a native argument, so install.ps1 must give Git Bash a script file plus plain path args, never an inline `bash -c` script; a new test line `cmd \| grep -q x` also failed the full suite (pipefail-early-exit) after folder-guard alone passed [class: missing-test] | UNPROMOTED |
 | 2026-12-11 | [t-6a0f](.tickets/t-6a0f/learnings.md) | A mktemp snapshot taken at the top of `cmd_add` leaked on its two validation exits (skill not found, hidden skill); the reviewer caught it, the evaluator passed: take such state after the checks that can exit, not before. | UNPROMOTED |
