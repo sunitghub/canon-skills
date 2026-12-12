@@ -391,12 +391,15 @@ func ProjectSet(root string) Set {
 const (
 	RemoteOn             = "on"
 	RemoteOff            = "off"
-	RemoteRefusedTracked = "refused-tracked"
+	RemoteRefusedTracked = "refused-tracked" // git tracks the local file: a clone could have turned the switch on
+	RemoteRefusedUnknown = "refused-unknown" // cannot be verified: .canon is a symlink, or git is here but would not say (untrusted folder, any other failure)
 )
 
-// RemoteControl is the project's claude.remote_control decision. "on" only when the LOCAL file says true and git does not track that
-// file (a repo could commit it, which would turn the switch on for whoever clones it); a tracked file is "refused-tracked". A
-// missing, malformed or unreadable file is "off" with the error: an exposure switch fails closed.
+// RemoteControl is the project's claude.remote_control decision. "on" only when the LOCAL file says true and git POSITIVELY says it
+// does not track that file (a repo could commit it, which would turn the switch on for whoever clones it); tracked is
+// "refused-tracked", and any git answer other than a clean yes or no is "refused-unknown": the switch fails closed. A folder that is
+// not a git repository, or a machine without git (a project for people without git, t-5a4b), has nothing to track: honored. A
+// missing, malformed or unreadable settings file is "off" with the error.
 func RemoteControl(root string) (string, error) {
 	res, err := ProjectSet(root).Load()
 	if err != nil {
@@ -406,10 +409,42 @@ func RemoteControl(root string) (string, error) {
 	if on, _ := v.V.(bool); !on || v.Source != SourceLocal {
 		return RemoteOff, nil
 	}
-	if exec.Command("git", "-C", root, "ls-files", "--error-unmatch", "--", LocalRel).Run() == nil {
-		return RemoteRefusedTracked, nil
+	// a repo can commit .canon as a symlink to a tracked folder: git then calls the path below it "not tracked", so look first
+	if fi, err := os.Lstat(filepath.Join(root, ".canon")); err != nil || fi.Mode()&os.ModeSymlink != 0 {
+		return RemoteRefusedUnknown, nil
 	}
-	return RemoteOn, nil
+	if _, err := exec.LookPath("git"); err != nil {
+		return RemoteOn, nil
+	}
+	git := func(args ...string) (int, string) {
+		c := exec.Command("git", append([]string{"-C", root}, args...)...)
+		c.Env = append(os.Environ(), "LC_ALL=C")
+		var stderr bytes.Buffer
+		c.Stderr = &stderr
+		err := c.Run()
+		var ee *exec.ExitError
+		switch {
+		case err == nil:
+			return 0, ""
+		case errors.As(err, &ee):
+			return ee.ExitCode(), stderr.String()
+		}
+		return -1, err.Error()
+	}
+	switch code, msg := git("rev-parse", "--is-inside-work-tree"); {
+	case code == 0:
+	case strings.Contains(msg, "not a git repository"):
+		return RemoteOn, nil
+	default:
+		return RemoteRefusedUnknown, nil
+	}
+	switch code, _ := git("ls-files", "--error-unmatch", "--", LocalRel); code {
+	case 0:
+		return RemoteRefusedTracked, nil
+	case 1: // pathspec did not match: git says the file is not tracked
+		return RemoteOn, nil
+	}
+	return RemoteRefusedUnknown, nil
 }
 
 // LocalRel is the local file's path relative to the project root (what IgnoreInGit takes).

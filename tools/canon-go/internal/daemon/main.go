@@ -1149,10 +1149,12 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 			fmt.Fprintf(os.Stderr, "cockpit: remote control off, settings unreadable: %v\n", rerr)
 		case remoteState == settings.RemoteRefusedTracked:
 			fmt.Fprintf(os.Stderr, "cockpit: remote control off: %s is tracked by git in %s, so a clone could have turned it on; untrack it (git rm --cached) and set it in the Config page\n", settings.LocalRel, projectRoot)
+		case remoteState == settings.RemoteRefusedUnknown:
+			fmt.Fprintf(os.Stderr, "cockpit: remote control off: git would not say whether %s is tracked in %s (untrusted folder or symlinked .canon?); fix git's answer and start again\n", settings.LocalRel, projectRoot)
 		case remoteState == settings.RemoteOn:
 			remoteName = ticket
 		}
-		if remoteState == settings.RemoteOn || remoteState == settings.RemoteRefusedTracked {
+		if remoteState != settings.RemoteOff {
 			remoteEvent = remoteState
 		}
 		args = agentSpawnArgs("claude", ticket, resuming, !resuming && inProgress, claudeSessionID, claudeModel, settingsPath, remoteName)

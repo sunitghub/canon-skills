@@ -150,3 +150,27 @@ func TestSpawnRemoteControlFromATicketWorktree(t *testing.T) {
 		t.Fatalf("a worktree session must read the main checkout's setting: %v", argv)
 	}
 }
+
+// t-9c10 (security review). Protects the same spawn when git will not say whether the local file is tracked (a symlinked .canon in a
+// repo): off, one stderr line, a refused-unknown event.
+func TestSpawnRemoteControlGitWillNotSay(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	initGitRepo(t, root)
+	seedTicketDir(t, root, "t-ab12")
+	if err := os.WriteFile(filepath.Join(elsewhere, "settings.local.json"), []byte(`{"claude":{"remote_control":true}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(root, ".canon")); err != nil {
+		t.Skip("no symlinks here")
+	}
+	argv, stderr, ev := spawnArgv(t, root, root, "t-ab12")
+	if remoteFlagAt(argv) >= 0 {
+		t.Fatalf("an unverifiable local file must not turn it on: %v", argv)
+	}
+	if n := strings.Count(stderr, "\n"); n != 1 || !strings.Contains(stderr, "git would not say") {
+		t.Fatalf("want one stderr line saying git would not say, got %d: %q", n, stderr)
+	}
+	if !strings.Contains(ev, `"state":"refused-unknown"`) {
+		t.Fatalf("no refused-unknown event: %s", ev)
+	}
+}

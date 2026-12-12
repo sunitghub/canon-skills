@@ -878,3 +878,53 @@ func TestRemoteControlRefusesATrackedLocalFile(t *testing.T) {
 		t.Fatalf("tracked local file: %q", got)
 	}
 }
+
+// t-9c10 (security review). Protects the fail-closed half of the same switch: inside a git repository, an answer from git other than
+// a clean "tracked" or "not tracked" (here .canon is a symlink, which git refuses to look through) is refused, never read as untracked.
+func TestRemoteControlFailsClosedWhenGitWillNotSay(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges on Windows")
+	}
+	root, elsewhere := t.TempDir(), t.TempDir()
+	if out, err := exec.Command("git", "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	write(t, filepath.Join(elsewhere, "settings.local.json"), `{"claude":{"remote_control":true}}`)
+	if err := os.Symlink(elsewhere, filepath.Join(root, ".canon")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := RemoteControl(root); got != RemoteRefusedUnknown {
+		t.Fatalf("a symlinked .canon in a repo: %q, want %q", got, RemoteRefusedUnknown)
+	}
+}
+
+// t-9c10 (security review). Protects the same switch when git itself fails (a repo owned by another user: "dubious ownership", exit
+// 128 with that text): refused, not read as "not a repository" or "untracked". A fake git on PATH stands in for the failure.
+func TestRemoteControlFailsClosedOnAGitError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell-script git")
+	}
+	root, bin := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(root, LocalRel), `{"claude":{"remote_control":true}}`)
+	script := func(body string) {
+		if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script(`echo "fatal: detected dubious ownership in repository" >&2; exit 128`)
+	if got, _ := RemoteControl(root); got != RemoteRefusedUnknown {
+		t.Fatalf("dubious ownership: %q, want %q", got, RemoteRefusedUnknown)
+	}
+	script(`case "$3" in rev-parse) exit 0;; esac; echo "fatal: something else" >&2; exit 128`) // inside a repo, ls-files breaks
+	if got, _ := RemoteControl(root); got != RemoteRefusedUnknown {
+		t.Fatalf("ls-files failure: %q, want %q", got, RemoteRefusedUnknown)
+	}
+	script(`echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128`)
+	if got, _ := RemoteControl(root); got != RemoteOn {
+		t.Fatalf("not a repository: %q, want %q", got, RemoteOn)
+	}
+}
