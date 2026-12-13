@@ -112,7 +112,8 @@ html[data-theme="light"] .ck-gh-box .ck-gh-note p { color: var(--th-warn-ink, #9
 /* t-acb7, restyled t-7329: the shared steps runner (steps-dialog.js): a summary line and bar, then a card per step (icon, title, subtitle, status chip, chevron) */
 .gh-dialog-table:has(> .gh-run) { border: none; border-radius: 0; }
 /* t-7329: in a short window the log gives room up first (down to 3 lines), so the cards are not cut off */
-.gh-dialog-table:has(> .gh-run) { max-height: none; flex: 0 0.01 auto; min-height: 140px; }   /* it shrinks only after the log has (the log's shrink factor is 100) */
+.gh-dialog-table:has(> .gh-run) { max-height: none; flex: 0 1 auto; min-height: 140px; }
+.gh-dialog-table:has(> .gh-run):has(~ .gh-dialog-pre:not([hidden])) { flex-shrink: 0.01; }   /* with a log showing, the table shrinks only after the log has (the log's factor is 100) */
 .gh-dialog-table:has(> .gh-run) ~ .gh-dialog-pre { flex: 0 100 auto; min-height: 4.5em; }
 .gh-run-count { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 12px; color: var(--text-muted); }
 .gh-run-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
