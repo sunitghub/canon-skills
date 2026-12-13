@@ -21452,6 +21452,95 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(page.locator('#gh-dialog')).not.toHaveClass(/open/);
   });
 
+  // t-7329: the switch at the panel's top right (unchecked by default). Checked, a clean check with no test command merges without the ask; a test command
+  // (the PR's code would run here), or the box unchecked, still asks. A step that does not apply (Mark ready on a PR that is not a draft) is not drawn.
+  for (const c of [
+    { name: 'unchecked (the default): the one ask stays', on: false, out: 'merge-pr: ready: no test command (pass --test); would merge PR #58 on the gates alone (closes #57)', ask: true },
+    { name: 'checked and no test command: merges without the ask', on: true, out: 'merge-pr: ready: no test command (pass --test); would merge PR #58 on the gates alone (closes #57)', ask: false },
+    { name: 'checked but a test command would run the PR\u2019s code: still asks', on: true, out: 'PR #58: a late doc says: no test command\nmerge-pr: ready: no test command (pass --test); would merge PR #58 on the gates alone\nmerge-pr: ready: would run scripts/test.sh on main + PR #58, then merge', ask: true },   // PR text above the verdict cannot turn the switch on
+  ]) test(`Check & merge: the switch ${c.name} (t-7329)`, async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh76');
+    ghTicket(id, { github: 'acme/app#57' });
+    await routeStatus(page, id, { stage: 'results-in', pr: 58 });
+    await page.addInitScript(on => { try { if (on) localStorage.setItem('canon.mergeWithoutAsking', '1'); } catch {} }, c.on);
+    const posts = [], job = { status: 'idle', output: '', exit_code: null, elapsed: 0 };
+    await page.route(`**/api/ticket/${id}/github/merge-check**`, r => json(r, { ok: true, exit_code: 0, output: c.out }));
+    await page.route(`**/api/ticket/${id}/github/merge`, r => {
+      if (r.request().method() === 'POST') { posts.push('merge'); Object.assign(job, { status: 'done', exit_code: 0, output: 'Merged PR #58 into main (abc1234).\n', elapsed: 3 }); }
+      return json(r, job);
+    });
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    const sw = page.locator('#gh-dialog-auto');
+    await expect(sw).toBeVisible();
+    if (c.ask) {
+      await expect(page.locator('#gh-dialog-ok')).toBeVisible();   // the ask is up
+      await expect(sw).toBeChecked({ checked: c.on });
+      expect(posts).toEqual([]);   // nothing was merged before the click
+      const [sb, bb] = await Promise.all([sw.boundingBox(), page.locator('#gh-dialog-box').boundingBox()]);
+      expect(sb.x + sb.width).toBeLessThanOrEqual(bb.x + bb.width);   // top right of the panel, inside it
+      expect(sb.y - bb.y).toBeLessThan(40);
+      await expect(page.locator('#gh-dialog-table .gh-run-list > .gh-run-step')).toHaveCount(2);   // Check, Run tests & merge: Mark ready and Check again do not apply, so they are not drawn
+      await expect(runCard(page, 'Mark PR #58 ready')).toHaveCount(0);
+      await page.locator('#gh-dialog-ok').click();
+    }
+    await expect.poll(() => posts).toEqual(['merge']);
+    await expect(page.locator('#gh-dialog-title')).toHaveText('Merged');
+  });
+
+  // t-7329: ticking it is remembered by this browser, and unticking forgets it.
+  test('Check & merge: the switch is remembered once ticked and forgotten when unticked (t-7329)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh77');
+    ghTicket(id, { github: 'acme/app#57' });
+    await routeStatus(page, id, { stage: 'results-in', pr: 58 });
+    await page.route(`**/api/ticket/${id}/github/merge-check**`, r => json(r, { ok: true, exit_code: 0, output: 'merge-pr: ready: would run scripts/test.sh' }));
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    await expect(page.locator('#gh-dialog-ok')).toBeVisible();
+    await page.locator('#gh-dialog-auto').check();
+    expect(await page.evaluate(() => localStorage.getItem('canon.mergeWithoutAsking'))).toBe('1');
+    await page.locator('#gh-dialog-cancel').click();
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    await expect(page.locator('#gh-dialog-ok')).toBeVisible();
+    await expect(page.locator('#gh-dialog-auto')).toBeChecked();
+    await page.locator('#gh-dialog-auto').uncheck();
+    expect(await page.evaluate(() => localStorage.getItem('canon.mergeWithoutAsking'))).toBe('0');
+  });
+
+  // t-7329 (the Windows VM walk): a short window with a long check log cut the Check card off, and a step that was running looked like a pending one.
+  test('Check & merge: in a short window the cards stay whole (the log gives room first), and a running step shows the accent colour (t-7329)', async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 600 });
+    const id = newTicketId(PROJECT_ROOT, 'gh75');
+    ghTicket(id, { github: 'acme/app#57' });
+    await routeStatus(page, id, { stage: 'results-in', pr: 58 });
+    const job = { status: 'idle', output: '', exit_code: null, elapsed: 0 };
+    const long = Array.from({ length: 40 }, (_, i) => `PR #58 (acme/app): diff line ${i + 1}`).join('\n');
+    await page.route(`**/api/ticket/${id}/github/merge-check**`, r => json(r, { ok: true, exit_code: 0, output: `${long}\nmerge-pr: ready: no test command: it would merge without running tests` }));
+    await page.route(`**/api/ticket/${id}/github/merge`, r => {
+      if (r.request().method() === 'POST') Object.assign(job, { status: 'running', output: 'merge-pr: running…\n', elapsed: 7 });
+      return json(r, job);
+    });
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Merge (no tests)');
+    const geo = await page.evaluate(() => {
+      const t = document.getElementById('gh-dialog-table'), pre = document.getElementById('gh-dialog-pre'), box = document.getElementById('gh-dialog-box').getBoundingClientRect();
+      const cards = [...t.querySelectorAll('.gh-run-list > .gh-run-step')], last = cards[cards.length - 1].getBoundingClientRect(), tb = t.getBoundingClientRect();
+      return { clipped: Math.round(last.bottom - tb.bottom), cards: cards.length, preH: pre.getBoundingClientRect().height, boxBottom: box.bottom, vh: innerHeight };
+    });
+    expect(geo.clipped).toBeLessThanOrEqual(0);   // the last card ends inside the table: every card shows in full without scrolling
+    expect(geo.boxBottom).toBeLessThanOrEqual(geo.vh);
+    const iconLook = async title => runCard(page, title).locator('.gh-run-icon').evaluate(e => { const c = getComputedStyle(e); return { color: c.color, ring: c.boxShadow }; });
+    const pending = await iconLook('Run tests & merge');
+    await page.locator('#gh-dialog-ok').click();
+    await expect(runCard(page, 'Run tests & merge').locator('.gh-run-head .gh-run-sub')).toHaveText('Running… 0m07s');
+    const accent = await page.locator('#gh-dialog-table .gh-run-bar > i').evaluate(e => getComputedStyle(e).backgroundColor);
+    const running = await iconLook('Run tests & merge');
+    expect(running.color).toBe(accent);   // the running icon takes the accent colour, as the progress bar does
+    expect(running.color).not.toBe(pending.color);
+    expect(running.ring).not.toBe(pending.ring);
+  });
+
   // t-7329: every button in the panel has its own hover, keyboard-focus and pressed look, in both themes.
   for (const theme of ['dark', 'light']) test(`the steps panel's buttons have distinct hover, focus-visible and pressed styles (${theme}, t-7329)`, async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, `gh74${theme[0]}`);

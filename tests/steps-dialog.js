@@ -43,6 +43,11 @@ const ok = (name, cond, detail) => { if (cond) console.log('  ok   ' + name); el
   ok('a readonly step runs before the one ask, and the ask text comes from its result', u.asks.length === 1 && u.asks[0] === 'found draft' && seq[0] === 'peek' && seq.join() === 'peek,ready', JSON.stringify([u.asks, seq]));
   ok('a skipped step is not listed in the ask, never runs, and is not counted', r.steps[2].status === 'skipped' && r.total === 3 && r.done === 3 && !seq.includes('NO'), JSON.stringify([r.total, r.done]));
   ok('ctx.set updates the running card and the final result replaces it', r.steps[3].subtitle === 'Merged' && r.steps[3].detail === 'out' && r.steps[3].expanded === true && u.seen.includes('2/3:running'));
+  { const sq = [], ua = ui(), ra = await M.runSteps({ auto: () => true, steps: [{ title: 'peek', readonly: true, run: async () => ({ ok: true }) }, { title: 'sure', confirm: true, run: async () => { sq.push('merged'); return { ok: true }; } }] }, ua);
+    ok('auto() true goes on without the ask and the step runs', ua.asks.length === 0 && sq.join() === 'merged' && ra.status === 'done', JSON.stringify([ua.asks, sq, ra.status])); }
+  { const sq = [], ub = ui();
+    await M.runSteps({ auto: () => false, steps: [{ title: 'peek', readonly: true, run: async () => ({ ok: true }) }, { title: 'sure', confirm: true, run: async () => { sq.push('merged'); return { ok: true }; } }] }, ub);
+    ok('auto() false keeps the one ask', ub.asks.length === 1 && sq.join() === 'merged', JSON.stringify([ub.asks, sq])); }
   u = ui(); r = await M.runSteps({ steps: [{ title: 'peek', readonly: true, run: async () => ({ ok: false, detail: 'refused' }) }, { title: 'sure', confirm: true, run: async () => ({ ok: true }) }] }, u);
   ok('a refused readonly step ends the run with no ask', r.status === 'failed' && u.asks.length === 0 && r.steps[1].status === 'pending');
   r = await M.runSteps({ steps: [{ title: 'eval', run: async () => ({ ok: true, mark: 'failed', subtitle: 'failed' }) }, good(2)] }, ui());
@@ -61,7 +66,7 @@ const ok = (name, cond, detail) => { if (cond) console.log('  ok   ' + name); el
   ok('step title, subtitle, item and detail are text, never markup', all.filter(n => n.textContent === evil).length >= 3 && all.some(n => n.textContent === '<b>raw</b>') && !all.some(n => n.innerHTML) && all.every(n => !n.tag || /^(div|i|ol|p|span|b|li|button|details|summary|pre)$/.test(n.tag)));
   ok('summary line reads "<done> of <total> completed" with the percent', all.some(n => n.textContent === '1 of 3 completed') && all.some(n => n.textContent === '33%'));
   ok('progress bar carries now/max', all.some(n => n.attrs && n.attrs['aria-valuemax'] === '3' && n.attrs['aria-valuenow'] === '1'));
-  ok('chips read exactly Completed, Failed, Skipped or Needs you', ['Failed', 'Completed', 'Skipped', 'Needs you'].every(c => all.some(n => n.className === 'gh-run-chip' && n.textContent === c)));
+  ok('chips read Completed, Failed or Needs you, and a skipped step is not drawn at all', ['Failed', 'Completed', 'Needs you'].every(c => all.some(n => n.className === 'gh-run-chip' && n.textContent === c)) && !all.some(n => n.textContent === 'Skipped' || n.textContent === 'three'));
   ok('a card with items or detail has a chevron with aria-expanded; a bare card has none', all.filter(n => n.tag === 'button' && n.attrs['aria-expanded'] !== undefined).length === 1 && all.some(n => n.tag === 'button' && n.attrs['aria-expanded'] === 'true'));
   ok('an item action is a button labelled as given', all.some(n => n.tag === 'button' && n.className === 'gh-run-btn' && n.textContent === 'Open file'));
   ok('a failed step opens its Show details', all.some(n => n.tag === 'details' && n.open === true) && all.some(n => n.tag === 'summary' && n.textContent === 'Show details'));

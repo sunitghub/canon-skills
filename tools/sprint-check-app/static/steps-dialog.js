@@ -7,7 +7,7 @@
 // `confirm: true` (all of them are listed and asked ONCE, before anything runs), `pause: true` (opt-in, asked before that step),
 // and Stop. A step that throws is a failed step: its message is the detail, never a normal result.
 // t-7329: a leading run of `readonly: true` steps (they change nothing and run no PR code) runs BEFORE that one ask, so the ask can be built
-// from what they found (`confirmWith`); `skip(ctx)` is read at the ask (a skipped step is not listed and shows Skipped); `ctx.set({subtitle,
+// from what they found (`confirmWith`); `skip(ctx)` is read at the ask (a skipped step is not drawn and not counted); `ctx.set({subtitle,
 // detail, items})` updates the running step's card live.
 //
 // ui = { update(state), ask(text, { ok }) -> Promise<boolean>, stopped() -> boolean }
@@ -44,7 +44,7 @@ export async function runSteps(job, ui) {
   if (sure.length) {
     const w = job.confirmWith ? job.confirmWith(ctxFor(i)) : { text: `This will: ${sure.join('; ')}.` };
     push();
-    if (!(await ui.ask(w.text, { ok: w.ok }))) return finish('cancelled');
+    if (!(job.auto && job.auto(ctxFor(i))) && !(await ui.ask(w.text, { ok: w.ok }))) return finish('cancelled');   // auto(): the person said to go on without asking when the findings are clean
   }
   for (; i < job.steps.length; i++) {
     const s = job.steps[i];
@@ -82,6 +82,7 @@ export function stepsNode(state, doc = document) {
   const count = el('p', 'gh-run-count');
   count.append(el('span', '', `${done} of ${total} completed`), el('span', 'gh-run-pct', `${pct}%`));
   state.steps.forEach((s, n) => {
+    if (s.status === 'skipped') return;   // t-7329: a step that does not apply is not shown
     const li = el('li', `gh-run-step gh-run-${s.status}`), head = el('div', 'gh-run-head');
     const icon = el('b', 'gh-run-icon', s.icon || MARK[s.status] || '·');
     icon.setAttribute('aria-hidden', 'true');

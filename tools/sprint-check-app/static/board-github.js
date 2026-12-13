@@ -18,6 +18,7 @@ const FAST_POLL_MS = 30000;      // t-d0ed: a card still waiting for its cloud s
 const MERGE_POLL_MS = 2000;
 const STALE_DAYS = 3;          // t-6f51: a send with no PR and no issue activity for this long reads as stale in the picker
 const RECENT_S = 300;           // t-3741: a file written this recently starts unticked in Commit and push
+const AUTO_MERGE_KEY = 'canon.mergeWithoutAsking';   // t-7329: the Check & merge panel's checkbox, remembered by this browser (unchecking it forgets it)
 const MERGE_LOST_POLLS = 5;   // failed polls in a row before the merge dialog stops waiting
 const statusById = new Map();    // id -> {ok, status?, output, pending?}
 const mergeById = new Map();     // id -> {status, output, exit_code, elapsed} while a merge job is followed
@@ -429,6 +430,8 @@ function dialog() {
     table: document.getElementById('gh-dialog-table'),
     check: document.getElementById('gh-dialog-check'),
     checkLabel: document.getElementById('gh-dialog-check-label'),
+    auto: document.getElementById('gh-dialog-auto'),
+    autoLabel: document.getElementById('gh-dialog-auto-label'),
     ok: document.getElementById('gh-dialog-ok'),
     cancel: document.getElementById('gh-dialog-cancel'),
     box: document.getElementById('gh-dialog-box'),
@@ -454,6 +457,7 @@ export function openDialog({ title, body = '', pre = '', check = '', ok = '', ca
   d.pre.textContent = oneProgressLine(pre); d.pre.hidden = !pre; d.pre.scrollTop = d.pre.scrollHeight;
   d.table.replaceChildren(); d.table.hidden = true;   // a table belongs to one dialog: the next one starts without it
   d.check.checked = false; d.checkLabel.hidden = !check;
+  d.autoLabel.hidden = true;   // t-7329: only Check & merge offers it (it shows the panel again)
   d.checkLabel.querySelector('span').textContent = check;
   d.ok.textContent = ok; d.ok.hidden = !ok; d.ok.disabled = false;
   setCancel(d, cancel);
@@ -667,6 +671,14 @@ async function checkAndMerge(t, pr, panel, lead = '') {
   if (panel !== undefined && dlgClose && panel === dlgGen) { gen = panel; updateDialog({ title: reopen ? `Checking & merging ${t.id}` : head, body: '', pre: '', ok: '', cancel: 'Cancel', escape: false }, gen); }
   else gen = openDialog({ title: reopen ? `Checking & merging ${t.id}` : head, cancel: 'Cancel', escape: false }).gen;
   if (!reopen) updateDialog({ body: `Running the checks that run none of the ${w.kind}'s code…` }, gen);
+  // t-7329: unchecked by default (the one ask stays). Checked: a clean check on a PR that is not a draft and has no test command (so none of its
+  // code runs here) merges without the ask; a draft, a refusal or a test command still asks. Read at the ask, so ticking it during the check counts.
+  const dl = dialog();
+  if (!reopen) {
+    dl.autoLabel.hidden = false;
+    try { dl.auto.checked = localStorage.getItem(AUTO_MERGE_KEY) === '1'; } catch { dl.auto.checked = false; }
+    dl.auto.onchange = () => { try { localStorage.setItem(AUTO_MERGE_KEY, dl.auto.checked ? '1' : '0'); } catch { /* no storage: this panel only */ } };
+  }
   const S = { chk: null, draft: false, st: null, merged: false, started: false };
   const readCheck = async () => {
     try { return await getJSON(ghApi(t.id, 'merge-check') + prQ); }
@@ -703,6 +715,7 @@ async function checkAndMerge(t, pr, panel, lead = '') {
       catch (e) { showToast(`Could not start the merge: ${e.message || e}`, 'block'); return { ok: false, subtitle: 'Could not start the merge', detail: String(e.message || e) }; }
     }
     S.started = true;
+    dl.autoLabel.hidden = true;
     updateDialog({ body: `Running the tests on the base branch + ${w.kind}…`, cancel: 'Stop', escape: false }, gen);
     dlgStop = () => { stopMerge(t); closePanel(gen); };   // t-e523: Stop asks the job to stop and closes the panel; the card keeps following the job
     for (let lost = 0; ;) {
@@ -734,6 +747,8 @@ async function checkAndMerge(t, pr, panel, lead = '') {
   } });
   const out = await runSteps({
     steps,
+    // the verdict is tkt's own LAST line (the check returns right after it); the lines above carry the PR's text (titles, file names, docs), which can say anything
+    auto: () => dl.auto.checked && !S.draft && !!S.chk && S.chk.ok && /^\S+: ready: no test command \(pass --test\); would merge /.test(String(S.chk.output || '').trimEnd().split('\n').pop()),
     confirmWith: () => {
       if (S.draft) return { text: `PR #${pr} is a draft, and GitHub will not merge a draft. This marks PR #${pr} ready (gh pr ready --undo ${pr} reverses it), checks it again, then runs its tests on this machine and merges it. Nothing from the PR runs before you press the button.`, ok: 'Mark ready & merge' };
       const o = String(S.chk.output || '');
