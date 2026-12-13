@@ -2063,6 +2063,9 @@ func (c *visCache) hint(root string) string {
 	return c.m[c.key(root)]
 }
 func (c *visCache) learn(root, out string) {
+	if i := strings.Index("\n"+out, "\n--- body ---"); i >= 0 {
+		out = ("\n" + out)[:i] // the header only: a ticket line that looks like `repo: x (PRIVATE)` is body text
+	}
 	m := visLineRe.FindStringSubmatch(out)
 	c.mu.Lock()
 	defer c.mu.Unlock()

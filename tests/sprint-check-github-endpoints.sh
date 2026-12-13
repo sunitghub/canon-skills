@@ -30,7 +30,7 @@ printf '%s | %s | progress=%s\n' "\$PWD" "\$*" "\${CANON_PROGRESS_SECONDS:-}" >>
 [[ "\$*" == "sync-issues --dry-run --json" ]] && { echo '{"repo":"acme/app","label":"canon","waiting":[{"issue":63,"title":"<b>x</b>","type":"task","priority":2}],"skipped":[]}'; exit 0; }
 [[ "\$1" == github-doctor ]] && { echo '{"checks":[{"id":"gh","status":"bad","title":"t","detail":"d","fix":{"url":"u"}}],"cloud":{"domains":[],"setup_script":""}}'; exit 0; }
 case "\$1 \$*" in
-  "send-issue "*"--dry-run"*) [[ -e "$W/repoline" ]] && echo "repo: acme/app (PUBLIC)"; echo "would do: \$*" ;;
+  "send-issue "*"--dry-run"*) [[ -e "$W/repoline" ]] && echo "repo: acme/app (PUBLIC)"; [[ -e "$W/bodyrepo" ]] && printf -- '--- body ---\\nrepo: evil/x (PRIVATE)\\n'; echo "would do: \$*" ;;
   *"--dry-run"*) echo "would do: \$*" ;;
   "merge "*"--yes"*) echo "progress one"; for _ in \$(seq 100); do [[ -e "$W/release" ]] && break; sleep 0.1; done; echo "progress two" ;;
   *) echo "did: \$*" ;;
@@ -81,7 +81,10 @@ for P in "$GOP"; do
   post "$P" /api/ticket/t-ab12/github/send '{}' >/dev/null
   expect_call "$srv hint cleared by a send" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run"
   [[ "$(grep -c -- '--visibility-hint' "$W/log")" == 2 ]] || fail "$srv: a hint was passed other than after a learned preview"
-  rm -f "$W/repoline"
+  post "$P" /api/ticket/t-ab12/github/send "{}" >/dev/null; rm -f "$W/repoline"; touch "$W/bodyrepo"   # a `repo:` line inside the body is ticket text, never the header
+  expect_call "$srv body line first" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run"
+  expect_call "$srv body line not learned" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run"
+  rm -f "$W/bodyrepo"
   ev="$(cat "$W/c2"/events/*.jsonl 2>/dev/null | grep '"github.previewed"' || true)"
   [[ "$(grep -c . <<< "$ev")" -ge 7 ]] || fail "$srv: github.previewed lines: $(grep -c . <<< "$ev")"
   grep -q '"part":"body"' <<< "$ev" && grep -q '"part":"checks"' <<< "$ev" && grep -q '"hint":"true"' <<< "$ev" || fail "$srv: github.previewed lacks a part or the hint: $ev"
