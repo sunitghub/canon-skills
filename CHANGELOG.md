@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.95] - 2026-12-13
+
+- Fixed: the desktop app tray and window now follow core. When core stops (canon stop, canon update) the tray reads Start canon and the window says canon is not running; when core answers again the window returns to the Cockpit by itself. The status bar and Settings > Core process read "running · sessions idle" instead of "Stopped" while core answers and the session daemon has not started; the tray's Quit item is gone and a new `Close window` item (like the red button) hides the window, keeping the tray and every session, with Open canon bringing it back. Only Stop canon… ends the app (t-d280).
+
 ## [0.91.94] - 2026-12-13
 
 - Fixed: when Claude Code does not accept Remote Control (organization policy, plan, version or sign-in), the desktop app now says so: a notice on the session, an amber sidebar icon, and a `session.remote_control` event `not-accepted` (or `accepted`); the Config help is shorter and notes that a Team or Enterprise organization can disable it (t-94ca). Restart core after updating.
