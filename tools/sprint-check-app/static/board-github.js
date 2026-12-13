@@ -716,7 +716,7 @@ async function checkAndMerge(t, pr, panel, lead = '') {
     }
     S.started = true;
     dl.autoLabel.hidden = true;
-    updateDialog({ body: `Running the tests on the base branch + ${w.kind}…`, cancel: 'Stop', escape: false }, gen);
+    updateDialog({ body: `Running the tests on the base branch + ${w.kind}…`, ok: '', cancel: 'Stop', escape: false }, gen);
     dlgStop = () => { stopMerge(t); closePanel(gen); };   // t-e523: Stop asks the job to stop and closes the panel; the card keeps following the job
     for (let lost = 0; ;) {
       let st;

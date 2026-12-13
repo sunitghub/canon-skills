@@ -21831,6 +21831,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
     await page.locator('#gh-dialog-ok').click();
     await expect(page.locator('#gh-dialog-cancel')).toHaveText('Stop');
+    await expect(page.locator('#gh-dialog-ok')).toBeHidden();   // t-7329: the answered ask's button is gone, so a click cannot close the panel mid-merge
     await page.keyboard.press('Escape');   // a running merge stops only on a click of Stop
     await expect(page.locator('#gh-dialog')).toHaveClass(/open/);
     expect(stops).toBe(0);
