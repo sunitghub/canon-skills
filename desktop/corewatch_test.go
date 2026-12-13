@@ -16,8 +16,8 @@ func TestTrayLabels(t *testing.T) {
 		up         bool
 		stop, quit string
 	}{
-		{true, "Stop canon…", "Quit (canon keeps running)"},
-		{false, "Start canon", "Quit"},
+		{true, "Stop canon…", "Quit canon desktop (agents keep running)"},
+		{false, "Start canon", "Quit canon desktop"},
 	} {
 		if stop, quit := trayLabels(c.up); stop != c.stop || quit != c.quit {
 			t.Errorf("up=%v: got %q / %q, want %q / %q", c.up, stop, quit, c.stop, c.quit)
@@ -138,5 +138,13 @@ func TestNotRunningPage(t *testing.T) {
 	st.ServeHTTP(rt, httptest.NewRequest(http.MethodPost, "http://wails.localhost/wails/runtime", nil))
 	if rt.Code != http.StatusNotFound {
 		t.Errorf("/wails/runtime: %d, want 404", rt.Code)
+	}
+}
+
+// The tray's order: Close window sits right after Open canon (t-d280), and the exit is last.
+func TestTrayOrder(t *testing.T) {
+	want := "version,-,open,close,-,stop,quit"
+	if got := strings.Join(trayOrder, ","); got != want {
+		t.Errorf("tray order %q, want %q", got, want)
 	}
 }

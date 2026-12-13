@@ -268,12 +268,13 @@ func main() {
 			app.KeyBinding.Add(acc, func(w application.Window) { zoomBy(w, step) })
 		}
 	}
-	// Closing the window hides it; core and its sessions keep running. Quit in the tray menu ends only this app.
+	// Closing the window hides it; core, its sessions and the tray keep running, and Open canon shows it again with its sessions
+	// attached. The tray's Close window does the same (t-d280). Only Quit canon desktop ends the app.
 	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
+	hideWindow := func() { win.Hide(); go hideFromDock() }
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		win.Hide()
+		hideWindow()
 		e.Cancel()
-		go hideFromDock()
 	})
 
 	load := func() {
@@ -315,16 +316,27 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
-	verItem := menu.Add(versionLabel("")).SetEnabled(false)
-	showVersion = func() { verItem.SetLabel(versionLabel(corelink.InstalledVersion(context.Background(), cfg.Port))) }
-	menu.AddSeparator()
-	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
-	menu.AddSeparator()
+	var verItem, stopItem, quitItem *application.MenuItem
 	stopLabel, quitLabel := trayLabels(true)
-	stopItem := menu.Add(stopLabel)
-	// Quit ends only this app: the board and its sessions keep running (Stop canon ends those).
-	quitItem := menu.Add(quitLabel)
-	quitItem.OnClick(func(*application.Context) { app.Quit() })
+	for _, k := range trayOrder {
+		switch k {
+		case trayVersion:
+			verItem = menu.Add(versionLabel("")).SetEnabled(false)
+		case traySeparator:
+			menu.AddSeparator()
+		case trayOpen:
+			menu.Add("Open canon").OnClick(func(*application.Context) { open() })
+		case trayClose:
+			menu.Add("Close window").OnClick(func(*application.Context) { hideWindow() })
+		case trayStop:
+			stopItem = menu.Add(stopLabel)
+		case trayQuit:
+			// Quit ends only this app and its tray icon: the board and its sessions keep running (Stop canon ends those).
+			quitItem = menu.Add(quitLabel)
+			quitItem.OnClick(func(*application.Context) { app.Quit() })
+		}
+	}
+	showVersion = func() { verItem.SetLabel(versionLabel(corelink.InstalledVersion(context.Background(), cfg.Port))) }
 	// The labels follow whether core answers (t-d280): Stop canon… while it does, Start canon while it does not.
 	watcher = &coreWatcher{
 		up:       func() bool { return corelink.Up(cfg.Port) },

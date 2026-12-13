@@ -18,12 +18,24 @@ const notRunningPage = `<!doctype html><meta charset="utf-8"><title>canon</title
 <div style="max-width:30em"><h2 style="color:#222">canon is not running</h2>
 <p>Choose <b>Start canon</b> from the menu-bar or tray icon, or run <code>canon</code> in a terminal. This window returns to canon by itself when it answers.</p></div></body>`
 
-// trayLabels are the tray's Stop and Quit lines for a core that answers (up) or not. t-1cb0 renames the up-state Quit here.
+// trayOrder is the tray menu's lines top to bottom; main builds the menu from it, so a test can pin the order.
+var trayOrder = []string{trayVersion, traySeparator, trayOpen, trayClose, traySeparator, trayStop, trayQuit}
+
+const (
+	trayVersion   = "version"
+	traySeparator = "-"
+	trayOpen      = "open"
+	trayClose     = "close" // hides the window like the red button: the tray and every session stay
+	trayStop      = "stop"  // Stop canon… while core answers, Start canon while it does not
+	trayQuit      = "quit"  // the exit: ends the app and its tray icon
+)
+
+// trayLabels are the tray's Stop and Quit lines for a core that answers (up) or not.
 func trayLabels(up bool) (stop, quit string) {
 	if up {
-		return "Stop canon…", "Quit (canon keeps running)"
+		return "Stop canon…", "Quit canon desktop (agents keep running)"
 	}
-	return "Start canon", "Quit"
+	return "Start canon", "Quit canon desktop"
 }
 
 type coreChange int
