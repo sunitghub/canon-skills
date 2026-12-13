@@ -202,7 +202,7 @@ async function saveRemoteControl(box) {
     ok = r.ok && d.ok !== false; why = (d && d.error) || `HTTP ${r.status}`;
   } catch (e) { why = 'the board server did not answer'; }
   box.disabled = false;
-  if (ok) { box.dataset.was = want ? '1' : ''; msg.textContent = 'Saved: applies to the next Claude session.'; return; }
+  if (ok) { box.dataset.was = want ? '1' : ''; msg.textContent = 'Saved: applies to the next Claude session.'; document.dispatchEvent(new CustomEvent('canon-remote-control')); return; }
   box.checked = was;
   msg.textContent = `Could not save: ${why}`;
 }

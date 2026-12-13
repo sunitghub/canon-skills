@@ -25658,6 +25658,49 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(box).toBeChecked();   // proj-a's saved true
     });
 
+    // t-9c10. Protects the desktop sidebar's project row: a project whose claude.remote_control reads true shows the Remote Control icon
+    // (one glance), one whose read fails or says false shows none, the count column does not move, and the Config checkbox adds and
+    // removes it without a reload.
+    test('sidebar Remote Control icon follows each project\'s setting and the Config checkbox @webkit', async ({ page }) => {
+      const values = { 'proj-a': true, 'proj-b': false };
+      await page.route(/\/api\/settings\?project=/, r => {
+        const pid = new URL(r.request().url()).searchParams.get('project');
+        if (r.request().method() === 'POST') values[pid] = r.request().postDataJSON().value;
+        if (pid === 'proj-b' && r.request().method() === 'GET' && values[pid] === 'fail') return r.fulfill({ status: 500, json: { ok: false, error: 'boom' } });
+        return r.fulfill({ json: { ok: true, values: { 'claude.remote_control': { value: values[pid], source: 'local' } }, warnings: [] } });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      const rc = pid => page.locator(`.dk-side .dk-proj[data-pid="${pid}"] .dk-rc`);
+      await expect(rc('proj-a')).toBeVisible();
+      await expect(rc('proj-a')).toHaveAttribute('role', 'img');
+      await expect(rc('proj-a')).toHaveAttribute('aria-label', 'Remote Control is on for Claude sessions in this project');
+      await expect(rc('proj-b')).toHaveCount(0);
+      const countX = pid => page.locator(`.dk-side .dk-proj[data-pid="${pid}"] .pcnt`).evaluate(e => Math.round(e.getBoundingClientRect().left));
+      expect(await countX('proj-a')).toBe(await countX('proj-b'));   // the count column keeps its place with the icon
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await page.locator('.st-ni[data-stpage="config"]').click();
+      await page.locator('#fac-gh-project').selectOption('proj-b');
+      await page.locator('#st-rc').check();
+      await expect(rc('proj-b')).toBeVisible();   // no reload
+      await page.locator('#st-rc').uncheck();
+      await expect(rc('proj-b')).toHaveCount(0);
+      await page.locator('#fac-gh-project').selectOption('proj-a');
+      await page.locator('#st-rc').uncheck();
+      await expect(rc('proj-a')).toHaveCount(0);
+      await page.locator('#st-rc').check();
+      await expect(rc('proj-a')).toBeVisible();
+      values['proj-b'] = 'fail';   // an unreadable answer shows none
+      await page.locator('#fac-gh-project').selectOption('proj-b');
+      await page.evaluate(() => document.dispatchEvent(new CustomEvent('canon-remote-control')));
+      await expect(rc('proj-b')).toHaveCount(0);
+      await page.locator('#dk-gear').click();   // back to the sidebar
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await expect(rc('proj-a')).toBeVisible();
+      }
+    });
+
     test('Settings › Project › Config nav icon matches the Skills icon in both themes @webkit', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
@@ -26496,7 +26539,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(s.locator('.st-plabel')).toHaveText(/project/i);
       await expect(s.locator('#st-prow #fac-gh-project')).toHaveCount(1);   // Factory's own picker, moved
       await expect(s.locator('#st-padd')).toBeVisible();
-      await expect(s.locator('.st-ni')).toHaveText(['GitHub', 'Pipeline', 'Agentic factory', 'Skills', 'Deregister or remove']);
+      await expect(s.locator('.st-ni')).toHaveText(['GitHub', 'Pipeline', 'Agentic factory', 'Skills', 'Config', 'Deregister or remove']);
       await expect(s.locator('.st-ni.danger')).toHaveText('Deregister or remove');
       await expect(s).not.toContainText(/Find a setting|Plugins|General|Updates|Notifications|CI gate|Open core log/);
       await expect(s.locator('.st-ni', { hasText: 'Agents' })).toHaveCount(0);

@@ -28,6 +28,7 @@ let mainPage = null;           // what the main area shows over the board: null 
 let sessions = [];
 const tickets = new Map();     // pid -> [v1 ticket]
 const health = new Map();      // pid -> projectHealth() answer (t-65ed); an unread project has none and shows no alert
+const remote = new Map();      // pid -> true when the project's claude.remote_control reads true (t-9c10); anything else shows no icon
 let seen = new Set(), folded = new Set();
 let projectsFolded = false;
 let coreInfo = { hello: null, cockpit: null };
@@ -147,6 +148,27 @@ function rowAge(t, s, nowMs) {
 const LOG_ICON = '<svg class="scr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z"/><path d="M6 3.5v17M9.5 8h5.5M9.5 11.5h5.5"/></svg>';
 const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></span>';
 // t-65ed: an alert beside a project whose skills or GitHub setup has a proven problem; it names each, and a click opens the page to fix
+// t-9c10: the "Settings Remote" glyph (a remote under signal waves) after the name: Remote Control is on for this project's Claude sessions
+const RC_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 8h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8 10.5h.01M6.3 5.4a2 2 0 0 1 3.4 0M4.6 3.7a4.3 4.3 0 0 1 6.8 0"/></svg>';
+function remoteIcon(p) {
+  return remote.get(p.id) ? `<span class="dk-rc" role="img" title="Remote Control is on for Claude sessions in this project" aria-label="Remote Control is on for Claude sessions in this project">${RC_ICON}</span>` : '';
+}
+// one GET per project; the sidebar redraws only when an answer differs from what is shown
+let remoteGen = 0;
+async function loadRemote() {
+  const gen = ++remoteGen, now = new Map();
+  for (const p of getProjects()) {
+    try {
+      const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id)), d = r.ok ? await r.json() : null;
+      now.set(p.id, !!(d && d.ok !== false && d.values && d.values['claude.remote_control'] && d.values['claude.remote_control'].value === true));
+    } catch { now.set(p.id, false); }
+  }
+  if (gen !== remoteGen) return;   // a later load owns the answer
+  const same = now.size === remote.size && [...now].every(([k, v]) => remote.get(k) === v);
+  if (same) return;
+  remote.clear(); for (const [k, v] of now) remote.set(k, v);
+  renderSidebar();
+}
 function alertIcon(p) {
   const lines = healthIssues(health.get(p.id)); if (!lines.length) return '';
   return `<button type="button" class="dk-alert" data-alert="${escAttr(p.id)}" title="${escAttr(lines.join('\n'))}" aria-label="${escAttr(p.name + ' setup: ' + lines.join('; '))}">\u26a0\ufe0e</button>`;
@@ -164,7 +186,8 @@ async function loadHealth(force, only) {
 export async function pollProjects() {
   let list; try { list = await getJSON('/api/projects'); } catch (e) { return loadHealth(false); }
   const key = ps => (Array.isArray(ps) ? ps : []).map(p => p.id + (p.missing ? '!' : '')).sort().join('|');
-  if (key(list) !== key(getProjects())) return loadProjects();   // its canon-projects event runs loadHealth
+  if (key(list) !== key(getProjects())) return loadProjects();   // its canon-projects event runs loadHealth and loadRemote
+  loadRemote();   // a hand edit of .canon/settings.local.json shows within one poll
   return loadHealth(false);
 }
 // t-138a: a project's row marks the frame its board reports in view (each project's own, not only the one on screen); the clicked row
@@ -200,6 +223,7 @@ function renderSidebar() {
       // the description on hover (user: the name stays the folder's; the rail's Project section shows it too), and the ticket count on the
       // row's right, in the column of the Projects header's count caret (user, VM walk)
       + `<button type="button" class="dk-pname dk-pn" data-board="${escAttr(p.id)}" title="${escAttr((p.description ? p.description + '\n' : '') + 'Open the ' + p.name + ' board')}">${esc(p.name)}</button>`
+      + remoteIcon(p)
       + alertIcon(p)
       + `<span class="pcnt" title="${list.length} ticket${list.length === 1 ? '' : 's'}">${list.length}</span>`
       + `<kbd class="dk-kh dk-pkh" aria-hidden="true">${esc(prefixLabel())} d</kbd><button type="button" class="dk-pmore" data-pmenu="${escAttr(p.id)}" aria-haspopup="menu" aria-expanded="${pmenu === p.id}" title="${escAttr(p.name)}: board, new task, scratch, terminal, Logbook, settings" aria-label="${escAttr(p.name)} menu">⋯</button>${pmenu === p.id ? projectMenu(p) : ''}</div>`;
@@ -616,7 +640,8 @@ function wire() {
     }
     renderSidebar(); renderFrames();
   });   // t-138a: a board reported its frame in view; t-6f1d: and its open tabs
-  document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); projectsChanged(); cloudTabsChanged(); });   // t-73da: a new project's cloud rows now
+  document.addEventListener('canon-remote-control', () => loadRemote());   // t-9c10: the Config page saved or read it
+  document.addEventListener('canon-projects', () => { loadTickets(); loadHealth(false); loadRemote(); projectsChanged(); cloudTabsChanged(); });   // t-73da: a new project's cloud rows now
   document.addEventListener('canon-cloud', () => { renderSidebar(); renderStatus(); });
   document.addEventListener('canon-compose', renderFrames);   // t-73da: a draft started or ended: the strip's New task tab
   document.addEventListener('canon-open-settings', ev => showSettings(true, ev.detail.page, ev.detail.pid));
