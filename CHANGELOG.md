@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.92] - 2026-12-13
+
+- Added: desktop Settings › Project › Config: a per-project switch (off by default, local file only) that starts the project's Claude sessions with Remote Control on (`claude --remote-control <ticket id>`), so no `/rc` each time; a project with it on shows a remote icon with pulsing signal waves next to its name in the sidebar. Each toggle and each session started with it is logged (`setting.changed`, `session.remote_control`); a cloned repo's own files do not turn it on (t-9c10). Restart core after updating.
+
 ## [0.91.91] - 2026-12-12
 
 - Changed: desktop Settings › Core process: Stop core and Restart core now split the card width and are slightly larger; the Core row reads `canon-go <version>` without the build commit (Copy diagnostics still has it) (t-d889). Restart core after updating.
