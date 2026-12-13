@@ -647,12 +647,30 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			switch m[2] {
-			case "send-preview":
+			case "send-preview", "send-body": // t-74e5: send-body is the same dry run without its network and push checks, so the issue paints first
 				args := []string{"send-issue", m[1], "--dry-run"}
+				if m[2] == "send-body" {
+					args = append(args, "--body-only")
+				}
 				if r.URL.Query().Get("manual_after_merge") == "1" { // t-e790: a Manual ticket the person tests after the merge
 					args = append(args, "--manual-after-merge")
 				}
-				sendJSON(w, runTkt(groot, args))
+				hint := ghVisibility.hint(groot)
+				if hint != "" {
+					args = append(args, "--visibility-hint", hint)
+				}
+				t0 := time.Now()
+				res := runTkt(groot, args)
+				if m[2] == "send-preview" {
+					ghVisibility.learn(groot, fmt.Sprint(res["output"]))
+				}
+				part := "checks"
+				if m[2] == "send-body" {
+					part = "body"
+				}
+				emitEvent("github.previewed", groot, map[string]string{"ticket": m[1], "part": part,
+					"ms": strconv.FormatInt(time.Since(t0).Milliseconds(), 10), "ok": strconv.FormatBool(res["ok"] == true), "hint": strconv.FormatBool(hint != "")})
+				sendJSON(w, res)
 			case "commit-push-preview": // t-32f9: the files and branch the Send panel's Commit and push offers
 				sendJSON(w, runTkt(groot, []string{"commit-push", m[1], "--dry-run"}))
 			case "merge":
@@ -1104,6 +1122,7 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, stopMergeRun(eroot, id))
 			return
 		case "send":
+			ghVisibility.clear(eroot) // t-74e5: whatever the outcome, the next preview asks GitHub again
 			args := []string{"send-issue", id}
 			if b, _ := payload["public"].(bool); b {
 				args = append(args, "--public")
@@ -2025,6 +2044,38 @@ func auditTiers(r *http.Request, action string, run func() map[string]any) map[s
 	return res
 }
 
+// ghVisibility (t-74e5): origin's visibility as the last Send preview read it, per project, in board memory only. It saves the
+// next preview its `gh repo view` call; only a dry run honours it (tkt refuses the hint on a real send), a stale PRIVATE can at
+// worst hide the preview's public-repository box, and every send clears it.
+var ghVisibility = &visCache{m: map[string]string{}}
+
+type visCache struct {
+	mu sync.Mutex
+	m  map[string]string // project root -> "owner/repo=PUBLIC|PRIVATE"
+}
+
+var visLineRe = regexp.MustCompile(`(?m)^repo: ([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) \((PUBLIC|PRIVATE)\)$`)
+
+func (c *visCache) key(root string) string { return resolvedOrAbs(root) }
+func (c *visCache) hint(root string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[c.key(root)]
+}
+func (c *visCache) learn(root, out string) {
+	m := visLineRe.FindStringSubmatch(out)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m != nil {
+		c.m[c.key(root)] = m[1] + "=" + m[2]
+	}
+}
+func (c *visCache) clear(root string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.m, c.key(root))
+}
+
 // emitEvent records one event (t-f182) after the write it describes succeeded. Observer-only: the result is ignored.
 func emitEvent(kind, root string, data map[string]string) {
 	abs, err := filepath.Abs(root) // a relative root ("." in tests) would resolve to itself
@@ -2472,7 +2523,7 @@ var (
 	apiDocRe            = regexp.MustCompile(`^/api/doc/(.+)$`)
 	apiTicketImageRe    = regexp.MustCompile(`^/api/ticket-image/(t-[a-z0-9]{4})/(.+)$`)
 	apiTicketFeatureRe  = regexp.MustCompile(`^/api/ticket-feature/(t-[a-z0-9]{4})/(.+)$`)
-	apiGitHubGetRe      = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/github/(send-preview|commit-push-preview|merge-check|merge|status|finish-check)$`)
+	apiGitHubGetRe      = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/github/(send-preview|send-body|commit-push-preview|merge-check|merge|status|finish-check)$`)
 	apiHeadlessRunRe    = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/headless-run$`)
 	apiWorktreeLockRe   = regexp.MustCompile(`^/api/worktree-lock/(t-[a-z0-9]{4})$`)
 	apiCockpitDocsRe    = regexp.MustCompile(`^/api/cockpit-docs/(t-[a-z0-9]{4})$`)

@@ -19706,6 +19706,65 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(page.locator('#ck-gh-cp-open')).toHaveCount(0);
   });
 
+  // t-74e5. Protects the Send panel's first paint (GET .../send-body, then .../send-preview): the issue text shows while the full preview is
+  // pending with Create off; the full preview then draws the panel as before; a failed, late or other-tab body reply changes nothing.
+  const BODY_TXT = 'repo: acme/app (NOT CHECKED)\ntitle: x: body first\n--- body ---\n# Description\nbody-first marker';
+  const FULL_TXT = 'repo: acme/app (PRIVATE)\ntitle: x: body first\n--- body ---\n# Description\nfull marker';
+  async function sendBodyBoard(page, id, { body, preview }) {
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
+    await page.route(`**/api/ticket/${id}/github/send-body`, body);
+    await page.route(`**/api/ticket/${id}/github/send-preview`, preview);
+    await openBoard(page, id);
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+    await page.locator('#ck-worktree .ck-gh-row').click();
+  }
+  test('Send panel shows the issue body while the GitHub checks run, Create off, then the full preview (t-74e5)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh74');
+    ghTicket(id);
+    let release; const held = new Promise(res => { release = res; });
+    await sendBodyBoard(page, id, {
+      body: r => json(r, { ok: true, exit_code: 0, output: BODY_TXT }),
+      preview: async r => { await held; await json(r, { ok: true, exit_code: 0, output: FULL_TXT }); },
+    });
+    await expect(page.locator('#ck-gh-preview')).toContainText('body-first marker');
+    await expect(page.locator('#ck-gh-checking')).toHaveText('Checking GitHub…');
+    await expect(page.locator('#ck-gh-create')).toBeDisabled();
+    release();
+    await expect(page.locator('#ck-gh-preview')).toContainText('full marker');
+    await expect(page.locator('#ck-gh-checking')).toHaveCount(0);
+    await expect(page.locator('#ck-gh-create')).toBeEnabled();
+  });
+  test('Send panel ignores a failed send-body and one that answers after the full preview (t-74e5)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'gh75');
+    ghTicket(id);
+    await sendBodyBoard(page, id, {
+      body: r => json(r, { ok: false, exit_code: 1, output: 'send-issue: refused' }),
+      preview: async r => { await new Promise(res => setTimeout(res, 600)); await json(r, { ok: true, exit_code: 0, output: FULL_TXT }); },
+    });
+    await expect(page.locator('#ck-gh-preview')).toContainText('full marker');
+    await expect(page.locator('#ck-gh-checking')).toHaveCount(0);
+    const late = page.locator('#ck-gh-panel');
+    let release; const held = new Promise(res => { release = res; });
+    const id2 = newTicketId(PROJECT_ROOT, 'gh76');
+    ghTicket(id2);
+    let lateAsked = false, lateReplied = false;
+    await page.route(`**/api/ticket/${id2}/github/send-body`, async r => { lateAsked = true; await held; await json(r, { ok: true, exit_code: 0, output: BODY_TXT }); lateReplied = true; });
+    await page.route(`**/api/ticket/${id2}/github/send-preview`, r => json(r, { ok: true, exit_code: 0, output: FULL_TXT }));
+    await page.reload();
+    await page.locator(`.card[data-id="${id2}"] .card-start`).click();
+    await page.locator('#ck-worktree .ck-gh-row').click();
+    await expect(page.locator('#ck-gh-preview')).toContainText('full marker');
+    await expect.poll(() => lateAsked).toBe(true);
+    release();
+    await expect.poll(() => lateReplied).toBe(true);
+    await page.waitForTimeout(300);
+    await expect(late.locator('#ck-gh-preview')).toContainText('full marker');
+    await expect(late.locator('#ck-gh-checking')).toHaveCount(0);
+    await expect(page.locator('#ck-gh-create')).toBeEnabled();
+  });
+
   test('Send panel: the Sent panel taking over before the Commit and push list returns is not redrawn over (t-7b14)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'gh7d');
     ghTicket(id);

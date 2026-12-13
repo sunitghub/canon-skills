@@ -91,6 +91,7 @@ var kinds = map[string][]field{
 	"manual_qa.recorded":      {{"ticket", 64}, {"result", 8}, {"by", 80}},
 	"close.confirmed":         {{"ticket", 64}, {"tier", 16}, {"check", 8}}, // t-7a51: check = light | full (absent when the light check is off)
 	"github.sent":             {{"ticket", 64}, {"issue", 12}},
+	"github.previewed":        {{"ticket", 64}, {"part", 8}, {"ms", 8}, {"ok", 5}, {"hint", 5}}, // t-74e5: one per Send-panel preview run (part body|checks; hint = a cached visibility was passed); no repo name, URL or output
 	"github.results_imported": {{"ticket", 64}, {"pr", 12}},
 	"github.merged":           {{"ticket", 64}, {"pr", 12}},
 	"branch.merged":           {{"ticket", 64}, {"branch", 100}}, // t-2906: tkt merge, a worktree branch merged into the main checkout's branch

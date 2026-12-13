@@ -1318,10 +1318,12 @@ _si_live_session() {
 }
 
 cmd_send_issue() {
-  local id="" dry=false public=false launch=false yes=false allow=false mam=false
+  local id="" dry=false public=false launch=false yes=false allow=false mam=false bodyonly=false hint=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dry-run) dry=true; shift ;;
+      --body-only) bodyonly=true; shift ;;
+      --visibility-hint) [[ $# -ge 2 ]] || { echo "send-issue: --visibility-hint needs <owner/repo>=PUBLIC|PRIVATE" >&2; exit 1; }; hint="$2"; shift 2 ;;
       --manual-after-merge) mam=true; shift ;;
       --public)  public=true; shift ;;
       --launch)  launch=true; shift ;;
@@ -1331,7 +1333,13 @@ cmd_send_issue() {
       *)  [[ -z "$id" ]] && id="$1"; shift ;;
     esac
   done
-  [[ -z "$id" ]] && { echo "Usage: tkt send-issue <id> [--dry-run] [--public] [--allow-unpushed] [--manual-after-merge] [--launch [--yes]]" >&2; exit 1; }
+  [[ -z "$id" ]] && { echo "Usage: tkt send-issue <id> [--dry-run] [--public] [--allow-unpushed] [--manual-after-merge] [--launch [--yes]] [--dry-run --body-only] [--dry-run --visibility-hint <owner/repo>=PUBLIC|PRIVATE]" >&2; exit 1; }
+  # t-74e5: the Send panel's two-step preview. Both only shorten a dry run: a real send always asks gh for the visibility itself.
+  $bodyonly && ! $dry && { echo "send-issue: --body-only only goes with --dry-run" >&2; exit 1; }
+  if [[ -n "$hint" ]]; then
+    $dry || { echo "send-issue: --visibility-hint only goes with --dry-run" >&2; exit 1; }
+    [[ "$hint" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+=(PUBLIC|PRIVATE)$ ]] || { echo "send-issue: --visibility-hint must be <owner/repo>=PUBLIC|PRIVATE" >&2; exit 1; }
+  fi
   $yes && ! $launch && { echo "send-issue: --yes only goes with --launch" >&2; exit 1; }
   $launch && $dry && { echo "send-issue: --launch and --dry-run cannot go together; --dry-run only previews" >&2; exit 1; }
   # t-0da2: --launch starts a cloud session, which costs plan usage, so every refusal comes before anything is created.
@@ -1385,16 +1393,24 @@ cmd_send_issue() {
     open|in_progress) ;;
     *) echo "send-issue: $id is $st; only an open or in-progress ticket can be sent" >&2; exit 1 ;;
   esac
-  if [[ "$st" == in_progress ]] && _si_live_session "$id"; then
-    echo "send-issue: $id has a live agent session: end it (or let it finish) before sending the ticket to the cloud" >&2; exit 1
+  if ! $bodyonly; then
+    if [[ "$st" == in_progress ]] && _si_live_session "$id"; then
+      echo "send-issue: $id has a live agent session: end it (or let it finish) before sending the ticket to the cloud" >&2; exit 1
+    fi
+    local wt; wt="$(_ticket_cwd_binding "$file")"; [[ -d "$wt" ]] || wt="$root"
+    _si_check_pushed "$root" "$wt" "$allow" "$id" || exit 1
   fi
-  local wt; wt="$(_ticket_cwd_binding "$file")"; [[ -d "$wt" ]] || wt="$root"
-  _si_check_pushed "$root" "$wt" "$allow" "$id" || exit 1
 
   repo="$(_gh_origin_repo "$root" send-issue)" || exit 1
-  command -v gh >/dev/null 2>&1 || { echo "send-issue: needs the GitHub CLI: install gh, then run: gh auth login" >&2; exit 1; }
   local vis
-  vis="$(gh repo view "$repo" --json visibility --jq .visibility 2>&1)" || { echo "send-issue: gh could not read $repo: $vis" >&2; echo "  If you are signed out, run: gh auth login" >&2; exit 1; }
+  if $bodyonly; then   # no network, no live-session or push check: the body only; the full dry run answers the rest
+    vis="${hint##*=}"; [[ -n "$hint" && "${hint%=*}" == "$repo" ]] || vis="NOT CHECKED"
+  elif [[ -n "$hint" && "${hint%=*}" == "$repo" ]]; then
+    vis="${hint##*=}"
+  else
+    command -v gh >/dev/null 2>&1 || { echo "send-issue: needs the GitHub CLI: install gh, then run: gh auth login" >&2; exit 1; }
+    vis="$(gh repo view "$repo" --json visibility --jq .visibility 2>&1)" || { echo "send-issue: gh could not read $repo: $vis" >&2; echo "  If you are signed out, run: gh auth login" >&2; exit 1; }
+  fi
   # A dry run creates nothing, so it previews a public repo too (its repo: line says PUBLIC); the board asks from it (t-718b).
   if [[ "$vis" == PUBLIC ]] && ! $public && ! $dry; then
     echo "send-issue: $repo is PUBLIC: anyone could read this ticket's problem, plan and notes." >&2

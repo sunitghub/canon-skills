@@ -30,6 +30,7 @@ printf '%s | %s | progress=%s\n' "\$PWD" "\$*" "\${CANON_PROGRESS_SECONDS:-}" >>
 [[ "\$*" == "sync-issues --dry-run --json" ]] && { echo '{"repo":"acme/app","label":"canon","waiting":[{"issue":63,"title":"<b>x</b>","type":"task","priority":2}],"skipped":[]}'; exit 0; }
 [[ "\$1" == github-doctor ]] && { echo '{"checks":[{"id":"gh","status":"bad","title":"t","detail":"d","fix":{"url":"u"}}],"cloud":{"domains":[],"setup_script":""}}'; exit 0; }
 case "\$1 \$*" in
+  "send-issue "*"--dry-run"*) [[ -e "$W/repoline" ]] && echo "repo: acme/app (PUBLIC)"; echo "would do: \$*" ;;
   *"--dry-run"*) echo "would do: \$*" ;;
   "merge "*"--yes"*) echo "progress one"; for _ in \$(seq 100); do [[ -e "$W/release" ]] && break; sleep 0.1; done; echo "progress two" ;;
   *) echo "did: \$*" ;;
@@ -66,6 +67,25 @@ for P in "$GOP"; do
   expect_call "$srv send manual?"  "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"manual_after_merge":"yes"}')" "send-issue t-ab12"
   expect_call "$srv preview manual" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=1')" "send-issue t-ab12 --dry-run --manual-after-merge"
   expect_call "$srv preview manual?" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=yes')" "send-issue t-ab12 --dry-run"
+
+  # t-74e5. Protects the Send panel's two-step preview: send-body runs the body-only dry run; a preview's visibility becomes the next
+  # request's --visibility-hint (this project only) until a send clears it; every run writes one github.previewed event without the repo.
+  expect_call "$srv send-body" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-body)" "send-issue t-ab12 --dry-run --body-only"
+  expect_call "$srv send-body manual" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-body?manual_after_merge=1')" "send-issue t-ab12 --dry-run --body-only --manual-after-merge"
+  r="$(curl -s -w '\n%{http_code}' -H 'Origin: https://evil.example' "http://127.0.0.1:$P/api/ticket/t-ab12/github/send-body")"; [[ "$(code "$r")" == 403 ]] || fail "$srv: cross-origin GET send-body was $(code "$r")"
+  r="$(get "$P" /api/ticket/t-ab12/github/send-bodies)"; [[ "$(code "$r")" == 404 ]] || fail "$srv: an unknown preview action was $(code "$r")"
+  touch "$W/repoline"
+  expect_call "$srv preview learns" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run"
+  expect_call "$srv preview hinted" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run --visibility-hint acme/app=PUBLIC"
+  expect_call "$srv body hinted" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-body)" "send-issue t-ab12 --dry-run --body-only --visibility-hint acme/app=PUBLIC"
+  post "$P" /api/ticket/t-ab12/github/send '{}' >/dev/null
+  expect_call "$srv hint cleared by a send" "$P" "$(get "$P" /api/ticket/t-ab12/github/send-preview)" "send-issue t-ab12 --dry-run"
+  [[ "$(grep -c -- '--visibility-hint' "$W/log")" == 2 ]] || fail "$srv: a hint was passed other than after a learned preview"
+  rm -f "$W/repoline"
+  ev="$(cat "$W/c2"/events/*.jsonl 2>/dev/null | grep '"github.previewed"' || true)"
+  [[ "$(grep -c . <<< "$ev")" -ge 7 ]] || fail "$srv: github.previewed lines: $(grep -c . <<< "$ev")"
+  grep -q '"part":"body"' <<< "$ev" && grep -q '"part":"checks"' <<< "$ev" && grep -q '"hint":"true"' <<< "$ev" || fail "$srv: github.previewed lacks a part or the hint: $ev"
+  ! grep -q 'acme' <<< "$ev" || fail "$srv: github.previewed carries the repo name: $ev"
   # t-607a: the Finish step after a worktree merge: one tkt finish call each; the push and the reset carry --yes (the dialog's own
   # confirm came first), a GET never does, and an id that is not a ticket id runs nothing.
   expect_call "$srv finish-check"   "$P" "$(get "$P" /api/ticket/t-ab12/github/finish-check)" "finish t-ab12 --check --fetch"

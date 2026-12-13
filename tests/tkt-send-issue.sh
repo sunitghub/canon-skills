@@ -54,6 +54,33 @@ assert_contains "$dry" "dry run: nothing was created"
 [[ "$(writes)" == 0 ]] || fail "--dry-run made a writing gh call: $(cat "$STUB_LOG")"
 [[ ! -e ".tickets/$id/github.md" ]] || fail "--dry-run wrote the GitHub trail (t-1dec)"
 
+# t-74e5. Protects the Send panel's first paint (GET .../github/send-body runs this): --body-only makes no gh call and no fetch, its body is
+# the full dry run's body byte for byte, and the visibility is only ever taken from a hint on a dry run, never on a real send.
+body_of() { sed -n '/^--- body ---$/,/^--- dry run: nothing was created ---$/p'; }
+: > "$STUB_LOG"
+bo="$("$TKT" send-issue "$id" --dry-run --body-only 2>"$stub/bo.err")"
+[[ ! -s "$STUB_LOG" ]] || fail "--body-only made a gh call: $(cat "$STUB_LOG")"
+assert_contains "$bo" "repo: acme/app (NOT CHECKED)"
+[[ "$(printf '%s\n' "$bo" | body_of)" == "$(printf '%s\n' "$dry" | body_of)" ]] || fail "--body-only's body differs from --dry-run's"
+: > "$STUB_LOG"
+hd="$("$TKT" send-issue "$id" --dry-run --visibility-hint acme/app=PUBLIC 2>/dev/null)"
+assert_contains "$hd" "repo: acme/app (PUBLIC)"
+[[ ! -s "$STUB_LOG" ]] || fail "a matching --visibility-hint still called gh: $(cat "$STUB_LOG")"
+hb="$("$TKT" send-issue "$id" --dry-run --body-only --visibility-hint acme/app=PRIVATE 2>/dev/null)"
+assert_contains "$hb" "repo: acme/app (PRIVATE)"
+: > "$STUB_LOG"
+hm="$("$TKT" send-issue "$id" --dry-run --visibility-hint other/repo=PUBLIC 2>/dev/null)"   # another repo's hint is not believed
+assert_contains "$hm" "repo: acme/app (PRIVATE)"
+grep -q '^repo view' "$STUB_LOG" || fail "a hint for another repo skipped gh repo view"
+for bad in "--body-only" "--visibility-hint acme/app=PUBLIC" "--dry-run --visibility-hint acme/app=SECRET" "--dry-run --visibility-hint acme/app" "--dry-run --visibility-hint"; do
+  : > "$STUB_LOG"
+  # shellcheck disable=SC2086
+  if "$TKT" send-issue "$id" $bad >/dev/null 2>"$stub/bad.err"; then fail "send-issue $bad was accepted"; fi
+  [[ "$(writes)" == 0 ]] || fail "send-issue $bad created something"
+  assert_contains "$(cat "$stub/bad.err")" "send-issue: --"
+done
+[[ ! -e ".tickets/$id/github.md" ]] || fail "a refused flag wrote the GitHub trail"
+
 # Send: exact calls, body in the ticket's sections and order, github: recorded only after success.
 : > "$STUB_LOG"
 out="$("$TKT" send-issue "$id")"
