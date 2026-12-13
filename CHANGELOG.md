@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.97] - 2026-12-13
+
+- Changed: the Send to GitHub panel shows the issue text as soon as it is read from your files ("Checking GitHub…", Create issue off), then the GitHub checks; the repository's visibility is remembered until a send, and `tkt send-issue --dry-run` takes `--body-only` and `--visibility-hint` (t-74e5).
+- Added: a `github.previewed` event per Send preview with its timing and no repo name (t-74e5).
+- Restart core after `canon update` (Admin > Restart Daemon): the board changed, and a running core stays on the old build.
+
 ## [0.91.96] - 2026-12-13
 
 - Changed: Import results and Check & merge run in one steps panel (a card per step with a status chip and a file list; a clean import carries on into the check; the one confirm comes after the read-only check, with Mark ready inside it for a draft PR); steps that do not apply are not drawn; `tkt import-results` prints a `files:` line (t-7329).
