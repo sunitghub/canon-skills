@@ -232,10 +232,11 @@ func main() {
 	}
 
 	st := &status{page: startingPage}
-	var open func()          // set below, before Run; a second launch only arrives once the app runs
-	var showVersion func()   // the tray's first line from core's own answer; set with the tray, below
-	var watcher *coreWatcher // set with the tray, below; load ends by telling it what core answered
-	var stopping atomic.Bool // the app's own Stop canon is running
+	var open func()                     // set below, before Run; a second launch only arrives once the app runs
+	var showVersion func()              // the tray's first line from core's own answer; set with the tray, below
+	var watcher *coreWatcher            // set with the tray, below; load ends by telling it what core answered
+	var closeItem *application.MenuItem // the tray's Close window: enabled while the window shows
+	var stopping atomic.Bool            // the app's own Stop canon is running
 	app := application.New(application.Options{
 		Name:        "canon",
 		Description: "canon Cockpit",
@@ -271,7 +272,8 @@ func main() {
 	// Closing the window hides it; core, its sessions and the tray keep running, and Open canon shows it again with its sessions
 	// attached. The tray's Close window does the same, and the tray has no Quit (t-d280): only Stop canon… ends the app.
 	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
-	hideWindow := func() { win.Hide(); go hideFromDock() }
+	hideWindow := func() { win.Hide(); closeItem.SetEnabled(false); go hideFromDock() }
+	showWindow := func() { showInDock(); win.Show(); win.Focus(); closeItem.SetEnabled(true) }
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		hideWindow()
 		e.Cancel()
@@ -296,9 +298,7 @@ func main() {
 	}
 	open = func() {
 		go func() {
-			showInDock()
-			win.Show()
-			win.Focus()
+			showWindow()
 			if showVersion != nil {
 				showVersion() // core may have been updated since the last look
 			}
@@ -327,7 +327,8 @@ func main() {
 		case trayOpen:
 			menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 		case trayClose:
-			menu.Add("Close window").OnClick(func(*application.Context) { hideWindow() })
+			closeItem = menu.Add("Close window")
+			closeItem.OnClick(func(*application.Context) { hideWindow() })
 		case trayStop:
 			stopItem = menu.Add(stopLabel)
 		}
@@ -343,7 +344,7 @@ func main() {
 		},
 		showDown:   func() { win.SetURL(st.show(notRunningPage)); st.markFailed() },
 		showStart:  func() { win.SetURL(st.show(startingPage)) },
-		showWindow: func() { showInDock(); win.Show(); win.Focus() },
+		showWindow: showWindow,
 		load:       load,
 	}
 	stopItem.OnClick(func(*application.Context) {
@@ -354,7 +355,7 @@ func main() {
 		confirmStop(app, cfg, func() {
 			stopping.Store(true)
 			stopItem.SetLabel("Stopping canon…").SetEnabled(false) // the tray says so too, and a second click cannot start a second stop
-			go func() { showInDock(); win.SetURL(st.show(stoppingPage)); win.Show(); win.Focus() }()
+			go func() { win.SetURL(st.show(stoppingPage)); showWindow() }()
 		}, func(err error) {
 			stopping.Store(false)
 			stopItem.SetLabel(stopLabel).SetEnabled(true)
