@@ -58,6 +58,8 @@ examples/
 /tools/*-win.exe
 # The macOS/Linux program (board and daemon, t-bdb0), fetched the same way.
 /tools/canon-go-bin/
+# The desktop app fetch-daemon.sh downloads before desktop-place.sh copies it out: an untracked folder here makes the next `canon update` refuse ("has uncommitted changes").
+/tools/canon-desktop/
 # The two programs canon-go replaced (t-bdb0): fetch-daemon.sh removes them, but an older tree's leftovers must not dirty the clone.
 /tools/sprint-check-bin/
 /tools/cockpit-daemon/

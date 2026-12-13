@@ -325,4 +325,6 @@ if command -v ditto >/dev/null 2>&1; then
 fi
 reset
 
+# the fetched desktop app lands in the install's tools/canon-desktop/: it must be ignored, or the next `canon update` sees an untracked folder and refuses (pkg_dirty)
+git -C "$ROOT" check-ignore -q tools/canon-desktop/canon-desktop.exe || fail "tools/canon-desktop/ is not gitignored: a fetched desktop app would block the next canon update"
 echo "fetch-daemon: ok (one program, verify before run, older programs removed after, no leftovers, existing daemon kept, fallback build, platform map, callers, notices, release dry run, desktop release checks, desktop fetch and place)"
