@@ -684,7 +684,7 @@ async function checkAndMerge(t, pr, panel, lead = '') {
       }
       return { ok: true, subtitle: `The ${w.kind} can be merged; nothing was run` };
     } },
-    { title: `Mark PR #${pr} ready`, confirm: true, skip: () => !S.draft, run: async () => {
+    { title: pr ? `Mark PR #${pr} ready` : 'Mark ready', confirm: true, skip: () => !S.draft, run: async () => {
       let res; try { res = await postJSON(ghApi(t.id, 'ready'), prB); } catch (e) { res = { ok: false, output: String(e.message || e) }; }
       updateDialog({ pre: res.output || '' }, gen);
       return { ok: !!res.ok, subtitle: res.ok ? `PR #${pr} is ready; gh pr ready --undo ${pr} reverses it` : 'Could not mark it ready' };
