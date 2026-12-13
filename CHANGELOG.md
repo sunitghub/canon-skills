@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.93] - 2026-12-13
+
+- Fixed: `canon update` no longer refuses with "has uncommitted changes ... ?? tools/canon-desktop/" on an install that already fetched the desktop app: that download folder is now ignored like `tools/canon-go-bin/` (t-039c). An install already blocked cannot pull this fix through `canon update`: remove `tools/canon-desktop/` from the install once (it is only a download cache) and update again.
+
 ## [0.91.92] - 2026-12-13
 
 - Added: desktop Settings › Project › Config: a per-project switch (off by default, local file only) that starts the project's Claude sessions with Remote Control on (`claude --remote-control <ticket id>`), so no `/rc` each time; a project with it on shows a remote icon with pulsing signal waves next to its name in the sidebar. Each toggle and each session started with it is logged (`setting.changed`, `session.remote_control`); a cloned repo's own files do not turn it on (t-9c10). Restart core after updating.
