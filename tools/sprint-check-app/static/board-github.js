@@ -321,9 +321,9 @@ async function finishHere(t) {
 }
 
 // t-92f2: the close of a cloud ticket on this machine, as numbered steps in the card's words; tkt's own output stays under a
-// closed Details. continueFirst: not landed yet (the import dialog). merge: the base a conflicting PR must merge first. All text
+// closed Details. merge: the base a conflicting PR must merge first. All text
 // goes in as textContent: the path and the output come from tkt and git.
-function closeStepsNode({ path = '', merge = '', fix = false, continueFirst = false, manual = false, id = '', raw = '' }) {
+function closeStepsNode({ path = '', merge = '', fix = false, manual = false, id = '', raw = '' }) {
   const node = document.createElement('div'), ol = document.createElement('ol');
   node.className = 'gh-steps';
   const step = (...parts) => {
@@ -332,7 +332,6 @@ function closeStepsNode({ path = '', merge = '', fix = false, continueFirst = fa
     ol.append(li);
   };
   const code = text => Object.assign(document.createElement('code'), { className: 'gh-steps-path', textContent: text });
-  if (continueFirst) step('Press Continue here on the card: it makes a worktree at the PR\'s head.');
   if (merge) step(`In the worktree, merge ${merge} (git merge ${merge}), resolve the conflicting files, commit, and push the branch to the PR.`);
   if (path) step('Open a session in the worktree: Resume on the card, or a terminal at', code(path));
   else step('Open a session in the worktree: Resume on the card.');
