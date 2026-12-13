@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.94] - 2026-12-13
+
+- Fixed: when Claude Code does not accept Remote Control (organization policy, plan, version or sign-in), the desktop app now says so: a notice on the session, an amber sidebar icon, and a `session.remote_control` event `not-accepted` (or `accepted`); the Config help is shorter and notes that a Team or Enterprise organization can disable it (t-94ca). Restart core after updating.
+
 ## [0.91.93] - 2026-12-13
 
 - Fixed: `canon update` no longer refuses with "has uncommitted changes ... ?? tools/canon-desktop/" on an install that already fetched the desktop app: that download folder is now ignored like `tools/canon-go-bin/` (t-039c). An install already blocked cannot pull this fix through `canon update`: remove `tools/canon-desktop/` from the install once (it is only a download cache) and update again.

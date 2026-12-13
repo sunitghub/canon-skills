@@ -1,1 +1,0 @@
-- Fixed: when Claude Code does not accept Remote Control (organization policy, plan, version or sign-in), the desktop app now says so: a notice on the session, an amber sidebar icon, and a `session.remote_control` event `not-accepted` (or `accepted`); the Config help is shorter and notes that a Team or Enterprise organization can disable it (t-94ca). Restart core after updating.
