@@ -20937,10 +20937,11 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     const bodies = [];
     let out = `import-results: 10 files into .tickets/${id}/\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a\n  PR #58 head 9c41e2a: matches graded-head`, ok = true;
     await page.route(`**/api/ticket/${id}/github/import`, r => { bodies.push(JSON.parse(r.request().postData() || '{}')); return json(r, { ok, exit_code: ok ? 0 : 1, output: out }); });
+    await page.route(`**/api/ticket/${id}/github/merge-check**`, r => json(r, { ok: true, exit_code: 0, output: 'merge-pr: ready: would run scripts/test.sh on main + PR #58, then merge (closes #57)' }));
     await openBoard(page, id);
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
     await expect(page.locator('#gh-dialog')).toHaveClass(/open/);
-    await expect(page.locator('#gh-dialog-title')).toHaveText(`Results are back in .tickets/${id}/`);
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Run tests & merge');   // t-7329: a clean import carried on into Check & merge by itself; its one ask is here
     expect(bodies).toEqual([{ pr: 58 }]);
     await page.locator('#gh-dialog-cancel').click();
     ok = false; out = '  evaluator: no eval-report.md  graded-head: none\n  PR #58 head bb45f02d does NOT match graded-head none';
@@ -20964,12 +20965,11 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
       await expect(page.locator('#gh-dialog-table details').first()).not.toHaveAttribute('open', '');
       await expect(page.locator('#gh-dialog-table details pre').first()).toHaveText(o);
     }
-    // A cloud-closed import still says Check & merge, and carries no steps.
+    // A cloud-closed import carries on into Check & merge, and carries no steps.
     await page.locator('#gh-dialog-cancel').click();
     out = `import-results: 10 files into .tickets/${id}/\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a\n  PR #58 head 9c41e2a: matches graded-head`;
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
-    await expect(page.locator('#gh-dialog-body')).toHaveText('Next: Check & merge.');
-    await expect(page.locator('#gh-dialog-ok')).toHaveText('Check & merge');   // t-7329: the panel carries on into Check & merge
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Run tests & merge');   // t-7329: the panel carries on into Check & merge by itself
   });
 
   test('Continue here: shown for an imported, unclosed ticket; confirming posts the PR to land (t-c259, t-6623)', async ({ page }) => {
@@ -21319,7 +21319,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     const id = newTicketId(PROJECT_ROOT, 'gh70');
     ghTicket(id, { github: 'acme/app#57' });
     await routeStatus(page, id, { stage: 'results-ready', pr: 58 });
-    const out = `import-results: 3 files into .tickets/${id}/ (1 local files kept in .tickets/${id}/.before-import/)\n  files: acceptance.md, eval-report.md, <img src=x onerror=window.__pwned=1>.md\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a\n  PR #58 head 9c41e2a: matches graded-head\n  evidence ran on: Plan9 4.0 mips (this machine: Mac)`;
+    const out = `import-results: 3 files into .tickets/${id}/ (1 local files kept in .tickets/${id}/.before-import/)\n  files: acceptance.md, eval-report.md, <img src=x onerror=window.__pwned=1>.md\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a\n  evidence ran on: Plan9 4.0 mips (this machine: Mac)`;   // no PR head line: that card Needs you, so the panel waits on the button instead of carrying on (t-7329)
     await page.route(`**/api/ticket/${id}/github/import`, r => json(r, { ok: true, exit_code: 0, output: out }));
     await openBoard(page, id);
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
@@ -21338,11 +21338,16 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(files.locator('.gh-run-item').nth(0).locator('.gh-run-btn')).toHaveText('Open file');
     await expect(files.locator('.gh-run-item').nth(2).locator('.gh-run-btn')).toHaveCount(0);   // only a ticket doc the board can show gets Open file
     await expect(runCard(page, 'Evaluator').locator('.gh-run-head .gh-run-sub')).toHaveText('pass · graded-head 9c41e2a');
-    await expect(panel.locator('.gh-run-list > .gh-run-step > .gh-run-head .gh-run-chip')).toHaveText(Array(6).fill('Completed'));
+    await expect(panel.locator('.gh-run-list > .gh-run-step > .gh-run-head .gh-run-chip')).toHaveText(['Completed', 'Completed', 'Completed', 'Completed', 'Needs you', 'Completed']);
     await expect(runCard(page, 'Import').locator('details')).not.toHaveAttribute('open', '');   // the raw output is behind Show details, still there
     await expect(runCard(page, 'Import').locator('details pre')).toHaveText(out);
-    await expect(page.locator('#gh-dialog-ok')).toHaveText('Check & merge');   // exactly one primary button
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Check & merge');   // exactly one primary button: a card Needs you, so the person looks first
     await expect(page.locator('#gh-dialog-cancel')).toHaveText('Close');
+    // C2: Open file closes the panel and opens the ticket on that doc
+    await files.locator('.gh-run-item').nth(0).locator('.gh-run-btn').click();
+    await expect(page.locator('#gh-dialog')).not.toHaveClass(/open/);
+    await expect(page.locator('#modal-overlay')).toHaveClass(/open/);
+    await expect.poll(() => page.evaluate(async () => (await import('/static/board-modal.js')).modalState.activeDoc)).toBe(`${id}/acceptance.md`);
   });
 
   // t-7329 + t-a1f8/t-783c: the same panel tells a failed cloud evaluator from an unbound gate; the ask to import is in the panel, and No posts nothing.
@@ -21394,9 +21399,10 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await openBoard(page, id);
     await page.evaluate(() => { window.__closed = 0; new MutationObserver(() => { if (!document.getElementById('gh-dialog').classList.contains('open')) window.__closed++; }).observe(document.getElementById('gh-dialog'), { attributes: true, attributeFilter: ['class'] }); });
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
-    await expect(page.locator('#gh-dialog-ok')).toHaveText('Check & merge');
-    await page.locator('#gh-dialog-ok').click();   // a button, not an ask: the primary action of the import panel
+    // t-7329: a clean import carries on by itself: no Check & merge button, the Import results card Completed, then the one ask
     await expect(page.locator('#gh-dialog-body')).toContainText(`PR #58 is a draft`);
+    await expect(runCard(page, 'Import results').locator('.gh-run-head .gh-run-chip')).toHaveText('Completed');
+    await expect(runCard(page, 'Import results').locator('.gh-run-head .gh-run-sub')).toHaveText('1 files imported; evaluator pass');
     await expect(page.locator('#gh-dialog-body')).toContainText('marks PR #58 ready');
     await expect(page.locator('#gh-dialog-ok')).toHaveText('Mark ready & merge');
     expect(posts).toEqual(['import']);   // nothing that changes anything before the click
@@ -21407,9 +21413,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await openBoard(page, id);
     await page.evaluate(() => { window.__closed = 0; });
     await page.locator(`.card[data-id="${id}"] .card-gh-btn`).click();
-    await expect(page.locator('#gh-dialog-ok')).toHaveText('Check & merge');
-    await page.locator('#gh-dialog-ok').click();
-    await expect(page.locator('#gh-dialog-ok')).toHaveText('Mark ready & merge');   // the one ask
+    await expect(page.locator('#gh-dialog-ok')).toHaveText('Mark ready & merge');   // the one ask (no Check & merge button before it)
     await page.locator('#gh-dialog-ok').click();
     await expect(runCard(page, 'Mark PR #58 ready').locator('.gh-run-head .gh-run-chip')).toHaveText('Completed');
     await expect(runCard(page, 'Check again').locator('.gh-run-head .gh-run-chip')).toHaveText('Completed');
@@ -21417,7 +21421,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     expect(posts.slice(-2)).toEqual(['ready', 'merge']);
     Object.assign(job, { status: 'done', exit_code: 0, output: job.output + 'merge-pr: scripts/test.sh passed in 4m11s\nMerged PR #58 into main (424987f9).\nLocal main: 1111aaaa -> 424987f9 (fast-forward)\n' });
     await expect(page.locator('#gh-dialog-title')).toHaveText('Merged');
-    await expect(page.locator('#gh-dialog-table .gh-run-count span').first()).toHaveText('4 of 4 completed');
+    await expect(page.locator('#gh-dialog-table .gh-run-count span').first()).toHaveText('5 of 5 completed');   // Import results, Check, Mark ready, Check again, Run tests & merge
     expect(await page.evaluate(() => window.__closed)).toBe(0);   // the panel never closed from the Import click to Merged
   });
 
@@ -21453,7 +21457,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     const id = newTicketId(PROJECT_ROOT, `gh74${theme[0]}`);
     ghTicket(id, { github: 'acme/app#57' });
     await routeStatus(page, id, { stage: 'results-ready', pr: 58 });
-    await page.route(`**/api/ticket/${id}/github/import`, r => json(r, { ok: true, exit_code: 0, output: `import-results: 1 files into .tickets/${id}/ (0 local files kept in x)\n  files: plan.md\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a\n  PR #58 head 9c41e2a: matches graded-head` }));
+    await page.route(`**/api/ticket/${id}/github/import`, r => json(r, { ok: true, exit_code: 0, output: `import-results: 1 files into .tickets/${id}/ (0 local files kept in x)\n  files: plan.md\n  status: closed\n  evaluator: pass  graded-head: 9c41e2a` }));   // no PR head line: the panel waits on its button (t-7329)
     await page.addInitScript(t => { try { localStorage.setItem('canon-theme', t); } catch {} }, theme);
     await page.goto(BASE); await page.waitForLoadState('networkidle');
     await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);

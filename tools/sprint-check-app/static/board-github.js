@@ -541,7 +541,12 @@ async function importResults(t, pr) {
   const shown = openDialog({ title: failing ? (unbound ? `Import ${t.id}'s results?` : `Import failing results for ${t.id}?`) : `Importing results for ${t.id}…`, cancel: 'Cancel', escape: false });
   const gen = shown.gen;
   let res = { ok: false, output: '' }, p = parseImport('');
-  const open = file => () => { closePanel(gen); const cur = state.tickets.find(x => x.id === t.id) || t; openModal(cur.id); activateDoc(cur, file); };
+  // Open file: the ticket's own doc in the board's ticket view (the doc list names it `<id>/<file>`); no such doc after the import just opens the ticket
+  const open = file => () => {
+    closePanel(gen); openModal(t.id);
+    const cur = state.tickets.find(x => x.id === t.id) || t, doc = (cur.docs || []).find(d => d.file === file || String(d.file).endsWith(`/${file}`));
+    if (doc) { activateDoc(cur, doc.file); renderModalDocs(cur); renderModalBody(cur); }
+  };
   const out = await runSteps({
     confirmWith: () => ({
       text: unbound
@@ -592,7 +597,14 @@ async function importResults(t, pr) {
   let title, body, primary = null;
   if (didNotClose) { title = 'Imported; the cloud sprint did not close'; body = `Close it on this machine. ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
   else if (moved) { title = 'Imported; the PR changed after its grade'; body = `${moved} changed after the cloud's evaluator graded it, so there is nothing to merge yet. Close it on this machine. ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
-  else if (res.ok) { title = `Results are back in .tickets/${t.id}/`; body = 'Next: Check & merge.'; primary = { label: 'Check & merge', run: () => checkAndMerge(state.tickets.find(x => x.id === t.id) || t, wtMerge(t) ? '' : pr, gen) }; }
+  else if (res.ok) {
+    // t-7329: nothing needs the person (every card Completed or Skipped): carry straight on into Check & merge in this panel, whose one ask is the only stop.
+    // A card that Needs you or Failed (a failed or unbound evaluator, a head that was not checked) keeps the button, so the person looks first.
+    const clean = out.steps.every(s => s.status === 'done' || s.status === 'skipped');
+    const go = () => checkAndMerge(state.tickets.find(x => x.id === t.id) || t, wtMerge(t) ? '' : pr, gen, `${p.n} files imported; evaluator ${p.verdict || 'none'}`);
+    if (clean) { statusById.delete(t.id); await loadData(); return go(); }
+    title = `Results are back in .tickets/${t.id}/`; body = 'Look at the cards marked Needs you or Failed, then: Check & merge.'; primary = { label: 'Check & merge', run: go };
+  }
   else if (fixCmd) { title = 'Imported, but the cloud sprint did not close'; body = `The cloud closed this ticket, but the PR\'s head is not the commit its evaluator graded, so Check & merge is not offered. Close it again on this machine: ${fixCmd}. It makes a worktree at the PR\'s head to grade and close in (docs/setup.md › Claude cloud sessions).`; primary = { label: 'Fix here', run: () => landRun(t, { ...(pr ? { pr } : {}), fix: true }, 'Preparing', 'Worktree ready') }; }
   else if (noVerdict) { title = 'Imported, but the cloud sprint did not close'; body = `There is no passing evaluator verdict on the PR\'s head, so there is nothing to merge yet. Finish the close on this machine (docs/setup.md › Claude cloud sessions). ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
   else { title = 'Import failed'; body = 'Nothing was changed.'; }
@@ -645,7 +657,7 @@ const nextLine = out => ((String(out || '').match(/^next: (.+)$/m) || [])[1] || 
 // t-7329: Check & merge in the same panel. `Check` is read-only (it runs none of the PR's code and changes nothing), so it runs BEFORE the one ask;
 // the ask is built from what it found. Everything that changes anything (Mark ready, the merge) comes after the click. A draft PR is a normal
 // path here: its ask names Mark ready and the merge together. panel: the gen of an open panel to continue in (Import results hands it over).
-async function checkAndMerge(t, pr, panel) {
+async function checkAndMerge(t, pr, panel, lead = '') {
   const prQ = pr ? `?pr=${encodeURIComponent(pr)}` : '';
   const prB = pr ? { pr } : {};
   const w = mergeWords(t, pr);
@@ -662,6 +674,7 @@ async function checkAndMerge(t, pr, panel) {
     catch (e) { return { ok: false, output: String(e.message || e) }; }
   };
   const steps = [];
+  if (!reopen && lead) steps.push({ title: 'Import results', readonly: true, run: async () => ({ ok: true, subtitle: lead }) });   // t-7329: a clean import carried on into this job: its card stays at the top
   if (!reopen) steps.push(
     { title: 'Check', readonly: true, run: async () => {
       S.chk = await readCheck();
