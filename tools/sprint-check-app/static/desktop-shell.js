@@ -148,10 +148,14 @@ function rowAge(t, s, nowMs) {
 const LOG_ICON = '<svg class="scr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5h11a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z"/><path d="M6 3.5v17M9.5 8h5.5M9.5 11.5h5.5"/></svg>';
 const CARET = '<span class="dk-caret" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3"/></svg></span>';
 // t-65ed: an alert beside a project whose skills or GitHub setup has a proven problem; it names each, and a click opens the page to fix
-// t-9c10: the "Settings Remote" glyph (a remote under signal waves) after the name: Remote Control is on for this project's Claude sessions
-const RC_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 8h2a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8 10.5h.01M6.3 5.4a2 2 0 0 1 3.4 0M4.6 3.7a4.3 4.3 0 0 1 6.8 0"/></svg>';
+// t-9c10: the "Settings Remote" glyph (a remote under two signal waves) after the name: Remote Control is on for this project's Claude
+// sessions. The waves pulse outward (CSS); the phase comes from the clock, so a sidebar redraw continues the pulse instead of restarting it.
+const RC_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 7.6h2.4a1 1 0 0 1 1 1v5.2a1 1 0 0 1-1 1H6.8a1 1 0 0 1-1-1V8.6a1 1 0 0 1 1-1zM8 10.4h.01"/><path class="w1" d="M6.2 5.6a2.4 2.4 0 0 1 3.6 0"/><path class="w2" d="M4.3 3.7a5 5 0 0 1 7.4 0"/></svg>';
+const RC_PERIOD = 1.8;   // seconds; desktop-shell.css's dk-rc-wave runs on the same period
 function remoteIcon(p) {
-  return remote.get(p.id) ? `<span class="dk-rc" role="img" title="Remote Control is on for Claude sessions in this project" aria-label="Remote Control is on for Claude sessions in this project">${RC_ICON}</span>` : '';
+  if (!remote.get(p.id)) return '';
+  const phase = -((Date.now() / 1000) % RC_PERIOD);
+  return `<span class="dk-rc" role="img" style="--rc-phase:${phase.toFixed(2)}s" title="Remote Control is on for Claude sessions in this project" aria-label="Remote Control is on for Claude sessions in this project">${RC_ICON}</span>`;
 }
 // one GET per project; the sidebar redraws only when an answer differs from what is shown
 let remoteGen = 0;

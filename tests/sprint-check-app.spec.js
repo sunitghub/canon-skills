@@ -25675,6 +25675,12 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(rc('proj-a')).toHaveAttribute('role', 'img');
       await expect(rc('proj-a')).toHaveAttribute('aria-label', 'Remote Control is on for Claude sessions in this project');
       await expect(rc('proj-b')).toHaveCount(0);
+      expect(await rc('proj-a').locator('svg').evaluate(e => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(18);   // large enough to read at a glance
+      const wave = rc('proj-a').locator('.w1');
+      await expect(wave).toHaveCSS('animation-name', 'dk-rc-wave');   // the waves pulse outward
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(wave).toHaveCSS('animation-name', 'none');   // and stand still for people who ask the system for less motion
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
       const countX = pid => page.locator(`.dk-side .dk-proj[data-pid="${pid}"] .pcnt`).evaluate(e => Math.round(e.getBoundingClientRect().left));
       expect(await countX('proj-a')).toBe(await countX('proj-b'));   // the count column keeps its place with the icon
       await page.locator('#dk-gear').click();
