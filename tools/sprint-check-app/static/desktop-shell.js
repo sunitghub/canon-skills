@@ -154,6 +154,12 @@ const RC_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.8 7.6h2
 const RC_PERIOD = 1.8;   // seconds; desktop-shell.css's dk-rc-wave runs on the same period
 function remoteIcon(p) {
   if (!remote.get(p.id)) return '';
+  // t-94ca: the newest flagged session with a verdict decides; Claude refusing it swaps the pulse for a steady amber warning
+  const decided = liveFor(p.id).filter(s => s.remote === 'accepted' || s.remote === 'not-accepted').pop();
+  if (decided && decided.remote === 'not-accepted') {
+    const t = 'Claude did not accept Remote Control for the last session here (organization policy, plan, version or sign-in)';
+    return `<span class="dk-rc warn" role="img" title="${t}" aria-label="${t}">${RC_ICON}</span>`;
+  }
   const phase = -((Date.now() / 1000) % RC_PERIOD);
   return `<span class="dk-rc" role="img" style="--rc-phase:${phase.toFixed(2)}s" title="Remote Control is on for Claude sessions in this project" aria-label="Remote Control is on for Claude sessions in this project">${RC_ICON}</span>`;
 }

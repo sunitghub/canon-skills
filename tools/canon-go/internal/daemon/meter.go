@@ -2,12 +2,15 @@ package daemon
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"canon/internal/transcript"
 )
@@ -20,6 +23,8 @@ type sessionMeter struct {
 	LLMCalls  int `json:"llm_calls"`
 	ToolCalls int `json:"tool_calls"`
 	SubAgents int `json:"sub_agents"`
+	// t-94ca: never sent. The stamp of the newest bridge_status line (Claude accepted Remote Control); its URL is never kept.
+	bridgeAt time.Time
 }
 
 // meterEntry is one session's running count (t-c21a): /sessions is polled every 5 s while the transcript grows, so each file
@@ -31,6 +36,7 @@ type meterEntry struct {
 	files        map[string]meterFile
 	seen         map[string]bool
 	fresh, cread int64
+	firstSeen    time.Time // t-94ca: when this daemon first found the transcript; survives a recount of the same one
 }
 
 type meterFile struct {
@@ -85,7 +91,12 @@ func meterFor(sid string) *sessionMeter {
 		return &m
 	}
 	if e == nil || !meterContinues(e, stats) {
+		first := time.Now()
+		if e != nil {
+			first = e.firstSeen // a recount of the same transcript is not a new sighting
+		}
 		e = &meterEntry{files: map[string]meterFile{}, seen: map[string]bool{}}
+		e.firstSeen = first
 	}
 	e.m.SubAgents = len(subs)
 	// Sub-agent files first so a message id in both counts once, as token-spend does.
@@ -104,6 +115,16 @@ func meterFor(sid string) *sessionMeter {
 	meterCache[sid] = e
 	m := e.m
 	return &m
+}
+
+// meterFirstSeen is when the transcript of claude session sid was first found (zero when it has not been).
+func meterFirstSeen(sid string) time.Time {
+	meterMu.Lock()
+	defer meterMu.Unlock()
+	if e := meterCache[sid]; e != nil {
+		return e.firstSeen
+	}
+	return time.Time{}
 }
 
 // meterContinues reports whether every counted file is still the same file, no shorter than what was counted.
@@ -152,7 +173,20 @@ func meterScan(path string, off int64, e *meterEntry) int64 {
 	}
 }
 
+var bridgeStatusMark = []byte(`"subtype":"bridge_status"`)
+
 func meterLine(raw []byte, e *meterEntry) {
+	if bytes.Contains(raw, bridgeStatusMark) { // t-94ca: only the stamp is read; the line carries the session URL and ids
+		var l struct {
+			Type, Subtype, Timestamp string
+		}
+		if json.Unmarshal(raw, &l) == nil && l.Type == "system" && l.Subtype == "bridge_status" {
+			if t, err := time.Parse(time.RFC3339, l.Timestamp); err == nil && t.After(e.m.bridgeAt) {
+				e.m.bridgeAt = t
+			}
+		}
+		return
+	}
 	a, ok := transcript.ParseAssistant(raw)
 	if !ok || a.ID == "" { // synthetic turns have no msg_ id
 		return

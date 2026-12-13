@@ -142,6 +142,8 @@ type session struct {
 	projectRoot  string    // t-391a: per-session project root (git toplevel of cwd) — scopes ticket/preview, so one daemon serves many projects (nebula model)
 	ticketsDir   string    // t-ffb9: parent of the session's state dir, resolved once at spawn() — .tickets/ for a ticket, the daemon's scratch dir for a scratch session (t-47f1) — lets debugf (no *server access) find it without re-walking
 	agent        string    // t-391a: agent kind ("claude"/"pi"/"copilot") for the /sessions listing
+	remoteOn     bool      // t-94ca: spawned with --remote-control (state on)
+	remoteSaid   bool      // t-94ca: its accepted/not-accepted event is written (guarded by mu)
 	convID       string    // t-b1c8: the conversation id given to claude (--session-id or --resume), which names its transcript; empty for other agents
 	stage        string    // t-3425: "plan" or "build", the stage the session's model is for ("" for pi and term); t-3e06: "close" once the close began
 	model        string    // t-3425: the model it runs on (passed as --model, or typed with /model at the switch)
@@ -1185,7 +1187,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	se := &session{
 		sid: sid, ticket: ticket, token: tok, statusToken: statusTok, previewToken: previewTok,
 		hookDir: hookDir, ghDir: ghDir, cwd: cwd, projectRoot: projectRoot, ticketsDir: filepath.Dir(s.sessionStateDir(projectRoot, ticket)), // Join(ticketsDir, ticket) = the session's state dir (t-47f1)
-		agent: kind, convID: convID, started: time.Now(), copilotResumeAttempt: copilotResuming, copilotLog: copilotLog, stage: stage, model: claudeModel + copilotPick,
+		agent: kind, convID: convID, remoteOn: remoteEvent == settings.RemoteOn, started: time.Now(), copilotResumeAttempt: copilotResuming, copilotLog: copilotLog, stage: stage, model: claudeModel + copilotPick,
 		pty: p, cmd: c, max: s.cfg.scrollback, status: "running", statusSince: time.Now(),
 		subs: map[chan frame]struct{}{}, done: make(chan struct{}), reaped: make(chan struct{}),
 		lastActivity: time.Now(),    // not the zero value, or it reads as instantly idle
@@ -1273,11 +1275,14 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Title     string        `json:"title,omitempty"`    // t-f553: a scratch session's user-given title
 		Attached  int           `json:"attached"`           // t-61c7: browser streams attached right now
 		Shared    bool          `json:"shared"`             // t-5a4b: another live session works in the same folder, and it has no git to keep them apart
+		Remote    string        `json:"remote,omitempty"`   // t-94ca: requested | accepted | not-accepted, for a session started with --remote-control
 		Meter     *sessionMeter `json:"meter,omitempty"`    // t-d00c: cache %, LLM/tool calls, sub-agents from the claude transcript
 		SuUntil   string        `json:"su_until,omitempty"` // t-a4f8: a Terminal whose full shell (su) is on: when it ends, RFC 3339
 		Model     string        `json:"model,omitempty"`    // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
 		Stage     string        `json:"stage,omitempty"`    // t-45b1: plan | switching | build (empty for pi and terminal)
 		convID    string        // t-b1c8: never sent; the id meterFor reads by
+		remoteOn  bool          // t-94ca: never sent; the session was spawned with --remote-control
+		started   time.Time     // t-94ca: never sent; the spawn time the bridge_status stamp is compared with
 	}
 	// Lock order is s.mu (outer) then se.mu (inner), matching handleShutdown.
 	s.mu.Lock()
@@ -1289,7 +1294,7 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			Session: se.sid, Ticket: se.ticket, ProjectRoot: se.projectRoot,
 			Cwd: se.cwd, Agent: se.agent, Status: se.status,
 			Started: se.started.UTC().Format(time.RFC3339), convID: se.convID,
-			Model: se.model, Stage: se.stage,
+			Model: se.model, Stage: se.stage, remoteOn: se.remoteOn, started: se.started,
 		}
 		info.State, info.StateSecs, info.IdleSecs, info.Signal = sessionStateLocked(se, time.Now())
 		info.Title = se.title
@@ -1342,6 +1347,15 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		if out[i].Agent == "claude" && out[i].convID != "" {
 			out[i].Meter = meterFor(out[i].convID) // t-b1c8: by claude's conversation id, not the daemon's session id; reads transcripts, so outside the locks
 			live[out[i].convID] = true
+		}
+	}
+	for i := range out {
+		if !out[i].remoteOn {
+			continue
+		}
+		out[i].Remote = remoteVerdict(true, out[i].started, out[i].Meter, meterFirstSeen(out[i].convID), time.Now())
+		if out[i].Remote == "accepted" || out[i].Remote == "not-accepted" {
+			s.remoteVerdictEvent(out[i].Session, out[i].Remote)
 		}
 	}
 	meterPrune(live) // t-c21a: an ended session's running count goes with it
@@ -5054,6 +5068,23 @@ func (se *session) setStatus(status string) {
 	se.mu.Unlock()
 	if status == "needs-you" {
 		se.emit("session.needs_you", nil) // t-8854: after the move, outside the lock
+	}
+}
+
+// remoteVerdictEvent writes session.remote_control once per session when its verdict first lands (t-94ca): the state only.
+func (s *server) remoteVerdictEvent(sid, state string) {
+	s.mu.Lock()
+	se := s.sessions[sid]
+	s.mu.Unlock()
+	if se == nil {
+		return
+	}
+	se.mu.Lock()
+	said := se.remoteSaid
+	se.remoteSaid = true
+	se.mu.Unlock()
+	if !said {
+		se.emit("session.remote_control", map[string]string{"state": state})
 	}
 }
 

@@ -12545,6 +12545,7 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
           setTimeout(function(){ window.parent.postMessage({source:'canon-cockpit', type:'ended'}, '*'); }, ${forceEndDelayMs});
         } else if(d.type === 'pane-info'){
           window.__paneInfo = { info: d.info, cwd: d.cwd };   // t-1917, t-45b1: what the board sends for the pane header
+          window.__paneNote = d.note;   // t-94ca: the Remote Control notice
         }
       });
     </script></body></html>`;
@@ -13405,6 +13406,14 @@ test.describe('cockpit leave-session confirm (t-f6b6)', () => {
       await expect(chip).toBeHidden();
       await expect.poll(paneInfo).toEqual({ info: {}, cwd: PROJECT_ROOT });   // t-d00c: no meter fields on a row without one (not "0%"); t-3df9: never a model
       await expect(page.locator('#cockpit-overlay')).not.toContainText('undefined');
+      // t-94ca. Protects the pane header's Remote Control notice: sent only for a row the daemon marked not-accepted, never for requested/accepted/none.
+      const note = () => page.frameLocator('#ck-iframe').locator('body').evaluate(() => window.__paneNote);
+      const REFUSED = 'Remote Control did not start: Claude Code did not accept it (organization policy, plan, version or sign-in). Type /remote-control in the session to see why.';
+      for (const [remote, want] of [['not-accepted', REFUSED], ['requested', ''], ['accepted', ''], [undefined, '']]) {
+        rows = [{ ...base, remote }];
+        await poke();
+        await expect.poll(note).toBe(want);
+      }
     } finally {
       removeTestTicket(PROJECT_ROOT, id);
     }
@@ -14634,6 +14643,24 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
 
   // t-1917: the real daemon page, not a fake: the board's pane header holds the meter and the folder it is sent (as text), hides Kill and
   // the state text, and says a refused stream in the terminal; the standalone page keeps Kill and the state.
+  // t-94ca. Protects the daemon's cockpit page: the board's pane-info `note` shows as one plain text row (never markup), and an empty note hides it.
+  test('the real page: pane-info note shows the Remote Control notice as text and hides when empty (t-94ca)', async ({ page }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    const stub = mouseStub('exec sleep 60');
+    const { addr, proc } = await startDaemon(stub);
+    try {
+      await page.goto(`http://${addr}/cockpit?ticket=t-bnr2&embed=1`);
+      await expect(page.locator('#paneNote')).toBeHidden();
+      await page.evaluate(() => window.postMessage({ source: 'canon-cockpit', type: 'pane-info', info: {}, cwd: '/tmp/proj', note: 'Remote Control did not start <img src=x onerror=1>' }, '*'));
+      await expect(page.locator('#paneNote')).toHaveText('Remote Control did not start <img src=x onerror=1>');
+      await expect(page.locator('#paneNote img')).toHaveCount(0);
+      await page.evaluate(() => window.postMessage({ source: 'canon-cockpit', type: 'pane-info', info: {}, cwd: '/tmp/proj', note: '' }, '*'));
+      await expect(page.locator('#paneNote')).toBeHidden();
+    } finally {
+      proc.kill();
+    }
+  });
+
   test('the real page: pane-info fills the header as text, Kill and the state hide in the pane only, a refused stream is said in the terminal (t-1917)', async ({ page }) => {
     test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
     const stub = mouseStub('exec sleep 60');
@@ -25641,9 +25668,12 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.st-page[data-stsec="config"]')).toContainText('Start Claude sessions with Remote Control on');
       await expect(box).not.toBeChecked();   // proj-a: off by default
       const help = page.locator('.st-page[data-stsec="config"] .st-cfg');
-      for (const part of ['<ticket id>', 'next Claude session', 'pi, Copilot and Codex are not affected', 'Claude Code version and a plan that have Remote Control', "Claude's trust prompt"]) {
+      // t-94ca: at most 45 words, and the Team/Enterprise note
+      for (const part of ['<ticket id>', 'next session', 'Off by default', 'Team or Enterprise organization can disable Remote Control']) {
         await expect(help).toContainText(part.replace('<ticket id>', '--remote-control <ticket id>'));
       }
+      const words = (await help.locator('.cv-note').first().innerText()).trim().split(/\s+/).length;
+      expect(words).toBeLessThanOrEqual(45);
       await box.check();
       await expect(page.locator('#st-rc-msg')).toHaveText('Saved: applies to the next Claude session.');
       expect(writes).toEqual([{ pid: 'proj-a', key: 'claude.remote_control', value: true }]);
@@ -25705,6 +25735,31 @@ test.describe('desktop shell (t-ac13)', () => {
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
         await expect(rc('proj-a')).toBeVisible();
       }
+    });
+
+    // t-94ca. Protects the sidebar's project row when Claude refuses Remote Control: the newest flagged session with a verdict decides;
+    // not-accepted turns the pulsing icon into a steady amber warning, a newer accepted one restores it, the switch off shows none.
+    test('Remote Control refused: sidebar icon is an amber warning until a newer session is accepted @webkit', async ({ page }) => {
+      const rows = [];   // the array openDesktop's sessions route reads on every poll: changed in place
+      const values = { 'proj-a': true, 'proj-b': false };
+      await page.route(/\/api\/settings\?project=/, r => {
+        const pid = new URL(r.request().url()).searchParams.get('project');
+        return r.fulfill({ json: { ok: true, values: { 'claude.remote_control': { value: values[pid], source: 'local' } }, warnings: [] } });
+      });
+      const s = (session, remote, started) => ({ session, ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 5, remote, started });
+      rows.push(s('s1', 'not-accepted', '2026-12-13T10:00:00Z'));
+      await openDesktop(page, { sessions: rows, realBoardTickets: false });
+      const rc = page.locator('.dk-side .dk-proj[data-pid="proj-a"] .dk-rc');
+      await expect(rc).toHaveClass(/warn/);
+      await expect(rc).toHaveAttribute('title', /did not accept Remote Control/);
+      await expect(rc.locator('.w1')).toHaveCSS('animation-name', 'none');   // steady, not pulsing
+      rows.push(s('s3', 'accepted', '2026-12-13T10:10:00Z'));
+      await expect(rc).not.toHaveClass(/warn/, { timeout: 15000 });
+      await expect(rc.locator('.w1')).toHaveCSS('animation-name', 'dk-rc-wave');
+      values['proj-a'] = false;   // switch off: no icon at all, refused or not
+      rows.splice(0, rows.length, s('s4', 'not-accepted', '2026-12-13T11:00:00Z'));
+      await page.evaluate(() => document.dispatchEvent(new CustomEvent('canon-remote-control')));
+      await expect(rc).toHaveCount(0);
     });
 
     test('Settings › Project › Config nav icon matches the Skills icon in both themes @webkit', async ({ page }) => {

@@ -108,6 +108,8 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-rc svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .dk-rc .w1,.dk-rc .w2{transform-box:view-box;transform-origin:8px 9px;animation:dk-rc-wave 1.8s ease-out infinite;animation-delay:var(--rc-phase,0s)}   /* the waves grow out from the remote, the outer one a beat later */
 .dk-rc .w2{animation-delay:calc(var(--rc-phase,0s) + .35s)}
+.dk-rc.warn{color:var(--th-warn,var(--amber))}   /* t-94ca: Claude refused it: steady, not pulsing */
+.dk-rc.warn .w1,.dk-rc.warn .w2{animation:none;opacity:.55}
 @keyframes dk-rc-wave{0%{opacity:.2;transform:scale(.8)}40%{opacity:1;transform:scale(1)}100%{opacity:.2;transform:scale(1.12)}}
 @media (prefers-reduced-motion:reduce){.dk-rc .w1,.dk-rc .w2{animation:none}}
 .dk-proj .pcnt{margin-left:auto;width:22px;flex:none;text-align:center;font:var(--dk-num) var(--mono);color:var(--text-muted);font-weight:400}   /* the caret's 22 px box, so the two line up */

@@ -137,10 +137,12 @@ export function renderSessionStateChip() {
   const mt = row && row.meter && typeof row.meter === 'object' ? row.meter : null;
   const str = v => (typeof v === 'string' ? v : '');
   postPaneInfo(mt ? { cache_pct: mt.cache_pct, llm_calls: mt.llm_calls, tool_calls: mt.tool_calls, sub_agents: mt.sub_agents } : {},
-  str(row && row.cwd));
+  str(row && row.cwd), row && row.remote === 'not-accepted' ? REMOTE_NOT_ACCEPTED : '');
 }
+// t-94ca: said once the daemon sees no bridge_status line in Claude's transcript after its grace; never shown for requested or accepted.
+const REMOTE_NOT_ACCEPTED = 'Remote Control did not start: Claude Code did not accept it (organization policy, plan, version or sign-in). Type /remote-control in the session to see why.';
 // Sent on every render (the 5 s poll): a reloaded pane has no memory, so there is nothing to dedupe. info is null when nothing shows.
-function postPaneInfo(info, cwd) { postToTab(cockpitState, { type: 'pane-info', info, cwd }); }
+function postPaneInfo(info, cwd, note) { postToTab(cockpitState, { type: 'pane-info', info, cwd, note: note || '' }); }
 export async function refreshSessionStateChip() {
   const tab = cockpitState, id = activeTabId;
   if (!tab || !document.getElementById('cockpit-overlay').classList.contains('open') || !sessionIsLive()) { renderSessionStateChip(); return; }

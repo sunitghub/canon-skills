@@ -187,7 +187,7 @@ async function loadConfig() {
   sec.innerHTML = `<h3>Config</h3><p class="st-src">Settings for <b>${esc(p.name)}</b> only, saved in its <code>.canon/settings.local.json</code> (not committed).</p>
     <div class="st-cfg">
       <label class="st-opt"><input type="checkbox" id="st-rc" data-was="${on ? '1' : ''}"${on ? ' checked' : ''}${problem && !on ? ' disabled' : ''}> <b>Start Claude sessions with Remote Control on</b></label>
-      <div class="cv-note">Claude sessions canon starts or resumes here carry <code>--remote-control &lt;ticket id&gt;</code>, so the Claude Code app lists them by ticket id and you can reach them away from this computer without typing /rc. Off by default. It applies to the next Claude session; pi, Copilot and Codex are not affected. It needs a Claude Code version and a plan that have Remote Control. A folder Claude does not trust yet stops at Claude's trust prompt before Remote Control starts.</div>
+      <div class="cv-note">New Claude sessions start with <code>--remote-control &lt;ticket id&gt;</code>, so the Claude Code app lists them by ticket id. Off by default; applies to the next session. A Team or Enterprise organization can disable Remote Control: sessions then start but cannot be reached remotely.</div>
       <div class="cv-note" id="st-rc-msg" role="status">${esc(problem)}</div>
     </div>`;
 }
