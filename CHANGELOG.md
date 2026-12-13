@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.96] - 2026-12-13
+
+- Changed: Import results and Check & merge run in one steps panel (a card per step with a status chip and a file list; a clean import carries on into the check; the one confirm comes after the read-only check, with Mark ready inside it for a draft PR); steps that do not apply are not drawn; `tkt import-results` prints a `files:` line (t-7329).
+- Added: a switch at the top right of the Check & merge panel, off by default, that merges without the confirm when the check is clean, the PR is not a draft and the project has no test command; a draft, a refusal or a test command still asks (t-7329).
+
 ## [0.91.95] - 2026-12-13
 
 - Fixed: the desktop app tray and window now follow core. When core stops (canon stop, canon update) the tray reads Start canon and the window says canon is not running; when core answers again the window returns to the Cockpit by itself. The status bar and Settings > Core process read "running · sessions idle" instead of "Stopped" while core answers and the session daemon has not started; the tray's Quit item is gone and a new `Close window` item (like the red button) hides the window, keeping the tray and every session, with Open canon bringing it back. Only Stop canon… ends the app (t-d280).
