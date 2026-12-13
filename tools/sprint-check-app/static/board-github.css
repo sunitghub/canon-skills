@@ -109,20 +109,39 @@ html[data-theme="light"] .ck-gh-box .ck-gh-note p { color: var(--th-warn-ink, #9
 .gh-steps ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text); }
 .gh-steps-path { display: block; margin-top: 4px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
 .gh-steps details { margin-top: 10px; font-size: 12.5px; color: var(--text-muted); }
-/* t-acb7: the shared steps runner (steps-dialog.js): a count, a progress bar, then each step with its mark */
+/* t-acb7, restyled t-7329: the shared steps runner (steps-dialog.js): a summary line and bar, then a card per step (icon, title, subtitle, status chip, chevron) */
 .gh-dialog-table:has(> .gh-run) { border: none; border-radius: 0; }
-.gh-run-count { margin: 0 0 6px; font-size: 12px; color: var(--text-muted); }
+.gh-run-count { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 12px; color: var(--text-muted); }
 .gh-run-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .gh-run-bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
 .gh-run-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text); }
-.gh-run-step > b { display: inline-block; width: 1.4em; font-weight: 600; }
-.gh-run-done > b { color: var(--ok-ink); }
-.gh-run-failed > b { color: var(--bad-ink); }
-.gh-run-pending { color: var(--text-muted); }
-.gh-run-running > b { animation: gh-run-pulse 1s ease-in-out infinite; }
+.gh-run-step { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; }
+.gh-run-head { display: flex; align-items: center; gap: 10px; }
+.gh-run-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; background: var(--surface-raised); font-weight: 600; }
+.gh-run-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gh-run-title { font-weight: 600; overflow-wrap: anywhere; }
+.gh-run-sub { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.gh-run-chip { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 11.5px; color: var(--text-muted); }
+.gh-run-done .gh-run-icon, .gh-run-done > .gh-run-head .gh-run-chip { color: var(--ok-ink); }
+.gh-run-failed .gh-run-icon, .gh-run-failed > .gh-run-head .gh-run-chip { color: var(--bad-ink); }
+.gh-run-warn .gh-run-icon, .gh-run-warn > .gh-run-head .gh-run-chip { color: var(--warn-ink); }
+.gh-run-pending, .gh-run-skipped { color: var(--text-muted); }
+.gh-run-running .gh-run-icon { animation: gh-run-pulse 1s ease-in-out infinite; }
 @keyframes gh-run-pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .gh-run-running > b { animation: none; } }
-.gh-run-step details { margin: 6px 0 0 1.4em; font-size: 12.5px; color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .gh-run-running .gh-run-icon { animation: none; } }
+.gh-run-body { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.gh-run-body[hidden] { display: none; }
+.gh-run-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 1px solid var(--border-muted); border-radius: 6px; }
+.gh-run-details { font-size: 12.5px; color: var(--text-muted); }
+.gh-run-details summary { cursor: pointer; }
+/* every button in the panel: hover, keyboard focus and pressed each look different from rest (t-7329) */
+.gh-run-chev, .gh-run-btn { font: inherit; font-size: 12px; cursor: pointer; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-body); }
+.gh-run-chev:hover, .gh-run-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+.gh-run-chev:focus-visible, .gh-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the panel's own OK / Cancel (shared .b-primary / .b-close: hover only there) get the same focus and pressed looks */
+#gh-dialog-box :is(#gh-dialog-ok, #gh-dialog-cancel):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#gh-dialog-box :is(#gh-dialog-ok, #gh-dialog-cancel):active:not(:disabled) { transform: translateY(1px); filter: brightness(0.92); }
+.gh-run-chev:active, .gh-run-btn:active { background: var(--surface-raised); border-color: var(--accent); transform: translateY(1px); }
 .gh-steps summary { cursor: pointer; }
 /* t-788f: the Test & close form, shown in the dialog's table slot */
 .gh-tc-form { display: flex; flex-direction: column; gap: 8px; padding: 10px; }

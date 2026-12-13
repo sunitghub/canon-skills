@@ -11,7 +11,7 @@ import { boardHidden, loadData, SHELL_TAB } from './board-core.js';
 import { resetPanelDrag, resetPanelResize } from './board-panels.js';
 import { openModal, activateDoc, renderModalDocs } from './board-modal.js';
 import { activateGhost, renderModalBody } from './board-docs.js';
-import { runSteps, stepsNode } from './steps-dialog.js';
+import { runSteps, stepsNode, keepFocus } from './steps-dialog.js';
 
 const POLL_MS = 120000;          // github-status per card out on GitHub; the server caches each for 30 s
 const FAST_POLL_MS = 30000;      // t-d0ed: a card still waiting for its cloud session's first push or PR is checked this often (the server caches 30 s)
@@ -440,10 +440,13 @@ let dlgGen = 0;          // which openDialog() the dialog shows: a late answer f
 let dlgEscape = true;    // t-e523: while a step runs, Escape does nothing; only the dialog's own buttons close it
 let dlgFollow = true;    // the log follows new output until the user scrolls up, and again once they scroll back down
 let dlgReturn = null;    // where focus goes back to when the dialog closes
+let dlgAsk = null;       // t-7329: an ask shown inside the open panel: its resolver; OK and Cancel answer it and leave the panel open
+let dlgStop = null;      // t-7329: what Stop does while a merge runs (the panel stays open and shows how the job ends)
 // Returns a promise of the choice; .gen is this dialog's number for updateDialog.
 export function openDialog({ title, body = '', pre = '', check = '', ok = '', cancel = 'Close', escape = true }) {
   const d = dialog();
   if (!d.el.classList.contains('open')) { dlgReturn = document.activeElement; resetPanelDrag(d.box); resetPanelResize(d.box); }
+  answerAsk(false); dlgStop = null;
   const gen = ++dlgGen;
   dlgEscape = escape;
   dlgFollow = true;
@@ -458,16 +461,32 @@ export function openDialog({ title, body = '', pre = '', check = '', ok = '', ca
   d.el.classList.add('open');
   const done = new Promise(resolve => {
     dlgClose = v => {
+      answerAsk(false); dlgStop = null;
       d.el.classList.remove('open'); dlgClose = null; resolve(v);
       const back = dlgReturn; dlgReturn = null;
       if (back && back.isConnected && typeof back.focus === 'function') back.focus();
     };
-    d.ok.onclick = () => dlgClose && dlgClose({ ok: true, checked: d.check.checked, issues: [...d.table.querySelectorAll('input[type=checkbox]:checked')].map(b => +b.dataset.issue) });
-    d.cancel.onclick = () => dlgClose && dlgClose({ ok: false });
+    d.ok.onclick = () => dlgAsk ? answerAsk(true) : dlgClose && dlgClose({ ok: true, checked: d.check.checked, issues: [...d.table.querySelectorAll('input[type=checkbox]:checked')].map(b => +b.dataset.issue) });
+    d.cancel.onclick = () => dlgAsk ? answerAsk(false) : dlgStop ? dlgStop() : dlgClose && dlgClose({ ok: false });
   });
   (d.ok.hidden ? d.cancel : d.ok).focus();
   done.gen = gen;
   return done;
+}
+// t-7329: an ask INSIDE the open panel (the one confirm of a multi-step job): the panel stays open, OK resolves true, Cancel false.
+function answerAsk(v) { const a = dlgAsk; dlgAsk = null; if (a) a(v); }
+function panelAsk(gen, text, ok, cancel = 'Cancel') {
+  return new Promise(resolve => {
+    if (!dlgClose || gen !== dlgGen) return resolve(false);   // the person closed the panel meanwhile: that is a No
+    answerAsk(false);
+    dlgAsk = resolve;
+    updateDialog({ body: text, ok, cancel, escape: true }, gen);
+  });
+}
+function closePanel(gen) { if (dlgClose && gen === dlgGen) dlgClose({ ok: false }); }
+// The runner's ui for panel number gen: the cards go in the table slot, the ask is in-panel, and nothing stops a run between steps.
+function panelUi(gen) {
+  return { update: st => updateDialog({ table: stepsNode(st) }, gen), ask: (text, o) => panelAsk(gen, text, (o && o.ok) || 'Continue'), stopped: () => false };
 }
 // Changes the dialog only while it still shows dialog number gen (any when gen is omitted and one is open).
 function updateDialog(fields, gen) {
@@ -480,7 +499,7 @@ function updateDialog(fields, gen) {
     d.ok.textContent = fields.ok; d.ok.hidden = !fields.ok;
     if (fields.ok) d.ok.focus(); else if (document.activeElement === d.ok || !d.el.contains(document.activeElement)) d.cancel.focus();
   }
-  if ('table' in fields) { d.table.replaceChildren(...(fields.table ? [fields.table] : [])); d.table.hidden = !fields.table; }
+  if ('table' in fields) { keepFocus(d.table, () => d.table.replaceChildren(...(fields.table ? [fields.table] : []))); d.table.hidden = !fields.table; }
   if ('okLabel' in fields) d.ok.textContent = fields.okLabel;   // a new label only: focus stays where the user is (a Space on a checkbox must not land on Create)
   if ('okDisabled' in fields) d.ok.disabled = fields.okDisabled;
   if ('cancel' in fields) setCancel(d, fields.cancel);
@@ -502,52 +521,88 @@ function oneProgressLine(text) {
 }
 
 // ── Import results ──────────────────────────────────────────────────────────────────────────────────────────────────
+// t-7329: one panel (the shared steps runner): Import (the one POST), then the steps that read what came back. tkt prints everything at
+// once, so the cards are filled from the one response; nothing here pretends to be live. Every text below goes in through stepsNode's textContent.
+const DOC_FILE = /^[\w.-]+\.md$/;
+function parseImport(out) {
+  const o = String(out || '');
+  const cnt = o.match(/^import-results: (\d+) files into \S+ \((\d+) local files kept/m) || [];
+  const names = ((o.match(/^ {2}files: (.*)$/m) || [])[1] || '').split(', ').filter(Boolean);
+  const more = names.length && /^… and \d+ more$/.test(names[names.length - 1]) ? names.pop() : '';
+  const st = o.match(/^ {2}status: (\S+)(.*)$/m) || [];
+  const ev = o.match(/^ {2}evaluator: (.+?) {2}graded-head: (\S+)/m) || [];
+  const head = (o.match(/^ {2}(PR #\d+ head .+)$/m) || [])[1] || '';
+  const evidence = [...o.matchAll(/^ {2}evidence ran on: (.+)$/gm)].map(m => m[1]);
+  return { landed: !!cnt[1], n: cnt[1] || '', kept: cnt[2] || '0', names, more, status: st[1] || '', statusNote: (st[2] || '').trim(), verdict: ev[1] || '', graded: ev[2] || '', head, evidence };
+}
+
 async function importResults(t, pr) {
-  // t-a1f8: the cloud's evaluator failed on these results: say so first (importing a fail is also how a close finishes here, so it asks, not blocks)
-  if (stageOf(t).results_verdict === 'fail') {
-    // t-783c: an unbound gate (the cloud checkout had no eval.md) is not a failed evaluation, and asking the cloud session to run it again cannot fix it
-    const unbound = stageOf(t).results_unbound === true;
-    const c = await openDialog({
-      title: unbound ? `Import ${t.id}'s results?` : `Import failing results for ${t.id}?`,
-      body: unbound
+  const sg = stageOf(t), failing = sg.results_verdict === 'fail', unbound = sg.results_unbound === true;   // t-a1f8 / t-783c: an unbound gate is not a failed evaluation
+  const shown = openDialog({ title: failing ? (unbound ? `Import ${t.id}'s results?` : `Import failing results for ${t.id}?`) : `Importing results for ${t.id}…`, cancel: 'Cancel', escape: false });
+  const gen = shown.gen;
+  let res = { ok: false, output: '' }, p = parseImport('');
+  const open = file => () => { closePanel(gen); const cur = state.tickets.find(x => x.id === t.id) || t; openModal(cur.id); activateDoc(cur, file); };
+  const out = await runSteps({
+    confirmWith: () => ({
+      text: unbound
         ? 'The cloud evaluator could not bind: the cloud checkout has no sprint skills (no eval.md), so it graded nothing. Asking the cloud session to run it again will not help. Import the results, then Continue here: the evaluator on this machine binds and is the one that counts.'
         : 'The cloud evaluator failed on these results. Usually you ask the cloud session to fix it and run its evaluator again, then import. Importing now brings the failing report here; the card then offers Continue here to finish the close on this machine.',
-      ok: unbound ? 'Import' : 'Import anyway', cancel: 'Cancel', escape: true,
-    });
-    if (!c || !c.ok) return;
-  }
-  const shown = openDialog({ title: `Importing results for ${t.id}…`, pre: 'Running tkt import-results…', cancel: 'Close', escape: false });
-  let res;
-  try { res = await postJSON(ghApi(t.id, 'import'), pr ? { pr } : {}); }
-  catch (e) { res = { ok: false, output: String(e.message || e) }; }
-  const noVerdict = /no eval-report\.md|graded-head: none|NOT match graded-head/.test(res.output || '');
-  const fixCmd = ((res.output || '').match(/next: (tkt land [\w-]+ --pr \d+ --fix)/) || [])[1] || '';   // t-75f5: a cloud-closed ticket with a mismatched head: `land` needs --fix
-  // t-92f2: imported fine, but the cloud stopped before sprint complete: the close happens here (the card offers Continue here).
-  if (res.ok && !fixCmd && /expected closed: the cloud sprint did not finish|^\s*next: tkt land [\w-]+( --pr \d+)?\s*$/m.test(res.output || '')) {
-    updateDialog({ title: 'Imported; the cloud sprint did not close', body: 'Close it on this machine:', pre: '',
-      table: closeStepsNode({ continueFirst: true, manual: String(t.manual) === 'true', id: t.id, raw: res.output }), escape: true }, shown.gen);
-    statusById.delete(t.id);
-    return loadData();
-  }
-  // t-7d84: the PR's head moved after its grade (a code fix, an edited doc): say which files, and close it here; only a missing
-  // verdict is "the cloud sprint did not close". The --fix case (a cloud-closed ticket) keeps its own text below.
-  const moved = !res.ok && !fixCmd && ((res.output || '').match(/since then it changes: ([^\n]+)/) || [])[1];
-  if (moved) {
-    updateDialog({ title: 'Imported; the PR changed after its grade', body: `${moved} changed after the cloud's evaluator graded it, so there is nothing to merge yet. Close it on this machine:`, pre: '',
-      table: closeStepsNode({ continueFirst: true, manual: String(t.manual) === 'true', id: t.id, raw: res.output }), escape: true }, shown.gen);
-    statusById.delete(t.id);
-    return loadData();
-  }
-  updateDialog({
-    title: res.ok ? `Results are back in .tickets/${t.id}/` : (noVerdict ? 'Imported, but the cloud sprint did not close' : 'Import failed'),
-    body: res.ok ? 'Next: Check & merge on the card.'
-      : fixCmd ? `The cloud closed this ticket, but the PR\'s head is not the commit its evaluator graded, so Check & merge is not offered. Close it again on this machine: run ${fixCmd} in a terminal (it makes a worktree at the PR\'s head to grade and close in; docs/setup.md › Claude cloud sessions).`
-      : noVerdict ? 'There is no passing evaluator verdict on the PR\'s head, so there is nothing to merge yet. Finish the close on this machine: tkt land (Continue here on the card, once the results include an eval-report) makes a worktree at the PR\'s head to run the evaluator and sprint complete in, then Check & merge (docs/setup.md › Claude cloud sessions).'
-      : 'Nothing was changed.',
-    pre: res.output || '', escape: true,
-  }, shown.gen);
+      ok: unbound ? 'Import' : 'Import anyway',
+    }),
+    steps: [
+      { title: 'Import', confirm: failing, run: async () => {
+        updateDialog({ title: `Importing results for ${t.id}…`, body: '', cancel: 'Close' }, gen);
+        try { res = await postJSON(ghApi(t.id, 'import'), pr ? { pr } : {}); }
+        catch (e) { res = { ok: false, output: String(e.message || e) }; }
+        p = parseImport(res.output);
+        return { ok: res.ok || p.landed, mark: res.ok ? undefined : 'failed', detail: res.output || '', expanded: !res.ok,
+          subtitle: res.ok ? 'tkt import-results finished' : (refusalReason(res.output) || 'Import refused') };
+      } },
+      { title: 'Files', run: async () => ({ ok: true,
+        subtitle: p.landed ? `${p.n} files, ${p.kept} local kept in .before-import` : 'no files came back',
+        items: [...p.names.map(n => ({ title: n, status: 'done', action: DOC_FILE.test(n) && n !== 'ticket.md' ? { label: 'Open file', run: open(n) } : null })),
+          ...(p.more ? [{ title: p.more, status: 'done' }] : [])] }) },
+      { title: 'Ticket status', run: async () => p.status === 'closed' ? { ok: true, subtitle: 'closed' }
+        : { ok: true, warn: true, subtitle: `${p.status || 'unknown'}${p.statusNote ? ` ${p.statusNote}` : ''}` } },
+      { title: 'Evaluator', run: async () => {
+        const g = p.graded && p.graded !== 'none' ? ` · graded-head ${p.graded}` : '';
+        if (p.verdict === 'pass') return { ok: true, subtitle: `pass${g}` };
+        if (p.verdict === 'fail') return unbound
+          ? { ok: true, warn: true, subtitle: 'could not bind: the cloud checkout had no sprint skills, so it graded nothing' }
+          : { ok: true, mark: 'failed', subtitle: `the cloud evaluator failed${g}` };
+        return { ok: true, warn: true, subtitle: p.verdict || 'no eval-report.md' };
+      } },
+      { title: 'PR head', skip: () => !pr, run: async () => {
+        if (!p.head) return { ok: true, warn: true, subtitle: 'not checked' };
+        if (/does NOT match/.test(p.head)) return { ok: true, mark: 'failed', subtitle: p.head };
+        return /graded-head/.test(p.head) ? { ok: true, subtitle: p.head } : { ok: true, warn: true, subtitle: p.head };
+      } },
+      { title: 'Evidence', run: async () => ({ ok: true, subtitle: p.evidence.length ? `ran on ${p.evidence.length} other machine${p.evidence.length === 1 ? '' : 's'}` : 'nothing recorded from another machine',
+        items: p.evidence.map(e => ({ title: e, status: 'done' })) }) },
+    ],
+  }, panelUi(gen));
+  if (out.status === 'cancelled') { closePanel(gen); return; }
+  const text = res.output || '';
+  const noVerdict = /no eval-report\.md|graded-head: none|NOT match graded-head/.test(text);
+  const fixCmd = (text.match(/next: (tkt land [\w-]+ --pr \d+ --fix)/) || [])[1] || '';   // t-75f5: a cloud-closed ticket with a mismatched head: `land` needs --fix
+  const didNotClose = res.ok && !fixCmd && /expected closed: the cloud sprint did not finish|^\s*next: tkt land [\w-]+( --pr \d+)?\s*$/m.test(text);   // t-92f2
+  const moved = !res.ok && !fixCmd && (text.match(/since then it changes: ([^\n]+)/) || [])[1];   // t-7d84: the PR's head moved after its grade
+  const head = pr ? `PR #${pr}'s` : 'the PR\'s';
+  const landNote = `Creates a worktree on land/${t.id} at ${head} head and starts the ticket there. Run the evaluator and sprint complete in that worktree. Then Finish on the card removes the worktree. Nothing is pushed or merged.`;
+  let title, body, primary = null;
+  if (didNotClose) { title = 'Imported; the cloud sprint did not close'; body = `Close it on this machine. ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
+  else if (moved) { title = 'Imported; the PR changed after its grade'; body = `${moved} changed after the cloud's evaluator graded it, so there is nothing to merge yet. Close it on this machine. ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
+  else if (res.ok) { title = `Results are back in .tickets/${t.id}/`; body = 'Next: Check & merge.'; primary = { label: 'Check & merge', run: () => checkAndMerge(state.tickets.find(x => x.id === t.id) || t, wtMerge(t) ? '' : pr, gen) }; }
+  else if (fixCmd) { title = 'Imported, but the cloud sprint did not close'; body = `The cloud closed this ticket, but the PR\'s head is not the commit its evaluator graded, so Check & merge is not offered. Close it again on this machine: ${fixCmd}. It makes a worktree at the PR\'s head to grade and close in (docs/setup.md › Claude cloud sessions).`; primary = { label: 'Fix here', run: () => landRun(t, { ...(pr ? { pr } : {}), fix: true }, 'Preparing', 'Worktree ready') }; }
+  else if (noVerdict) { title = 'Imported, but the cloud sprint did not close'; body = `There is no passing evaluator verdict on the PR\'s head, so there is nothing to merge yet. Finish the close on this machine (docs/setup.md › Claude cloud sessions). ${landNote}`; primary = { label: 'Continue here', run: () => landRun(t, pr ? { pr } : {}, 'Preparing', 'Worktree ready') }; }
+  else { title = 'Import failed'; body = 'Nothing was changed.'; }
   statusById.delete(t.id);
+  updateDialog({ title, body, ok: '', cancel: 'Close', escape: true }, gen);
+  const ask = primary ? panelAsk(gen, body, primary.label, 'Close') : null;
   await loadData();
+  if (!ask) return;
+  if (!(await ask)) { closePanel(gen); return; }
+  return primary.run();
 }
 
 // ── Check & merge ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -569,14 +624,15 @@ function localMainNote(out) {
 const isDraftRefusal = out => /is a draft; GitHub will not merge it|is a draft: run gh pr ready/.test(out || '');
 // A cloud PR is always opened as a draft and GitHub will not merge one: the dialog's button marks it ready (the click is the consent; tkt
 // pr-ready re-checks that it is this ticket's own open same-repo draft; gh pr ready --undo reverses it), then runs Check & merge again.
-async function markReady(t, pr) {
-  const shown = openDialog({ title: `Marking ${t.id}'s PR ready…`, body: 'Running tkt pr-ready.', cancel: 'Close', escape: false });
+async function markReady(t, pr, panel) {
+  const shown = panel !== undefined && dlgClose && panel === dlgGen ? { gen: panel } : openDialog({ title: `Marking ${t.id}'s PR ready…`, body: 'Running tkt pr-ready.', cancel: 'Close', escape: false });
+  if (shown.gen === panel) updateDialog({ title: `Marking ${t.id}'s PR ready…`, body: 'Running tkt pr-ready.', pre: '', ok: '', cancel: 'Close', escape: false }, panel);
   let res;
   try { res = await postJSON(ghApi(t.id, 'ready'), pr ? { pr } : {}); }
   catch (e) { res = { ok: false, output: String(e.message || e) }; }
   if (!res.ok) { updateDialog({ title: 'Could not mark it ready', body: 'Nothing was changed.', pre: res.output || '', escape: true }, shown.gen); return; }
   updateDialog({ title: 'Marked ready', body: 'Checking it again…', pre: res.output || '', escape: false }, shown.gen);
-  await checkAndMerge(t, pr);
+  await checkAndMerge(t, pr, shown.gen);
 }
 
 // t-2906: the words a merge's dialogs use: a worktree ticket's branch ("feat/x", merged into main here) or a PR.
@@ -586,103 +642,135 @@ function mergeWords(t, pr) {
 }
 const nextLine = out => ((String(out || '').match(/^next: (.+)$/m) || [])[1] || '').trim();
 
-async function checkAndMerge(t, pr) {
+// t-7329: Check & merge in the same panel. `Check` is read-only (it runs none of the PR's code and changes nothing), so it runs BEFORE the one ask;
+// the ask is built from what it found. Everything that changes anything (Mark ready, the merge) comes after the click. A draft PR is a normal
+// path here: its ask names Mark ready and the merge together. panel: the gen of an open panel to continue in (Import results hands it over).
+async function checkAndMerge(t, pr, panel) {
   const prQ = pr ? `?pr=${encodeURIComponent(pr)}` : '';
   const prB = pr ? { pr } : {};
   const w = mergeWords(t, pr);
-  if (mergeById.get(t.id)?.status === 'running') return followMerge(t, prB, true);
-  const open = openDialog({ title: `Check & merge${w.name ? ` ${w.name}` : ''}${w.into ? ` into ${w.into}` : ''}`, body: `Running the checks that run none of the ${w.kind}'s code…`, pre: '', ok: '', cancel: 'Cancel', escape: false });
-  let chk;
-  try { chk = await getJSON(ghApi(t.id, 'merge-check') + prQ); }
-  catch (e) { chk = { ok: false, output: String(e.message || e) }; }
-  if (!chk.ok) {
-    const reason = refusalReason(chk.output), draft = isDraftRefusal(chk.output);
-    // t-ca00: merge-pr names the conflicting files; the way out is the worktree fix the suite-failure case already offers.
-    const conflict = !w.wt && /mergeable: CONFLICTING/.test(chk.output || '');   // only a real conflict: BEHIND, UNKNOWN or UNSTABLE refusals keep only Close
-    const files = ((chk.output || '').match(/conflicts in: (.+)/) || [])[1];
-    const wtNext = w.wt ? nextLine(chk.output) : '';   // t-2906: a worktree branch's way out is in the worktree, said in words
-    updateDialog({ body: `${(reason || 'Not mergeable here').replace(/[.:\s]+$/, '')}.${(conflict || w.wt) && files ? ` Conflicts in: ${files.trim()}.` : ''}${wtNext ? ` Next: ${wtNext.replace(/[.\s]+$/, '')}.` : ''} Nothing was run or changed.`, pre: chk.output || '', ok: draft ? 'Mark ready' : conflict ? 'Fix here' : '', cancel: 'Close', escape: true }, open.gen);
-    if (draft) { const v = await open; if (v && v.ok) await markReady(t, pr); }
-    else if (conflict) { const v = await open; if (v && v.ok) await continueHere(t, pr, true); }
-    return;
-  }
-  // t-7c89: informational only; the merge works the same.
-  const ahead = ((chk.output || '').match(/local (\S+) has (\d+) commits? that aren't on GitHub/) || []);
-  const aheadNote = ahead[2] ? ` Your local ${ahead[1]} has ${ahead[2]} commit${ahead[2] === '1' ? '' : 's'} that aren't on GitHub. This merge tests and merges the PR without ${ahead[2] === '1' ? 'it' : 'them'}; afterwards, run git pull (or push first).` : '';
-  const into = w.wt ? (String(chk.output || '').match(/^merge: into (\S+)/m) || [])[1] || '' : '';
-  updateDialog({
-    body: `Running the tests runs the ${w.kind}'s code on this machine. Nothing from the ${w.kind} runs before you press the button.${aheadNote}`,
-    // t-607a: the target is the check report's `merge: into <branch>` line (tkt's choice), in the title and on the button.
-    pre: chk.output || '', ok: `${/no test command/.test(chk.output || '') ? 'Merge (no tests)' : 'Run tests & merge'}${into ? ` into ${into}` : ''}`, cancel: 'Cancel', escape: true,   // t-2560
-    ...(into ? { title: `Check & merge ${w.name} into ${into}` } : {}),
-  }, open.gen);
-  const choice = await open;
-  if (!choice || !choice.ok) return;
-  // t-89b1: the dialog has closed; the card's Check & merge button spins until the board has started the merge
-  const mb = document.querySelector(`.card-gh-btn[data-id="${CSS.escape(t.id)}"][data-gh-action="merge"]`);
-  try { await withBusy(mb, 'Merging\u2026', () => postJSON(ghApi(t.id, 'merge'), prB)); }
-  catch (e) { showToast(`Could not start the merge: ${e.message || e}`, 'block'); return; }
-  return followMerge(t, prB, true);
-}
-
-async function followMerge(t, prB, show) {
-  let gen, finished = false, shown = null;
-  const w = mergeWords(t, prB.pr);
+  const reopen = mergeById.get(t.id)?.status === 'running';   // t-89b1: the card's button reopens a merge still running
   const mirrors = (statusById.get(t.id)?.status?.mirrors || []).filter(m => typeof m === 'string' && m);
-  if (show) {
-    shown = openDialog({ title: `Checking & merging ${t.id}`, body: `Running the tests on the base branch + ${w.kind}…`, pre: '', ok: '', cancel: 'Stop', escape: false });
-    gen = shown.gen;
-    shown.then(v => { if (v && !v.ok && !finished) stopMerge(t); });
-  }
-  for (let lost = 0; ;) {
-    let st;
-    try { st = await getJSON(ghApi(t.id, 'merge')); } catch { st = null; }
-    if (!st && ++lost >= MERGE_LOST_POLLS) {
-      finished = true;
-      if (gen !== undefined) { updateDialog({ title: 'Lost contact', body: 'The board stopped hearing about this merge. It may still be running: check the ticket in a few minutes.', cancel: 'Close', escape: true }, gen); }
-      return;
+  const head = `Check & merge${w.name ? ` ${w.name}` : ''}${w.into ? ` into ${w.into}` : ''}`;
+  let gen;
+  if (panel !== undefined && dlgClose && panel === dlgGen) { gen = panel; updateDialog({ title: reopen ? `Checking & merging ${t.id}` : head, body: '', pre: '', ok: '', cancel: 'Cancel', escape: false }, gen); }
+  else gen = openDialog({ title: reopen ? `Checking & merging ${t.id}` : head, cancel: 'Cancel', escape: false }).gen;
+  if (!reopen) updateDialog({ body: `Running the checks that run none of the ${w.kind}'s code…` }, gen);
+  const S = { chk: null, draft: false, st: null, merged: false, started: false };
+  const readCheck = async () => {
+    try { return await getJSON(ghApi(t.id, 'merge-check') + prQ); }
+    catch (e) { return { ok: false, output: String(e.message || e) }; }
+  };
+  const steps = [];
+  if (!reopen) steps.push(
+    { title: 'Check', readonly: true, run: async () => {
+      S.chk = await readCheck();
+      updateDialog({ pre: S.chk.output || '' }, gen);
+      if (!S.chk.ok) {
+        if (!w.wt && isDraftRefusal(S.chk.output)) { S.draft = true; return { ok: true, warn: true, subtitle: `PR #${pr} is a draft: it is marked ready after your confirm` }; }
+        return { ok: false, subtitle: (refusalReason(S.chk.output) || 'Not mergeable here').replace(/[.:\s]+$/, '') };
+      }
+      return { ok: true, subtitle: `The ${w.kind} can be merged; nothing was run` };
+    } },
+    { title: `Mark PR #${pr} ready`, confirm: true, skip: () => !S.draft, run: async () => {
+      let res; try { res = await postJSON(ghApi(t.id, 'ready'), prB); } catch (e) { res = { ok: false, output: String(e.message || e) }; }
+      updateDialog({ pre: res.output || '' }, gen);
+      return { ok: !!res.ok, subtitle: res.ok ? `PR #${pr} is ready; gh pr ready --undo ${pr} reverses it` : 'Could not mark it ready' };
+    } },
+    { title: 'Check again', skip: () => !S.draft, run: async () => {
+      S.chk = await readCheck();
+      updateDialog({ pre: S.chk.output || '' }, gen);
+      return { ok: !!S.chk.ok, subtitle: S.chk.ok ? `The PR can be merged; nothing was run` : `${(refusalReason(S.chk.output) || 'Not mergeable here').replace(/[.:\s]+$/, '')}. PR #${pr} is now marked ready; gh pr ready --undo ${pr} reverses it` };
+    } },
+  );
+  steps.push({ title: 'Run tests & merge', confirm: !reopen, run: async ctx => {
+    if (!reopen) {
+      // t-89b1: the card's Check & merge button spins until the board has started the merge
+      const mb = document.querySelector(`.card-gh-btn[data-id="${CSS.escape(t.id)}"][data-gh-action="merge"]`);
+      try { await withBusy(mb, 'Merging…', () => postJSON(ghApi(t.id, 'merge'), prB)); }
+      catch (e) { showToast(`Could not start the merge: ${e.message || e}`, 'block'); return { ok: false, subtitle: 'Could not start the merge', detail: String(e.message || e) }; }
     }
-    if (st) {
-      lost = 0;
-      mergeById.set(t.id, st);
-      // t-f9b1: past GitHub's merge, a stalled local update must not read as a merge still to come (the Windows VM, 2026-11-19)
-      const ghDone = !w.wt && /^Merged PR #\d+ into /m.test(st.output || '');
-      if (gen !== undefined) updateDialog({ body: st.status === 'running' ? (ghDone ? `Merged on GitHub; updating your local branch… ${mmss(st.elapsed)}. If this stays, Stop is safe: then run git pull origin, then tkt merge-pr ${t.id}, in the Terminal.` : `Running… ${mmss(st.elapsed)}`) : '', pre: st.output || '' }, gen);
-      render();
-      if (st.status !== 'running') break;
+    S.started = true;
+    updateDialog({ body: `Running the tests on the base branch + ${w.kind}…`, cancel: 'Stop', escape: false }, gen);
+    dlgStop = () => { stopMerge(t); closePanel(gen); };   // t-e523: Stop asks the job to stop and closes the panel; the card keeps following the job
+    for (let lost = 0; ;) {
+      let st;
+      try { st = await getJSON(ghApi(t.id, 'merge')); } catch { st = null; }
+      if (!st && ++lost >= MERGE_LOST_POLLS) { dlgStop = null; S.lost = true; return { ok: false, subtitle: 'Lost contact' }; }
+      if (st) {
+        lost = 0;
+        mergeById.set(t.id, st);
+        // t-f9b1: past GitHub's merge, a stalled local update must not read as a merge still to come (the Windows VM, 2026-11-19)
+        const ghDone = !w.wt && /^Merged PR #\d+ into /m.test(st.output || '');
+        if (st.status === 'running') {
+          ctx.set({ subtitle: ghDone ? `Merged on GitHub; updating your local branch… ${mmss(st.elapsed)}` : `Running… ${mmss(st.elapsed)}` });
+          updateDialog({ pre: st.output || '', body: ghDone ? `Merged on GitHub; updating your local branch… ${mmss(st.elapsed)}. If this stays, Stop is safe: then run git pull origin, then tkt merge-pr ${t.id}, in the Terminal.` : `Running… ${mmss(st.elapsed)}` }, gen);
+        }
+        render();
+        if (st.status !== 'running') break;
+      }
+      await new Promise(r => setTimeout(r, MERGE_POLL_MS));
     }
-    await new Promise(r => setTimeout(r, MERGE_POLL_MS));
+    dlgStop = null;
+    S.st = mergeById.get(t.id); mergeById.delete(t.id);
+    const out = S.st && S.st.output || '';
+    S.merged = !!(S.st && S.st.exit_code === 0 && /^Merged (PR #\d+|\S+) into /m.test(out));
+    S.finishOffer = S.merged && w.wt && out.includes('tkt finish');   // t-607a: tkt merge's Next line names the Finish step
+    S.stalled = !S.merged && !w.wt && /^Merged PR #\d+ into /m.test(out);   // t-f9b1: GitHub merged it, the local update did not finish
+    updateDialog({ pre: S.finishOffer ? out.replace(/^next: tkt finish .*\n?/m, '') : out }, gen);
+    return { ok: S.merged, subtitle: S.merged ? 'Merged' : S.stalled ? 'Merged on GitHub; the local branch was not updated' : (refusalReason(out) || 'Not merged') };
+  } });
+  const out = await runSteps({
+    steps,
+    confirmWith: () => {
+      if (S.draft) return { text: `PR #${pr} is a draft, and GitHub will not merge a draft. This marks PR #${pr} ready (gh pr ready --undo ${pr} reverses it), checks it again, then runs its tests on this machine and merges it. Nothing from the PR runs before you press the button.`, ok: 'Mark ready & merge' };
+      const o = String(S.chk.output || '');
+      // t-7c89: informational only; the merge works the same.
+      const ahead = (o.match(/local (\S+) has (\d+) commits? that aren't on GitHub/) || []);
+      const aheadNote = ahead[2] ? ` Your local ${ahead[1]} has ${ahead[2]} commit${ahead[2] === '1' ? '' : 's'} that aren't on GitHub. This merge tests and merges the PR without ${ahead[2] === '1' ? 'it' : 'them'}; afterwards, run git pull (or push first).` : '';
+      const into = w.wt ? (o.match(/^merge: into (\S+)/m) || [])[1] || '' : '';
+      if (into) updateDialog({ title: `Check & merge ${w.name} into ${into}` }, gen);   // t-607a: the target is the check report's `merge: into <branch>` line (tkt's choice)
+      return { text: `Running the tests runs the ${w.kind}'s code on this machine. Nothing from the ${w.kind} runs before you press the button.${aheadNote}`,
+        ok: `${/no test command/.test(o) ? 'Merge (no tests)' : 'Run tests & merge'}${into ? ` into ${into}` : ''}` };   // t-2560
+    },
+  }, panelUi(gen));
+  updateDialog({ cancel: 'Close' }, gen);
+  if (out.status === 'cancelled') { closePanel(gen); return; }
+  const bad = out.steps.find(s => s.status === 'failed');
+  const outTxt = S.st ? S.st.output || '' : '';
+  let body, offer = null;
+  if (out.status === 'done' || (bad && S.started)) {
+    // t-24b1: merge-pr fast-forwards local main itself (its last line says how); the canon.mirror remotes are offered here, named, and pushed only on this click.
+    const merged = S.merged, local = merged ? localMainNote(outTxt) : '';
+    const pushOffer = !S.finishOffer && merged && mirrors.length ? `Push main to ${mirrors.join(', ')}` : '';
+    const suiteFailed = !merged && /failed on .* \+ PR #\d+/.test(outTxt);   // t-6623: the suite failed on the base + PR here: the PR can be fixed in a worktree
+    const draftRefused = !merged && isDraftRefusal(outTxt);   // t-a463
+    if (S.lost) body = 'The board stopped hearing about this merge. It may still be running: check the ticket in a few minutes.';
+    else if (S.stalled) body = `The PR is merged on GitHub, but your local branch was not updated here. In the Terminal run git pull origin, then tkt merge-pr ${t.id} (it records the merge).`;
+    else if (merged) body = `${w.wt ? `${w.name} is merged into ${(outTxt.match(/^Merged \S+ into (\S+) /m) || [])[1] || 'main'} here.${S.finishOffer ? ' Next: Finish pushes it to origin and resets the worktree, each after its own confirmation.' : nextLine(outTxt) ? ` Next: ${nextLine(outTxt).replace(/[.\s]+$/, '')}.` : ''}` : 'The PR is merged and the issue closed by its Fixes line.'}${local ? ` ${local}` : ''}${pushOffer ? ` Also push main to ${mirrors.join(', ')} (git config canon.mirror)?` : ''}`;
+    else body = `${(refusalReason(outTxt) || 'Not merged').replace(/[.:\s]+$/, '')}. ${w.wt ? 'Nothing was merged; main is unchanged.' : 'Nothing changed on GitHub.'} See the output.`;
+    if (S.stalled || S.lost) offer = null;
+    else if (S.finishOffer) offer = { label: 'Finish…', run: () => finishStep(t, (outTxt.match(/^Merged \S+ into (\S+) /m) || [])[1]) };
+    else if (pushOffer) offer = { label: pushOffer, run: () => pushMain(mirrors) };
+    else if (draftRefused) offer = { label: 'Mark ready', run: () => markReady(t, pr, gen) };
+    else if (suiteFailed) offer = { label: 'Fix here', run: () => continueHere(t, pr, true) };
+    updateDialog({ title: S.lost ? 'Lost contact' : S.stalled ? 'Merged on GitHub' : merged ? 'Merged' : 'Not merged' }, gen);
+  } else if (bad) {
+    // the check or the ready step refused: nothing was merged. t-ca00: merge-pr names the conflicting files; the way out is the worktree fix the suite-failure case already offers.
+    const chkOut = (S.chk && S.chk.output) || '';
+    const conflict = !w.wt && /mergeable: CONFLICTING/.test(chkOut);   // only a real conflict: BEHIND, UNKNOWN or UNSTABLE refusals keep only Close
+    const files = (chkOut.match(/conflicts in: (.+)/) || [])[1];
+    const wtNext = w.wt ? nextLine(chkOut) : '';   // t-2906: a worktree branch's way out is in the worktree, said in words
+    body = `${bad.subtitle}.${(conflict || w.wt) && files ? ` Conflicts in: ${files.trim()}.` : ''}${wtNext ? ` Next: ${wtNext.replace(/[.\s]+$/, '')}.` : ''} ${bad.title === 'Check' ? 'Nothing was run or changed.' : ''}`.trim();
+    if (conflict) offer = { label: 'Fix here', run: () => continueHere(t, pr, true) };
+    updateDialog({ title: 'Not merged' }, gen);
   }
-  finished = true;
-  const st = mergeById.get(t.id);
-  mergeById.delete(t.id);
-  const merged = st && st.exit_code === 0 && /^Merged (PR #\d+|\S+) into /m.test(st.output || '');
-  // t-24b1: merge-pr fast-forwards local main itself (its last line says how); the canon.mirror remotes are offered here,
-  // named, and pushed only on this click.
-  const finishOffer = merged && w.wt && (st.output || '').includes('tkt finish');   // t-607a: tkt merge's Next line names the Finish step
-  const offer = !finishOffer && merged && mirrors.length ? `Push main to ${mirrors.join(', ')}` : '';
-  // t-6623: merge-pr says "<cmd> failed on <base> + PR #N" when the suite fails here: the PR can be fixed in a worktree.
-  const suiteFailed = !merged && /failed on .* \+ PR #\d+/.test(st?.output || '');
-  const draftRefused = !merged && isDraftRefusal(st?.output);   // t-a463
-  const local = merged ? localMainNote(st.output) : '';
-  // t-f9b1: GitHub merged the PR, then the job stopped or failed (the local update): say so and give the two steps that finish it
-  if (!merged && !w.wt && /^Merged PR #\d+ into /m.test(st?.output || '')) {
-    if (gen !== undefined) updateDialog({ title: 'Merged on GitHub',
-      body: `The PR is merged on GitHub, but your local branch was not updated here. In the Terminal run git pull origin, then tkt merge-pr ${t.id} (it records the merge).`,
-      pre: st.output || '', ok: '', cancel: 'Close', escape: true }, gen);
-    return;
-  }
-  if (gen !== undefined) updateDialog({
-    title: merged ? 'Merged' : 'Not merged',
-    body: merged ? `${w.wt ? `${w.name} is merged into ${(String(st.output).match(/^Merged \S+ into (\S+) /m) || [])[1] || 'main'} here.${finishOffer ? ' Next: Finish pushes it to origin and resets the worktree, each after its own confirmation.' : nextLine(st.output) ? ` Next: ${nextLine(st.output).replace(/[.\s]+$/, '')}.` : ''}` : 'The PR is merged and the issue closed by its Fixes line.'}${local ? ` ${local}` : ''}${offer ? ` Also push main to ${mirrors.join(', ')} (git config canon.mirror)?` : ''}` : `${(refusalReason(st?.output) || 'Not merged').replace(/[.:\s]+$/, '')}. ${w.wt ? 'Nothing was merged; main is unchanged.' : 'Nothing changed on GitHub.'} See the output.`,
-    pre: (finishOffer ? String(st.output || '').replace(/^next: tkt finish .*\n?/m, '') : st?.output) || '', ok: finishOffer ? 'Finish…' : offer || (draftRefused ? 'Mark ready' : suiteFailed ? 'Fix here' : ''), cancel: 'Close', escape: true,
-  }, gen);
-  if (finishOffer && shown) shown.then(v => { if (v && v.ok) finishStep(t, (String(st.output).match(/^Merged \S+ into (\S+) /m) || [])[1]); });
-  else if (offer && shown) shown.then(v => { if (v && v.ok) pushMain(mirrors); });
-  else if (draftRefused && shown) shown.then(v => { if (v && v.ok) markReady(t, prB.pr); });
-  else if (suiteFailed && shown) shown.then(v => { if (v && v.ok) continueHere(t, prB.pr, true); });
   statusById.delete(t.id);
+  const wait = offer ? panelAsk(gen, body, offer.label, 'Close') : (updateDialog({ body, ok: '', escape: true }, gen), null);
   await loadData();
+  if (!wait) return;
+  if (!(await wait)) { closePanel(gen); return; }
+  return offer.run();
 }
 
 // t-607a: the Finish step after a worktree merge. Each action is its own dialog with its own button (the confirm); what is

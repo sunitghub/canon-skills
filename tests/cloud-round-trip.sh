@@ -395,6 +395,16 @@ assert_grep "^github: acme/app#57$" ".tickets/$id/ticket.md"
 assert_grep "^runs: github$" ".tickets/$id/ticket.md"     # t-718b: the laptop's runs: survives the cloud's ticket.md
 assert_contains "$out" "status: closed"
 assert_contains "$out" "evaluator: pass"
+# t-7329: the Files card reads one "files:" line right after the count: every imported name, sorted, relative to the ticket folder
+assert_contains "$out" "  files: "; assert_contains "$out" "eval-report.md"; assert_contains "$out" "plan.md"
+assert_eq 1 "$(printf '%s\n' "$out" | grep -c '^  files: ')"
+eval "$(sed -n '/^_import_files_line() {/,/^}/p' "$TKT")"
+hostile="$(_import_files_line $'a\nb.md' $'c\e[2J.md' $'d\r.md' 'ok.md')"
+assert_eq 1 "$(printf '%s\n' "$hostile" | grep -c .)"; [[ "$hostile" != *[[:cntrl:]]* ]] || fail "the files line carried a control character: $(printf '%q' "$hostile")"
+assert_eq "  files: a?b.md, c?[2J.md, d?.md, ok.md" "$hostile"
+many=(); for i in $(seq 1 60); do many+=("f$(printf %02d "$i").md"); done
+big="$(_import_files_line "${many[@]}")"; assert_eq 1 "$(printf '%s\n' "$big" | grep -c .)"
+assert_contains "$big" "f50.md, … and 10 more"; [[ "$big" != *f51.md* ]] || fail "the files line was not capped at 50: $big"
 assert_contains "$out" "matches graded-head"
 assert_contains "$out" "no LEARNINGS.md row added: "   # t-8a0d: the import reaches _import_learnings_row (this project has no LEARNINGS.md and the cloud ticket no learnings.md), in place of the old hint
 [[ "$out" != *"Add its LEARNINGS.md row locally"* ]] || fail "the old manual hint is still printed: $out"
