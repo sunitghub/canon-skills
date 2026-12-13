@@ -86,6 +86,7 @@ function busySiteGuard() {
     'board-github.js:openPr': 'ad-hoc (t-7c38): the GitHub progress dialog',
     'board-github.js:importResults': 'ad-hoc (t-7c38): the GitHub progress dialog',
     'board-github.js:markReady': 'ad-hoc (t-7c38): the GitHub progress dialog',
+    'board-github.js:checkAndMerge': 't-7329: the steps panel shows the running step\u2019s own chip; the merge POST keeps withBusy on the card button',
     'board-github.js:finishStep': 'ad-hoc (t-7c38): the GitHub progress dialog',
     'board-github.js:pushMain': 'ad-hoc (t-7c38): the GitHub progress dialog',
     'board-github.js:syncFromGithub': 'ad-hoc (t-7c38): the GitHub sync progress dialog',
