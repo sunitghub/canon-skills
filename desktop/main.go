@@ -269,7 +269,7 @@ func main() {
 		}
 	}
 	// Closing the window hides it; core, its sessions and the tray keep running, and Open canon shows it again with its sessions
-	// attached. The tray's Close window does the same (t-d280). Only Quit canon desktop ends the app.
+	// attached. The tray's Close window does the same, and the tray has no Quit (t-d280): only Stop canon… ends the app.
 	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
 	hideWindow := func() { win.Hide(); go hideFromDock() }
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -316,8 +316,8 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
-	var verItem, stopItem, quitItem *application.MenuItem
-	stopLabel, quitLabel := trayLabels(true)
+	var verItem, stopItem *application.MenuItem
+	stopLabel := trayLabel(true)
 	for _, k := range trayOrder {
 		switch k {
 		case trayVersion:
@@ -330,10 +330,6 @@ func main() {
 			menu.Add("Close window").OnClick(func(*application.Context) { hideWindow() })
 		case trayStop:
 			stopItem = menu.Add(stopLabel)
-		case trayQuit:
-			// Quit ends only this app and its tray icon: the board and its sessions keep running (Stop canon ends those).
-			quitItem = menu.Add(quitLabel)
-			quitItem.OnClick(func(*application.Context) { app.Quit() })
 		}
 	}
 	showVersion = func() { verItem.SetLabel(versionLabel(corelink.InstalledVersion(context.Background(), cfg.Port))) }
@@ -343,9 +339,7 @@ func main() {
 		stopping: stopping.Load,
 		loading:  st.isLoading,
 		setLabels: func(up bool) {
-			stop, quit := trayLabels(up)
-			stopItem.SetLabel(stop)
-			quitItem.SetLabel(quit)
+			stopItem.SetLabel(trayLabel(up))
 		},
 		showDown:   func() { win.SetURL(st.show(notRunningPage)); st.markFailed() },
 		showStart:  func() { win.SetURL(st.show(startingPage)) },

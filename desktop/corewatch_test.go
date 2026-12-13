@@ -11,16 +11,10 @@ import (
 	"testing"
 )
 
-func TestTrayLabels(t *testing.T) {
-	for _, c := range []struct {
-		up         bool
-		stop, quit string
-	}{
-		{true, "Stop canon…", "Quit canon desktop (agents keep running)"},
-		{false, "Start canon", "Quit canon desktop"},
-	} {
-		if stop, quit := trayLabels(c.up); stop != c.stop || quit != c.quit {
-			t.Errorf("up=%v: got %q / %q, want %q / %q", c.up, stop, quit, c.stop, c.quit)
+func TestTrayLabel(t *testing.T) {
+	for up, want := range map[bool]string{true: "Stop canon…", false: "Start canon"} {
+		if got := trayLabel(up); got != want {
+			t.Errorf("up=%v: got %q, want %q", up, got, want)
 		}
 	}
 }
@@ -56,7 +50,7 @@ func (f *fakes) watcher() *coreWatcher {
 		up:         func() bool { return f.up },
 		stopping:   func() bool { return f.stopping },
 		loading:    func() bool { return f.loading },
-		setLabels:  func(up bool) { s, _ := trayLabels(up); f.calls = append(f.calls, "labels:"+s) },
+		setLabels:  func(up bool) { f.calls = append(f.calls, "labels:"+trayLabel(up)) },
 		showDown:   func() { f.calls = append(f.calls, "down-page"); f.st.markFailed() },
 		showStart:  func() { f.calls = append(f.calls, "starting-page") },
 		showWindow: func() { f.calls = append(f.calls, "show-window") },
@@ -141,9 +135,9 @@ func TestNotRunningPage(t *testing.T) {
 	}
 }
 
-// The tray's order: Close window sits right after Open canon (t-d280), and the exit is last.
+// The tray's order: Close window sits right after Open canon (t-d280), and the core item is last: there is no Quit.
 func TestTrayOrder(t *testing.T) {
-	want := "version,-,open,close,-,stop,quit"
+	want := "version,-,open,close,-,stop"
 	if got := strings.Join(trayOrder, ","); got != want {
 		t.Errorf("tray order %q, want %q", got, want)
 	}
