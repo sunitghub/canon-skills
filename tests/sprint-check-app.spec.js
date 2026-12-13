@@ -24917,7 +24917,7 @@ test.describe('desktop shell (t-ac13)', () => {
     expect(ag.x + ag.w).toBeLessThanOrEqual(wk.x); expect(core.x).toBeGreaterThanOrEqual(wk.x + wk.w);
     expect(core.x + core.w).toBeGreaterThan(bar.x + bar.w - 40);   // the core status is at the right edge
   });
-  test('the core status reads what was fetched: not answering, stopped, running (t-89a5)', async ({ page }) => {
+  test('the core status reads what was fetched: not answering, sessions idle, running (t-89a5, t-d280)', async ({ page }) => {
     await openDesktop(page);
     await expect(page.locator('#dk-core')).toHaveText('core running');
     await page.route('**/api/cockpit', r => r.fulfill({ status: 500, body: 'down' }));
@@ -24929,8 +24929,8 @@ test.describe('desktop shell (t-ac13)', () => {
     await page.route('**/api/cockpit-stop', r => { stopped = true; return r.fulfill({ status: 200, contentType: 'application/json', body: '{"stopped":true}' }); });
     await page.locator('#dk-stop').click();
     await page.locator('#cc-ok').click();
-    await expect(page.locator('#dk-core')).toHaveText('core stopped', { timeout: 3000 });   // re-read after the stop, not at the 60 s timer
-    await expect(page.locator('.cv-st')).toHaveText('Stopped');
+    await expect(page.locator('#dk-core')).toHaveText('core running · sessions idle', { timeout: 3000 });   // re-read after the stop, not at the 60 s timer; the daemon is down, core answers (t-d280)
+    await expect(page.locator('.cv-st')).toHaveText('Running · sessions idle');
   });
   test('the week line, its click and + New task name the project on screen, a selected row first (t-89a5)', async ({ page }) => {
     await openDesktop(page, { ticketsB: [v1t('t-bb01', 'in_progress')] });

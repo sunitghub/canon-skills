@@ -57,12 +57,13 @@ async function loadTickets() {
   }));
   renderSidebar();
 }
-// t-89a5: what the last reads say, never a constant: a failed read is "not answering", running:false is "stopped".
+// t-89a5: what the last reads say, never a constant: a failed read is "not answering". t-d280: running:false is the session daemon not
+// started yet (it starts on the first session), core answers: never "stopped".
 export function coreState() {
   const ck = coreInfo.cockpit;
   if (!coreInfo.read) return { cls: 'off', word: 'checking', label: 'Checking' };   // the first read has not come back: not a failure yet
   if (!coreInfo.hello || !ck) return { cls: 'bad', word: 'not answering', label: 'Not answering' };
-  if (ck.running === false) return { cls: 'off', word: 'stopped', label: 'Stopped' };
+  if (ck.running === false) return { cls: '', word: 'running · sessions idle', label: 'Running · sessions idle' };
   return { cls: '', word: 'running', label: 'Running' };
 }
 async function loadCore() {

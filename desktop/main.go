@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"canon-desktop/internal/corelink"
 
@@ -133,6 +134,21 @@ func (s *status) result(url string, err error, launcher string) string {
 	}
 }
 
+// markFailed makes the next Open canon run the start again, as a failed load does: core went down under a window that had loaded.
+func (s *status) markFailed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.loading {
+		s.failed = true
+	}
+}
+
+func (s *status) isLoading() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loading
+}
+
 // wantsRetry says whether Open canon should run the start and check again: the last load failed and none is running.
 func (s *status) wantsRetry() bool {
 	s.mu.Lock()
@@ -216,8 +232,10 @@ func main() {
 	}
 
 	st := &status{page: startingPage}
-	var open func()        // set below, before Run; a second launch only arrives once the app runs
-	var showVersion func() // the tray's first line from core's own answer; set with the tray, below
+	var open func()          // set below, before Run; a second launch only arrives once the app runs
+	var showVersion func()   // the tray's first line from core's own answer; set with the tray, below
+	var watcher *coreWatcher // set with the tray, below; load ends by telling it what core answered
+	var stopping atomic.Bool // the app's own Stop canon is running
 	app := application.New(application.Options{
 		Name:        "canon",
 		Description: "canon Cockpit",
@@ -271,6 +289,9 @@ func main() {
 		if err == nil && showVersion != nil {
 			showVersion()
 		}
+		if watcher != nil {
+			watcher.settle()
+		}
 	}
 	open = func() {
 		go func() {
@@ -299,18 +320,41 @@ func main() {
 	menu.AddSeparator()
 	menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 	menu.AddSeparator()
-	stopItem := menu.Add("Stop canon…")
+	stopLabel, quitLabel := trayLabels(true)
+	stopItem := menu.Add(stopLabel)
+	// Quit ends only this app: the board and its sessions keep running (Stop canon ends those).
+	quitItem := menu.Add(quitLabel)
+	quitItem.OnClick(func(*application.Context) { app.Quit() })
+	// The labels follow whether core answers (t-d280): Stop canon… while it does, Start canon while it does not.
+	watcher = &coreWatcher{
+		up:       func() bool { return corelink.Up(cfg.Port) },
+		stopping: stopping.Load,
+		loading:  st.isLoading,
+		setLabels: func(up bool) {
+			stop, quit := trayLabels(up)
+			stopItem.SetLabel(stop)
+			quitItem.SetLabel(quit)
+		},
+		showDown:   func() { win.SetURL(st.show(notRunningPage)); st.markFailed() },
+		showStart:  func() { win.SetURL(st.show(startingPage)) },
+		showWindow: func() { showInDock(); win.Show(); win.Focus() },
+		load:       load,
+	}
 	stopItem.OnClick(func(*application.Context) {
+		if !watcher.isUp() {
+			go watcher.start()
+			return
+		}
 		confirmStop(app, cfg, func() {
+			stopping.Store(true)
 			stopItem.SetLabel("Stopping canon…").SetEnabled(false) // the tray says so too, and a second click cannot start a second stop
 			go func() { showInDock(); win.SetURL(st.show(stoppingPage)); win.Show(); win.Focus() }()
 		}, func(err error) {
-			stopItem.SetLabel("Stop canon…").SetEnabled(true)
+			stopping.Store(false)
+			stopItem.SetLabel(stopLabel).SetEnabled(true)
 			win.SetURL(st.result("", err, cfg.Launcher)) // the error page; Open canon tries again
 		})
 	})
-	// Quit ends only this app: the board and its sessions keep running (Stop canon ends those).
-	menu.Add("Quit (canon keeps running)").OnClick(func(*application.Context) { app.Quit() })
 	tray.SetMenu(menu)
 	tray.SetTooltip("canon")
 	if runtime.GOOS != "darwin" { // Windows and Linux: a left click opens the window, a right click the menu; macOS opens the menu on any click
@@ -318,7 +362,9 @@ func main() {
 	}
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) { open() })
 
-	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { go load() })
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		go func() { load(); watcher.run() }() // the watcher starts once the launch load has ended
+	})
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
