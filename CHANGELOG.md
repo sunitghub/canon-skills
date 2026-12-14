@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.103] - 2026-12-14
+
+- Fixed: after the Mac desktop app exits while canon keeps running (Cmd+Q, an update relaunch, a crash), reopening it and choosing Attach takes the session back instead of showing "This session is open in another browser". The board now keeps a copy of each session's token, because the app does not save a framed page's storage; the daemon still never re-sends a live token. Only the board that started canon's daemon receives a token, so another local page that frames the Cockpit gets none. The refusal line prints once, and End it here drops the copy. Restart core after `canon update` (t-03bd).
+
 ## [0.91.102] - 2026-12-14
 
 - Fixed: `tkt sync-issues` and `tkt import-issue` now also remove the blank Hangul filler characters (U+3164, U+FFA0, U+115F-1160) and the combining grapheme joiner (U+034F) from issue titles and bodies, so a title made only of them is skipped (t-5a3a).
