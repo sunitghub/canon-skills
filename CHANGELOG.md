@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.101] - 2026-12-14
+
+- Fixed: `tkt sync-issues` and `tkt import-issue` now remove invisible characters that hide text from a reviewer while an agent still reads it (bidi controls, zero-width characters, the byte order mark, soft hyphen, tag characters and the variation selectors supplement, Mongolian selectors, interlinear annotation marks) from issue titles and bodies; joined emoji lose their joiner. `import-issue` stops with an error and writes no ticket if cleaning fails (t-fa80).
+
 ## [0.91.100] - 2026-12-14
 
 - Fixed: `tkt send-issue --dry-run --body-only` (the Send panel's first paint) starts 18 programs instead of 27: the capped-file check runs canon-go only when the plan names a file that can match a caps.tsv row, an exact ticket id is found without scanning every ticket, and the folder guard returns at once in a folder with its own `.git` (t-54c9). An exact id now wins over a longer id that contains it.
