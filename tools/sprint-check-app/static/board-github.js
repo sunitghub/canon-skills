@@ -16,6 +16,7 @@ import { runSteps, stepsNode, keepFocus } from './steps-dialog.js';
 const POLL_MS = 120000;          // github-status per card out on GitHub; the server caches each for 30 s
 const FAST_POLL_MS = 30000;      // t-d0ed: a card still waiting for its cloud session's first push or PR is checked this often (the server caches 30 s)
 const MERGE_POLL_MS = 2000;
+const BODY_FIRST_CAP_MS = 6000;   // t-515d: the longest the checks wait for the issue body (the VM's body alone is ~4.2 s)
 const STALE_DAYS = 3;          // t-6f51: a send with no PR and no issue activity for this long reads as stale in the picker
 const RECENT_S = 300;           // t-3741: a file written this recently starts unticked in Commit and push
 const AUTO_MERGE_KEY = 'canon.mergeWithoutAsking';   // t-7329: the Check & merge panel's checkbox, remembered by this browser (unchecking it forgets it)
@@ -1027,13 +1028,12 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   let pv;
   // t-e790: a Manual ticket goes only on purpose: the preview is the --manual-after-merge issue, and Create waits for the checkbox
   const manual = String(t.manual) === 'true';
-  // t-7b14: the Commit and push list starts with the preview, not after it, so Step 1 waits for the slower of the two, not their sum;
-  // a clean tree never awaits it (a late reply is dropped) and the catch keeps a refused request from going unhandled.
-  const cpP = getJSON(ghApi(t.id, 'commit-push-preview')).catch(() => ({ ok: false }));
+  // t-515d: the body goes out alone (three parallel tkt runs made it 12 s on Windows, where process starts cost most); the checks start
+  // when it answers, ok or not, or at BODY_FIRST_CAP_MS if it hangs, so the first paint is the body's own time.
   // t-74e5: the issue text alone (tkt send-issue --dry-run --body-only: no fetch, no gh) paints first when it beats the full preview; its
   // failure, or a reply after the full preview, a tab switch or a hide, changes nothing. Create stays off until the full preview answers.
   let previewDone = false;
-  getJSON(ghApi(t.id, 'send-body') + (manual ? '?manual_after_merge=1' : '')).then(b => {
+  const bodyP = getJSON(ghApi(t.id, 'send-body') + (manual ? '?manual_after_merge=1' : '')).then(b => {
     if (previewDone || !b || !b.ok || gen !== ghPanelGen || (tab && (tab !== cockpitState || !tab.ghPick))) return;
     const text = String(b.output || '').split(/\r?\n/).filter(l => !/^send-issue: /.test(l)).join('\n');
     panel.innerHTML = `<div class="ck-gh-box" data-gh-send="${esc(t.id)}"><h3>Send ${esc(t.id)} to GitHub</h3>
@@ -1041,6 +1041,13 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
       <pre class="ck-gh-pre" id="ck-gh-preview">${esc(text)}</pre>
       <div class="ck-gh-actions"><button type="button" class="ck-gh-create" id="ck-gh-create" disabled>Create issue</button></div></div>`;
   }).catch(() => {});
+  let capTimer;
+  await Promise.race([bodyP, new Promise(res => { capTimer = setTimeout(res, BODY_FIRST_CAP_MS); })]);
+  clearTimeout(capTimer);
+  if (gen !== ghPanelGen || (tab && (tab !== cockpitState || !tab.ghPick))) return;   // hidden or taken over meanwhile: start nothing
+  // t-7b14: the Commit and push list starts with the preview, so Step 1 waits for the slower of the two, not their sum;
+  // a clean tree never awaits it (a late reply is dropped) and the catch keeps a refused request from going unhandled.
+  const cpP = getJSON(ghApi(t.id, 'commit-push-preview')).catch(() => ({ ok: false }));
   try { pv = await getJSON(ghApi(t.id, 'send-preview') + (manual ? '?manual_after_merge=1' : '')); }
   catch (e) { pv = { ok: false, output: String(e.message || e) }; }
   previewDone = true;
