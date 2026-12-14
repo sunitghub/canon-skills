@@ -1,0 +1,1 @@
+- Fixed: `tkt send-issue --dry-run --body-only` (the Send panel's first paint) starts 29 programs instead of 82 on a real ticket, by reading each file once instead of once per section: it was ~8 s on Windows, where a program start costs ~0.08 s (t-f1fc). A `## ` heading containing a backslash is now sent in the issue instead of dropped.

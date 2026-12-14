@@ -26,6 +26,19 @@ get_field() {
   ' "$file"
 }
 
+# get_fields <file> <field>... — t-f1fc: get_field for several fields in one awk run (a program start costs ~0.08 s in Git Bash): one line per
+# field, in the order given, the value get_field returns (an empty line when the field is absent). Same CRLF and first-match rules.
+get_fields() {
+  local file="$1"; shift
+  awk -v list="$*" '
+    BEGIN { n = split(list, F, " ") }
+    { sub(/\r$/, "") }
+    /^---$/ { fm++; next }
+    fm == 1 { for (i = 1; i <= n; i++) if (!(i in V) && match($0, "^" F[i] ": ")) V[i] = substr($0, RSTART + RLENGTH) }
+    END { for (i = 1; i <= n; i++) print (i in V) ? V[i] : "" }
+  ' "$file"
+}
+
 # t-f7e6: each writer below checks the file and its .tmp first (a planted link in a worktree must not carry the write out).
 set_field() {
   local file="$1" field="$2" value="$3"

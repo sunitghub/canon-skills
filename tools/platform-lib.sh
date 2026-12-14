@@ -172,7 +172,8 @@ board_rel_path() {
 # board_bin — canon-go of this install: <install>/$(board_rel_path), or SPRINT_CHECK_BIN when set (a test's build).
 board_bin() {
   if [[ -n "${SPRINT_CHECK_BIN:-}" ]]; then echo "$SPRINT_CHECK_BIN"; return; fi
-  echo "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/$(board_rel_path)"
+  local d=.; [[ "${BASH_SOURCE[0]}" == */* ]] && d="${BASH_SOURCE[0]%/*}"   # t-f1fc: no dirname fork (~0.08 s a start in Git Bash)
+  echo "$(cd "$d/.." && pwd)/$(board_rel_path)"
 }
 
 # board_helper_bin — board_bin when it has the helper subcommands (t-b62a: they replaced inline python3); else says how to get it
@@ -375,14 +376,18 @@ canon_usage() {
     }' "$1"
 }
 # cap_table — this install's tools/caps.tsv (t-19bb), the table the tools that run here enforce.
-cap_table() { echo "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/caps.tsv"; }
+cap_table() { local d=.; [[ "${BASH_SOURCE[0]}" == */* ]] && d="${BASH_SOURCE[0]%/*}"; echo "$(cd "$d" && pwd)/caps.tsv"; }
 # cap_read <caps --json output> — sets CAP_NAME CAP_USED CAP_LIMIT CAP_UNIT CAP_LEFT CAP_OVER; fails unless it is a reading:
 # "not capped" and "not present" exit 0 too, so exit 0 alone never means within (t-19bb).
-cap_read() {
-  CAP_USED="$(sed -n 's/.*"used":\([0-9-]*\).*/\1/p' <<< "$1")"; [ -n "$CAP_USED" ] || return 1
-  CAP_NAME="$(sed -n 's/.*"name":"\([^"]*\)".*/\1/p' <<< "$1")"
-  CAP_LIMIT="$(sed -n 's/.*"limit":\([0-9]*\).*/\1/p' <<< "$1")"; CAP_UNIT="$(sed -n 's/.*"unit":"\([^"]*\)".*/\1/p' <<< "$1")"
-  CAP_LEFT="$(sed -n 's/.*"left":\([0-9-]*\).*/\1/p' <<< "$1")"; CAP_OVER="$(sed -n 's/.*"over":\([a-z]*\).*/\1/p' <<< "$1")"
+cap_read() {   # t-f1fc: bash regexes, no sed forks; `.*` first, so the last "key": wins, as the sed it replaced did (caps --json is one line)
+  local j="$1" re
+  CAP_USED=""; re='.*"used":([0-9-]*)'; [[ $j =~ $re ]] && CAP_USED="${BASH_REMATCH[1]}"; [ -n "$CAP_USED" ] || return 1
+  CAP_NAME=""; re='.*"name":"([^"]*)"'; [[ $j =~ $re ]] && CAP_NAME="${BASH_REMATCH[1]}"
+  CAP_LIMIT=""; re='.*"limit":([0-9]*)'; [[ $j =~ $re ]] && CAP_LIMIT="${BASH_REMATCH[1]}"
+  CAP_UNIT=""; re='.*"unit":"([^"]*)"'; [[ $j =~ $re ]] && CAP_UNIT="${BASH_REMATCH[1]}"
+  CAP_LEFT=""; re='.*"left":([0-9-]*)'; [[ $j =~ $re ]] && CAP_LEFT="${BASH_REMATCH[1]}"
+  CAP_OVER=""; re='.*"over":([a-z]*)'; [[ $j =~ $re ]] && CAP_OVER="${BASH_REMATCH[1]}"
+  return 0
 }
 
 # cap_headroom <project root> <plan.md> [<source> <ticket> <stage>] — t-cc88: one line per file named under plan.md's ## Files that
@@ -404,8 +409,8 @@ cap_headroom() {
     elif [ $((CAP_LEFT * 10)) -lt "$CAP_LIMIT" ]; then kind=budget.warned; printf '%s: %s of %s %s, %s left: make room first\n' "$f" "$CAP_USED" "$CAP_LIMIT" "$CAP_UNIT" "$CAP_LEFT"
     else continue; fi
     [ -z "$stage" ] || canon_event "$kind" "$src" "$root" "ticket=$ticket" "cap=$CAP_NAME" "used=$CAP_USED" "limit=$CAP_LIMIT" "unit=$CAP_UNIT" "stage=$stage"
-  done < <(awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next } f' "$plan" | tr -d '\r' \
-            | tr -s ' \t,;()`' '\n' | sed 's/[.:]$//' | awk 'NF && !seen[$0]++')
+  done < <(awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next }
+            f { gsub(/\r/, ""); n = split($0, tk, /[ \t,;()`]+/); for (i = 1; i <= n; i++) { t = tk[i]; sub(/[.:]$/, "", t); if (t != "" && !seen[t]++) print t } }' "$plan")   # t-f1fc: one awk (was awk | tr | tr | sed | awk): a program start is ~0.08 s in Git Bash
   rm -f "$err"
   return 0
 }

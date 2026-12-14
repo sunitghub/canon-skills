@@ -1150,32 +1150,79 @@ cmd_compact() {
 # cmd_send_issue <id> [--dry-run] [--public] — t-a059: posts a ticket as an issue on origin's GitHub repo, laid out in the
 # ticket's own sections, for a Claude cloud session to work on ("Work on Issue#N"). Only origin, never a named repo;
 # a public repo needs --public (ticket docs carry paths, notes and decisions); ticket.md changes only after gh succeeds.
-_si_section() {   # _si_section <file> <heading> [keep]: the lines under "## <heading>" up to the next "## ", comments dropped (kept with keep), trimmed
-  [[ -f "$1" ]] || return 0
-  awk -v h="## $2" -v keep="${3:-}" '{ sub(/\r$/, "") } /^```/ { fence = !fence } !fence && ($0 == h || index($0, h " ") == 1) { f = 1; next }
-    f && !fence && /^## / { exit } f && !fence && keep == "" && /^<!--/ { next } f { print }' "$1" \
-    | awk 'NF { started = 1 } started { buf = buf $0 "\n"; if (NF) { printf "%s", buf; buf = "" } }'
+# t-f1fc: one awk program reads acceptance.md/plan.md for every section reader below (a program start costs ~0.08 s in Git Bash, and
+# a `$(...)` of a function forks too): it loads the file once, then answers by mode. mode=one: the lines under "## <h>" (first match
+# wins, the next different "## " ends it, "<!--" lines dropped unless keep is set, blank edges trimmed). mode=all: every "## " section with
+# its heading, empty ones dropped, with prompts=1 the template prompt lines dropped too. mode=crit: 0 when ## Criteria holds an item.
+# The template prompt lines are the ones `sprint start` writes (tools/sprint cmd_start). Fences are tracked on every line; no ' in this text (it is shell-quoted).
+# shellcheck disable=SC2016  # awk source, not for the shell to expand
+_SI_AWK='
+function nb(s) { $0 = s; return NF }
+function isprompt(s) { return s == "The checklist of behavior that must be true before the sprint can close." || s == "The commands or checks that prove the criteria work." || s == "Edge cases and sign-off." }
+function section(h,   i, f, n, lo, hi, k) {
+  n = 0
+  for (i = 1; i <= N; i++) {
+    if (!FEN[i] && (L[i] == h || index(L[i], h " ") == 1)) { f = 1; continue }
+    if (!f) continue
+    if (!FEN[i] && L[i] ~ /^## /) break
+    if (!FEN[i] && keep == "" && L[i] ~ /^<!--/) continue
+    T[++n] = L[i]
+  }
+  lo = 1; while (lo <= n && !nb(T[lo])) lo++
+  hi = n; while (hi >= lo && !nb(T[hi])) hi--
+  SN = 0; for (k = lo; k <= hi; k++) S[++SN] = T[k]
 }
-# acceptance.md's one-line section prompts, as `sprint start` writes them (tools/sprint cmd_start); everything else stays.
-_si_drop_prompts() { grep -vxE 'The checklist of behavior that must be true before the sprint can close\.|The commands or checks that prove the criteria work\.|Edge cases and sign-off\.' | awk 'NF { s = 1 } s' || true; }
+# S[1..SN] without the prompt lines, from its first non-blank line; with trail, without trailing empty lines too (what $(...) strips)
+function drop_prompts(trail,   i, k, n) {
+  n = 0
+  for (i = 1; i <= SN; i++) { if (isprompt(S[i])) continue; if (!n && !nb(S[i])) continue; P[++n] = S[i] }
+  if (trail) while (n && P[n] == "") n--
+  PN = n
+}
+{ sub(/\r$/, ""); if ($0 ~ /^```/) fence = !fence; L[++N] = $0; FEN[N] = fence }
+END {
+  if (mode == "one") { section("## " h); for (k = 1; k <= SN; k++) print S[k] }
+  else if (mode == "all") {
+    for (i = 1; i <= N; i++) {
+      if (FEN[i] || L[i] !~ /^## /) continue
+      nm = substr(L[i], 4); gsub(/\r/, "", nm)
+      section("## " nm)
+      if (prompts) { drop_prompts(1); for (k = 1; k <= PN; k++) S[k] = P[k]; SN = PN }
+      if (!SN) continue
+      print "## " nm; for (k = 1; k <= SN; k++) print S[k]; print ""
+    }
+  }
+  else if (mode == "crit") {
+    section("## Criteria"); drop_prompts(0)
+    for (k = 1; k <= PN; k++) if (match(P[k], /^[[:space:]]*(-|[0-9]+[.)])[[:space:]]+(\[[ xX]\])?[[:space:]]*/) && substr(P[k], RLENGTH + 1) ~ /[^[:space:]]/) found = 1
+    exit !found
+  }
+}'
+# _si_section <file> <heading> [keep]: the lines under "## <heading>" up to the next "## ", comments dropped (kept with keep), trimmed
+_si_section() {
+  [[ -f "$1" ]] || return 0
+  awk -v mode=one -v h="$2" -v keep="${3:-}" "$_SI_AWK" "$1"
+}
 # The "# " parts send-issue writes and import-issue splits on, in order (t-4e09 added Spec check): one owner for both awk readers.
 SI_PARTS='Description|Acceptance|Plan|Research|Spec check|Working on this'
 _si_or_none() { if [[ -n "$1" ]]; then printf '%s\n' "$1"; else printf '(none yet)\n'; fi; }
 # _has_criteria <acceptance.md>: 0 when ## Criteria holds at least one item, a "- " bullet or a "1." numbered line, with text
-# after any checkbox. Captured, not piped into `grep -q`: under pipefail an early exit reads as "none" (t-bcb8).
+# after any checkbox. One awk, no pipe into `grep -q`: under pipefail an early exit reads as "none" (t-bcb8).
 _has_criteria() {
-  local items
-  items="$(_si_section "$1" Criteria | _si_drop_prompts | sed -nE 's/^[[:space:]]*(-|[0-9]+[.)])[[:space:]]+(\[[ xX]\])?[[:space:]]*//p')"
-  [[ -n "${items//[[:space:]]/}" ]]
+  [[ -f "$1" ]] || return 1
+  awk -v mode=crit "$_SI_AWK" "$1"
 }
-# _si_description <ticket.md>: the ticket body without "## " sections that hold only HTML comments (the empty template).
-# No fence tracking: a fence's own ``` lines are content, so a section holding a fenced block is always kept whole.
+# _si_description <ticket.md>: the ticket body (ticket_body's frontmatter and title cut, inlined: one awk) without "## " sections that hold only
+# HTML comments (the empty template). No fence tracking: a fence's own ``` lines are content, so a section holding a fenced block is always kept whole.
 _si_description() {
-  ticket_body "$1" | awk '
+  awk '
+    function flush() { if (keep) out = out head "\n" body; head = "" }
+    /^---$/ && fm < 2 { fm++; next }
+    fm < 2 { next }
+    !t && /^# / { t = 1; next }
     /^## / { flush(); head = $0; body = ""; keep = 0; next }
     { if (head == "") { pre = pre $0 "\n"; next } body = body $0 "\n"; if ($0 !~ /^[[:space:]]*$/ && $0 !~ /^[[:space:]]*<!--.*-->[[:space:]]*$/) keep = 1 }
-    function flush() { if (keep) out = out head "\n" body; head = "" }
-    END { flush(); printf "%s%s", pre, out }' | awk 'NF { s = 1 } s'
+    END { flush(); n = split(pre out, R, "\n"); for (i = 1; i < n; i++) { $0 = R[i]; if (NF) s = 1; if (s) print R[i] } }' "$1"
 }
 
 # t-10ac: does <owner>/<repo> exist on GitHub? Prints exists, empty (it exists but has no commits yet: t-d287), missing or unknown. Only gh's clear "no such repository" is missing; signed out,
@@ -1355,11 +1402,16 @@ cmd_send_issue() {
 
   local file tdir title
   file="$(find_ticket "$id")"
-  id="$(get_field "$file" id)"
-  tdir="$(dirname "$file")"
+  # t-f1fc: the frontmatter in one awk (get_fields), the folder by parameter expansion: each program start costs ~0.08 s in Git Bash
+  local fm_id fm_github fm_runs fm_manual fm_status fm_demo fm_type fm_priority
+  { IFS= read -r fm_id || true; IFS= read -r fm_github || true; IFS= read -r fm_runs || true; IFS= read -r fm_manual || true
+    IFS= read -r fm_status || true; IFS= read -r fm_demo || true; IFS= read -r fm_type || true; IFS= read -r fm_priority || true
+  } <<< "$(get_fields "$file" id github runs manual status demo type priority)"
+  id="$fm_id"
+  tdir="${file%/*}"
   title="$(get_title "$file")"
-  local sent; sent="$(get_field "$file" github)"
-  if [[ -n "$sent" && "$(get_field "$file" runs)" == github ]]; then
+  local sent="$fm_github"
+  if [[ -n "$sent" && "$fm_runs" == github ]]; then
     # t-0aa7: --launch on a ticket that was already sent starts the cloud session on its issue and creates nothing.
     $launch || { echo "send-issue: $id was already sent: $sent" >&2; exit 1; }
     local sn="${sent##*#}"
@@ -1379,16 +1431,16 @@ cmd_send_issue() {
   [[ -n "$sent" ]] && { echo "send-issue: $id is already linked to $sent; work it here, or close that issue and remove the github: line to send it" >&2; exit 1; }
   # t-51c6: before anything is sent (a ticket already sent, above, only gets its session started: it went with the flag). t-e790: --manual-after-merge sends it on purpose: the cloud copy has Manual off and
   # no [manual] criteria; the person tests the merged result here, where the ticket stays Manual and open.
-  if [[ "$(get_field "$file" manual)" == true ]]; then
+  if [[ "$fm_manual" == true ]]; then
     $mam || { echo "send-issue: $id is a Manual ticket (manual: true): a person cannot test in the cloud. Send it anyway and test it here after the merge: tkt send-issue $id --manual-after-merge. Or run it here, or 'tkt manual $id off' first." >&2; exit 1; }
   else
     $mam && { echo "send-issue: --manual-after-merge is for a Manual ticket; $id is not one (manual: true is not set)" >&2; exit 1; }
   fi
 
-  local root repo
-  root="$(dirname "$(tickets_dir)")"
+  local root repo td
+  td="$(tickets_dir)"; root="${td%/*}"
   # t-ced8: a ticket planned here is in_progress; it may go to the cloud once nothing is working on it. closed and cancelled never do.
-  local st; st="$(get_field "$file" status)"
+  local st="$fm_status"
   case "$st" in
     open|in_progress) ;;
     *) echo "send-issue: $id is $st; only an open or in-progress ticket can be sent" >&2; exit 1 ;;
@@ -1423,12 +1475,7 @@ cmd_send_issue() {
   # (t-6555: the plan, so its ## Approach digest pin still matches once import-issue rebuilds it). Empty sections are dropped.
   _si_all() {
     [[ -f "$1" ]] || return 0
-    local h c
-    while IFS= read -r h; do
-      c="$(_si_section "$1" "$h" "$([[ "${2:-}" == verbatim ]] && echo keep)")"; [[ "${2:-}" == prompts ]] && c="$(printf '%s\n' "$c" | _si_drop_prompts)"
-      [[ -n "$c" ]] && printf '## %s\n%s\n\n' "$h" "$c"
-    done < <(awk '/^```/ { fence = !fence; next } !fence && sub(/^## /, "")' "$1" | tr -d '\r')
-    return 0
+    awk -v mode=all -v prompts="$([[ "${2:-}" == prompts ]] && echo 1)" -v keep="$([[ "${2:-}" == verbatim ]] && echo keep)" "$_SI_AWK" "$1"
   }
   local asecs psecs rbody mcrit=""
   if $mam && [[ -f "$acc" ]]; then   # t-e790: the [manual] criteria stay home: the cloud copy's acceptance has none
@@ -1441,10 +1488,10 @@ cmd_send_issue() {
   fi
   # t-6555: Create issue is the person's review of the plan: a written, unapproved plan is approved first (sprint approve, the one
   # owner of that write), so the cloud session builds it without stopping. A refused approval sends nothing. --dry-run writes nothing.
-  local approved=false aout pbak=""
+  local approved=false aout pbak="" appr; appr="$(_si_section "$plan" Approach)"
   # t-2bfe: approved means sprint approve's pin; a box ticked by hand goes through sprint approve like an unticked one
   if grep -qE '^[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} ' "$plan" 2>/dev/null; then approved=true
-  elif [[ -n "$(_si_section "$plan" Approach)" ]] && grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' "$plan" 2>/dev/null; then
+  elif [[ -n "$appr" ]] && grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' "$plan" 2>/dev/null; then
     if $dry; then
       echo "send-issue: warning: Create issue approves $id's plan first, so the cloud session builds it without waiting" >&2; approved=true
     else
@@ -1458,22 +1505,22 @@ cmd_send_issue() {
   psecs="$(_si_all "$plan" verbatim)"
   # t-6555: the board keys on the `needs:` lines (a fixed token, never the warning's words) to hold Create issue until both are written
   _has_criteria "$acc" || { echo "send-issue: warning: $id has no acceptance criteria: the session will draft them and wait for your approval" >&2; echo "send-issue: needs: acceptance" >&2; }
-  [[ -n "$(_si_section "$plan" Approach)" ]] || { echo "send-issue: warning: $id has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval" >&2; echo "send-issue: needs: plan" >&2; }
-  rbody=""; [[ -f "$res" ]] && rbody="$(awk 'NR == 1 && /^# / { next } { print }' "$res" | awk 'NF { s = 1 } s')"
+  [[ -n "$appr" ]] || { echo "send-issue: warning: $id has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval" >&2; echo "send-issue: needs: plan" >&2; }
+  rbody=""; [[ -f "$res" ]] && rbody="$(awk 'NR == 1 && /^# / { next } NF { s = 1 } s' "$res")"
   # t-4e09: the spec check this approved plan was approved on travels with it, so the cloud session does not run it again; an
   # unapproved plan is drafted again there, and its spec check runs on that draft
   local sbody="" spec="$tdir/spec-review.md"
   if $approved && [[ -f "$spec" ]] && grep -q '^## Verdict' "$spec"; then
     local prc=0; (cd "$root" && bash "$SCRIPT_DIR/sprint" approve "$id" --check) || prc=$?
     if (( prc == 0 )) || { $dry && (( prc == 2 )); }; then   # a dry run has not pinned yet: the send would, on this Approach
-      sbody="$(awk 'NR == 1 && /^# / { next } { print }' "$spec" | awk 'NF { s = 1 } s')"
+      sbody="$(awk 'NR == 1 && /^# / { next } NF { s = 1 } s' "$spec")"
     else
       echo "send-issue: $id's plan changed after its approval: the cloud session runs the spec check again" >&2
     fi
   fi
   local caps; caps="$(cap_headroom "$root" "$plan" tkt "$id" "$($dry || echo send)")"   # t-cc88: in # Working on this, which import-issue never writes back
 
-  local lite; lite="$(get_field "$file" demo)"
+  local lite="$fm_demo" tracked=false; _tickets_tracked "$root" "$id" && tracked=true
   local body; body="$(mktemp "${TMPDIR:-/tmp}/tkt-issue.XXXXXX")"
   # shellcheck disable=SC2064  # expand now: $body is local
   trap "rm -f '$body' '$pbak'" EXIT
@@ -1481,7 +1528,7 @@ cmd_send_issue() {
   _si_unapprove() { [[ -n "$pbak" && -f "$pbak" ]] || return 0; cat "$pbak" > "$plan" && echo "send-issue: $id's plan is back as it was (not approved)" >&2; }
   # The same tree as the ticket on the board, every section with the board's heading (t-554c reads it back by these headings).
   {
-    printf '**%s** · %s · P%s · %s\n\n' "$id" "$(get_field "$file" type)" "$(get_field "$file" priority)" "$title"
+    printf '**%s** · %s · P%s · %s\n\n' "$id" "$fm_type" "$fm_priority" "$title"
     printf '# Description\n'; _si_or_none "$(_si_description "$file")"
     printf '\n# Acceptance\n'; _si_or_none "$asecs"
     printf '\n# Plan\n'; _si_or_none "$psecs"
@@ -1531,7 +1578,7 @@ cmd_send_issue() {
     # t-2f07 (ToDo-Demo t-giic): claude.ai will not push a model identifier, so the gate reports stayed behind (nothing to merge); and the
     # session committed canon's .tickets/.gitignore after grading (a forced re-grade). The family names the model; the owner's approval backs it.
     printf '   When you dispatch the reviewer or the evaluator, give it the model family only (Haiku, Sonnet or Opus) as its Model designation, never a model identifier, and use the family wherever you name a model in a close file you commit (the Wrapup Gates rows, summary.md, `sprint subagent-log --model <family>`).\n'
-    if _tickets_tracked "$root" "$id"; then   # t-b277 (t-2f07 reviewer): an ignored .tickets/ is carried by tkt export, never committed
+    if $tracked; then   # t-b277 (t-2f07 reviewer): an ignored .tickets/ is carried by tkt export, never committed
       printf '   Commit .tickets/%s/review-notes.md and .tickets/%s/eval-report.md exactly as written. If one still carries a model identifier, commit it anyway: the repository owner approves model identifiers in .tickets/%s/, because canon'"'"'s import needs these reports to verify the grade.\n' "$id" "$id" "$id"
       printf '   After the evaluator, commit nothing outside .tickets/%s/ except your DECISIONS.md row: not .tickets/.gitignore (canon'"'"'s per-machine file), not HANDOFF.md, LEARNINGS.md, PROMOTED.md, AGENTS.md or CLAUDE.md.\n' "$id"
     else
@@ -1541,7 +1588,7 @@ cmd_send_issue() {
     printf '   Close step 6: only ADD your DECISIONS.md row (it must name %s); do not run `sprint decisions archive` or `mark` here.\n' "$id"
     printf '   Close step 8: let `tkt learn %s` write .tickets/%s/learnings.md, but do NOT run the learnings-sweep skill and do not edit LEARNINGS.md.\n' "$id" "$id"
     printf '   The user'"'"'s `tkt import-results` adds its row on their machine, so this PR cannot conflict there.\n'
-    if _tickets_tracked "$root" "$id"; then   # t-43a7: export pushes nothing here; the folder (docs, reports, machine log) rides in the PR
+    if $tracked; then   # t-43a7: export pushes nothing here; the folder (docs, reports, machine log) rides in the PR
       printf '6. Run `tkt export %s`: .tickets/ is tracked in this repository, so it only writes the machine log. Then commit .tickets/%s/\n' "$id" "$id"
       printf '   (the sprint docs, reports and that log) on the PR branch and push it.\n'
       printf '   If `sprint complete` could not pass, still run `tkt export %s` and commit .tickets/%s/, and say in the PR which step failed and why.\n' "$id" "$id"

@@ -81,6 +81,27 @@ for bad in "--body-only" "--visibility-hint acme/app=PUBLIC" "--dry-run --visibi
 done
 [[ ! -e ".tickets/$id/github.md" ]] || fail "a refused flag wrote the GitHub trail"
 
+# t-f1fc. Protects the Send panel's first paint on Windows (GET .../github/send-body runs this dry run, and a program start costs ~0.08 s
+# there): the programs --body-only starts must not grow with the number of "## " sections of acceptance.md and plan.md (it was 2+ awk per
+# section, 82 starts on a real ticket). PATH shims log each program's name, then run the real one.
+spawn_count() {   # spawn_count <id>
+  local c r; rm -rf "$stub/shim"; mkdir -p "$stub/shim"; : > "$stub/spawn.log"
+  for c in awk sed grep tr dirname basename git head tail cat mktemp find sort uniq wc cut date rm cp mv stat uname readlink jq; do
+    r="$(type -P "$c")" || continue
+    printf '#!/bin/sh\necho %s >> "%s/spawn.log"\nexec %s "$@"\n' "$c" "$stub" "$r" > "$stub/shim/$c"; chmod +x "$stub/shim/$c"
+  done
+  PATH="$stub/shim:$PATH" "$TKT" send-issue "$1" --dry-run --body-only >/dev/null 2>&1
+  wc -l < "$stub/spawn.log" | tr -d ' '
+}
+big="$("$TKT" create "Many sections" -t task -p 1 -d "## Problem
+text")"
+{ printf '# Acceptance\n\n## Criteria\n- [ ] c\n\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Section %s\nbody %s\n\n' "$i" "$i"; done; } > ".tickets/$big/acceptance.md"
+{ printf '# Plan\n\n## Approach\nx\n\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Part %s\nbody %s\n\n' "$i" "$i"; done; } > ".tickets/$big/plan.md"
+n_small="$(spawn_count "$id")"; n_big="$(spawn_count "$big")"
+[[ "$n_small" == "$n_big" ]] || fail "--body-only starts $n_small programs for 4+4 sections and $n_big for 13+13: the count follows the sections again"
+(( n_small <= 30 )) || fail "--body-only starts $n_small programs (ceiling 30; was 82 on a real ticket)"
+assert_contains "$("$TKT" send-issue "$big" --dry-run --body-only 2>/dev/null)" "## Part 12"
+
 # Send: exact calls, body in the ticket's sections and order, github: recorded only after success.
 : > "$STUB_LOG"
 out="$("$TKT" send-issue "$id")"
