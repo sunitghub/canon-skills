@@ -4138,6 +4138,94 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-03bd, prod path: the board tab's token copy (board-cockpit.js handleTokMessage). The desktop app never saves a framed
+    // daemon page's storage, so the board's own origin keeps the pair and gives it back only to that tab's frame.
+    test('the board keeps a Cockpit page’s session token copy and returns it only to that tab’s frame (t-03bd) @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'tok03');
+      const KEY = 'canon-ck-toks';
+      try {
+        writeTicket(id, 'in_progress');
+        await page.route('**/api/cockpit', rt => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true }) }));
+        // the stub Cockpit page records what the board sends it; the test makes it post as the real page would
+        await page.route('**/cockpit?**', rt => rt.fulfill({ status: 200, contentType: 'text/html', body:
+          `<!doctype html><script>window.__got = []; window.addEventListener('message', e => { if (e.source === parent) window.__got.push({ origin: e.origin, data: e.data }); });</script>` }));
+        await page.route('**/__host03bd', rt => rt.fulfill({ status: 200, contentType: 'text/html', body:
+          '<!doctype html><script>window.__host = []; window.addEventListener("message", e => window.__host.push(e.data));</script><iframe id="b" src="/" style="width:1200px;height:800px"></iframe>' }));
+        await page.goto(BASE + '/__host03bd');
+        const board = page.frameLocator('#b');
+        // a pair left by an earlier daemon (another addr) must neither survive a new store nor be handed to this tab
+        await board.locator('body').evaluate((_, key) => localStorage.setItem(key, JSON.stringify({ addr: '127.0.0.1:1', sessions: { old1: { token: 'oldTok', previewToken: 'oldPv' } } })), KEY);
+        await board.locator('#board-search').fill(id);
+        await board.locator(`.card[data-id="${id}"] .card-start`).click();
+        await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+        const stubFrame = () => page.frames().find(f => f.url().includes(`:${FAKE_DAEMON_ADDR.split(':')[1]}/cockpit`));   // also after it moves to another host name
+        await expect.poll(() => !!stubFrame()).toBe(true);
+        const post = (msg) => stubFrame().evaluate(m => parent.postMessage(m, '*'), { source: 'canon-cockpit', ...msg });
+        const saved = () => board.locator('body').evaluate((_, key) => JSON.parse(localStorage.getItem(key) || 'null'), KEY);
+        const replies = () => stubFrame().evaluate(() => window.__got.filter(g => g.data && g.data.type === 'tok'));
+        // posting a sentinel ask and waiting for its reply orders every earlier message: nothing before it is still in flight
+        const flush = async () => {
+          await post({ type: 'tok-store', session: 'flush1', token: 'fT', previewToken: 'fP' });
+          const n = (await replies()).filter(r => r.data.session === 'flush1').length;
+          await post({ type: 'tok-ask', session: 'flush1' });
+          await expect.poll(async () => (await replies()).filter(r => r.data.session === 'flush1').length).toBe(n + 1);
+        };
+
+        await post({ type: 'tok-store', session: 's1abc', token: 'tokA', previewToken: 'pvA' });
+        await expect.poll(saved).toEqual({ addr: FAKE_DAEMON_ADDR, sessions: { s1abc: { token: 'tokA', previewToken: 'pvA' } } });   // C1; the old addr's pair is gone (C5)
+
+        await post({ type: 'tok-ask', session: 's1abc' });                                // C2: the tab's own frame gets its pair back
+        await expect.poll(async () => (await replies()).filter(r => r.data.session === 's1abc').length).toBe(1);
+        const got = (await replies()).find(r => r.data.session === 's1abc');
+        expect(got.origin).toBe(new URL(BASE).origin);
+        expect(got.data).toEqual({ source: 'canon-cockpit', type: 'tok', session: 's1abc', token: 'tokA', previewToken: 'pvA' });
+
+        await post({ type: 'tok-ask', session: 'old1' });                                 // C3/C5: another addr's pair is never given out
+        await post({ type: 'tok-ask', session: 'nope' });
+        await flush();
+        expect((await replies()).filter(r => ['old1', 'nope'].includes(r.data.session))).toEqual([]);
+
+        // C3: a window that is not the tab's frame gets nothing, and its store is ignored
+        await page.evaluate(() => {
+          const w = document.getElementById('b').contentWindow;
+          w.postMessage({ source: 'canon-cockpit', type: 'tok-ask', session: 's1abc' }, location.origin);
+          w.postMessage({ source: 'canon-cockpit', type: 'tok-store', session: 'forged1', token: 'x', previewToken: 'y' }, location.origin);
+        });
+        await flush();
+        expect(await page.evaluate(() => window.__host.filter(m => m && m.type === 'tok'))).toEqual([]);
+        expect((await saved()).sessions.forged1).toBeUndefined();
+
+        // C3: the tab's frame on another origin (same window, so e.source matches) is refused by origin
+        await stubFrame().goto(`http://localhost:${FAKE_DAEMON_ADDR.split(':')[1]}/cockpit?x=1`);
+        await post({ type: 'tok-store', session: 'forged2', token: 'x', previewToken: 'y' });
+        await stubFrame().goto(`http://${FAKE_DAEMON_ADDR}/cockpit?x=2`);
+        await flush();
+        expect((await saved()).sessions.forged2).toBeUndefined();
+
+        // a malformed store is ignored, never coerced: an empty token, a non-string, a path-shaped id
+        await post({ type: 'tok-store', session: 'bad1', token: '', previewToken: 'p' });
+        await post({ type: 'tok-store', session: 'bad2', token: 5, previewToken: 'p' });
+        await post({ type: 'tok-store', session: '../x', token: 't', previewToken: 'p' });
+        await flush();
+        expect(Object.keys((await saved()).sessions).sort()).toEqual(['flush1', 's1abc']);
+
+        await post({ type: 'tok-drop', session: 's1abc' });                               // C5: a session the page saw end
+        await flush();
+        expect((await saved()).sessions.s1abc).toBeUndefined();
+        await post({ type: 'tok-ask', session: 's1abc' });
+        await flush();
+        expect((await replies()).filter(r => r.data.session === 's1abc')).toEqual([]);   // the stub page was reloaded above, so any reply now would be new
+
+        // the reply names the tab's exact origin: a '*' target would hand the pair to whatever page the frame became
+        const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'board-cockpit.js'), 'utf8');
+        const handler = src.slice(src.indexOf('function handleTokMessage'), src.indexOf('export function initCockpit'));
+        expect(handler).toContain(`'http://' + tab.addr`);
+        expect(handler).not.toMatch(/['"]\*['"]/);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-90f5, prod path: the header state chip. The chip changes on the shell's message itself, not on the rail's next
     // 5 s tick: the tick is stopped, so only the message handler can redraw it.
     test('the header chip redraws from the shell\u2019s posted rows (t-90f5)', async ({ page }) => {
@@ -14540,6 +14628,176 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
       await b.keyboard.press('Enter');
       await expect.poll(() => { try { return fs.readFileSync(typed, 'utf8'); } catch { return ''; } }, { timeout: 15_000 }).toContain('from-window-b');
     } finally { proc.kill('SIGKILL'); }
+  });
+
+  // t-03bd, prod path: the Cockpit page's reattach after the desktop app exited (its framed storage is memory-only there, so the page's
+  // own pair is gone while core and the session run on). The host page below plays the board: it keeps the pair the page posts and
+  // gives it back only to the pane. The board's half is the "token copy" test in the cockpit-in-board describe.
+  const REFUSED = 'This session is open in another browser';
+  async function openTokHost(page, context, browserName, addr) {
+    if (browserName === 'chromium') await context.grantPermissions(['local-network-access']);   // t-df8e: WebKit has no such permission
+    const origin = `http://${addr}`;
+    await page.route('**/__host03bdp', route => route.fulfill({ status: 200, contentType: 'text/html', body:
+      `<!doctype html><script>
+        window.__store = {}; window.__mode = 'good'; window.__asks = 0;
+        window.addEventListener('message', function (e) {
+          var f = document.getElementById('ck');
+          if (!f || e.source !== f.contentWindow || e.origin !== ${JSON.stringify(origin)}) return;
+          var d = e.data; if (!d || d.source !== 'canon-cockpit') return;
+          if (d.type === 'tok-store') window.__store[d.session] = { token: d.token, previewToken: d.previewToken };
+          else if (d.type === 'tok-drop') delete window.__store[d.session];
+          else if (d.type === 'tok-ask') {
+            window.__asks++;
+            var p = window.__store[d.session];
+            if (window.__mode === 'silent' || !p) return;
+            var r = { source: 'canon-cockpit', type: 'tok', session: d.session, token: p.token, previewToken: p.previewToken };
+            if (window.__mode === 'wrongsession') r.session = 'other';
+            if (window.__mode === 'emptytoken') r.token = '';
+            f.contentWindow.postMessage(r, ${JSON.stringify(origin)});
+          }
+        });
+      </script><iframe id="ck" name="ck" style="width:900px;height:500px" src="${origin}/cockpit?ticket=t-bnr1&embed=1"></iframe><iframe id="sib" name="sib" srcdoc=""></iframe>` }));
+    await page.goto(BASE + '/__host03bdp');
+    return page.frameLocator('#ck');
+  }
+  const livePane = async (addr) => (await (await fetch(`http://${addr}/sessions`)).json()).filter(r => r.ticket === 't-bnr1');
+  // what an app exit does to the pane: its own storage is gone and the board loads the page again (a new frame, so the daemon sees the
+  // board as Referer, as it does when the board sets the tab's iframe src; a reload would drop it)
+  async function pane3Reload(page) {
+    await page.frame({ name: 'ck' }).evaluate(() => localStorage.clear());
+    await page.evaluate(() => { const f = document.getElementById('ck'); f.replaceWith(f.cloneNode()); });
+    await expect.poll(() => { const f = page.frame({ name: 'ck' }); return !!f && f.url().includes('/cockpit'); }).toBe(true);
+    await page.frame({ name: 'ck' }).waitForLoadState();
+  }
+  const hostStore = (page) => page.evaluate(() => Object.keys(window.__store));
+
+  test('a pane that lost its own storage reattaches through the board’s copy and drives the session (t-03bd) @webkit', async ({ page, context, browserName }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    const typed = path.join(work, 'typed-tok.txt');
+    const stub = path.join(work, 'stub-typed-tok.sh');
+    fs.writeFileSync(stub, `#!/usr/bin/env bash\nexec cat > '${typed}'\n`, { mode: 0o755 });
+    const { addr, proc } = await startDaemon(stub);
+    try {
+      const ck = await openTokHost(page, context, browserName, addr);
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await livePane(addr)).length, { timeout: 15_000 }).toBe(1);
+      const sid = (await livePane(addr))[0].session;
+      await expect.poll(() => hostStore(page)).toEqual([sid]);   // C1: the board has a copy of the pair the spawn made
+
+      await pane3Reload(page);                                    // the app exits and reopens; core and the session keep running
+      await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#killBtn')).toBeEnabled({ timeout: 30_000 });   // C2: attached (the dot reads running already while it asks the board)
+      await expect(ck.locator('#endHereBtn')).toBeHidden();       // no refusal, no End it here
+      await expect(ck.locator('.xterm-rows')).not.toContainText(REFUSED);
+      await ck.locator('.xterm-helper-textarea').focus();
+      await ck.locator('.xterm-helper-textarea').press('a');      // the page types with the pair it got back
+      await page.keyboard.type('after-app-exit');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => { try { return fs.readFileSync(typed, 'utf8'); } catch { return ''; } }, { timeout: 15_000 }).toContain('after-app-exit');
+    } finally { proc.kill('SIGKILL'); }
+  });
+
+  test('a token reply that is not the parent’s, not this session’s, empty, or missing leaves the refusal (t-03bd) @webkit', async ({ page, context, browserName }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    const { addr, proc } = await startDaemon();
+    try {
+      const ck = await openTokHost(page, context, browserName, addr);
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await livePane(addr)).length, { timeout: 15_000 }).toBe(1);
+      const sid = (await livePane(addr))[0].session;
+      await expect.poll(() => hostStore(page)).toEqual([sid]);
+
+      for (const mode of ['wrongsession', 'emptytoken', 'silent']) {
+        await page.evaluate(m => { window.__mode = m; }, mode);
+        await pane3Reload(page);
+        await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+        if (mode === 'silent') {
+          // a sibling window of the board (not the pane's parent) offers a well-formed pair for this very session, again and again
+          // across the whole wait, so the listener cannot miss it
+          await page.frame({ name: 'sib' }).evaluate(id => {
+            const t = setInterval(() => parent.frames['ck'].postMessage({ source: 'canon-cockpit', type: 'tok', session: id, token: 'forged', previewToken: 'forged' }, '*'), 50);
+            setTimeout(() => clearInterval(t), 5000);
+          }, sid);
+        }
+        await ck.locator('#startBtn').click();
+        await expect(ck.locator('.xterm-rows')).toContainText(REFUSED, { timeout: 15_000 });
+        await expect(ck.locator('#endHereBtn')).toBeVisible();
+        await expect(ck.locator('#dot')).not.toHaveClass(/running/);
+      }
+    } finally { proc.kill('SIGKILL'); }
+  });
+
+  test('the refusal prints once while End it here shows, and again after End it here was used (t-03bd) @webkit', async ({ page, context, browserName, request }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    const { addr, proc } = await startDaemon();
+    const printed = async (ck) => ((await ck.locator('.xterm-rows').innerText()).match(/This session is open/g) || []).length;
+    try {
+      const ck = await openTokHost(page, context, browserName, addr);
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await livePane(addr)).length, { timeout: 15_000 }).toBe(1);
+      await page.evaluate(() => { window.__mode = 'silent'; });
+      await pane3Reload(page);
+      await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('.xterm-rows')).toContainText(REFUSED, { timeout: 15_000 });
+      expect(await printed(ck)).toBe(1);
+
+      await ck.locator('#startBtn').click();                       // C6: a second Attach while End it here shows: the status settles, no second line
+      await expect.poll(() => page.evaluate(() => window.__asks), { timeout: 15_000 }).toBe(2);
+      await expect(ck.locator('#dot')).toHaveClass(/error/, { timeout: 15_000 });
+      await expect(ck.locator('#dot')).not.toHaveClass(/running/);
+      expect(await printed(ck)).toBe(1);
+
+      await ck.locator('#endHereBtn').click();
+      await expect(ck.locator('#endHereBtn')).toBeHidden({ timeout: 15_000 });
+      await expect.poll(async () => (await livePane(addr)).length, { timeout: 15_000 }).toBe(0);
+      // a session another window starts, which this pane holds no pair for: its refusal prints again
+      const r = await request.post(`http://${addr}/session/start`, { headers: { Authorization: `Bearer ${bootToken}` }, data: { ticket: 't-bnr1' } });
+      expect(r.status()).toBe(200);
+      await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+      await ck.locator('#startBtn').click();
+      await expect.poll(() => printed(ck), { timeout: 15_000 }).toBe(2);
+    } finally { proc.kill('SIGKILL'); }
+  });
+
+  test('the board’s copy is dropped on Kill, on End it here and when the agent exits (t-03bd) @webkit', async ({ page, context, browserName }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    const exits = path.join(work, 'stub-exits-tok.sh');
+    fs.writeFileSync(exits, '#!/usr/bin/env bash\nsleep 6\n', { mode: 0o755 });
+    // Kill, and End it here from a pane that lost its storage
+    let d = await startDaemon();
+    try {
+      const ck = await openTokHost(page, context, browserName, d.addr);
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await hostStore(page)).length, { timeout: 15_000 }).toBe(1);
+      await page.evaluate(o => document.getElementById('ck').contentWindow.postMessage({ source: 'canon-cockpit', type: 'force-end' }, o), `http://${d.addr}`);   // the board's Kill in a framed page
+      await expect.poll(() => hostStore(page), { timeout: 15_000 }).toEqual([]);
+
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await hostStore(page)).length, { timeout: 15_000 }).toBe(1);
+      await page.evaluate(() => { window.__mode = 'silent'; });
+      await pane3Reload(page);
+      await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#endHereBtn')).toBeVisible({ timeout: 15_000 });
+      expect(await hostStore(page)).toHaveLength(1);               // still held while the session lives
+      await ck.locator('#endHereBtn').click();
+      await expect.poll(() => hostStore(page), { timeout: 15_000 }).toEqual([]);
+    } finally { d.proc.kill('SIGKILL'); }
+    // the agent exits by itself
+    d = await startDaemon(exits);
+    try {
+      const ck = await openTokHost(page, context, browserName, d.addr);
+      await ck.locator('#startBtn').click();
+      await expect.poll(async () => (await hostStore(page)).length, { timeout: 15_000 }).toBe(1);
+      await expect.poll(() => hostStore(page), { timeout: 30_000 }).toEqual([]);
+    } finally { d.proc.kill('SIGKILL'); }
   });
 
   // t-d5a8: another browser (its own storage) attaching to a live session gets no token from the daemon: it says so,

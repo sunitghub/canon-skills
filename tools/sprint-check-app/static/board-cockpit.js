@@ -697,6 +697,39 @@ async function ckLeaveSaveAndEnd(skipSave, opts) {
 }
 
 // t-1543: this file's load-time code; board-main.js runs it after every module has loaded.
+// t-03bd: the Cockpit page keeps its session tokens in the daemon origin's storage, which the desktop app does not save, so an app exit
+// with core running loses them and Attach is refused. The board's own origin is saved: it keeps a copy per daemon addr, and gives it back
+// only to the frame of the tab that asks (exact origin both ways). A new addr replaces the old copy: a dead daemon's tokens are useless.
+const TOKS_KEY = 'canon-ck-toks';
+const TOK_SID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const tokStr = (v) => typeof v === 'string' && v.length > 0 && v.length <= 256;
+function readToks(addr) {
+  try {
+    const v = JSON.parse(localStorage.getItem(TOKS_KEY) || 'null');
+    if (v && v.addr === addr && v.sessions && typeof v.sessions === 'object') return v;
+  } catch { /* unreadable: start over */ }
+  return { addr, sessions: {} };
+}
+function writeToks(v) { try { localStorage.setItem(TOKS_KEY, JSON.stringify(v)); } catch { /* storage refused: the page's own copy still works */ } }
+function handleTokMessage(tab, d) {
+  if (typeof d.session !== 'string' || !TOK_SID_RE.test(d.session)) return;
+  if (d.type === 'tok-store') {
+    if (!tokStr(d.token) || !tokStr(d.previewToken)) return;
+    const v = readToks(tab.addr);
+    v.sessions[d.session] = { token: d.token, previewToken: d.previewToken };
+    writeToks(v);
+  } else if (d.type === 'tok-drop') {
+    const v = readToks(tab.addr);
+    if (!Object.prototype.hasOwnProperty.call(v.sessions, d.session)) return;
+    delete v.sessions[d.session];
+    writeToks(v);
+  } else if (d.type === 'tok-ask') {
+    const pair = readToks(tab.addr).sessions[d.session];
+    if (!pair || !tab.iframeEl || !tab.iframeEl.contentWindow) return;
+    tab.iframeEl.contentWindow.postMessage({ source: 'canon-cockpit', type: 'tok', session: d.session, token: pair.token, previewToken: pair.previewToken }, 'http://' + tab.addr);
+  }
+}
+
 export function initCockpit() {
   // t-1917: focus inside an iframe does not make :focus-within match its wrapper (Chromium), so the board marks the focused pane itself:
   // the page window blurs when the frame takes focus, and focus returns through window focus or focusin.
@@ -725,6 +758,7 @@ export function initCockpit() {
     if (e.origin !== 'http://' + tab.addr) return;
     const d = e.data;
     if (!d || d.source !== 'canon-cockpit') return;
+    if (d.type === 'tok-store' || d.type === 'tok-drop' || d.type === 'tok-ask') { handleTokMessage(tab, d); return; }
     const isActive = sourceId === activeTabId;
     if (d.type === 'prefix-armed' || d.type === 'prefix-cancel' || d.type === 'prefix-key') {   // t-a198: relay the terminal's prefix to the shell
       if ((isActive || shownIds(activeTabId, true).has(sourceId)) && window.parent !== window && (d.type !== 'prefix-key' || (typeof d.key === 'string' && d.key.length <= 2))) {
