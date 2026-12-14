@@ -72,7 +72,7 @@ _quick_path_ok() {
 _quick_parse() {
   QK_ARG=""; QK_CRIT=(); QK_FILES=(); QK_TESTS=(); QK_APPROACH=""
   local bad=""
-  [[ $# -ge 1 && "$1" != --* ]] && { QK_ARG="$1"; shift; } || bad="the first word must be a title or a ticket id"
+  [[ $# -ge 1 && "$1" != -* ]] && { QK_ARG="$1"; shift; } || bad="the first word must be a title or a ticket id"
   while [[ -z "$bad" && $# -gt 0 ]]; do
     case "$1" in
       --quick) shift ;;

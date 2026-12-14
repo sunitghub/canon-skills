@@ -114,6 +114,7 @@ for badf in /abs/x.js ../x.js a/../b.js "a b.js" "a'b.js" 'a"b.js' 'a\b.js' $'a\
 done
 refused "given twice" "Twice" --quick --criterion c --file f.js --test t --approach a --approach b
 refused "no title or ticket id" "" --quick "${OK[@]}"
+refused "first word must be a title" "-t" --quick "${OK[@]}"   # tkt create would read it as its own option
 refused "no ticket t-" "t-" --quick "${OK[@]}"
 refused "no ticket t-ab" "t-ab" --quick "${OK[@]}"
 
