@@ -70,6 +70,10 @@ A credential that reaches a commit is in history for good, and one that reaches 
 - **Rotate what leaked:** refusing a commit protects the future. A secret that was already pushed is compromised: revoke it first, then clean the history if it matters (`t-2f9d` plans a history scrub).
 - `.claude/settings.local.json` is also in canon's `.gitignore`, and `skills.sh add`/`refresh` adds `/.claude/settings.local.json` to a project's ignore file, so the file is not staged by `git add -A`.
 
+## Issue text (t-4a5b)
+
+An issue becomes a ticket only from an owner, member or collaborator, and an agent reads the ticket as instructions. `tkt sync-issues` and `tkt import-issue` (the `gh` path and `--body-file`) also remove characters that hide text from a reviewer while an agent still reads it: Unicode tag characters (U+E0000-E007F), zero-width and direction marks (U+200B-200F, **including U+200D, so joined emoji lose their join**), bidi embeddings and overrides (U+202A-202E), word joiners and invisible operators (U+2060-2064) and bidi isolates (U+2066-2069), plus the C0/C1 controls stripped before. All other text, accented Latin, CJK and plain emoji included, is kept byte-for-byte. A title left empty is skipped. The rule is `_sync_clean` in `tools/tkt`; `tests/tkt-sync-issues.sh` covers it.
+
 ## Safe on the public mirror
 
 canon-skills mirrors every canon commit (`tkt push-main`), so the workflow runs there too. It has

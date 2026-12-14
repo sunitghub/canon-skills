@@ -1713,6 +1713,8 @@ cmd_import_issue() {
     fi
     tail -n +2 "$tmp/raw" | tr -d '\r' > "$tmp/body"
   fi
+  # t-4a5b: invisible characters out of every body that becomes a ticket, whichever way it arrived (sync-issues cleans first; this is idempotent)
+  _sync_clean body < "$tmp/body" > "$tmp/body.clean" && mv "$tmp/body.clean" "$tmp/body"
   dir="$(ensure_tickets_dir)"
   # t-b775: in a project that tracks .tickets/ (a cloud clone), canon's per-machine .tickets/.gitignore stays untracked, and claude.ai's
   # stop hook asks to commit every untracked file: hide it from this clone's git status (once), never by committing it.
@@ -1821,8 +1823,11 @@ _trusted_author() { case "$1" in OWNER|MEMBER|COLLABORATOR) return 0 ;; *) retur
 _author_text() {   # _author_text <login or association>: only the characters a GitHub login or association uses reach the terminal
   local t; t="$(printf '%s' "$1" | LC_ALL=C sed 's/[^][A-Za-z0-9_.-]//g')"; printf '%s' "${t:--}"
 }
-_sync_clean() {   # _sync_clean title|body < text: drops C0 (but a body's tab and newline), DEL and UTF-8 C1 controls
+_sync_clean() {   # _sync_clean title|body < text: drops C0 (but a body's tab and newline), DEL and UTF-8 C1 controls, and the invisible
+  # characters that hide text from a reviewer while an agent still reads it (t-4a5b): tag chars U+E0000-E007F, zero-width and direction marks
+  # U+200B-200F (ZWJ U+200D included: joined emoji split), bidi embeds/overrides U+202A-202E, U+2060-2064 and bidi isolates U+2066-2069.
   LC_ALL=C awk -v mode="$1" '{ gsub(/\302[\200-\237]/, ""); gsub(/[\001-\010\013-\037\177]/, "")
+    gsub(/\363\240[\200-\201][\200-\277]/, ""); gsub(/\342\200[\213-\217\252-\256]/, ""); gsub(/\342\201[\240-\244\246-\251]/, "")
     if (mode == "title") { gsub(/[\t\n]/, ""); printf "%s", $0 } else print }'
 }
 # --dry-run --json (t-9641): one object {repo, label, waiting: [{issue, title, type, priority}], skipped: [{issue, reason, title, ticket, ticket_status}]}
