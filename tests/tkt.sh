@@ -139,7 +139,10 @@ ln -s "$PWD/outside-tickets" .tickets/q-link
 assert_contains "$("$TKT" show q-exact)" "Title:    q-exact"   # its own folder (a CRLF heading falls back to the folder name), not zz-dup
 assert_contains "$(run_fail "$TKT" show q-exac)" "ambiguous ID 'q-exac' — 3 matches"
 assert_contains "$(run_fail "$TKT" show q-link)" "no ticket matching 'q-link'"
-rm -rf .tickets/q-exact .tickets/q-exact2 .tickets/zz-dup .tickets/q-link outside-tickets
+mkdir -p .tickets/q-filelink; ln -s "$PWD/outside-tickets/ticket.md" .tickets/q-filelink/ticket.md
+sed 's/^id: q-link$/id: q-filelink/' outside-tickets/ticket.md > outside-tickets/t && mv outside-tickets/t outside-tickets/ticket.md
+assert_contains "$(run_fail "$TKT" show q-filelink)" "no ticket matching 'q-filelink'"
+rm -rf .tickets/q-exact .tickets/q-exact2 .tickets/zz-dup .tickets/q-link .tickets/q-filelink outside-tickets
 
 mkdir -p nested/deeper
 (

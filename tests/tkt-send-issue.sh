@@ -106,18 +106,26 @@ grep -qxE 'find|sort|tr' "$stub/spawn.log" && fail "--body-only on an exact id s
 assert_contains "$("$TKT" send-issue "$big" --dry-run --body-only 2>/dev/null)" "## Part 12"
 
 # t-54c9. Protects the plan's capped-file lines (sprint start, the send body): canon-go runs only for a token that can match a caps.tsv row.
-# A stub board logs its argv, then runs the real one. server.py (no row, and absent) -> no call; HANDOFF.md (a row, present) -> a caps call.
+# A stub board logs its argv, then runs the real one. server.py (present, no row) -> no call; HANDOFF.md (a row) -> a caps call; a link under
+# another name, and the target of a linked row path, go to canon-go too (findCapRow owns whether a link matches: t-4faa).
 real_board="$SPRINT_CHECK_BIN"
 printf '#!/bin/sh\necho "$*" >> "%s/board.log"\nexec "%s" "$@"\n' "$stub" "$real_board" > "$stub/board-stub"; chmod +x "$stub/board-stub"
+caps_calls() {   # caps_calls <plan Files line>: the caps calls send-issue makes for a plan naming it
+  printf '# Plan\n\n## Approach\nx\n\n## Files\n%s\n' "$1" > ".tickets/$big/plan.md"; : > "$stub/board.log"
+  SPRINT_CHECK_BIN="$stub/board-stub" "$TKT" send-issue "$big" --dry-run --body-only >/dev/null 2>&1
+  grep -c '^caps --json' "$stub/board.log" || true
+}
+printf 'x\n' > server.py
 : > "$stub/board.log"
 SPRINT_CHECK_BIN="$stub/board-stub" "$TKT" send-issue "$id" --dry-run --body-only >/dev/null 2>&1
-[[ ! -s "$stub/board.log" ]] || fail "a plan naming no capped file still called canon-go: $(cat "$stub/board.log")"
+[[ ! -s "$stub/board.log" ]] || fail "a plan naming only server.py (present, no caps row) still called canon-go: $(cat "$stub/board.log")"
 printf 'x\n' > HANDOFF.md
-printf '# Plan\n\n## Approach\nx\n\n## Files\n`HANDOFF.md`\n' > ".tickets/$big/plan.md"
-: > "$stub/board.log"
-SPRINT_CHECK_BIN="$stub/board-stub" "$TKT" send-issue "$big" --dry-run --body-only >/dev/null 2>&1
-grep -q '^caps --json' "$stub/board.log" || fail "a plan naming HANDOFF.md (a caps.tsv row) made no caps call: $(cat "$stub/board.log")"
-rm -f HANDOFF.md
+[[ "$(caps_calls '`HANDOFF.md`')" == 1 ]] || fail "a plan naming HANDOFF.md (a caps.tsv row) made no caps call: $(cat "$stub/board.log")"
+ln -s server.py notes-link.md
+[[ "$(caps_calls '`notes-link.md`')" == 1 ]] || fail "a plan naming a link under another name made no caps call: $(cat "$stub/board.log")"
+rm HANDOFF.md; mkdir -p notes; printf 'x\n' > notes/real.md; ln -s notes/real.md HANDOFF.md
+[[ "$(caps_calls '`notes/real.md`')" == 1 ]] || fail "a plan naming the target of a linked row path made no caps call: $(cat "$stub/board.log")"
+rm -rf HANDOFF.md server.py notes-link.md notes
 
 # Send: exact calls, body in the ticket's sections and order, github: recorded only after success.
 : > "$STUB_LOG"
