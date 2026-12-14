@@ -150,6 +150,7 @@
   // t-9a49: the framing page's origin, injected by the daemon only when the Referer is a loopback origin; "" otherwise.
   // Every message to the parent goes to exactly this origin, never "*", and nothing is posted without one.
   var PARENT = "__COCKPIT_PARENT__";
+  var TOKPARENT = "__COCKPIT_TOKPARENT__";   // t-03bd: the board that spawned the daemon (else ""): the only parent a session token goes to
   function toParent(msg){ if(PARENT && window.parent !== window) window.parent.postMessage(msg, PARENT); }
   var PREFILL_CWD = "__COCKPIT_CWD__"; // t-cd06: worktree path the board selected, or "" for main checkout
   var MODE = "__COCKPIT_MODE__";               // t-57ab: "term" = the restricted terminal (scratch only), else ""
@@ -917,17 +918,18 @@ function canonPrefixKeys(emit) {
   // does not lose the pair. Messages name the exact parent origin (toParent); nothing is sent to "*".
   function storeTok(sid, pair){ try{ localStorage.setItem("ck-sess-"+sid, JSON.stringify(pair)); }catch(e){} }
   // Posted once, when this page spawned the session: a reattach never re-sends a pair it already holds.
+  function toBoard(msg){ if(TOKPARENT && TOKPARENT === PARENT && window.parent !== window) window.parent.postMessage(msg, TOKPARENT); }
   function mirrorTok(sid, pair){
-    try{ toParent({ source: "canon-cockpit", type: "tok-store", session: sid, token: pair.token, previewToken: pair.previewToken }); }catch(e){}
+    try{ toBoard({ source: "canon-cockpit", type: "tok-store", session: sid, token: pair.token, previewToken: pair.previewToken }); }catch(e){}
   }
   // Asks the board for a reattach's pair; resolves null when not framed, no reply in 1.5 s, or the reply is not this session's.
   function askBoardTok(sid){
     return new Promise(function(resolve){
-      if(!PARENT || window.parent === window){ resolve(null); return; }
+      if(!TOKPARENT || TOKPARENT !== PARENT || window.parent === window){ resolve(null); return; }
       var done = false;
       function finish(v){ if(done) return; done = true; window.removeEventListener("message", onMsg); clearTimeout(timer); resolve(v); }
       function onMsg(e){
-        if(e.source !== window.parent || e.origin !== PARENT) return;
+        if(e.source !== window.parent || e.origin !== TOKPARENT) return;
         var d = e.data;
         if(!d || d.source !== "canon-cockpit" || d.type !== "tok" || d.session !== sid) return;
         if(typeof d.token !== "string" || !d.token || typeof d.previewToken !== "string") return;
@@ -935,7 +937,7 @@ function canonPrefixKeys(emit) {
       }
       var timer = setTimeout(function(){ finish(null); }, 1500);
       window.addEventListener("message", onMsg);
-      toParent({ source: "canon-cockpit", type: "tok-ask", session: sid });
+      toBoard({ source: "canon-cockpit", type: "tok-ask", session: sid });
     });
   }
   function loadTok(sid){
@@ -943,7 +945,7 @@ function canonPrefixKeys(emit) {
   }
   function dropTok(sid){
     try{ if(sid) localStorage.removeItem("ck-sess-"+sid); }catch(e){}
-    try{ if(sid) toParent({ source: "canon-cockpit", type: "tok-drop", session: sid }); }catch(e){}
+    try{ if(sid) toBoard({ source: "canon-cockpit", type: "tok-drop", session: sid }); }catch(e){}
   }
   var endHereSid = null;
   function elsewhere(sid){

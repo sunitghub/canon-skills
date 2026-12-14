@@ -1940,6 +1940,30 @@ func TestResolveCockpitDaemonIsSelfUnlessOverridden(t *testing.T) {
 	}
 }
 
+// t-03bd: the daemon the board spawns learns the board's own port, so it sends a session's token only to a page from this board.
+// Protects ensureCockpit's launch path.
+func TestCockpitDaemonEnvCarriesTheBoardPort(t *testing.T) {
+	oldRoot, oldSprint, oldPort := projectRoot, cockpitSprintBin, boardPort
+	t.Cleanup(func() { projectRoot, cockpitSprintBin, boardPort = oldRoot, oldSprint, oldPort })
+	projectRoot, cockpitSprintBin, boardPort = "/p", "/bin/sprint", 8899
+	env := cockpitDaemonEnv([]string{"A=1"}, "/state")
+	for _, want := range []string{"A=1", "COCKPIT_STATE_DIR=/state", "COCKPIT_PROJECT_ROOT=/p", "COCKPIT_SPRINT_BIN=/bin/sprint", "COCKPIT_BOARD_PORT=8899"} {
+		found := false
+		for _, e := range env {
+			found = found || e == want
+		}
+		if !found {
+			t.Errorf("env lacks %s: %v", want, env)
+		}
+	}
+	boardPort = 0
+	for _, e := range cockpitDaemonEnv(nil, "/state") {
+		if strings.HasPrefix(e, "COCKPIT_BOARD_PORT=") {
+			t.Errorf("no board port known, yet env has %s", e)
+		}
+	}
+}
+
 // t-bdb0: the stale banner compares the running daemon's source key with the daemonKey compiled into this board, never the
 // binary's mtime (board and daemon are one file now, so every board release moves it). A board-only release keeps the
 // daemon key: not stale. A daemon-source change, or a daemon predating the key, is stale. An unstamped dev board flags nothing

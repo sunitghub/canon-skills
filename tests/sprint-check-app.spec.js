@@ -14501,11 +14501,11 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
 
   // Spawn a fresh daemon (own state dir) so each test's restart/shutdown is
   // isolated; return its bound addr.
-  async function startDaemon(stubPath) {
+  async function startDaemon(stubPath, extraEnv = {}) {
     const stateDir = fs.mkdtempSync(path.join(work, 'state-'));
     const stub = stubPath || path.join(work, 'stub-agent.sh');
     const proc = spawn(daemonBin, ['daemon', '-addr', '127.0.0.1:0'], {
-      env: { ...process.env, CANON_HOME: path.join(stateDir, 'canon-home'), COCKPIT_TOKEN: bootToken, COCKPIT_SPRINT_BIN: stub, COCKPIT_COPILOT_BIN: stub, COPILOT_HOME: stateDir, COCKPIT_PROJECT_ROOT: work, COCKPIT_STATE_DIR: stateDir },   // t-acfa: CANON_HOME, so no event reaches ~/.canon/events
+      env: { ...process.env, CANON_HOME: path.join(stateDir, 'canon-home'), COCKPIT_TOKEN: bootToken, COCKPIT_SPRINT_BIN: stub, COCKPIT_COPILOT_BIN: stub, COPILOT_HOME: stateDir, COCKPIT_PROJECT_ROOT: work, COCKPIT_STATE_DIR: stateDir, COCKPIT_BOARD_PORT: new URL(BASE).port, ...extraEnv },   // t-03bd: the host page below stands in for the board; t-acfa: CANON_HOME, so no event reaches ~/.canon/events
       stdio: 'ignore',
     });
     daemons.push(proc);
@@ -14728,6 +14728,24 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
         await expect(ck.locator('#endHereBtn')).toBeVisible();
         await expect(ck.locator('#dot')).not.toHaveClass(/running/);
       }
+    } finally { proc.kill('SIGKILL'); }
+  });
+
+  test('a daemon spawned by another board sends no token and asks for none (t-03bd) @webkit', async ({ page, context, browserName }) => {
+    test.skip(!goOk, 'go toolchain not spawnable in this worker — cannot build cockpit-daemon');
+    // the host page is a loopback page on a port that is not the board's: it frames the pane like the board does and listens
+    const { addr, proc } = await startDaemon(undefined, { COCKPIT_BOARD_PORT: '1' });
+    try {
+      const ck = await openTokHost(page, context, browserName, addr);
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('#dot')).toHaveClass(/running/, { timeout: 30_000 });
+      await expect.poll(async () => (await livePane(addr)).length, { timeout: 15_000 }).toBe(1);
+      await pane3Reload(page);
+      await expect(ck.locator('#startBtn')).toHaveText(/Attach/, { timeout: 30_000 });
+      await ck.locator('#startBtn').click();
+      await expect(ck.locator('.xterm-rows')).toContainText(REFUSED, { timeout: 15_000 });
+      // the spawn posted no pair and the reattach asked for none, however the page was framed
+      expect(await page.evaluate(() => ({ stores: window.__stores, asks: window.__asks, keys: Object.keys(window.__store) }))).toEqual({ stores: 0, asks: 0, keys: [] });
     } finally { proc.kill('SIGKILL'); }
   });
 

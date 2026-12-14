@@ -60,6 +60,49 @@ func TestCockpitFramePolicy(t *testing.T) {
 	}
 }
 
+// t-03bd: a session's token pair goes only to the board that spawned the daemon. TOKPARENT is the Referer's origin when it is that
+// board's port on either loopback spelling, else empty, so any other loopback page that frames the pane never gets a session token
+// (it still gets status and the preview token, t-9a49).
+func TestCockpitTokParentIsOnlyTheSpawningBoard(t *testing.T) {
+	page := func(boardPort, referer string) string {
+		s := newServer(config{token: "boot", projectRoot: t.TempDir(), stateDir: t.TempDir(), boardPort: boardPort})
+		req := httptest.NewRequest("GET", "http://127.0.0.1:8455/cockpit?ticket=t-abcd&embed=1", nil)
+		req.Header.Set("Sec-Fetch-Site", "same-site")
+		if referer != "" {
+			req.Header.Set("Referer", referer)
+		}
+		rec := httptest.NewRecorder()
+		s.handler().ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	for _, c := range []struct{ port, ref, want string }{
+		{"8899", "http://127.0.0.1:8899/", "http://127.0.0.1:8899"},
+		{"8899", "http://localhost:8899/x?y=1", "http://localhost:8899"},
+		{"8899", "http://127.0.0.1:8900/", ""},    // another loopback page
+		{"8899", "http://127.0.0.1:88990/", ""},   // a port that only starts with the board's
+		{"8899", "http://127.0.0.1:889/", ""},     // a port the board's starts with
+		{"8899", "http://127.0.0.1/", ""},         // no port
+		{"8899", "http://evil.example:8899/", ""}, // not loopback
+		{"8899", "", ""},                   // no Referer
+		{"", "http://127.0.0.1:8899/", ""}, // a daemon from a board that passed no port
+	} {
+		want := `var TOKPARENT = "` + c.want + `";`
+		if got := page(c.port, c.ref); !strings.Contains(got, want) {
+			t.Errorf("board port %q, Referer %q: page lacks %s", c.port, c.ref, want)
+		}
+	}
+	for _, v := range []string{"", "0", "8899x", "08899", "99999", `8899";alert(1);"`, "-1"} {
+		t.Setenv("COCKPIT_BOARD_PORT", v)
+		if got := boardPortEnv(); got != "" {
+			t.Errorf("COCKPIT_BOARD_PORT=%q: boardPortEnv = %q, want empty", v, got)
+		}
+	}
+	t.Setenv("COCKPIT_BOARD_PORT", "8899")
+	if got := boardPortEnv(); got != "8899" {
+		t.Errorf("COCKPIT_BOARD_PORT=8899: boardPortEnv = %q", got)
+	}
+}
+
 // t-1917: in the board's pane (embed=1) the Agents list owns the session's state and End session ends it, so the page header keeps only
 // the picker, Start, the folder, the meter and the font size: Kill and the state are hidden, and the meter and folder are set by the
 // board's pane-info message as text, never as markup. Standalone, Kill and the state stay.

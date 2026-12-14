@@ -57,6 +57,7 @@ var (
 	canonGateTmpl    string
 	cockpitDaemonBin string
 	cockpitSprintBin string
+	boardPort        int    // t-03bd: the port this board serves on; the daemon it spawns sends session tokens only to a page from it
 	toolsDir         string // t-f99b: canon tools dir (for the skills link target: <toolsDir>/../skills)
 	headlessRuns     = map[string]map[string]any{}
 	headlessRunsMu   sync.Mutex
@@ -153,6 +154,7 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 	for portInUse(port) {
 		port++
 	}
+	boardPort = port
 
 	cwd := common.Getwd()
 	// t-b2ff: a system folder, a drive root or the home folder is not a project: say so and start nothing.
@@ -4889,6 +4891,22 @@ func cockpitBuildStatus(addr string) map[string]any {
 // daemonKeyStale: a daemon whose key is not this board's own is stale; an unstamped board ("") cannot tell, so says no.
 func daemonKeyStale(own, running string) bool { return own != "" && running != own }
 
+// cockpitDaemonEnv is the environment a spawned daemon gets: state and project via env, never argv, and this board's port so the
+// daemon sends a session's token only to a page from it (t-03bd).
+func cockpitDaemonEnv(base []string, stateDir string) []string {
+	env := append(base,
+		"COCKPIT_STATE_DIR="+stateDir,
+		"COCKPIT_PROJECT_ROOT="+projectRoot,
+	)
+	if cockpitSprintBin != "" {
+		env = append(env, "COCKPIT_SPRINT_BIN="+cockpitSprintBin)
+	}
+	if boardPort > 0 {
+		env = append(env, "COCKPIT_BOARD_PORT="+strconv.Itoa(boardPort))
+	}
+	return env
+}
+
 // ensureCockpit returns a running daemon's addr, launching one on demand if
 // none is healthy. The spawn argv is fixed (["daemon","-addr","127.0.0.1:0"]); the
 // project root + sprint bin are passed via env, never argv.
@@ -4909,14 +4927,7 @@ func ensureCockpit() map[string]any {
 	}
 	os.Remove(filepath.Join(stateDir, "daemon.json")) // clear any stale addr
 	cmd := exec.Command(cockpitDaemonBin, "daemon", "-addr", "127.0.0.1:0")
-	env := append(os.Environ(),
-		"COCKPIT_STATE_DIR="+stateDir,
-		"COCKPIT_PROJECT_ROOT="+projectRoot,
-	)
-	if cockpitSprintBin != "" {
-		env = append(env, "COCKPIT_SPRINT_BIN="+cockpitSprintBin)
-	}
-	cmd.Env = env
+	cmd.Env = cockpitDaemonEnv(os.Environ(), stateDir)
 	detachDaemon(cmd)
 	if err := cmd.Start(); err != nil {
 		return map[string]any{"running": false, "addr": nil, "error": err.Error()}

@@ -97,6 +97,7 @@ type config struct {
 	sessionReapTTL  time.Duration // grace period after natural exit before a session entry is reaped
 	stateDir        string        // daemon-owned dir for daemon.json + per-session hook settings
 	saveFallback    time.Duration // t-2e7e: force-kill if the save marker never appears within this long (default 60s)
+	boardPort       string        // t-03bd: the port of the board that spawned this daemon; the only parent a session token goes to
 	registryFile    string        // t-5a4b: projects.json path override (tests); default $CANON_HOME|~/.canon /cockpit/projects.json
 	changesHome     string        // t-5a4b: override of canon's per-user cockpit dir (tests); default $CANON_HOME|~/.canon /cockpit
 	saveQuiesce     time.Duration // t-2c9e: after a watched state file changes, conclude "saved" once writes quiesce for this long (default 2s) — mtime-bump != save-complete, so this debounce avoids killing mid-multi-file-write
@@ -333,6 +334,29 @@ func parentOrigin(r *http.Request) string {
 	return o
 }
 
+// tokParent is the parent origin the page may send a session's token pair to (t-03bd): the Referer's origin only when it is the
+// board that spawned this daemon, named by its port (COCKPIT_BOARD_PORT; the board is on 127.0.0.1 and a browser may spell it
+// localhost). Any other loopback page that frames the pane still gets status and the preview token (t-9a49) but never a session
+// token; with no port (a daemon from an older board) nothing is sent and a reattach after an app exit is refused as before.
+func tokParent(parent, boardPort string) string {
+	if parent == "" || boardPort == "" {
+		return ""
+	}
+	if parent == "http://127.0.0.1:"+boardPort || parent == "http://localhost:"+boardPort {
+		return parent
+	}
+	return ""
+}
+
+// boardPortEnv is COCKPIT_BOARD_PORT when it is a port number, else "" (never a value that could break out of the page's string).
+func boardPortEnv() string {
+	v := os.Getenv("COCKPIT_BOARD_PORT")
+	if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != v {
+		return ""
+	}
+	return v
+}
+
 // handleCockpit serves the same-origin cockpit page with the daemon boot token
 // injected (loopback trust model — the page and the session API share an
 // origin, so the token never crosses origins). An optional ?ticket= prefills
@@ -408,7 +432,9 @@ func (s *server) handleCockpit(w http.ResponseWriter, r *http.Request) {
 	page := strings.ReplaceAll(string(raw), "__COCKPIT_TOKEN__", s.cfg.token)
 	page = strings.ReplaceAll(page, "__COCKPIT_TICKET__", ticket)
 	page = strings.ReplaceAll(page, "__COCKPIT_EMBED__", embed)
-	page = strings.ReplaceAll(page, "__COCKPIT_PARENT__", parentOrigin(r))
+	parent := parentOrigin(r)
+	page = strings.ReplaceAll(page, "__COCKPIT_PARENT__", parent)
+	page = strings.ReplaceAll(page, "__COCKPIT_TOKPARENT__", tokParent(parent, s.cfg.boardPort))
 	page = strings.ReplaceAll(page, "__COCKPIT_CWD__", cwd)
 	page = strings.ReplaceAll(page, "__COCKPIT_MODE__", mode)
 	page = strings.ReplaceAll(page, "__COCKPIT_AGENT__", agentDefault)
@@ -5417,6 +5443,7 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 		token:       common.EnvOr("COCKPIT_TOKEN", randToken()),
 		sprintBin:   common.EnvOr("COCKPIT_SPRINT_BIN", "claude"),
 		projectRoot: common.EnvOr("COCKPIT_PROJECT_ROOT", common.Getwd()),
+		boardPort:   boardPortEnv(),
 	}
 	s := newServer(cfg)
 	startLogMaintenance()
