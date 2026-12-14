@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.98] - 2026-12-14
+
+- Fixed: `tkt send-issue --dry-run --body-only` (the Send panel's first paint) starts 29 programs instead of 82 on a real ticket, by reading each file once instead of once per section: it was ~8 s on Windows, where a program start costs ~0.08 s (t-f1fc). A `## ` heading containing a backslash is now sent in the issue instead of dropped.
+
 ## [0.91.97] - 2026-12-13
 
 - Changed: the Send to GitHub panel shows the issue text as soon as it is read from your files ("Checking GitHub…", Create issue off), then the GitHub checks; the repository's visibility is remembered until a send, and `tkt send-issue --dry-run` takes `--body-only` and `--visibility-hint` (t-74e5).
