@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.99] - 2026-12-14
+
+- Fixed: the Send panel asks for the issue text alone and starts the GitHub checks and the Commit and push list when it answers (or after 6 s), so on Windows, where three `tkt` runs at once slowed the text to ~12 s, it should paint in about 4 s. The checks finish up to the text's time later (t-515d). Reload the board after `canon update`.
+
 ## [0.91.98] - 2026-12-14
 
 - Fixed: `tkt send-issue --dry-run --body-only` (the Send panel's first paint) starts 29 programs instead of 82 on a real ticket, by reading each file once instead of once per section: it was ~8 s on Windows, where a program start costs ~0.08 s (t-f1fc). A `## ` heading containing a backslash is now sent in the issue instead of dropped.
