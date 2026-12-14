@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-14-2026 06:02
+learnings-sweep last run: 12-14-2026 15:37
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-14 | [t-03bd](.tickets/t-03bd/learnings.md) | A page that posts a secret to its parent must take the parent from what spawned it (the board's port in the daemon's env), not from the Referer: any loopback page could frame it, and only the post-commit security review saw it with every test green. | UNPROMOTED |
 | 2026-12-14 | [t-54c9](.tickets/t-54c9/learnings.md) | A test that must prove a filter skips work has to name a file that passes every earlier check (here an existing, uncapped `server.py`); naming an absent file never reaches the filter, and a link guard whose result cannot change the output (findCapRow never matches a link) is only provable from the stub board's argv log. | UNPROMOTED |
 | 2026-12-14 | [t-f1fc](.tickets/t-f1fc/learnings.md) | A program start costs ~0.08 s in Git Bash and a `$(...)` of a shell function forks too, so a per-section awk/grep loop (82 starts on one ticket) is the cost, not the network; read each file once in one awk and gate any such path with a PATH-shim start-count test, which the diff alone cannot show. | UNPROMOTED |
 | 2026-12-13 | [t-94ca](.tickets/t-94ca/learnings.md) | The amber Remote Control icon is decided only by sessions with a verdict, so a newer `requested` one leaves it amber, and the verdict event is written only when /sessions is polled (acceptable at a 5 s poll). | UNPROMOTED |
