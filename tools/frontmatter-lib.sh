@@ -28,14 +28,18 @@ get_field() {
 
 # get_fields <file> <field>... — t-f1fc: get_field for several fields in one awk run (a program start costs ~0.08 s in Git Bash): one line per
 # field, in the order given, the value get_field returns (an empty line when the field is absent). Same CRLF and first-match rules.
+# The pseudo-field @title (t-54c9) is the first line of tkt's get_title rule: the first "# " heading after the frontmatter, read from the raw
+# line (CR kept, "---" counted through the whole file), or an empty line; get_title's fallbacks stay with the caller.
 get_fields() {
   local file="$1"; shift
   awk -v list="$*" '
     BEGIN { n = split(list, F, " ") }
+    /^---$/ { tf++ }
+    tf == 2 && !tset && /^# / { T = $0; sub(/^# /, "", T); tset = 1 }
     { sub(/\r$/, "") }
     /^---$/ { fm++; next }
     fm == 1 { for (i = 1; i <= n; i++) if (!(i in V) && match($0, "^" F[i] ": ")) V[i] = substr($0, RSTART + RLENGTH) }
-    END { for (i = 1; i <= n; i++) print (i in V) ? V[i] : "" }
+    END { for (i = 1; i <= n; i++) print (F[i] == "@title") ? T : ((i in V) ? V[i] : "") }
   ' "$file"
 }
 

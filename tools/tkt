@@ -100,6 +100,20 @@ find_ticket() {
   dir="$(tickets_dir)"
   [[ ! -d "$dir" ]] && { echo "Error: no .tickets directory found" >&2; exit 1; }
 
+  # t-54c9: an exact id that is its own folder needs no scan (find x2 + sort + awk, ~0.5 s in Git Bash). Same id rule as the awk below; no
+  # link at the folder or the file, as the scan's `find -type f` never takes one. An exact id wins over a longer id containing it.
+  local tf="$dir/$query/ticket.md" line fm=0
+  if [[ -n "$query" && "$query" != */* && -d "$dir/$query" && ! -L "$dir/$query" && -f "$tf" && ! -L "$tf" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      line="${line%$'\r'}"
+      if [[ "$line" == "---" ]]; then (( ++fm > 1 )) && break; continue; fi
+      if (( fm == 1 )) && [[ "$line" == "id: "* ]]; then
+        [[ "${line#id: }" == "$query" ]] && { echo "$tf"; return 0; }
+        break
+      fi
+    done < "$tf"
+  fi
+
   # t-4481: one awk reads every ticket's id (get_field's rule: the first "id: " in the first --- block, CR stripped), not one
   # get_field per ticket (1,970 forks, ~3.5 s on canon's tree). The list comes on stdin, so no argument-length limit applies.
   local matches=() file file_id
@@ -1403,13 +1417,16 @@ cmd_send_issue() {
   local file tdir title
   file="$(find_ticket "$id")"
   # t-f1fc: the frontmatter in one awk (get_fields), the folder by parameter expansion: each program start costs ~0.08 s in Git Bash
-  local fm_id fm_github fm_runs fm_manual fm_status fm_demo fm_type fm_priority
+  local fm_id fm_github fm_runs fm_manual fm_status fm_demo fm_type fm_priority fm_htitle fm_title
   { IFS= read -r fm_id || true; IFS= read -r fm_github || true; IFS= read -r fm_runs || true; IFS= read -r fm_manual || true
     IFS= read -r fm_status || true; IFS= read -r fm_demo || true; IFS= read -r fm_type || true; IFS= read -r fm_priority || true
-  } <<< "$(get_fields "$file" id github runs manual status demo type priority)"
+    IFS= read -r fm_htitle || true; IFS= read -r fm_title || true
+  } <<< "$(get_fields "$file" id github runs manual status demo type priority @title title)"
   id="$fm_id"
   tdir="${file%/*}"
-  title="$(get_title "$file")"
+  # t-54c9: get_title's rule without its own awk: the heading, else the title field, else the folder (ticket.md) or the file's stem
+  title="$fm_htitle"; [[ -n "$title" ]] || title="$fm_title"
+  if [[ -z "$title" ]]; then if [[ "${file##*/}" == ticket.md ]]; then title="${tdir##*/}"; else title="${file##*/}"; [[ "$title" == .md ]] || title="${title%.md}"; fi; fi   # basename x .md keeps a bare ".md"
   local sent="$fm_github"
   if [[ -n "$sent" && "$fm_runs" == github ]]; then
     # t-0aa7: --launch on a ticket that was already sent starts the cloud session on its issue and creates nothing.

@@ -397,11 +397,33 @@ cap_read() {   # t-f1fc: bash regexes, no sed forks; `.*` first, so the last "ke
 cap_headroom() {
   local root="$1" plan="$2" src="${3:-}" ticket="${4:-}" stage="${5:-}" b f out err rc kind
   [ -f "$plan" ] || return 0
-  b="$(cap_board)" || return 0
   local table; table="$(cap_table)"
+  # t-54c9: only a token that can match a row reaches canon-go (the --help probe and one caps run each cost ~0.1-0.2 s in Git Bash).
+  # findCapRow (caps.go) stays the one matcher: a token matches a row's name, its path, or the same file through links, so its basename is in
+  # the table text (any case: Windows resolves case) unless the token or the row's path is a link. Read the table once; an unreadable table
+  # or a linked row path turns the filter off (every token goes, as before).
+  local tsv="" filter=true tok row nocase=false toks=() cands=()
+  if [ -r "$table" ]; then IFS= read -r -d '' tsv < "$table" || true; else filter=false; fi
+  if $filter; then
+    while IFS=$'\t' read -r _ row _; do
+      if [[ -n "$row" && "$row" != "#"* && "$row" != - && -L "$root/$row" ]]; then filter=false; break; fi
+    done <<< "$tsv"
+  fi
+  while IFS= read -r tok; do toks+=("$tok"); done < <(awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next }
+            f { gsub(/\r/, ""); n = split($0, tk, /[ \t,;()`]+/); for (i = 1; i <= n; i++) { t = tk[i]; sub(/[.:]$/, "", t); if (t != "" && !seen[t]++) print t } }' "$plan")   # t-f1fc: one awk (was awk | tr | tr | sed | awk): a program start is ~0.08 s in Git Bash
+  shopt -q nocasematch && nocase=true
+  for tok in ${toks[@]+"${toks[@]}"}; do
+    [ -f "$root/$tok" ] || continue
+    if $filter && [[ ! -L "$root/$tok" ]]; then
+      shopt -s nocasematch; [[ "$tsv" == *"${tok##*/}"* ]] && rc=0 || rc=1; $nocase || shopt -u nocasematch
+      (( rc == 0 )) || continue
+    fi
+    cands+=("$tok")
+  done
+  (( ${#cands[@]} )) || return 0
+  b="$(cap_board)" || return 0
   err="$(mktemp)" || return 0
-  while IFS= read -r f; do
-    [ -f "$root/$f" ] || continue
+  for f in "${cands[@]}"; do
     rc=0; out="$(cd "$root" && "$b" caps --json --table "$table" "$f" </dev/null 2>"$err")" || rc=$?
     if [ "$rc" -eq 2 ]; then printf '%s: cap not measured: %s\n' "$f" "$(head -1 "$err")"; continue; fi
     cap_read "$out" || continue
@@ -409,8 +431,7 @@ cap_headroom() {
     elif [ $((CAP_LEFT * 10)) -lt "$CAP_LIMIT" ]; then kind=budget.warned; printf '%s: %s of %s %s, %s left: make room first\n' "$f" "$CAP_USED" "$CAP_LIMIT" "$CAP_UNIT" "$CAP_LEFT"
     else continue; fi
     [ -z "$stage" ] || canon_event "$kind" "$src" "$root" "ticket=$ticket" "cap=$CAP_NAME" "used=$CAP_USED" "limit=$CAP_LIMIT" "unit=$CAP_UNIT" "stage=$stage"
-  done < <(awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next }
-            f { gsub(/\r/, ""); n = split($0, tk, /[ \t,;()`]+/); for (i = 1; i <= n; i++) { t = tk[i]; sub(/[.:]$/, "", t); if (t != "" && !seen[t]++) print t } }' "$plan")   # t-f1fc: one awk (was awk | tr | tr | sed | awk): a program start is ~0.08 s in Git Bash
+  done
   rm -f "$err"
   return 0
 }

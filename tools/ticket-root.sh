@@ -506,6 +506,8 @@ late_docs_delta() {
 # makes it a project; a .tickets folder never does. Git Bash shows C:\Windows as /c/windows; a C:\ form is accepted too.
 folder_guard_reason() {
   local raw="$1" form dir why
+  # t-54c9: a .git at <dir> clears every reason _folder_guard_one can give (it walks from <dir> itself), so answer before its forks
+  [[ -e "$raw/.git" ]] && return 0
   case "$raw" in
     [A-Za-z]:*) _folder_guard_one "$raw"; return 0 ;;
   esac

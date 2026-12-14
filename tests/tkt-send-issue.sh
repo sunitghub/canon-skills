@@ -99,8 +99,25 @@ text")"
 { printf '# Plan\n\n## Approach\nx\n\n'; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf '## Part %s\nbody %s\n\n' "$i" "$i"; done; } > ".tickets/$big/plan.md"
 n_small="$(spawn_count "$id")"; n_big="$(spawn_count "$big")"
 [[ "$n_small" == "$n_big" ]] || fail "--body-only starts $n_small programs for 4+4 sections and $n_big for 13+13: the count follows the sections again"
-(( n_small <= 30 )) || fail "--body-only starts $n_small programs (ceiling 30; was 82 on a real ticket)"
+# t-54c9: 27 -> 18 (exact-id find_ticket, the folder guard's .git return, @title in get_fields, no cap probe for a plan naming no capped file)
+(( n_small <= 18 )) || fail "--body-only starts $n_small programs (ceiling 18; was 27 before t-54c9, 82 on a real ticket before t-f1fc)"
+grep -qxE 'find|sort|tr' "$stub/spawn.log" && fail "--body-only on an exact id still ran find/sort/tr: $(sort "$stub/spawn.log" | uniq -c | tr '\n' ' ')"
+
 assert_contains "$("$TKT" send-issue "$big" --dry-run --body-only 2>/dev/null)" "## Part 12"
+
+# t-54c9. Protects the plan's capped-file lines (sprint start, the send body): canon-go runs only for a token that can match a caps.tsv row.
+# A stub board logs its argv, then runs the real one. server.py (no row, and absent) -> no call; HANDOFF.md (a row, present) -> a caps call.
+real_board="$SPRINT_CHECK_BIN"
+printf '#!/bin/sh\necho "$*" >> "%s/board.log"\nexec "%s" "$@"\n' "$stub" "$real_board" > "$stub/board-stub"; chmod +x "$stub/board-stub"
+: > "$stub/board.log"
+SPRINT_CHECK_BIN="$stub/board-stub" "$TKT" send-issue "$id" --dry-run --body-only >/dev/null 2>&1
+[[ ! -s "$stub/board.log" ]] || fail "a plan naming no capped file still called canon-go: $(cat "$stub/board.log")"
+printf 'x\n' > HANDOFF.md
+printf '# Plan\n\n## Approach\nx\n\n## Files\n`HANDOFF.md`\n' > ".tickets/$big/plan.md"
+: > "$stub/board.log"
+SPRINT_CHECK_BIN="$stub/board-stub" "$TKT" send-issue "$big" --dry-run --body-only >/dev/null 2>&1
+grep -q '^caps --json' "$stub/board.log" || fail "a plan naming HANDOFF.md (a caps.tsv row) made no caps call: $(cat "$stub/board.log")"
+rm -f HANDOFF.md
 
 # Send: exact calls, body in the ticket's sections and order, github: recorded only after success.
 : > "$STUB_LOG"

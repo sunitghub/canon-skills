@@ -128,6 +128,18 @@ assert_contains "$("$TKT" show q-in-fm)" "q-in-fm"
 mkdir -p .tickets/zz-second; printf -- '---\nstatus: open\nid: q-second-line\n---\n# the id line is not the first frontmatter line\n' > .tickets/zz-second/ticket.md
 assert_contains "$("$TKT" show q-second-line)" "q-second-line"
 rm -rf .tickets/zz-folder .tickets/zz-crlf .tickets/zz-flat.md .tickets/zz-pre .tickets/zz-second
+# t-54c9: an exact id in its own folder is answered without the scan (send-issue's lookup on Windows). It wins over a longer id containing it
+# and over another ticket sharing its id; a linked folder is never taken (the scan's find -type f does not take one either).
+mkdir -p .tickets/q-exact .tickets/q-exact2 .tickets/zz-dup outside-tickets
+printf -- '---\r\nid: q-exact\r\nstatus: open\r\n---\r\n# exact\r\n' > .tickets/q-exact/ticket.md
+printf -- '---\nid: q-exact2\nstatus: open\n---\n# longer\n' > .tickets/q-exact2/ticket.md
+printf -- '---\nid: q-exact\nstatus: open\n---\n# same id, other folder\n' > .tickets/zz-dup/ticket.md
+printf -- '---\nid: q-link\nstatus: open\n---\n# behind a link\n' > outside-tickets/ticket.md
+ln -s "$PWD/outside-tickets" .tickets/q-link
+assert_contains "$("$TKT" show q-exact)" "Title:    q-exact"   # its own folder (a CRLF heading falls back to the folder name), not zz-dup
+assert_contains "$(run_fail "$TKT" show q-exac)" "ambiguous ID 'q-exac' — 3 matches"
+assert_contains "$(run_fail "$TKT" show q-link)" "no ticket matching 'q-link'"
+rm -rf .tickets/q-exact .tickets/q-exact2 .tickets/zz-dup .tickets/q-link outside-tickets
 
 mkdir -p nested/deeper
 (
