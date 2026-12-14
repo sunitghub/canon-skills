@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.102] - 2026-12-14
+
+- Fixed: `tkt sync-issues` and `tkt import-issue` now also remove the blank Hangul filler characters (U+3164, U+FFA0, U+115F-1160) and the combining grapheme joiner (U+034F) from issue titles and bodies, so a title made only of them is skipped (t-5a3a).
+
 ## [0.91.101] - 2026-12-14
 
 - Fixed: `tkt sync-issues` and `tkt import-issue` now remove invisible characters that hide text from a reviewer while an agent still reads it (bidi controls, zero-width characters, the byte order mark, soft hyphen, tag characters and the variation selectors supplement, Mongolian selectors, interlinear annotation marks) from issue titles and bodies; joined emoji lose their joiner. `import-issue` stops with an error and writes no ticket if cleaning fails (t-fa80).
