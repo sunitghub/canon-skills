@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.100] - 2026-12-14
+
+- Fixed: `tkt send-issue --dry-run --body-only` (the Send panel's first paint) starts 18 programs instead of 27: the capped-file check runs canon-go only when the plan names a file that can match a caps.tsv row, an exact ticket id is found without scanning every ticket, and the folder guard returns at once in a folder with its own `.git` (t-54c9). An exact id now wins over a longer id that contains it.
+
 ## [0.91.99] - 2026-12-14
 
 - Fixed: the Send panel asks for the issue text alone and starts the GitHub checks and the Commit and push list when it answers (or after 6 s), so on Windows, where three `tkt` runs at once slowed the text to ~12 s, it should paint in about 4 s. The checks finish up to the text's time later (t-515d). Reload the board after `canon update`.
