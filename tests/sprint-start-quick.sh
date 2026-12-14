@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# sprint-start-quick — t-e6b7: `sprint start <id|"title"> --quick --criterion .. --file .. --test .. --approach ..`, the cheap path.
+# It seeds the ticket, acceptance.md and plan.md from the arguments, prints only a short block ending in one yes/no, and never records
+# the approval (no Approved: pin; sprint approve stays the person's). Every refusal (light check off, a project switching the spec check
+# on for every sprint, full_check, a one-way planned file, a malformed argument) exits 1 before the ticket is created or started.
+# On a quick ticket in a Cockpit session sprint approve does not say "end your turn now" (the 4-turn budget has no turn for it).
+# Protects `sprint start` and `sprint approve` for every project with the light check on: the cheap path of t-e6b7.
+set -euo pipefail
+
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+use_fresh_board "$work/bin"
+CANON_HOME="$work/home"; mkdir -p "$CANON_HOME"; export CANON_HOME   # the events count below must not move with another suite's run
+TKT="$ROOT/tools/tkt"
+
+project() {   # <light on|off> [extra pipeline line]
+  local p; p="$(make_project)"; cd "$p"
+  git config user.email t@t; git config user.name t
+  printf '.tickets/\n.claude/\n' > .git/info/exclude
+  mkdir canon-config; printf 'extends: canon-default\nlight-check: %s\n%s\n' "$1" "${2:-}" > canon-config/pipeline.yaml
+  echo base > README; git add -A; git commit -qm base
+}
+run() { rc=0; out="$("$SPRINT" "$@" 2>&1)" || rc=$?; }
+cockpit_approve() { rc=0; out="$(COCKPIT_TICKET="$1" "$SPRINT" approve "$1" 2>&1)" || rc=$?; }
+tickets() { local n=0 f; for f in .tickets/*/ticket.md; do [[ -f "$f" ]] && n=$((n + 1)); done; echo "$n"; }
+events() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | wc -l | tr -d ' ' || true; }
+snapshot() { printf '%s|%s|%s' "$(tickets)" "$(events)" "$(git status --porcelain | wc -l | tr -d ' ')"; }
+OK=(--criterion "A to-do with a due date shows it." --file src/app.js --test "npm test" --approach "Render the date in app.js.")
+refused() {   # <reason fragment> <args...>: exit 1, the usage or reason, and nothing left behind
+  local want="$1"; shift
+  local before; before="$(snapshot)"
+  run start "$@"
+  assert_eq 1 "$rc" "refused: $*"; assert_contains "$out" "$want"
+  assert_eq "$before" "$(snapshot)" "left something behind: $*"
+}
+
+# 1. C1/C2: a title seeds both files, the field and the event; no pin, no Start context, the yes/no is the last line
+project on
+run start "Show due dates" --quick "${OK[@]}"
+assert_eq 0 "$rc" "quick start: $out"
+id="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"; t=".tickets/$id"
+assert_grep '^quick: true$' "$t/ticket.md"
+assert_grep '^- \[ \] A to-do with a due date shows it\.$' "$t/acceptance.md"
+assert_grep '^- \[ \] npm test$' "$t/acceptance.md"
+assert_grep '^Tier: normal | Risk: two-way cheap path' "$t/plan.md"
+assert_grep '^- \[ \] Plan approved' "$t/plan.md"
+assert_grep '^Render the date in app.js\.$' "$t/plan.md"
+assert_grep '^- src/app.js$' "$t/plan.md"
+! grep -q 'Approved: sha256' "$t/plan.md" || fail "the quick start recorded an approval"
+[[ "$out" != *"Start context"* && "$out" != *"Related decisions"* && "$out" != *"HANDOFF"* ]] || fail "the quick start printed the long start output: $out"
+assert_eq "Ask the person this one yes/no, quoting the criteria; on a yes run sprint approve $id, then build: Approve these criteria and plan?" "$(tail -1 <<< "$out")"
+assert_contains "$(event_line sprint.started "$id")" '"kind":"sprint.started"'
+
+pin_build_model() { sed -i.bak '/^Tier: /s/$/ | Build model: sonnet/' ".tickets/$1/plan.md"; rm -f ".tickets/$1/plan.md.bak"; }   # the Admin registry is the user's, so the test names its own Build model
+pin_build_model "$id"
+
+# 2. sprint approve records the pin (the person's yes, then the command); in Cockpit a quick ticket is told to keep building
+run approve "$id"; assert_eq 0 "$rc" "approve: $out"
+assert_grep 'Approved: sha256:' "$t/plan.md"
+[[ "$out" != *"end your turn now"* ]] || fail "a Cockpit-less approve printed the stop line"
+cockpit_approve "$id"; assert_eq 0 "$rc" "cockpit approve: $out"
+[[ "$out" != *"end your turn now"* ]] || fail "a quick ticket's Cockpit approve says end your turn now: $out"
+assert_contains "$out" "keep building"
+
+# 3. the same flag on a non-quick ticket keeps today's line (approve prints it from the Cockpit env)
+project on
+run start "Plain ticket"; pid="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"
+printf '# Plan\n## Sign-off\nTier: normal | Risk: low | Build model: sonnet\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$pid/plan.md"
+cockpit_approve "$pid"; assert_eq 0 "$rc" "cockpit approve: $out"
+assert_contains "$out" "end your turn now"
+
+# 4. C1: an existing ticket id works; one that already has planning files, or does not exist, is refused
+project on
+tid="$("$TKT" create "Existing" -t task -p 2)"
+run start "$tid" --quick "${OK[@]}"; assert_eq 0 "$rc" "existing id: $out"
+assert_grep '^quick: true$' ".tickets/$tid/ticket.md"
+project on
+tid="$("$TKT" create "Written" -t task -p 2)"; mkdir -p ".tickets/$tid"; printf '# Acceptance\n' > ".tickets/$tid/acceptance.md"
+refused "already has planning files" "$tid" --quick "${OK[@]}"
+
+# 5. C3: refusals leave nothing behind and name the normal start
+project off
+refused "the project's light check is off" "Off" --quick "${OK[@]}"
+project on 'on: [spec-check]'
+if [[ "$("$ROOT/tools/pipeline.sh" resolve --project . --full | awk -F'\t' '$2 == "spec-check" { print $4 }')" == all ]]; then
+  refused "runs the spec check on every sprint" "Spec" --quick "${OK[@]}"
+fi
+project on
+for f in db/migrations/001.sql schema.prisma .github/workflows/ci.yml src/auth/login.js lib/token.js; do
+  refused "the planned files are one-way" "One way" --quick --criterion c --file "$f" --test t --approach a
+done
+refused "Use the normal sprint start" "One way" --quick --criterion c --file ok.js --file db/migrations/x.sql --test t --approach a
+tid="$("$TKT" create "Full" -t task -p 2)"
+sed -i.bak 's/^status: open$/status: open\nfull_check: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"
+refused "full_check: true" "$tid" --quick "${OK[@]}"
+
+# 6. C4: malformed input, run before any gate: wrong shapes, empty, control characters, Unicode whitespace, half-typed ids and flags
+project on
+nb=$'\xc2\xa0'; ls2=$'\xe2\x80\xa8'
+refused "all required" "Missing" --quick --criterion c --file f.js --test t
+refused "all required" "Missing" --quick --criterion c --file f.js --approach a
+refused "all required" "Missing" --quick
+refused "do not combine" "Both" --quick --lite "${OK[@]}"
+refused "unknown argument" "Unknown" --quick --bogus x "${OK[@]}"
+refused "needs a value" "Half" --quick --criterion
+for bad in "" " " "$nb" "$nb$nb" $'a\nb' $'a\rb' $'a\tb' "a${ls2}b" "# heading" "x <!-- y" "x --> y"; do
+  refused "is empty or unsafe" "Bad" --quick --criterion "$bad" --file f.js --test t --approach a
+  refused "is empty or unsafe" "Bad" --quick --criterion c --file f.js --test "$bad" --approach a
+  refused "unsafe" "Bad" --quick --criterion c --file f.js --test t --approach "$bad"
+done
+for badf in /abs/x.js ../x.js a/../b.js "a b.js" "a'b.js" 'a"b.js' 'a\b.js' $'a\nb.js' -x.js ""; do
+  refused "plain relative path" "Badf" --quick --criterion c --file "$badf" --test t --approach a
+done
+refused "given twice" "Twice" --quick --criterion c --file f.js --test t --approach a --approach b
+refused "no title or ticket id" "" --quick "${OK[@]}"
+refused "no ticket t-" "t-" --quick "${OK[@]}"
+refused "no ticket t-ab" "t-ab" --quick "${OK[@]}"
+
+# 7. C6: without --quick nothing changed: the normal usage line still names --lite only
+run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" "[--lite]"
+echo "sprint-start-quick: ok"

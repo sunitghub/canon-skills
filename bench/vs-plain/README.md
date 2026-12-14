@@ -10,6 +10,7 @@ Three requests that build on each other: `step-1.md` (a Node to-do CLI), `step-2
 
 - **plain:** an empty git repo; no canon folder on PATH.
 - **canon:** the sprint skill from a scratch clone of this repo at HEAD (`CANON_HOME`), every model tier pinned to Sonnet 5.5, told to run `sprint start` through `sprint complete` with the plan approval and close confirmation given in the prompt.
+- **canon-quick** (t-e6b7): the canon arm told to start with `sprint start --quick` (the cheap path: criteria taken from the request, one yes/no), with that yes and the close confirmation given in the prompt. It needs the light check on, which a new bench project has.
 - **canon-lean** (t-8882): the canon arm with the tools in `lean-tools.txt` (beside this file) denied in the session settings (`permissions.deny`); everything else is the same, so the gap is those tools' schemas.
 
 Two options turn one canon commit into the before/after arms of t-e9df (per-door gates):
@@ -50,7 +51,7 @@ bench/vs-plain/report.sh                    # the Markdown table from results/re
   - `contaminated`: the session's transcript reads `vs-plain/hidden`, your canon project list or Cockpit files changed during the session, or (canon) the session changed a tracked file of its canon clone.
   `report.sh` averages only `ok` rows and lists the others.
 - `report.sh` (t-e9df), per arm, step and close: `x plain $` and `x plain min` (the mean over the mean of the ok `plain…` rows at that step), `gate share` (gates over planning + implementation + gates), and `≤2x`: `yes` only when both ratios are at most 2 and the mean passed is at least plain's (the within-2x-of-plain line).
-- `report.sh` also gives `cache hit` (the sum of cache reads over the sum of input, cache reads and cache writes, over kept rows), the mean `cache read` and the mean `turns` (t-fe6e): canon's cost is the volume it re-reads, not a low hit ratio.
+- `report.sh` also gives `cache hit` (the sum of cache reads over the sum of input, cache reads and cache writes, over kept rows), the mean `cache read` and the mean `turns` (t-fe6e): canon's cost is the volume it re-reads, not a low hit ratio. Every row also has `first_edit_turn` (t-e6b7): the assistant messages in the session's transcript (distinct message ids, subagent lines left out) before the one that makes the first `Edit`, `Write` or `NotebookEdit` (`n/a` with no transcript or no edit); `report.sh` shows its mean as `turns to edit`, the number t-e6b7 targets (at most 4).
 - canon only: `planning`, `implementation` and `gates` come from `sprint token-spend` (tokens, not $). `gate_runs` lists each gate's tokens and minutes from the session's own subagent log, which a headless session fills incompletely (t-e9df: spec check and reviewer rows missing on some steps); `gates` comes from the transcripts and is the one to trust. A value with no data reads `n/a`, never 0.
 
 ## Safety

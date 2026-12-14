@@ -47,13 +47,124 @@ EOF
   fi
 }
 
+# t-e6b7: the cheap path. QK_* hold the parsed arguments; every check runs before the sprint creates or changes anything.
+QK_USAGE='Usage: sprint start "title" | <ticket-id> --quick --criterion <text>... --file <path>... --test <text>... --approach <text>'
+
+# _quick_text_ok <value> — a line of text that is safe to write under a heading: non-empty, one line, no control or line-separator
+# character, no heading or comment marker that would change the file's structure.
+_quick_text_ok() {
+  local v="$1" LC_ALL=C bare
+  local nbsp=$'\xc2\xa0' lsep=$'\xe2\x80\xa8' psep=$'\xe2\x80\xa9'
+  [[ ! "$v" =~ [[:cntrl:]] && "$v" != *"$lsep"* && "$v" != *"$psep"* ]] || return 1
+  [[ "$v" != '#'* && "$v" != *'<!--'* && "$v" != *'-->'* ]] || return 1
+  bare="${v//$nbsp/}"; bare="${bare//[[:space:]]/}"
+  [[ -n "$bare" ]]
+}
+
+# _quick_path_ok <path> — a relative file path with nothing a diff header or a markdown line would misread.
+_quick_path_ok() {
+  local p="$1" LC_ALL=C
+  [[ -n "$p" && "$p" != /* && "$p" != -* && "$p" != *..* && ! "$p" =~ [[:space:][:cntrl:]] ]] || return 1
+  case "$p" in *\'*|*\"*|*\\*) return 1 ;; esac
+}
+
+# _quick_parse <args...> — sets QK_ARG, QK_CRIT, QK_FILES, QK_TESTS, QK_APPROACH; a malformed call prints the usage and exits 1.
+_quick_parse() {
+  QK_ARG=""; QK_CRIT=(); QK_FILES=(); QK_TESTS=(); QK_APPROACH=""
+  local bad=""
+  [[ $# -ge 1 && "$1" != --* ]] && { QK_ARG="$1"; shift; } || bad="the first word must be a title or a ticket id"
+  while [[ -z "$bad" && $# -gt 0 ]]; do
+    case "$1" in
+      --quick) shift ;;
+      --criterion|--file|--test|--approach)
+        [[ $# -ge 2 ]] || { bad="$1 needs a value"; break; }
+        case "$1" in
+          --criterion) _quick_text_ok "$2" && QK_CRIT+=("$2") || bad="a --criterion is empty or unsafe" ;;
+          --test) _quick_text_ok "$2" && QK_TESTS+=("$2") || bad="a --test is empty or unsafe" ;;
+          --file) _quick_path_ok "$2" && QK_FILES+=("$2") || bad="a --file is not a plain relative path" ;;
+          --approach) [[ -z "$QK_APPROACH" ]] && _quick_text_ok "$2" && QK_APPROACH="$2" || bad="--approach is given twice, empty or unsafe" ;;
+        esac
+        shift 2 ;;
+      --lite) bad="--quick and --lite do not combine" ;;
+      *) bad="unknown argument" ;;
+    esac
+  done
+  [[ -n "$bad" || -n "$QK_ARG" ]] || bad="no title or ticket id"
+  [[ -n "$bad" || ( ${#QK_CRIT[@]} -gt 0 && ${#QK_FILES[@]} -gt 0 && ${#QK_TESTS[@]} -gt 0 && -n "$QK_APPROACH" ) ]] \
+    || bad="--criterion, --file, --test and --approach are all required"
+  _quick_text_ok "$QK_ARG" 2>/dev/null || [[ -n "$bad" ]] || bad="the title is empty or unsafe"
+  [[ -z "$bad" ]] || { echo "sprint start --quick: $bad" >&2; echo "$QK_USAGE" >&2; exit 1; }
+}
+
+# _quick_eligible <existing ticket id or empty> — exits 1, naming the reason and the normal start, unless the cheap path applies:
+# the light check is on, no project switch runs the spec check on every tier, the ticket asks for no full check, and canon's own door
+# rules (canon-go door, over the planned files as diff headers) find them two-way. Reads only.
+_quick_eligible() {
+  local id="$1" root why="" b spec door f diff=""
+  root="$(project_root)"
+  if [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$root" 2>/dev/null)" != on ]]; then why="the project's light check is off"
+  else
+    spec="$("$SCRIPT_DIR/pipeline.sh" resolve --project "$root" --full 2>/dev/null | awk -F'\t' '$2 == "spec-check" && !seen++ { print $4 }')" || spec=""
+    if [[ "$spec" == all ]]; then why="the project runs the spec check on every sprint"
+    elif [[ -n "$id" && "$(get_field "$(ticket_dir_for "$id")/ticket.md" full_check 2>/dev/null)" == true ]]; then why="$id has full_check: true"
+    elif [[ -n "$id" && ( -s "$(ticket_dir_for "$id")/plan.md" || -s "$(ticket_dir_for "$id")/acceptance.md" ) ]]; then why="$id already has planning files"
+    elif ! b="$(board_has '  door   ')"; then why="this install's canon-go has no door (run canon update)"
+    else
+      for f in "${QK_FILES[@]}"; do diff+="diff --git a/$f b/$f"$'\n'; done
+      door="$(printf '%s' "$diff" | "$b" door 2>/dev/null)" || door=$'door: one-way\n  doubt: the door could not run'
+      [[ "${door%%$'\n'*}" == "door: two-way" ]] || why="the planned files are one-way: $(sed -n '2s/^  //p' <<< "$door")"
+    fi
+  fi
+  [[ -z "$why" ]] || { echo "sprint start --quick: refused: $why. Use the normal sprint start." >&2; exit 1; }
+}
+
+# _quick_write_planning <id> <ticket dir> — acceptance.md and plan.md from the QK_* arguments: the criteria and tests as unchecked
+# boxes, the plan's approval box unticked (the approval is the person's, recorded only by sprint approve).
+_quick_write_planning() {
+  local id="$1" tdir="$2" x
+  {
+    printf '# Acceptance\n\n<!-- Keep the Ticket line below unchanged. -->\nTicket: `%s`\n\n## Criteria\n' "$id"
+    for x in "${QK_CRIT[@]}"; do printf -- '- [ ] %s\n' "$x"; done
+    printf '\n## Test Plan\n'
+    for x in "${QK_TESTS[@]}"; do printf -- '- [ ] %s\n' "$x"; done
+    printf '\n## QA\n\n- [ ] Tested locally\n'
+  } > "$tdir/acceptance.md"
+  {
+    printf '# Plan\n\n<!-- Keep the Ticket line below unchanged. -->\nTicket: `%s`\n\n## Sign-off\n' "$id"
+    printf 'Tier: normal | Risk: two-way cheap path (sprint start --quick: the door'"'"'s path rules are clear on the planned files)\n\n'
+    printf -- '- [ ] Plan approved — proceed to implementation\n\n## Approach\n%s\n\n## Files\n' "$QK_APPROACH"
+    for x in "${QK_FILES[@]}"; do printf -- '- %s\n' "$x"; done
+    printf '\n## Decisions\ncarried forward: none; written by sprint start --quick (t-e6b7).\n'
+  } > "$tdir/plan.md"
+}
+
+# _quick_say <id> <ticket dir> — the cheap path's whole start output: no Start context, decisions or HANDOFF lines, and the one
+# yes/no as its last line.
+_quick_say() {
+  local id="$1" tdir="$2" x
+  echo "Sprint started: $id (cheap path)"
+  echo "Ticket: $tdir/ticket.md"
+  echo "Criteria (acceptance.md):"
+  for x in "${QK_CRIT[@]}"; do echo "- $x"; done
+  echo "Plan (plan.md): $QK_APPROACH"
+  echo "Files: ${QK_FILES[*]}"
+  echo "Tests: ${QK_TESTS[*]}"
+  echo "Close is the normal sprint complete; the binding evaluator still runs."
+  echo "Ask the person this one yes/no, quoting the criteria; on a yes run sprint approve $id, then build: Approve these criteria and plan?"
+}
+
 cmd_start() {
-  local arg="${1:-}" lite=false
+  local arg="${1:-}" lite=false quick=false a
+  for a in "$@"; do [[ "$a" != --quick ]] || quick=true; done
+  if $quick; then
+    _quick_parse "$@"; arg="$QK_ARG"
+  else
   # t-667d: --lite, only as the last word: the person elects Lite at start, so the spec check never runs
   if [[ -z "$arg" || "$arg" == --lite || $# -gt 2 || ( $# -eq 2 && "$2" != --lite ) ]]; then
     echo "Usage: sprint start \"title\" | sprint start <ticket-id>  [--lite]" >&2; exit 1
   fi
   [[ "${2:-}" != --lite ]] || lite=true
+  fi
 
   local current_output current_rc
   set +e
@@ -78,6 +189,10 @@ cmd_start() {
   # Resolve arg as an existing ticket ID; fall back to creating a new ticket.
   local resolved_id
   resolved_id="$("$TKT_BIN" show "$arg" 2>/dev/null | awk '/^ID:/{print $2}' || true)"
+  if $quick; then   # t-e6b7: every refusal is before the ticket is created or started
+    [[ -n "$resolved_id" || ! "$arg" =~ ^t-[a-z0-9]*$ ]] || { echo "sprint start --quick: no ticket $arg" >&2; exit 1; }
+    _quick_eligible "$resolved_id"
+  fi
   if [[ -n "$resolved_id" ]]; then
     id="$resolved_id"
   else
@@ -88,11 +203,13 @@ cmd_start() {
   # bypassing this wrapper, never bound a ticket to its worktree) — no
   # separate write needed here.
   "$TKT_BIN" start "$id" >/dev/null
+  ! $quick || set_or_add_field "$(ticket_dir_for "$id")/ticket.md" quick true   # t-e6b7: the ticket records the path (the event schema is canon-go's, and a new key would need a build)
   ! $lite || "$TKT_BIN" demo "$id" on >/dev/null   # t-667d: before the start steps and sprint.started; tkt demo is the one writer
   tdir="$(ticket_dir_for "$id")"
   wt_write_ok "$tdir/acceptance.md" "$tdir/plan.md" || exit 1   # t-f7e6
   mkdir -p "$tdir"
 
+  $quick && _quick_write_planning "$id" "$tdir"
   [[ -f "$tdir/acceptance.md" ]] || cat > "$tdir/acceptance.md" <<EOF
 # Acceptance
 
@@ -166,6 +283,7 @@ EOF
   canon_event sprint.started sprint "$(project_root)" "ticket=$id" ${GATE_AGENTS:+"gate_agents=$GATE_AGENTS"} \
     ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"} ${start_base:+"base=$start_base"} \
     ${scratch_sid:+"session=$scratch_sid"}
+  if $quick; then _quick_say "$id" "$tdir"; return 0; fi
   cat <<EOF
 Sprint started: $id
 Ticket: $tdir/ticket.md
@@ -853,7 +971,9 @@ _stage_model_line() {
   m="$(signoff_model_resolve "$plan" "$stage" 2>/dev/null)" || m=""
   if [[ -z "$m" ]]; then m="$(_admin_stage_model "$stage" "$agent")"; src="Admin > Model tiers"; fi
   [[ -n "$m" ]] || return 0
-  if [[ -n "${COCKPIT_TICKET:-}" ]]; then
+  if [[ -n "${COCKPIT_TICKET:-}" && "$stage" == build && "$(get_field "$(dirname "$plan")/ticket.md" quick 2>/dev/null)" == true ]]; then
+    echo "This session takes the $Stage model ($m, from $src) when this turn ends: keep building, do not end your turn (cheap path, t-e6b7)."   # the 4-turn budget has no turn to spend on a stop
+  elif [[ -n "${COCKPIT_TICKET:-}" ]]; then
     echo "This session switches to the $Stage model ($m, from $src) when this turn ends: end your turn now."
   else
     echo "$Stage model ($src): $m: switch with /model $m"

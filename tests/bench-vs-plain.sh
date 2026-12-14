@@ -57,6 +57,15 @@ case "${STUB_MODE:-ok}" in
        printf -- '---\nid: t-0001\nstatus: closed\ncreated: 2026-01-01T00:00:00Z\n---\n' > .tickets/t-0001/ticket.md
        printf -- '---\nid: t-ffff\nstatus: in_progress\ncreated: 2026-01-02T00:00:00Z\n---\n' > .tickets/t-ffff/ticket.md
        echo '{"agent_type":"evaluator","tokens":900,"minutes":3,"ticket":"t-0001"}' >> .claude/subagent-runs.jsonl ;;
+  edits) { printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"a"}]}}' \
+           '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","name":"Bash"}]}}' \
+           '{"type":"assistant","isSidechain":true,"message":{"id":"sub1","content":[{"type":"tool_use","name":"Edit"}]}}' \
+           '{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"b"}]}}' \
+           '{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","name":"Read"}]}}' \
+           '{"type":"assistant","message":{"id":"m4","content":[{"type":"text","text":"c"}]}}' \
+           '{"type":"assistant","message":{"id":"m4","content":[{"type":"tool_use","name":"Write"}]}}' \
+           '{"type":"assistant","message":{"id":"m5","content":[{"type":"tool_use","name":"Edit"}]}}'; } > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;   # three messages before the Write
+  noedit) printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Read"}]}}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;
   closedlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: closed\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   openlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   open) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\n---\n' > .tickets/t-abcd/ticket.md ;;
@@ -148,6 +157,15 @@ assert_eq "$canon_args" "${lean_args/",$deny"/}" "canon-lean: the argv is canon'
 [[ "$canon_args" != *permissions* ]] || fail "canon: no deny list in the canon arm"
 [[ -f "$lp/.claude/skills/sprint/SKILL.md" || -f "$lp/.agents/skills/sprint/SKILL.md" ]] || fail "canon-lean: the sprint skill is installed"
 assert_eq "canon-lean	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-lean: the row names its arm and canon's entry point"
+# canon-quick (t-e6b7): the canon arm told to start with `sprint start --quick`; every row gains first_edit_turn, the assistant messages before the first Edit/Write
+[[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" ]] || fail "canon-quick: a closed sprint reads like canon's"
+n="$(cat "$T/n")"
+[[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"sprint start"*"--quick"*"sprint approve <id>"* ]] || fail "canon-quick: the prompt names the cheap path and the approval given in advance"
+assert_eq "canon-quick	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-quick: the row names its arm and canon's entry point"
+fe() { bench "$1" "${2:-plain}" 1 >/dev/null; awk -F'\t' 'NR==2 { print $NF }' "$T/r$(cat "$T/n").tsv"; }
+assert_eq 3 "$(fe edits)" "first_edit_turn: three assistant messages (a subagent's Edit and a same-id line not counted) before the Write"
+assert_eq n/a "$(fe noedit)" "first_edit_turn: a transcript with no Edit/Write/NotebookEdit reads n/a"
+assert_eq n/a "$(fe ok)" "first_edit_turn: no transcript for the session reads n/a"
 [[ "$(bench open canon 1)" == "incomplete|t-abcd never reached sprint complete|"* ]] || fail "an open sprint is incomplete"
 # a session may write its own CANON_HOME: code it plants there never runs outside the sandbox (run.sh's own commands use a second clone)
 export STUB_PLANTED="$T/planted"
@@ -246,10 +264,10 @@ rep2="$("$B/report.sh" "$T/rep2.tsv")"
 [[ "$rep2" == *"| canon+a | 2 | light | 1 | 0 | 1.00 | 2.0 | 20.0 / 24 | 0.050 | n/a | n/a | n/a | n/a | 1k | 1k | n/a | n/a |"* ]] || fail "report: no plain at the step and a missing phase read n/a: $rep2"
 [[ "$rep2" == *"| plain@h | 1 | n/a | 1 | 0 | 0.50 | 1.0 | 20.0 / 24 | 0.025 | n/a |"* ]] || fail "report: a labelled plain arm has no canon columns: $rep2"
 # t-fe6e: cache hit is the ratio of the sums (190k of 300k = 63.3%), not the mean of each row's ratio (70%); a zero sum reads n/a
-rc3() { printf 'd\t%s\t1\t1\tok\t\tc\tm\te\t1.00\t%s\t1\t%s\t%s\t2.0\t%s\t20\t24\t1k\t1k\t1k\tn/a\ts\tfull\n' "$@"; }   # arm input cache_read cache_write turns
-{ head -1 "$T/r1.tsv"; rc3 canon+z 10000 90000 0 4; rc3 canon+z 100000 100000 0 7; rc3 canon+zero 0 0 0 3; } > "$T/rep3.tsv"
+rc3() { printf 'd\t%s\t1\t1\tok\t\tc\tm\te\t1.00\t%s\t1\t%s\t%s\t2.0\t%s\t20\t24\t1k\t1k\t1k\tn/a\ts\tfull\t%s\n' "$@"; }   # arm input cache_read cache_write turns first_edit_turn
+{ head -1 "$T/r1.tsv"; rc3 canon+z 10000 90000 0 4 2; rc3 canon+z 100000 100000 0 7 5; rc3 canon+zero 0 0 0 3 n/a; } > "$T/rep3.tsv"
 rep3="$("$B/report.sh" "$T/rep3.tsv")"
-assert_eq "| 63.3% | 95k | 5.5 |" "$(grep '^| canon+z |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* |$')" "report: cache hit, cache read, turns"
-assert_eq "| n/a | 0k | 3.0 |" "$(grep '^| canon+zero |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* |$')" "report: a zero sum reads n/a"
+assert_eq "| 63.3% | 95k | 5.5 | 3.5 |" "$(grep '^| canon+z |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: cache hit, cache read, turns, turns to edit (t-e6b7)"
+assert_eq "| n/a | 0k | 3.0 | n/a |" "$(grep '^| canon+zero |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: a zero sum and no first edit read n/a"
 
 echo "bench-vs-plain: ok"

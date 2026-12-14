@@ -104,6 +104,16 @@ step* — it never changes which gates run.
 
 The invariant: job type may *add* a planning step; only structural risk may *reduce* gates.
 
+## Cheap path (t-e6b7)
+
+A small request with none of the high-risk triggers above, in a project whose light check is on, starts with one command and no
+checklist read:
+`sprint start "<title>" --quick --criterion "<testable condition>" --file <path> --test "<check>" --approach "<one line>"`
+(repeat `--criterion`, `--file` and `--test`; take them from the request, no guessing). It refuses, naming why, when a planned file is
+one-way (data, outside call, security) or the project runs the spec check on every sprint: then use the normal start below.
+It prints the criteria, which you put to the person as the one yes/no. On their yes run `sprint approve <id>`, build at once (no stop),
+close with the normal `sprint complete`.
+
 ## sprint start
 
 Read `skills/sprint/reference/start-checklist.md` first: the normal path on one page (classify the tier,
