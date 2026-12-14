@@ -14639,12 +14639,12 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
     const origin = `http://${addr}`;
     await page.route('**/__host03bdp', route => route.fulfill({ status: 200, contentType: 'text/html', body:
       `<!doctype html><script>
-        window.__store = {}; window.__mode = 'good'; window.__asks = 0;
+        window.__store = {}; window.__mode = 'good'; window.__asks = 0; window.__stores = 0;
         window.addEventListener('message', function (e) {
           var f = document.getElementById('ck');
           if (!f || e.source !== f.contentWindow || e.origin !== ${JSON.stringify(origin)}) return;
           var d = e.data; if (!d || d.source !== 'canon-cockpit') return;
-          if (d.type === 'tok-store') window.__store[d.session] = { token: d.token, previewToken: d.previewToken };
+          if (d.type === 'tok-store') { window.__stores++; window.__store[d.session] = { token: d.token, previewToken: d.previewToken }; }
           else if (d.type === 'tok-drop') delete window.__store[d.session];
           else if (d.type === 'tok-ask') {
             window.__asks++;
@@ -14691,6 +14691,7 @@ test.describe('cockpit stale-daemon banner (t-74d6)', () => {
       await expect(ck.locator('#killBtn')).toBeEnabled({ timeout: 30_000 });   // C2: attached (the dot reads running already while it asks the board)
       await expect(ck.locator('#endHereBtn')).toBeHidden();       // no refusal, no End it here
       await expect(ck.locator('.xterm-rows')).not.toContainText(REFUSED);
+      expect(await page.evaluate(() => window.__stores)).toBe(1);   // the spawn posted the pair once; the reattach posted none (a pair is not re-broadcast)
       await ck.locator('.xterm-helper-textarea').focus();
       await ck.locator('.xterm-helper-textarea').press('a');      // the page types with the pair it got back
       await page.keyboard.type('after-app-exit');

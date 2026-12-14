@@ -685,7 +685,8 @@ function canonPrefixKeys(emit) {
       // t-d5a8: a reattach never repeats the session's tokens; the page that spawned it stored them in this origin.
       var pair = j.attached ? (loadTok(j.session) || await askBoardTok(j.session)) : { token: j.token, previewToken: j.previewToken };
       if(!pair){ elsewhere(j.session); return; }
-      storeTok(j.session, pair);   // t-03bd: also on a reattach, so a pair from before the board kept copies (or from the board) lands in both
+      storeTok(j.session, pair);
+      if(!j.attached) mirrorTok(j.session, pair);
       session = j.session; sessTok = pair.token; previewTok = pair.previewToken; activeTicket = ticket;
       // t-7590: report the cwd the daemon actually resolved (not PREFILL_CWD,
       // which may have been ignored/overridden) so the board's "Working in:"
@@ -914,8 +915,9 @@ function canonPrefixKeys(emit) {
   // site data) gets no token from the daemon: it says so and offers End, never a silent half-attached terminal.
   // t-03bd: the board (the parent frame, whose origin the desktop app does save) keeps a copy, so an app exit with core running
   // does not lose the pair. Messages name the exact parent origin (toParent); nothing is sent to "*".
-  function storeTok(sid, pair){
-    try{ localStorage.setItem("ck-sess-"+sid, JSON.stringify(pair)); }catch(e){}
+  function storeTok(sid, pair){ try{ localStorage.setItem("ck-sess-"+sid, JSON.stringify(pair)); }catch(e){} }
+  // Posted once, when this page spawned the session: a reattach never re-sends a pair it already holds.
+  function mirrorTok(sid, pair){
     try{ toParent({ source: "canon-cockpit", type: "tok-store", session: sid, token: pair.token, previewToken: pair.previewToken }); }catch(e){}
   }
   // Asks the board for a reattach's pair; resolves null when not framed, no reply in 1.5 s, or the reply is not this session's.
