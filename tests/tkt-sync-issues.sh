@@ -357,20 +357,28 @@ for l in "" "15:pr:canon"; do
 done
 assert_eq "$n1" "$(synced)"; assert_eq "$before" "$(snap)"
 
-# t-4a5b: invisible characters (tag chars, zero-width and direction marks incl. ZWJ, bidi overrides, word joiners, bidi isolates) never reach a
+# t-fa80: invisible characters (tag chars and variation selectors supplement, BOM, soft hyphen, U+180E, zero-width and direction marks incl. ZWJ, bidi overrides, word joiners, bidi isolates) never reach a
 # ticket, from sync-issues or import-issue (here --body-file); accented Latin, CJK and an emoji pass byte-for-byte; a title of only those is skipped.
-inv="$(printf '\363\240\201\201\342\200\213\342\200\215\342\200\216\342\200\256\342\201\240\342\201\246')"; keep="café 日本 🙂"
+inv="$(printf '\363\240\201\201\363\240\204\200\357\273\277\302\255\341\240\216\342\200\213\342\200\215\342\200\216\342\200\256\342\201\240\342\201\246')"; keep="café 日本 🙂 ❤️"
+invre=$'\342\200[\213-\217\252-\256]\\|\363\240[\201\204][\200-\277]\\|\342\201[\240-\244\246-\251]\\|\357\273\277\\|\302\255\\|\341\240\216'
 printf 'Hid%sden%s title\nBody %s: %s done\n' "$inv" "$inv" "$inv" "$keep" > "$stub/issue-60"; printf '%s\nonly invisible\n' "$inv" > "$stub/issue-61"
 mklist 60:issue:canon 61:issue:canon
 out="$("$TKT" sync-issues 2>&1)"; assert_contains "$out" "sync-issues: 1 created"; assert_contains "$out" "no title left once control characters are removed"
 tf="$(grep -lF 'Hidden title' .tickets/*/ticket.md)" || fail "the cleaned issue 60 made no ticket titled 'Hidden title'"
-[[ "$(LC_ALL=C grep -c $'\342\200[\213-\217\252-\256]\\|\363\240\201\\|\342\201[\240-\244\246-\251]' "$tf" || true)" == 0 ]] || fail "sync-issues left an invisible character in the ticket"
+[[ "$(LC_ALL=C grep -c "$invre" "$tf" || true)" == 0 ]] || fail "sync-issues left an invisible character in the ticket"
 grep -qF "Body : $keep done" "$tf" || fail "sync-issues changed ordinary non-ASCII text"
 printf '**t-9a9a** · task · P2 · Imp%sorted\n\n# Description\nWhy %s: %s.\n\n<!-- canon:ticket t-9a9a -->\n' "$inv" "$inv" "$keep" > "$stub/body-60"
 "$TKT" import-issue 60 --body-file "$stub/body-60" >/dev/null 2>&1 || fail "import-issue --body-file failed"
 tf="$(grep -lF 'Imported' .tickets/*/ticket.md)" || fail "import-issue made no cleaned ticket"
-[[ "$(LC_ALL=C grep -c $'\342\200[\213-\217\252-\256]\\|\363\240\201\\|\342\201[\240-\244\246-\251]' "$tf" || true)" == 0 ]] || fail "import-issue left an invisible character in the ticket"
+[[ "$(LC_ALL=C grep -c "$invre" "$tf" || true)" == 0 ]] || fail "import-issue left an invisible character in the ticket"
 grep -qF "Why : $keep." "$tf" || fail "import-issue changed ordinary non-ASCII text"
+# a failing cleaner stops import-issue before any ticket exists (a stub awk fails only _sync_clean's program)
+mkdir "$stub/failbin"; printf '#!/usr/bin/env bash\n[[ " $* " == *" mode=body "* ]] && exit 1\nexec %s "$@"\n' "$(command -v awk)" > "$stub/failbin/awk"; chmod +x "$stub/failbin/awk"
+printf '**t-9a9b** · task · P2 · Never made\n\n# Description\nraw %s text.\n\n<!-- canon:ticket t-9a9b -->\n' "$inv" > "$stub/body-62"
+rc=0; err="$(PATH="$stub/failbin:$PATH" "$TKT" import-issue 62 --body-file "$stub/body-62" 2>&1)" || rc=$?
+[[ "$rc" != 0 ]] || fail "import-issue exited 0 although _sync_clean failed"
+assert_contains "$err" "could not clean issue #62's text; no ticket was written"
+[[ ! -e .tickets/t-9a9b ]] || fail "import-issue wrote a ticket although _sync_clean failed"
 
 git remote set-url origin https://gitlab.com/acme/app.git; : > "$STUB_LOG"
 rc=0; err="$("$TKT" sync-issues 2>&1)" || rc=$?
