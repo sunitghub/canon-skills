@@ -1827,9 +1827,10 @@ _author_text() {   # _author_text <login or association>: only the characters a 
 _sync_clean() {   # _sync_clean title|body < text: drops C0 (but a body's tab and newline), DEL and UTF-8 C1 controls, and the invisible
   # characters that hide text from a reviewer while an agent still reads it (t-fa80): U+E0000-E01FF (tag chars and the variation selectors
   # supplement), U+FEFF, U+00AD, U+061C (Arabic letter mark), U+180B-180F (Mongolian selectors), U+FFF9-FFFB (interlinear annotation), zero-width and direction marks U+200B-200F (ZWJ U+200D included: joined emoji split), bidi
-  # embeds/overrides U+202A-202E, U+2060-2064 and bidi isolates U+2066-2069. U+FE00-FE0F stays: emoji presentation needs it.
+  # embeds/overrides U+202A-202E, U+2060-2064 and bidi isolates U+2066-2069, and the blank fillers U+3164, U+FFA0, U+115F-1160 and U+034F (t-5a3a). U+FE00-FE0F stays: emoji presentation needs it.
   LC_ALL=C awk -v mode="$1" '{ gsub(/\302[\200-\237]/, ""); gsub(/[\001-\010\013-\037\177]/, "")
     gsub(/\363\240[\200-\207][\200-\277]/, ""); gsub(/\357\273\277/, ""); gsub(/\302\255/, ""); gsub(/\330\234/, ""); gsub(/\341\240[\213-\217]/, ""); gsub(/\357\277[\271-\273]/, "")
+    gsub(/\343\205\244/, ""); gsub(/\357\276\240/, ""); gsub(/\341\205[\237\240]/, ""); gsub(/\315\217/, "")
     gsub(/\342\200[\213-\217\252-\256]/, ""); gsub(/\342\201[\240-\244\246-\251]/, "")
     if (mode == "title") { gsub(/[\t\n]/, ""); printf "%s", $0 } else print }'
 }

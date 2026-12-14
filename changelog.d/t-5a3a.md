@@ -1,0 +1,1 @@
+- Fixed: `tkt sync-issues` and `tkt import-issue` now also remove the blank Hangul filler characters (U+3164, U+FFA0, U+115F-1160) and the combining grapheme joiner (U+034F) from issue titles and bodies, so a title made only of them is skipped (t-5a3a).

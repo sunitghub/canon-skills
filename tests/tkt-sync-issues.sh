@@ -357,10 +357,10 @@ for l in "" "15:pr:canon"; do
 done
 assert_eq "$n1" "$(synced)"; assert_eq "$before" "$(snap)"
 
-# t-fa80: invisible characters (tag chars and variation selectors supplement, BOM, soft hyphen, Arabic letter mark, Mongolian selectors, interlinear annotation, zero-width and direction marks incl. ZWJ, bidi overrides, word joiners, bidi isolates) never reach a
+# t-fa80, t-5a3a: invisible characters (Hangul fillers and U+034F, tag chars and variation selectors supplement, BOM, soft hyphen, Arabic letter mark, Mongolian selectors, interlinear annotation, zero-width and direction marks incl. ZWJ, bidi overrides, word joiners, bidi isolates) never reach a
 # ticket, from sync-issues or import-issue (here --body-file); accented Latin, CJK and an emoji pass byte-for-byte; a title of only those is skipped.
-inv="$(printf '\363\240\201\201\363\240\204\200\357\273\277\302\255\330\234\341\240\213\341\240\216\341\240\217\357\277\271\357\277\273\342\200\213\342\200\215\342\200\216\342\200\256\342\201\240\342\201\246')"; keep="café 日本 🙂 ❤️"
-invre=$'\342\200[\213-\217\252-\256]\\|\363\240[\201\204][\200-\277]\\|\342\201[\240-\244\246-\251]\\|\357\273\277\\|\302\255\\|\330\234\\|\341\240[\213-\217]\\|\357\277[\271-\273]'
+inv="$(printf '\363\240\201\201\363\240\204\200\357\273\277\302\255\330\234\341\240\213\341\240\216\341\240\217\357\277\271\357\277\273\342\200\213\342\200\215\342\200\216\342\200\256\342\201\240\342\201\246\343\205\244\357\276\240\341\205\237\341\205\240\315\217')"; keep="café 日本 🙂 ❤️"
+invre=$'\342\200[\213-\217\252-\256]\\|\363\240[\201\204][\200-\277]\\|\342\201[\240-\244\246-\251]\\|\357\273\277\\|\302\255\\|\330\234\\|\341\240[\213-\217]\\|\357\277[\271-\273]\\|\343\205\244\\|\357\276\240\\|\341\205[\237\240]\\|\315\217'
 printf 'Hid%sden%s title\nBody %s: %s done\n' "$inv" "$inv" "$inv" "$keep" > "$stub/issue-60"; printf '%s\nonly invisible\n' "$inv" > "$stub/issue-61"
 mklist 60:issue:canon 61:issue:canon
 out="$("$TKT" sync-issues 2>&1)"; assert_contains "$out" "sync-issues: 1 created"; assert_contains "$out" "no title left once control characters are removed"
