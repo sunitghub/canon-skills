@@ -1223,6 +1223,39 @@ test.describe('board modal', () => {
       if (createdId) removeTestTicket(PROJECT_ROOT, createdId);
     }
   });
+  // t-17be: Cheap path (quick: true) on the ticket modal: the switch writes POST /api/ticket/<id>/quick (the daemon reads the line to launch
+  // the session on the Build model), and a closed ticket's switch is locked. Protects the ticket modal.
+  test('the modal Cheap path switch writes quick: true and turns it off, and a closed ticket\'s is locked (t-17be)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT), closed = newTicketId(PROJECT_ROOT);   // real t-xxxx ids: the quick route accepts no other
+    try {
+      for (const [tid, status, title] of [[id, 'open', 'Open cheap path'], [closed, 'closed', 'Closed cheap path']]) {
+        const dir = path.join(PROJECT_ROOT, '.tickets', tid); fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${tid}`, `status: ${status}`, 'type: task', 'priority: 2', 'created: 2026-12-15T00:00:00Z', '---', '', `# ${title}`, ''].join('\n'));
+      }
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#board-search').fill(id);
+      await page.locator(`.card[data-id="${id}"]`).click();
+      const sw = page.locator('#m-meta .signoff-quick-toggle');
+      await expect(sw).toHaveAttribute('data-option', 'quick');
+      await expect(sw).toContainText('Cheap path');
+      await expect(sw).toHaveAttribute('aria-checked', 'false');
+      const file = path.join(PROJECT_ROOT, '.tickets', id, 'ticket.md');
+      await sw.click();
+      await expect(sw).toHaveAttribute('aria-checked', 'true');
+      expect(fs.readFileSync(file, 'utf8')).toMatch(/^quick: true$/m);
+      await sw.click();
+      await expect(sw).toHaveAttribute('aria-checked', 'false');
+      expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^quick:/m);
+      await page.keyboard.press('Escape');
+      await page.locator('#board-search').fill(closed);
+      await page.locator(`.card[data-id="${closed}"]`).click();
+      await expect(page.locator('#m-meta .signoff-quick-toggle')).toBeDisabled();
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+      removeTestTicket(PROJECT_ROOT, closed);
+    }
+  });
   test('a closed ticket\'s Full check switch is locked (t-6027)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, '6027');
     try {
@@ -15693,7 +15726,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   // t-62a2: the Plan card says the cheap path folds it into Start. Prod path: Admin > Model tiers. Only the Plan card carries the note.
   test('Model tiers: only the Plan card carries the cheap path note (t-62a2)', async ({ page }) => {
     await openModelTiers(page);
-    await expect(page.locator('#mt-step-plan .mt-cheap')).toHaveText('Two-way tickets on the cheap path (sprint start --quick) fold this step into Start. Close keeps its own pick.');
+    await expect(page.locator('#mt-step-plan .mt-cheap')).toHaveText('Two-way tickets on the cheap path (sprint start --quick) fold this step into Start, and their session starts on the Build model. Close keeps its own pick.');
     await expect(page.locator('.mt-cheap')).toHaveCount(1);
   });
 
@@ -25838,6 +25871,25 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(posts).toHaveLength(1);
       expect(new URL(posts[0].url).searchParams.get('project')).toBe('proj-b');
       expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['github', 'perf'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
+    });
+
+    // t-17be: the Cheap path pick posts quick: true (the daemon then launches the session on the Build model) and is one of the close options,
+    // so it excludes Lite, Manual and Full check. Prod path: the New task composer's Start (POST /api/tickets).
+    test('New task: the Cheap path pick posts quick: true and no other close option (t-17be)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const posts = [];
+      await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
+        : (posts.push(r.request().postDataJSON()), r.fulfill({ json: { id: 't-wk02', title: 'Title t-wk02', status: 'open' } })));
+      await newTicket(page);
+      await page.locator('#cx-text').fill('Show due dates');
+      await page.locator('#cx-pipe').click();
+      await expect(page.locator('[data-cxpipe="quick"] b')).toHaveText('Cheap path');
+      await page.locator('[data-cxpipe="quick"]').click();
+      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Cheap path');
+      await page.locator('#cx-start').click();
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toMatchObject({ quick: true, demo: false, manual: false, full_check: false, ci: false });
     });
 
     test('New task: an empty title is refused, a failed create keeps the text, and Start opens the new ticket', async ({ page }) => {

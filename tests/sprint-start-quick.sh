@@ -118,6 +118,24 @@ refused "first word must be a title" "-t" --quick "${OK[@]}"   # tkt create woul
 refused "no ticket t-" "t-" --quick "${OK[@]}"
 refused "no ticket t-ab" "t-ab" --quick "${OK[@]}"
 
+# 8. t-17be: a ticket marked Cheap path (quick: true, from the board) started the normal way (--quick refused it) loses the mark, and in
+# a Cockpit session is told its session goes to the Plan model; outside Cockpit nothing is printed. A bare --quick is refused (the daemon's
+# cheap prompt therefore tells the agent to give the four arguments). Protects the refusal path of the board's Cheap path option.
+project on
+tid="$("$TKT" create "Marked" -t task -p 2)"
+sed -i.bak 's/^status: open$/status: open\nquick: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"
+refused "are all required" "$tid" --quick
+mkdir -p ".tickets/$tid"; printf '# Plan\n## Sign-off\nTier: normal | Risk: low | Plan model: haiku\n- [ ] Plan approved\n## Approach\nx\n' > ".tickets/$tid/plan.md"
+rc=0; out="$(COCKPIT_TICKET="$tid" "$SPRINT" start "$tid" 2>&1)" || rc=$?; assert_eq 0 "$rc" "normal start of a marked ticket: $out"
+! grep -q '^quick:' ".tickets/$tid/ticket.md" || fail "the normal start left quick: on the ticket"
+assert_contains "$out" "This session switches to the Plan model (haiku, from the ticket's Plan model line) when this turn ends: end your turn now."
+project on
+tid="$("$TKT" create "Marked outside" -t task -p 2)"
+sed -i.bak 's/^status: open$/status: open\nquick: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"
+run start "$tid"; assert_eq 0 "$rc" "normal start outside Cockpit: $out"
+! grep -q '^quick:' ".tickets/$tid/ticket.md" || fail "the normal start left quick: on the ticket"
+[[ "$out" != *"Plan model"* ]] || fail "a Cockpit-less start printed the Plan switch line: $out"
+
 # 7. C6: without --quick nothing changed: the normal usage line still names --lite only
 run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" "[--lite]"
 echo "sprint-start-quick: ok"

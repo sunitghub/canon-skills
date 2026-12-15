@@ -3929,75 +3929,75 @@ func TestAgentSpawnArgs(t *testing.T) {
 		}
 	}
 	eq("claude fresh",
-		agentSpawnArgs("claude", "t-ab12", false, false, "SID", "sonnet", "/tmp/s.json", ""),
+		agentSpawnArgs("claude", "t-ab12", false, false, false, "SID", "sonnet", "/tmp/s.json", ""),
 		[]string{"--model", "sonnet", "--settings", "/tmp/s.json", "--session-id", "SID", "sprint start t-ab12"})
 	eq("claude fresh minimal",
-		agentSpawnArgs("claude", "t-ab12", false, false, "SID", "", "", ""),
+		agentSpawnArgs("claude", "t-ab12", false, false, false, "SID", "", "", ""),
 		[]string{"--session-id", "SID", "sprint start t-ab12"})
 	eq("claude resume",
-		agentSpawnArgs("claude", "t-ab12", true, false, "SID", "", "", ""),
+		agentSpawnArgs("claude", "t-ab12", true, false, false, "SID", "", "", ""),
 		[]string{"--resume", "SID"})
 	eq("pi fresh",
-		agentSpawnArgs("pi", "t-ab12", false, false, "", "", "", ""),
+		agentSpawnArgs("pi", "t-ab12", false, false, false, "", "", "", ""),
 		[]string{"sprint start t-ab12"})
 	eq("pi resume",
-		agentSpawnArgs("pi", "t-ab12", true, false, "", "", "", ""),
+		agentSpawnArgs("pi", "t-ab12", true, false, false, "", "", "", ""),
 		[]string{"-c"})
 	eq("copilot fresh",
-		agentSpawnArgs("copilot", "t-ab12", false, false, "SID", "gpt-5.4", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", false, false, false, "SID", "gpt-5.4", "", ""),
 		[]string{"--model", "gpt-5.4", "--session-id", "SID", "--interactive", "sprint start t-ab12"})
 	// t-d8b0: Copilot's --model takes its own ids, never Claude Code aliases.
 	eq("copilot haiku maps to Copilot's id",
-		agentSpawnArgs("copilot", "t-ab12", false, false, "SID", "haiku", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", false, false, false, "SID", "haiku", "", ""),
 		[]string{"--model", "claude-haiku-5.5", "--session-id", "SID", "--interactive", "sprint start t-ab12"})
 	eq("copilot sonnet maps to Copilot's id",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "sonnet", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "sonnet", "", ""),
 		[]string{"--model", "claude-sonnet-5.5", "--resume=SID"})
 	eq("copilot alias match is case-insensitive",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "HAIKU", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "HAIKU", "", ""),
 		[]string{"--model", "claude-haiku-5.5", "--resume=SID"})
 	eq("copilot opus has no verified id: no --model",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "opus", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "opus", "", ""),
 		[]string{"--resume=SID"})
 	eq("copilot fable has no verified id: no --model",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "Fable", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "Fable", "", ""),
 		[]string{"--resume=SID"})
 	eq("copilot full id passes through",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "claude-sonnet-5", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "claude-sonnet-5", "", ""),
 		[]string{"--model", "claude-sonnet-5", "--resume=SID"})
 	eq("claude keeps the alias",
-		agentSpawnArgs("claude", "t-ab12", true, false, "SID", "haiku", "", ""),
+		agentSpawnArgs("claude", "t-ab12", true, false, false, "SID", "haiku", "", ""),
 		[]string{"--model", "haiku", "--resume", "SID"})
 	eq("copilot fresh minimal",
-		agentSpawnArgs("copilot", "t-ab12", false, false, "SID", "", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", false, false, false, "SID", "", "", ""),
 		[]string{"--session-id", "SID", "--interactive", "sprint start t-ab12"})
 	eq("copilot resume",
-		agentSpawnArgs("copilot", "t-ab12", true, false, "SID", "", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", true, false, false, "SID", "", "", ""),
 		[]string{"--resume=SID"})
 	eq("claude continue an in_progress ticket",
-		agentSpawnArgs("claude", "t-ab12", false, true, "SID", "", "", ""),
+		agentSpawnArgs("claude", "t-ab12", false, true, false, "SID", "", "", ""),
 		[]string{"--session-id", "SID", "sprint continue t-ab12"})
 	eq("copilot continue an in_progress ticket",
-		agentSpawnArgs("copilot", "t-ab12", false, true, "SID", "", "", ""),
+		agentSpawnArgs("copilot", "t-ab12", false, true, false, "SID", "", "", ""),
 		[]string{"--session-id", "SID", "--interactive", "sprint continue t-ab12"})
 	// t-9c10: --remote-control <name> is claude's alone, after --settings and before --session-id/--resume
 	eq("claude remote control fresh",
-		agentSpawnArgs("claude", "t-ab12", false, false, "SID", "sonnet", "/tmp/s.json", "t-ab12"),
+		agentSpawnArgs("claude", "t-ab12", false, false, false, "SID", "sonnet", "/tmp/s.json", "t-ab12"),
 		[]string{"--model", "sonnet", "--settings", "/tmp/s.json", "--remote-control", "t-ab12", "--session-id", "SID", "sprint start t-ab12"})
 	eq("claude remote control resume",
-		agentSpawnArgs("claude", "t-ab12", true, false, "SID", "", "", "t-ab12"),
+		agentSpawnArgs("claude", "t-ab12", true, false, false, "SID", "", "", "t-ab12"),
 		[]string{"--remote-control", "t-ab12", "--resume", "SID"})
 	eq("claude remote control scratch fresh",
-		agentSpawnArgs("claude", "s-ab12", false, false, "SID", "", "", "s-ab12"),
+		agentSpawnArgs("claude", "s-ab12", false, false, false, "SID", "", "", "s-ab12"),
 		[]string{"--remote-control", "s-ab12", "--session-id", "SID"})
 	eq("pi ignores a remote control name",
-		agentSpawnArgs("pi", "t-ab12", false, false, "", "", "", "t-ab12"),
+		agentSpawnArgs("pi", "t-ab12", false, false, false, "", "", "", "t-ab12"),
 		[]string{"sprint start t-ab12"})
 	eq("copilot ignores a remote control name",
-		agentSpawnArgs("copilot", "t-ab12", false, false, "SID", "", "", "t-ab12"),
+		agentSpawnArgs("copilot", "t-ab12", false, false, false, "SID", "", "", "t-ab12"),
 		[]string{"--session-id", "SID", "--interactive", "sprint start t-ab12"})
 	eq("a live resume ignores continuing",
-		agentSpawnArgs("claude", "t-ab12", true, true, "SID", "", "", ""),
+		agentSpawnArgs("claude", "t-ab12", true, true, false, "SID", "", "", ""),
 		[]string{"--resume", "SID"})
 }
 

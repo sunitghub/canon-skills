@@ -113,6 +113,9 @@ checklist read:
 one-way (data, outside call, security) or the project runs the spec check on every sprint: then use the normal start below.
 It prints the criteria, which you put to the person as the one yes/no. On their yes run `sprint approve <id>`, build at once (no stop),
 close with the normal `sprint complete`.
+A ticket the person marked **Cheap path** (board New task or ticket modal, `quick: true`) starts its Cockpit session on the Build model, with the prompt
+`sprint start <id> --quick (cheap path: give --criterion, --file, --test and --approach from the ticket)`: give those four from the ticket. If `--quick` refuses,
+run the normal `sprint start <id>`: it clears the mark and the session switches to the Plan model when the turn ends (end your turn as it says).
 
 ## sprint start
 

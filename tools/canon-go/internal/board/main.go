@@ -1055,6 +1055,14 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "manual", boolValue(payload["manual"]), eroot)})
 		return
 	}
+	if m := apiTicketQuickRe.FindStringSubmatch(path); m != nil { // t-17be: Cheap path (quick: true), the session starts on the Build model; the same write path
+		if handled, st, res := writeLiveTicket(m[1], "quick", payload, eroot); handled {
+			sendJSONStatus(w, res, st)
+			return
+		}
+		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "quick", boolValue(payload["quick"]), eroot)})
+		return
+	}
 	if m := apiTicketFullRe.FindStringSubmatch(path); m != nil { // t-6027: Full check, the light check's override up; the same write path
 		if handled, st, res := writeLiveTicket(m[1], "full_check", payload, eroot); handled {
 			sendJSONStatus(w, res, st)
@@ -1360,6 +1368,11 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		if id, _ := created["id"].(string); id != "" && boolValue(payload["full_check"]) { // t-6027: New Ticket's Full check
 			if writeBoolField(id, "full_check", true, eroot) {
 				created["full_check"] = "true"
+			}
+		}
+		if id, _ := created["id"].(string); id != "" && boolValue(payload["quick"]) { // t-17be: New task's Cheap path
+			if writeBoolField(id, "quick", true, eroot) {
+				created["quick"] = "true"
 			}
 		}
 		sendJSON(w, created)
@@ -2538,6 +2551,7 @@ var (
 	apiTicketDemoRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/demo$`)
 	apiTicketManualRe   = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/manual$`)
 	apiTicketFullRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/full_check$`) // t-6027
+	apiTicketQuickRe    = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/quick$`)      // t-17be
 	apiTicketTagsRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/tags$`)
 	apiGitHubPostRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/github/(send|import|merge|merge-stop|take-back|open-pr|land|ready|commit-push|finish-push|finish-reset|finish-dismiss|test-close)$`)
 	apiWorktreeUnlockRe = regexp.MustCompile(`^/api/worktree-unlock/([^/]+)$`)
@@ -3064,7 +3078,7 @@ var docOverlayFields = []string{"docs", "acceptance_has_items", "acceptance_unch
 	"models_used", "plan_has_approach", "plan_approved", "unchecked_count"}
 
 // t-8be2: the worktree copy also owns the ticket's own fields (title is the body's first heading).
-var ticketOverlayFields = []string{"status", "title", "body", "demo", "manual", "light", "full_check", "tags"} // t-7a51: light; t-6027: full_check
+var ticketOverlayFields = []string{"status", "title", "body", "demo", "manual", "light", "full_check", "quick", "tags"} // t-7a51: light; t-6027: full_check; t-17be: quick
 
 func registeredWorktrees(root string) []map[string]any {
 	out := []map[string]any{}
@@ -3431,7 +3445,7 @@ func writeLiveTicket(id, kind string, payload map[string]any, root string) (hand
 			return fail(http.StatusBadRequest, "bad_tags", err.Error())
 		}
 		updated = text[:m[2]] + strings.Join(setTagsLine(strings.Split(text[m[2]:m[3]], "\n"), tags), "\n") + text[m[3]:]
-	default: // "demo", "manual" (t-51c6) or "full_check" (t-6027): the same boolean line, named by kind
+	default: // "demo", "manual" (t-51c6), "full_check" (t-6027) or "quick" (t-17be): the same boolean line, named by kind
 		updated = text[:m[2]] + strings.Join(setBoolFrontmatter(strings.Split(text[m[2]:m[3]], "\n"), kind, boolValue(payload[kind])), "\n") + text[m[3]:]
 	}
 	data := []byte(updated)

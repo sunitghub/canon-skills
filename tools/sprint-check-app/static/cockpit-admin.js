@@ -204,7 +204,7 @@ function mtRender(){
       // t-3425: a checker on the builder's model is allowed, only noted (the step it checks is the board's, steps[].checks)
       const built=st.checks?(mtData.defaults[st.checks]||{})[mtAgent]||'':'';
       const liteNote=st.id==='light'?'<div class="setting-d mt-used">The evaluator on Lite tickets has its own pick: Lite evaluator.</div>':'';
-      const cheapNote=st.id==='plan'?'<div class="setting-d mt-cheap">Two-way tickets on the cheap path (sprint start --quick) fold this step into Start. Close keeps its own pick.</div>':'';
+      const cheapNote=st.id==='plan'?'<div class="setting-d mt-cheap">Two-way tickets on the cheap path (sprint start --quick) fold this step into Start, and their session starts on the Build model. Close keeps its own pick.</div>':'';
       const note=liteNote+cheapNote+(built&&built===cur?`<div class="setting-d mt-used mt-same">Same model as ${esc(((mtOpts.steps||[]).find(x=>x.id===st.checks)||{}).label||st.checks)}: the check runs on the model that made what it checks.</div>`:'');
       // t-b809 (user): while a preset waits for Apply, each card says what it becomes or that it stays (never disabled: it stays editable)
       const pend=mtPresetPend?(mtOpts.presets||[]).find(p=>p.id===mtPresetPend):null, to=pend?((pend.picks||{})[st.id]||{})[mtAgent]:undefined;

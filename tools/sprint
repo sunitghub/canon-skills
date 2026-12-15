@@ -204,6 +204,10 @@ cmd_start() {
   # separate write needed here.
   "$TKT_BIN" start "$id" >/dev/null
   ! $quick || set_or_add_field "$(ticket_dir_for "$id")/ticket.md" quick true   # t-e6b7: the ticket records the path (the event schema is canon-go's, and a new key would need a build)
+  local was_cheap=false   # t-17be: a ticket marked Cheap path (board option) that is started the normal way: the mark ends, and the session (launched on Build's model) goes to Plan's
+  if ! $quick && [[ "$(get_field "$(ticket_dir_for "$id")/ticket.md" quick 2>/dev/null)" == true ]]; then
+    was_cheap=true; remove_field "$(ticket_dir_for "$id")/ticket.md" quick
+  fi
   ! $lite || "$TKT_BIN" demo "$id" on >/dev/null   # t-667d: before the start steps and sprint.started; tkt demo is the one writer
   tdir="$(ticket_dir_for "$id")"
   wt_write_ok "$tdir/acceptance.md" "$tdir/plan.md" || exit 1   # t-f7e6
@@ -298,6 +302,7 @@ else
 fi)
 EOF
   ! $lite || echo "$id: Lite (demo: true): the spec check and the wrapup gates are skipped; the evaluator still runs"
+  if $was_cheap && [[ -n "${COCKPIT_TICKET:-}" ]]; then _stage_model_line plan "$tdir/plan.md"; fi
   _models_line "$tdir/plan.md" "$run_agent" "$run_summary"
   _unpromoted_line "$root"
   _recurrence_line "$root"
@@ -955,7 +960,7 @@ _run_pipeline() {
   echo "${state%% *}"
 }
 
-# _stage_model_line <build|close> <plan.md> — t-3425: the model the build runs on, after approval (t-3e06: the close, once pre-gate-check
+# _stage_model_line <plan|build|close> <plan.md> — t-3425: the model the build runs on, after approval (t-3e06: the close, once pre-gate-check
 # records close.started): the ticket's `Build model:` / `Close model:` line, else Admin's pick for the step and agent (canon-go stage-model,
 # the registry's one reader). In the Cockpit (COCKPIT_TICKET) the session switches to it when the turn ends; elsewhere the person types
 # /model. Prints nothing when there is no model for the stage (the session keeps its model); never fails.
@@ -972,7 +977,7 @@ _stage_model_line() {
   if [[ -z "$m" ]]; then m="$(_admin_stage_model "$stage" "$agent")"; src="Admin > Model tiers"; fi
   [[ -n "$m" ]] || return 0
   if [[ -n "${COCKPIT_TICKET:-}" && "$stage" == build && "$(get_field "$(dirname "$plan")/ticket.md" quick 2>/dev/null)" == true ]]; then
-    echo "This session takes the $Stage model ($m, from $src) when this turn ends: keep building, do not end your turn (cheap path, t-e6b7)."   # the 4-turn budget has no turn to spend on a stop
+    echo "Cheap path (t-e6b7): keep building, do not end your turn. A session not already on the $Stage model ($m, from $src) takes it when a turn ends."   # the 4-turn budget has no turn to spend on a stop; t-17be: a Cheap path session already launched on it
   elif [[ -n "${COCKPIT_TICKET:-}" ]]; then
     echo "This session switches to the $Stage model ($m, from $src) when this turn ends: end your turn now."
   else

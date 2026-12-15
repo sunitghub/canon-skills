@@ -1,6 +1,6 @@
 import { docSlug, state } from './board-core.js';
 import { readiness } from './board-render.js';
-import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP } from './ticket-kinds.js';
+import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP } from './ticket-kinds.js';
 import { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, renderGherkinFence, md } from './markdown.js';
 
 export { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, md };
@@ -298,4 +298,4 @@ export function hydrateFeatureRefs(container, ticketId) {
       });
   });
 }
-export { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP };
+export { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP };

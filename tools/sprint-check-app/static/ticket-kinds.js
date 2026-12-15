@@ -25,6 +25,9 @@ export const MANUAL_LABEL = 'Manual';
 // t-6027: the light check's override up (full_check: true): every check runs at this ticket's close
 export const FULL_LABEL = 'Full check';
 export const FULL_TIP = 'Run every check at the close, even for a small change that is easy to undo.';
+// t-17be: Cheap path (quick: true): the session starts on the Build model and the start is one short step (sprint start --quick).
+export const QUICK_LABEL = 'Cheap path';
+export const QUICK_TIP = 'Cheap path \u2014 for a small change that is easy to undo: the session starts on the Build model (no Plan-model turn) and plans in one short step. If the change does not qualify, the session switches to the Plan model and the normal start runs.';
 export const MANUAL_TIP = 'Manual close — you test by hand: the reviewer, mutation sweep and full-suite stamp are skipped, the evaluator only audits your recorded testing (read-only), and your yes at the close is the sign-off. Not for high-risk or gate-file work.';
 
 // t-b0c9: the intent skeleton a new ticket starts with. The same text lives in tools/tkt (ticket_skeleton) and

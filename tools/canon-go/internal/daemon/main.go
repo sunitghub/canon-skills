@@ -147,6 +147,7 @@ type session struct {
 	remoteSaid   bool      // t-94ca: its accepted/not-accepted event is written (guarded by mu)
 	convID       string    // t-b1c8: the conversation id given to claude (--session-id or --resume), which names its transcript; empty for other agents
 	stage        string    // t-3425: "plan" or "build", the stage the session's model is for ("" for pi and term); t-3e06: "close" once the close began
+	cheap        bool      // t-17be: launched on the Build model for a ticket marked Cheap path, plan not yet approved (guarded by mu)
 	model        string    // t-3425: the model it runs on (passed as --model, or typed with /model at the switch)
 	started      time.Time // t-391a: spawn time for the /sessions listing
 	// copilotResumeAttempt is true iff this spawn used copilot's --resume=<id>
@@ -985,10 +986,12 @@ func termArgs(sid, ticket, projectRoot string) []string {
 // refuses it. Pure/side-effect-free so it is unit-testable on any
 // host. remoteName (t-9c10) is claude's `--remote-control <name>` value, "" for none; only claude takes it,
 // and it sits before --session-id/--resume so a trailing positional prompt stays last.
-func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, model, settingsPath, remoteName string) []string {
+func agentSpawnArgs(kind, ticket string, resuming, continuing, cheap bool, sessionID, model, settingsPath, remoteName string) []string {
 	prompt := "sprint start " + ticket
 	if continuing {
 		prompt = "sprint continue " + ticket // t-577e: `sprint start` refuses an in_progress ticket
+	} else if cheap {
+		prompt = cheapStartPrompt(ticket)
 	}
 	if isScratch(ticket) {
 		prompt = "" // t-47f1: a scratch session is the plain agent — no sprint, no prompt
@@ -1035,6 +1038,12 @@ func agentSpawnArgs(kind, ticket string, resuming, continuing bool, sessionID, m
 		args = append(args, "--resume", sessionID)
 	}
 	return args
+}
+
+// cheapStartPrompt (t-17be) starts a ticket marked Cheap path: `sprint start --quick` refuses a call without its criteria, files, tests and
+// approach (tools/sprint _quick_parse), so the prompt tells the agent to give them.
+func cheapStartPrompt(ticket string) string {
+	return "sprint start " + ticket + " --quick (cheap path: give --criterion, --file, --test and --approach from the ticket)"
 }
 
 // copilotModelIDs maps the Claude Code aliases a ticket's Sign-off model line can carry
@@ -1122,6 +1131,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	remoteEvent := ""                        // t-9c10: session.remote_control's state, set for a claude session
 	claudeModel, stage, source := "", "", "" // t-3425: the session's model, the stage it is for and where it came from
 	inProgress := s.ticketStatusIn(projectRoot, ticket) == "in_progress"
+	cheap := (kind == "claude" || kind == "copilot") && s.cheapLaunch(projectRoot, ticket) // t-17be: derived at every spawn, a resume after a core restart included
 	switch kind {
 	case "term":
 		// t-57ab: the daemon's own binary runs the restricted prompt in the pty; no agent, no hooks.
@@ -1135,14 +1145,14 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 		program = common.EnvOr("COCKPIT_PI_BIN", "pi")
 		// Resume (pi -c) when the ticket is already in_progress; else a fresh
 		// positional "sprint start <ticket>". Option B — see agentSpawnArgs.
-		args = agentSpawnArgs("pi", ticket, inProgress, false, "", "", "", "")
+		args = agentSpawnArgs("pi", ticket, inProgress, false, false, "", "", "", "")
 	case "copilot":
 		program = common.EnvOr("COCKPIT_COPILOT_BIN", "copilot")
 		copilotSessionID, resuming := s.resolveCopilotSessionIDIn(projectRoot, ticket)
 		copilotResuming = resuming
 		copilotLog = copilotEventsPath(copilotHomeDir(), copilotSessionID)
 		copilotPick, stage, source = s.sessionModel(projectRoot, ticket, tierAgent(kind)) // t-3425: the stage's model, never Gate model's
-		args = agentSpawnArgs("copilot", ticket, resuming, !resuming && inProgress, copilotSessionID, copilotPick, "", "")
+		args = agentSpawnArgs("copilot", ticket, resuming, !resuming && inProgress, cheap, copilotSessionID, copilotPick, "", "")
 	default:
 		// t-393e: before anything else is made, so a refusal leaves nothing to clean up
 		if ga, err = githubAccessFor(projectRoot); err != nil {
@@ -1185,7 +1195,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 		if remoteState != settings.RemoteOff {
 			remoteEvent = remoteState
 		}
-		args = agentSpawnArgs("claude", ticket, resuming, !resuming && inProgress, claudeSessionID, claudeModel, settingsPath, remoteName)
+		args = agentSpawnArgs("claude", ticket, resuming, !resuming && inProgress, cheap, claudeSessionID, claudeModel, settingsPath, remoteName)
 		if resuming && s.adoptedTicket(projectRoot, ticket) && s.ticketStatusIn(projectRoot, ticket) == "open" {
 			// t-f553: the scratch conversation continues — as this ticket's sprint.
 			args = append(args, "sprint start "+ticket)
@@ -1213,7 +1223,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	se := &session{
 		sid: sid, ticket: ticket, token: tok, statusToken: statusTok, previewToken: previewTok,
 		hookDir: hookDir, ghDir: ghDir, cwd: cwd, projectRoot: projectRoot, ticketsDir: filepath.Dir(s.sessionStateDir(projectRoot, ticket)), // Join(ticketsDir, ticket) = the session's state dir (t-47f1)
-		agent: kind, convID: convID, remoteOn: remoteEvent == settings.RemoteOn, started: time.Now(), copilotResumeAttempt: copilotResuming, copilotLog: copilotLog, stage: stage, model: claudeModel + copilotPick,
+		agent: kind, convID: convID, remoteOn: remoteEvent == settings.RemoteOn, started: time.Now(), copilotResumeAttempt: copilotResuming, copilotLog: copilotLog, stage: stage, cheap: cheap, model: claudeModel + copilotPick,
 		pty: p, cmd: c, max: s.cfg.scrollback, status: "running", statusSince: time.Now(),
 		subs: map[chan frame]struct{}{}, done: make(chan struct{}), reaped: make(chan struct{}),
 		lastActivity: time.Now(),    // not the zero value, or it reads as instantly idle
@@ -4481,6 +4491,7 @@ func (s *server) logSessionStart(ticket, cwd, projectRoot string) {
 }
 
 var ticketStatusRe = regexp.MustCompile(`(?m)^status:\s*(\S+)`)
+var ticketQuickRe = regexp.MustCompile(`(?m)^quick:[ \t]*true[ \t]*\r?$`) // t-17be
 
 // ticketStatus reads the `status:` frontmatter field from a ticket's own
 // ticket.md. Empty string (never an error) if the file or field is absent —
@@ -4868,7 +4879,13 @@ func (s *server) switchStage(se *session) {
 		}
 	}()
 	model, stage, source := s.sessionModel(se.projectRoot, se.ticket, agent)
-	if stage == prev || stage == "plan" { // the ticket has not moved past the session's stage
+	se.mu.Lock()
+	cheap := se.cheap
+	se.mu.Unlock()
+	// t-17be: a session launched on the Build model for a Cheap path ticket whose quick mark is gone with the plan still unapproved (sprint
+	// start --quick refused it, the normal start cleared the mark) goes to the Plan model once; sessionModel then answers the plan stage.
+	backToPlan := cheap && prev == "plan" && stage == "plan" && !s.cheapLaunch(se.projectRoot, se.ticket)
+	if !backToPlan && (stage == prev || stage == "plan") { // the ticket has not moved past the session's stage
 		return
 	}
 	if agent == "copilot" {
@@ -4877,7 +4894,7 @@ func (s *server) switchStage(se *session) {
 	if model == "" { // no model for the stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
 		done = true
 		se.mu.Lock()
-		se.stage = stage
+		se.stage, se.cheap = stage, false
 		se.mu.Unlock()
 		return
 	}
@@ -4929,6 +4946,15 @@ func (s *server) switchStage(se *session) {
 		typed = true
 		time.Sleep(time.Second) // let the CLI take the model before the next line
 	}
+	if cheap && stage == "build" && model == from { // t-17be: already on Build's model and approve said keep building: nothing to type
+		done = true
+		se.mu.Lock()
+		se.stage, se.cheap = stage, false
+		se.mu.Unlock()
+		report("continue", "started", nil)
+		se.emit("implement.started", map[string]string{"model": model, "tier": stage, "source": source})
+		return
+	}
 	// the CLI told the agent to end its turn, so the continue line is typed even when the model is already the stage's (reviewer t-3425)
 	if notAtRest("continue") {
 		if typed {
@@ -4942,6 +4968,9 @@ func (s *server) switchStage(se *session) {
 	line := "Plan approved: continue the build (" + se.ticket + ") on " + model + "."
 	if stage == "close" {
 		line = "Close model on: continue the close (" + se.ticket + ") on " + model + "."
+	}
+	if backToPlan {
+		line = "Plan model on: continue the start (" + se.ticket + ") on " + model + "."
 	}
 	taken, attempts, err := typeConfirmed(se, "continue line", line, hook)
 	if err != nil {
@@ -4959,8 +4988,15 @@ func (s *server) switchStage(se *session) {
 	done = true
 	se.mu.Lock()
 	se.stage, se.model = stage, model
+	if stage != "plan" || backToPlan {
+		se.cheap = false
+	}
 	se.mu.Unlock()
 	se.debugf("%s switch: %s -> %s (%s)", stage, from, model, source)
+	if backToPlan {
+		report("continue", "started", nil) // no implement.started: the build has not begun
+		return
+	}
 	if stage == "close" {
 		report("continue", "started", map[string]string{"model": model})
 		return
@@ -5249,31 +5285,45 @@ func (s *server) closeBeganIn(root, ticket string) bool {
 // Admin's pick for that stage and agent (common.AdminStageModel over common.LoadModelTiers, the registry's one owner). `Gate model:` no longer sets the session (user, 2026-11-14): it is the gates'. Every value passes common.ModelValueRe.
 func (s *server) sessionModel(root, ticket, agent string) (model, stage, source string) {
 	stage = "plan"
+	pick, why := "plan", "" // t-17be: a ticket marked Cheap path (quick: true) plans on the Build model, so Build makes no switch
 	if s.planApprovedIn(root, ticket) {
 		stage = "build"
 		if s.closeBeganIn(root, ticket) {
 			stage = "close"
 		}
+		pick = stage
+	} else if s.cheapLaunch(root, ticket) {
+		pick, why = "build", "cheap path: "
 	}
-	label := common.TierStepLabel[stage]
-	if v := s.signoffModelIn(root, ticket, stage); v != "" {
-		return v, stage, "ticket " + label + " model"
+	label := common.TierStepLabel[pick]
+	if v := s.signoffModelIn(root, ticket, pick); v != "" {
+		return v, stage, why + "ticket " + label + " model"
 	}
 	doc := common.LoadModelTiers(common.ModelTiersUserFile(), seedModelTiers())
 	if agent == "copilot" { // t-ae76: never a model the account's list (when read) lacks
-		id, note := common.CopilotStageModel(doc, stage, common.CopilotAccountIDs())
+		id, note := common.CopilotStageModel(doc, pick, common.CopilotAccountIDs())
 		if note != "" {
-			return id, stage, "Admin " + label + " default: " + note
+			return id, stage, why + "Admin " + label + " default: " + note
 		}
 		if id != "" {
-			return id, stage, "Admin " + label + " default"
+			return id, stage, why + "Admin " + label + " default"
 		}
 		return "", stage, ""
 	}
-	if id := common.AdminStageModel(doc, stage, agent); id != "" {
-		return id, stage, "Admin " + label + " default"
+	if id := common.AdminStageModel(doc, pick, agent); id != "" {
+		return id, stage, why + "Admin " + label + " default"
 	}
 	return "", stage, ""
+}
+
+// cheapLaunch (t-17be) is true for a ticket whose ticket.md carries `quick: true` (the board's Cheap path option, or `sprint start --quick`)
+// while its plan has no approval record. It reads the ticket's own copy where its sprint runs, like ticketStatusIn.
+func (s *server) cheapLaunch(root, ticket string) bool {
+	if isScratch(ticket) {
+		return false
+	}
+	b, err := os.ReadFile(s.ticketFileIn(root, ticket, "ticket.md"))
+	return err == nil && ticketQuickRe.Match(b) && !s.planApprovedIn(root, ticket)
 }
 
 // signoffModelIn resolves any Sign-off model field (t-3425: gate, plan, build) for a ticket — signoff_model_resolve's contract, or "" when
