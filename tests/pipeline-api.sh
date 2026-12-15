@@ -2,7 +2,7 @@
 # pipeline-api (t-3a58) — Factory > Pipeline's routes end to end: a real board over HTTP on a temp project, the real tools/pipeline.sh
 # as the one reader. The first change creates canon-config/pipeline.yaml and says so once, what the tab wrote is accepted by
 # `pipeline.sh check` and by `sprint approve` (which pins it), a POST with no Origin, a cross-site fetch, a locked node or a bad body
-# is refused and the file stays byte for byte, and Reset leaves `extends: canon-default`.
+# is refused and the file stays byte for byte, and Reset leaves `extends: <the person's Model tier>` (t-84b1: economy with no registry).
 # Protects GET and POST /api/pipeline, the routes the Cockpit's Factory > Pipeline tab calls, and the files `sprint approve` and
 # `sprint complete` read from what it writes.
 set -euo pipefail
@@ -45,11 +45,11 @@ assert_eq "$("$ROOT/tools/pipeline.sh" resolve --full | wc -l | tr -d ' ')" "$(p
 # ── the first change creates the file and says so once ──
 assert_eq "200" "$(post '{"op":"toggle","id":"mutation-test","on":false}')"
 assert_eq "True" "$(jget created < "$T/body")"
-assert_eq "extends: canon-default
-off: [mutation-test]" "$(cat "$FILE")"
+assert_eq "extends: balanced
+off: [mutation-test]" "$(cat "$FILE")"   # t-84b1: a project with no file is the legacy Balanced tier, and the tab writes it by name
 assert_eq "200" "$(post '{"op":"order","wrapup":["doc-audit","code-reviewer","code-simplifier"]}')"
 assert_eq "False" "$(jget created < "$T/body")"
-assert_eq "extends: canon-default
+assert_eq "extends: balanced
 off: [mutation-test]
 wrapup-order: [doc-audit, code-reviewer, code-simplifier]" "$(cat "$FILE")"
 
@@ -91,9 +91,12 @@ assert_eq "409" "$(post '{"op":"toggle","id":"skill-eval","on":false}')"
 [[ -z "$(ls -A "$T/elsewhere")" ]] || fail "pipeline-api: a write went through a symlinked canon-config"
 rm "$PROJECT/canon-config"; mkdir "$PROJECT/canon-config"; printf '%s\n' "$want" > "$FILE"
 
-# ── Reset leaves canon's default only ──
+# ── Reset leaves the person's Model tier only (t-84b1: no registry under this CANON_HOME, so economy) ──
 assert_eq "200" "$(post '{"op":"reset"}')"
-assert_eq "extends: canon-default" "$(cat "$FILE")"
+assert_eq "extends: economy" "$(cat "$FILE")"
 assert_eq "False" "$(jget changed < "$T/body")"
+assert_eq "economy" "$(jget tier < "$T/body")"
+assert_eq "True" "$(jget follows < "$T/body")"
+assert_eq "tier" "$("$ROOT/tools/pipeline.sh" tier --project "$PROJECT" --nodes | awk -F'\t' 'NR == 1 { print $1 }')"
 
 echo "PASS: pipeline-api"

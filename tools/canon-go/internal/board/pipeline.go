@@ -3,8 +3,8 @@ package board
 // t-3a58: Factory > Pipeline. GET /api/pipeline?project=<id> reads a project's resolved sprint pipeline and POST changes it.
 //
 // tools/pipeline.sh (t-00e0) is the one reader of skills/sprint/pipeline.yaml and a project's canon-config/pipeline.yaml: nothing
-// here parses either file. A write never copies client text into the file: it applies an op (toggle, order, reset) to the state
-// the resolver returned, renders `extends: canon-default` plus `off:` and `wrapup-order:` from node ids the resolver listed,
+// here parses either file (t-84b1: the tier table lives in it too; the board asks it `tier --nodes`). A write never copies client text into the file: it applies an op (toggle, order, reset) to the state
+// the resolver returned, renders `extends: <tier>` (t-84b1) plus `on:`, `off:` and `wrapup-order:` from node ids the resolver listed,
 // proves the result by resolving it in a scratch project, then renames a temp file into place. The target is always
 // <project root>/canon-config/pipeline.yaml; a symlinked or non-regular folder or file is refused, never followed.
 
@@ -55,20 +55,22 @@ type pipelineAgentModel struct {
 }
 
 type pipelineNode struct {
-	ID     string         `json:"id"`
-	Kind   string         `json:"kind"`
-	Order  int            `json:"order"`
-	On     bool           `json:"on"`
-	All    bool           `json:"all,omitempty"`        // t-1a01: a tier-gated node the project runs on every tier (on: in its file)
-	Tier   bool           `json:"tier_gated,omitempty"` // t-1a01: skip_on lists normal: skipped unless the plan's Tier is high-risk
-	Locked bool           `json:"locked"`
-	Group  string         `json:"group,omitempty"`
-	When   string         `json:"when,omitempty"`
-	Prompt string         `json:"prompt,omitempty"`
-	Reason string         `json:"reason,omitempty"`
-	SkipOn string         `json:"skip_on,omitempty"` // t-51c6: the ticket options (lite, manual) that skip this node; display only
-	Only   string         `json:"only,omitempty"`    // t-51c6: the node exists for that ticket option alone (manual)
-	Model  *pipelineModel `json:"model,omitempty"`
+	ID      string         `json:"id"`
+	Kind    string         `json:"kind"`
+	Order   int            `json:"order"`
+	On      bool           `json:"on"`
+	All     bool           `json:"all,omitempty"`        // t-1a01: a tier-gated node the project runs on every tier (on: in its file)
+	Tier    bool           `json:"tier_gated,omitempty"` // t-1a01: skip_on lists normal: skipped unless the plan's Tier is high-risk
+	Locked  bool           `json:"locked"`
+	Group   string         `json:"group,omitempty"`
+	When    string         `json:"when,omitempty"`
+	Prompt  string         `json:"prompt,omitempty"`
+	Reason  string         `json:"reason,omitempty"`
+	SkipOn  string         `json:"skip_on,omitempty"`  // t-51c6: the ticket options (lite, manual) that skip this node; display only
+	By      string         `json:"by,omitempty"`       // t-84b1: who fixes the node: locked (the node), tier (the project's tier) or open (a switch); empty for canon's default alone
+	TierOff bool           `json:"tier_off,omitempty"` // t-84b1: the tier's default for this node is off (economy: code-simplifier); on: switches it back on
+	Only    string         `json:"only,omitempty"`     // t-51c6: the node exists for that ticket option alone (manual)
+	Model   *pipelineModel `json:"model,omitempty"`
 }
 
 // pipelineTool is the reader: PIPELINE_BIN (a test's stub) else tools/pipeline.sh, tools/pipeline.cmd on Windows (it starts Git Bash).
@@ -123,6 +125,66 @@ func pipelineClean(s string) string {
 // pipelineResolve is `pipeline.sh resolve --full [--project root]`: the nodes in run order (14 columns; this page shows
 // the first 11, the walker reads produces, note and with, t-2bfe, t-a4e8). An empty root is canon's default alone.
 func pipelineResolve(root string) ([]pipelineNode, error) {
+	nodes, _, err := pipelineResolveTier(root)
+	return nodes, err
+}
+
+// pipelineTierRows is `pipeline.sh tier --project root --nodes`: the project's tier id and, per node, who fixes it (t-84b1).
+func pipelineTierRows(root string) (tier string, by map[string]string, off map[string]bool, err error) {
+	out, err := runPipeline("tier", "--project", root, "--nodes")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	by, off = map[string]string{}, map[string]bool{}
+	for _, line := range strings.Split(strings.TrimRight(out, "\r\n"), "\n") {
+		f := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
+		switch {
+		case len(f) == 2 && f[0] == "tier" && pipelineIDRe.MatchString(f[1]):
+			tier = f[1]
+		case len(f) == 3 && pipelineIDRe.MatchString(f[0]) && (f[1] == "locked" || f[1] == "tier" || f[1] == "open") && (f[2] == "on" || f[2] == "off"):
+			by[f[0]], off[f[0]] = f[1], f[2] == "off"
+		default:
+			return "", nil, nil, errors.New("pipeline: the reader printed a tier line this page cannot read")
+		}
+	}
+	if tier == "" {
+		return "", nil, nil, errors.New("pipeline: the reader named no tier")
+	}
+	return tier, by, off, nil
+}
+
+// pipelineResolveTier is pipelineResolve plus the project's tier id ("balanced" for canon's default alone): the resolve and the tier
+// rows run at once, and each node carries who fixes it (By) and whether the tier's default for it is off (TierOff).
+func pipelineResolveTier(root string) ([]pipelineNode, string, error) {
+	if root == "" {
+		nodes, err := pipelineResolveFull("")
+		return nodes, "balanced", err
+	}
+	var (
+		wg        sync.WaitGroup
+		nodes     []pipelineNode
+		tier      string
+		by        map[string]string
+		off       map[string]bool
+		err, terr error
+	)
+	wg.Add(2)
+	go func() { defer wg.Done(); nodes, err = pipelineResolveFull(root) }()
+	go func() { defer wg.Done(); tier, by, off, terr = pipelineTierRows(root) }()
+	wg.Wait()
+	if err != nil {
+		return nil, "", err
+	}
+	if terr != nil {
+		return nil, "", terr
+	}
+	for i := range nodes {
+		nodes[i].By, nodes[i].TierOff = by[nodes[i].ID], off[nodes[i].ID]
+	}
+	return nodes, tier, nil
+}
+
+func pipelineResolveFull(root string) ([]pipelineNode, error) {
 	args := []string{"resolve", "--full"}
 	if root != "" {
 		args = append(args, "--project", root)
@@ -178,22 +240,24 @@ func pipelineResolve(root string) ([]pipelineNode, error) {
 	return nodes, nil
 }
 
-// pipelineOff lists the nodes a project switched off. A tier-gated node is never listed: its default is the tier, not a switch.
+// pipelineOff lists the nodes a project switched off. A tier-gated node and a node the tier turns off are never listed: their default
+// is the tier, not a switch; a node the tier fixes (By "tier") is never a switch either.
 func pipelineOff(nodes []pipelineNode) []string {
 	off := []string{}
 	for _, n := range nodes {
-		if !n.On && !n.Tier {
+		if !n.On && !n.Tier && !n.TierOff && n.By != "tier" {
 			off = append(off, n.ID)
 		}
 	}
 	return off
 }
 
-// pipelineOn lists the tier-gated nodes the project runs on every tier (its on: line).
+// pipelineOn lists what the project switched on (its on: line): a tier-gated node it runs on every tier, and a node the tier turned
+// off that it runs again. A node the tier fixes (By "tier") is never listed: the reader refuses an on: line for it under Max.
 func pipelineOn(nodes []pipelineNode) []string {
 	on := []string{}
 	for _, n := range nodes {
-		if n.All {
+		if (n.All || (n.TierOff && n.On)) && n.By != "tier" {
 			on = append(on, n.ID)
 		}
 	}
@@ -220,50 +284,6 @@ func pipelineSame(a, b []string) bool {
 		}
 	}
 	return true
-}
-
-// t-2087: a template is a named state of the project file. The board owns the list (the page never builds the file); picking one
-// writes `off:` from it with canon's wrapup order. A state matches a template when the resolved off-set and wrapup order equal it.
-type pipelineTemplate struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Blurb string   `json:"blurb"` // t-e7f6 (t-7a51 part 1): one short line on the card
-	Why   string   `json:"why"`   // the long reason with its figures, behind the page's "Why these three?"
-	off   []string // in pipeline.yaml's node order, as pipelineOff lists them
-}
-
-var pipelineTemplates = []pipelineTemplate{
-	{ID: "canon-default", Name: "canon's default", off: []string{}, Blurb: "Every check runs on a high-risk sprint. The safest choice.",
-		Why: "Every optional gate runs on a high-risk sprint: spec check, the wrapup gates, the reviewer, mutation testing and the evaluator. " +
-			"On a normal sprint the spec check and the reviewer are skipped unless the project switches them on (t-1a01)."},
-	{ID: "trimmed-close", Name: "Trimmed close", off: []string{"code-simplifier", "skill-eval"},
-		Blurb: "Skips two tidy-up checks that rarely change anything.",
-		Why: "Switches off code-simplifier and skill-eval; the spec check and the reviewer (on high-risk sprints), the other wrapup gates and the evaluator stay. " +
-			"In canon's own tickets the simplifier changed the code in about 1 run in 6, as tidying (dead code, duplication), " +
-			"and skill-eval failed none of its 28 reports."},
-}
-
-func pipelineTemplateByID(id string) *pipelineTemplate {
-	for i := range pipelineTemplates {
-		if pipelineTemplates[i].ID == id {
-			return &pipelineTemplates[i]
-		}
-	}
-	return nil
-}
-
-// pipelineTemplateOf is the template a resolved state equals, "" for any other state (custom).
-func pipelineTemplateOf(nodes, def []pipelineNode) string {
-	if !pipelineSame(pipelineWrapup(nodes), pipelineWrapup(def)) {
-		return ""
-	}
-	off := pipelineOff(nodes)
-	for _, t := range pipelineTemplates {
-		if pipelineSame(off, t.off) {
-			return t.ID
-		}
-	}
-	return ""
 }
 
 // pipelineFileState looks at <root>/canon-config/pipeline.yaml without following a link. exists is true for a plain file;
@@ -356,12 +376,20 @@ func pipelineView(root string) map[string]any {
 		err, derr, gerr error
 		dg              string
 		committed       bool
+		light           string
 	)
+	var tier string
 	wg.Add(4)
-	go func() { defer wg.Done(); nodes, err = pipelineResolve(root) }()
+	go func() { defer wg.Done(); nodes, tier, err = pipelineResolveTier(root) }()
 	go func() { defer wg.Done(); def, derr = pipelineDefault() }()
 	go func() { defer wg.Done(); dg, gerr = pipelineDigest(root) }()
-	go func() { defer wg.Done(); committed = !exists || pipelineCommitted(root) }()
+	go func() {
+		defer wg.Done()
+		committed = !exists || pipelineCommitted(root)
+		if l, lerr := runPipeline("light", "--project", root); lerr == nil {
+			light = strings.TrimSpace(l)
+		}
+	}()
 	wg.Wait()
 	if err != nil {
 		out["ok"], out["error"] = false, err.Error()
@@ -376,10 +404,12 @@ func pipelineView(root string) map[string]any {
 	}
 	out["nodes"] = nodes
 	out["changed"] = len(pipelineOff(nodes)) > 0 || len(pipelineOn(nodes)) > 0 || !pipelineSame(pipelineWrapup(nodes), pipelineWrapup(def))
-	out["templates"] = pipelineTemplates
-	out["template"] = pipelineTemplateOf(nodes, def)
-	out["light"] = pipelineLightOrOff(pipelineLightOf(text)) // t-6027: the Pipeline tab's checkbox
-	out["committed"] = committed                             // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
+	// t-84b1: the project's tier (its file names it) beside the person's Model tier; follows says the two agree
+	utier := pipelineUserTier()
+	out["tier"], out["tier_name"] = tier, pipelineTierName(tier)
+	out["user_tier"], out["user_tier_name"], out["follows"] = utier, pipelineTierName(utier), tier == utier
+	out["light"] = light         // t-84b1: the tier's light check (the Pipeline preview's cheap path reads it); the page no longer sets it
+	out["committed"] = committed // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
 	if gerr == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)
 	}
@@ -535,13 +565,13 @@ func pipelineKeysExact(body []byte) bool {
 	return err == io.EOF
 }
 
-// pipelineLightRe is the project's light check line (t-7a51), kept by every save: the Pipeline tab does not set it (t-6027 will).
+// pipelineLightRe is the project's light check line (t-7a51), kept by every save: the tier sets the default (economy: on) and the page has no switch for it.
 var pipelineLightRe = regexp.MustCompile(`(?m)^light-check:[ \t]*(on|off)[ \t]*$`)
 
-// pipelineLightNote is the comment written above the light check line, here and by skills.sh's new-project seed (tools/skills/prompts.sh).
+// pipelineLightNote is the comment written above the light check line when a file keeps one (a file from before the tiers).
 const pipelineLightNote = "# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check"
 
-// pipelineLightOf is a file's light check line: "on", "off", or "" when it has none (absent reads as off, tools/pipeline.sh light).
+// pipelineLightOf is a file's light check line: "on", "off", or "" when it has none (the tier's default then, tools/pipeline.sh light).
 func pipelineLightOf(text string) string {
 	if m := pipelineLightRe.FindStringSubmatch(text); m != nil {
 		return m[1]
@@ -549,11 +579,47 @@ func pipelineLightOf(text string) string {
 	return ""
 }
 
-// pipelineRender is the file for a state: only what differs from canon's default, from ids the resolver listed, and the light
+// pipelineTierIDs are the tiers a project's `extends:` names: the seed's canon presets (tools/pipeline.sh holds what each fixes).
+func pipelineTierIDs() []string { return canonPresetIDs() }
+
+func pipelineIsTier(id string) bool {
+	for _, t := range pipelineTierIDs() {
+		if t == id {
+			return true
+		}
+	}
+	return false
+}
+
+// pipelineTierName is a tier's name from the seed's presets ("Max quality"); the id when the seed lacks it.
+func pipelineTierName(id string) string {
+	list, _ := common.LoadModelTiers("", modelTiersPath)["presets"].([]any)
+	for _, r := range list {
+		if p, _ := r.(map[string]any); p != nil && p["id"] == id {
+			if n, _ := p["name"].(string); n != "" {
+				return n
+			}
+		}
+	}
+	return id
+}
+
+// pipelineUserTier is the person's Model tier as a pipeline tier: the canon preset Admin's picks match, else economy (Custom, one of their
+// own presets, or no registry to read): the tier Reset to default writes.
+func pipelineUserTier() string {
+	for _, l := range modelSummary("claude") {
+		if f := strings.Split(l, "\t"); len(f) == 3 && f[0] == "preset" && pipelineIsTier(f[1]) {
+			return f[1]
+		}
+	}
+	return "economy"
+}
+
+// pipelineRender is the file for a state: its tier, then only what differs from the tier, from ids the resolver listed, and the light
 // check line when light is "on" or "off" ("" writes none).
-func pipelineRender(off, on, wrapup, defWrapup []string, light string) string {
+func pipelineRender(tier string, off, on, wrapup, defWrapup []string, light string) string {
 	var b strings.Builder
-	b.WriteString("extends: canon-default\n")
+	b.WriteString("extends: " + tier + "\n")
 	if light != "" {
 		b.WriteString(pipelineLightNote + "\nlight-check: " + light + "\n")
 	}
@@ -573,8 +639,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	bad := func(status int, msg string) (map[string]any, int) {
 		return map[string]any{"ok": false, "error": pipelineClean(msg)}, status
 	}
-	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" && req.Op != "template" && req.Op != "light" {
-		return bad(http.StatusBadRequest, "op must be toggle, order, reset, template or light")
+	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" {
+		return bad(http.StatusBadRequest, "op must be toggle, order or reset")
 	}
 	exists, text, problem := pipelineFileState(root)
 	if problem != "" {
@@ -585,7 +651,7 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		return bad(http.StatusInternalServerError, err.Error())
 	}
 	defWrapup := pipelineWrapup(def)
-	nodes, rerr := pipelineResolve(root)
+	nodes, tier, rerr := pipelineResolveTier(root)
 	if rerr != nil && req.Op != "reset" {
 		return bad(http.StatusBadRequest, rerr.Error()) // a file the reader refuses is only repaired by Reset
 	}
@@ -594,21 +660,12 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		on = pipelineOn(nodes) // t-1a01: every save keeps the project's on: line, except Reset
 	}
 	light := pipelineLightOf(text) // t-7a51: every save keeps the project's light check line
-	oldLight := light
 	switch req.Op {
-	case "light": // t-6027: the Pipeline tab's "Fewer checks for small changes that are easy to undo"; off drops the line (absent = off)
-		if req.On == nil {
-			return bad(http.StatusBadRequest, "light needs on: true or false")
-		}
-		off, wrapup = pipelineOff(nodes), pipelineWrapup(nodes)
-		light = ""
-		if *req.On {
-			light = "on"
-		}
-	case "reset":
-		off, on, wrapup = []string{}, []string{}, defWrapup
-		if !exists {
-			return pipelineViewReply(root, false), http.StatusOK // nothing to rewrite, nothing is created
+	case "reset": // t-84b1: back to the person's Model tier alone, with none of the project's switches
+		tier = pipelineUserTier()
+		off, on, wrapup, light = []string{}, []string{}, defWrapup, ""
+		if !exists && tier == "balanced" {
+			return pipelineViewReply(root, false), http.StatusOK // no file is already Balanced: nothing to write
 		}
 	case "toggle":
 		if !pipelineIDRe.MatchString(req.ID) {
@@ -629,35 +686,27 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		if target.Locked {
 			return bad(http.StatusBadRequest, "node '"+req.ID+"' is locked: "+target.Reason)
 		}
+		if target.By == "tier" {
+			return bad(http.StatusBadRequest, "node '"+req.ID+"' is set by the "+pipelineTierName(tier)+" tier and cannot be switched")
+		}
 		off, on = []string{}, []string{}
 		for _, n := range nodes {
-			if n.Tier { // t-1a01: a tier-gated node's switch writes on: (every tier); switched off it is the default, not an off: entry
-				if (n.ID == req.ID && *req.On) || (n.ID != req.ID && n.All) {
-					on = append(on, n.ID)
-				}
+			if n.By == "tier" { // the tier fixes it: nothing of it is written
 				continue
 			}
-			isOff := !n.On
+			want := n.On
 			if n.ID == req.ID {
-				isOff = !*req.On
+				want = *req.On
 			}
-			if isOff {
+			if n.Tier || n.TierOff { // t-1a01: a tier-gated node, or one the tier turned off, is switched on by on:; off is its default, not an off: entry
+				if want {
+					on = append(on, n.ID)
+				}
+			} else if !want {
 				off = append(off, n.ID)
 			}
 		}
 		wrapup = pipelineWrapup(nodes)
-	case "template":
-		if req.ID == "" {
-			return bad(http.StatusBadRequest, "template needs an id")
-		}
-		if !pipelineIDRe.MatchString(req.ID) {
-			return bad(http.StatusBadRequest, "bad template id")
-		}
-		t := pipelineTemplateByID(req.ID)
-		if t == nil {
-			return bad(http.StatusBadRequest, "unknown template '"+req.ID+"'")
-		}
-		off, wrapup = append([]string{}, t.off...), defWrapup
 	case "order":
 		cur := pipelineWrapup(nodes)
 		if len(req.Wrapup) != len(cur) {
@@ -675,12 +724,12 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		}
 		off, wrapup = pipelineOff(nodes), req.Wrapup
 	}
-	content := pipelineRender(off, on, wrapup, defWrapup, light)
-	if !exists && len(off) == 0 && len(on) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
-		return pipelineViewReply(root, false), http.StatusOK // a change back to canon's default with no file: no file
-	}
+	content := pipelineRender(tier, off, on, wrapup, defWrapup, light)
 	if exists && content == text {
 		return pipelineViewReply(root, false), http.StatusOK
+	}
+	if !exists && tier == "balanced" && len(off) == 0 && len(on) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
+		return pipelineViewReply(root, false), http.StatusOK // a change back to the legacy default with no file: no file
 	}
 	if msg := pipelineProve(content); msg != "" {
 		return bad(http.StatusInternalServerError, "the generated file was refused, nothing written: "+msg)
@@ -693,19 +742,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if nodes != nil {
 		oldOff = pipelineOff(nodes)
 	}
-	if req.Op == "light" {
-		emitSetting(r, "pipeline.light", "light="+pipelineLightOrOff(oldLight), "light="+pipelineLightOrOff(light))
-	} else {
-		emitSetting(r, "pipeline."+req.Op, pipelineSummary(oldOff), pipelineSummary(off))
-	}
+	emitSetting(r, "pipeline."+req.Op, pipelineSummary(oldOff), pipelineSummary(off))
 	return pipelineViewReply(root, created), http.StatusOK
-}
-
-func pipelineLightOrOff(l string) string {
-	if l == "" {
-		return "off"
-	}
-	return l
 }
 
 func pipelineSummary(off []string) string {
@@ -792,4 +830,30 @@ func pipelineCommitted(root string) bool {
 	}
 	out, _, err := gitOutIn(root, 10*time.Second, "status", "--porcelain", "--untracked-files=all", "--", "canon-config/pipeline.yaml")
 	return err == nil && strings.TrimSpace(out) == ""
+}
+
+// cheapPathByTier (t-84b1): a ticket made in an Economy project is marked quick (the cheap path) when `sprint start --quick` would take it:
+// the light check is on and the spec check does not run on every sprint (tools/sprint _quick_eligible). A reader that fails is no mark.
+func cheapPathByTier(root string) bool {
+	if root == "" {
+		return false
+	}
+	tier, _, _, err := pipelineTierRows(root)
+	if err != nil || tier != "economy" {
+		return false
+	}
+	light, err := runPipeline("light", "--project", root)
+	if err != nil || strings.TrimSpace(light) != "on" {
+		return false
+	}
+	nodes, err := pipelineResolveFull(root)
+	if err != nil {
+		return false
+	}
+	for _, n := range nodes {
+		if n.ID == "spec-check" && n.All {
+			return false
+		}
+	}
+	return true
 }

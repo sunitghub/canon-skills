@@ -1370,7 +1370,7 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 				created["full_check"] = "true"
 			}
 		}
-		if id, _ := created["id"].(string); id != "" && boolValue(payload["quick"]) { // t-17be: New task's Cheap path
+		if id, _ := created["id"].(string); id != "" && (boolValue(payload["quick"]) || cheapPathByTier(eroot)) { // t-17be: New task's Cheap path; t-84b1: and every ticket in an Economy project
 			if writeBoolField(id, "quick", true, eroot) {
 				created["quick"] = "true"
 			}

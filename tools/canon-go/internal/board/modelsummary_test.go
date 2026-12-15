@@ -52,7 +52,7 @@ func TestModelSummary(t *testing.T) {
 	}
 
 	// the seed's own defaults are canon's default preset; display names from the registry; Second eval Off
-	want("seed", "claude", "preset\tbalanced\tBalanced", "plan\tClaude Opus 5.5", "build\tClaude Sonnet 5.5", "close\tClaude Sonnet 5.5", "evaluator2\tOff") // t-3e06: Close is mid in Balanced
+	want("seed", "claude", "preset\teconomy\tEconomy", "plan\tClaude Sonnet 5.5", "build\tClaude Sonnet 5.5", "close\tClaude Sonnet 5.5", "evaluator2\tOff") // t-3e06: Close is mid in Economy; t-84b1: Economy is the default, Sonnet plans and builds
 	steps := []string{}
 	for _, l := range modelSummary("claude")[1:] {
 		steps = append(steps, strings.SplitN(l, "\t", 2)[0])
@@ -62,30 +62,33 @@ func TestModelSummary(t *testing.T) {
 	}
 	// two presets resolving to the same picks: the first in Admin's order wins (canon's before yours)
 	save(func(doc map[string]any) {
-		doc["my_presets"] = []any{map[string]any{"id": "same", "name": "Same as Balanced", "picks": map[string]any{}}}
+		doc["my_presets"] = []any{map[string]any{"id": "same", "name": "Same as Economy", "picks": map[string]any{}}}
 	})
-	want("tie", "claude", "preset\tbalanced\tBalanced")
+	want("tie", "claude", "preset\teconomy\tEconomy")
 
-	// Economy for Claude Code only; Copilot is not on PATH and its column is the seed's, so Admin lists Claude Code alone: Economy
+	// Balanced for Claude Code only (Opus plans); Copilot is not on PATH and its column is the seed's, so Admin lists Claude Code alone: Balanced
 	save(func(doc map[string]any) {
-		pick(doc, "plan", "claude", "claude-sonnet-5-5")
-		pick(doc, "build", "claude", "claude-haiku-5-5")
+		pick(doc, "plan", "claude", "claude-opus-5-5")
 	})
-	want("economy, claude only", "claude", "preset\teconomy\tEconomy", "plan\tClaude Sonnet 5.5", "build\tClaude Haiku 5.5")
-	// the run's own agent always counts: under Copilot its column (still Balanced) breaks the match, as Admin with both listed would
-	want("economy, copilot run", "copilot", "preset\tcustom\tCustom", "plan\tClaude Sonnet 5.5") // t-ae76: the seed's Copilot Plan is Sonnet
-	// Copilot on PATH: Admin lists both agents, so the Claude Code run is Custom too
+	want("balanced, claude only", "claude", "preset\tbalanced\tBalanced", "plan\tClaude Opus 5.5", "build\tClaude Sonnet 5.5")
+	// the run's own agent always counts: a Copilot run reads both columns (Balanced's Copilot Plan is Sonnet, the seed's, so it matches)
+	want("balanced, copilot run", "copilot", "preset\tbalanced\tBalanced", "plan\tClaude Sonnet 5.5") // t-ae76: the seed's Copilot Plan is Sonnet
+	// a Copilot pick Balanced does not hold breaks the match for the Copilot run, and Admin lists Copilot once its picks leave the seed, so the Claude Code run is Custom too
+	save(func(doc map[string]any) {
+		pick(doc, "plan", "claude", "claude-opus-5-5")
+		pick(doc, "build", "copilot", "claude-haiku-5.5")
+	})
+	want("copilot column differs, copilot run", "copilot", "preset\tcustom\tCustom", "build\tClaude Haiku 5.5")
+	want("copilot column differs, claude run", "claude", "preset\tcustom\tCustom")
+	// Copilot on PATH: Admin lists both agents whatever its picks are
 	bin := filepath.Join(t.TempDir(), "copilot")
 	os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
 	copilotBin = bin
-	want("economy, both listed", "claude", "preset\tcustom\tCustom")
+	want("copilot column differs, both listed", "claude", "preset\tcustom\tCustom")
 	save(func(doc map[string]any) {
-		for agent, ids := range map[string][2]string{"claude": {"claude-sonnet-5-5", "claude-haiku-5-5"}, "copilot": {"claude-sonnet-5.5", "claude-haiku-5.5"}} {
-			pick(doc, "plan", agent, ids[0])
-			pick(doc, "build", agent, ids[1])
-		}
+		pick(doc, "plan", "claude", "claude-opus-5-5")
 	})
-	want("economy, both columns", "copilot", "preset\teconomy\tEconomy", "plan\tClaude Sonnet 5.5", "build\tClaude Haiku 5.5")
+	want("balanced, both columns", "copilot", "preset\tbalanced\tBalanced", "plan\tClaude Sonnet 5.5", "build\tClaude Sonnet 5.5")
 	copilotBin = "canon-test-no-such-copilot"
 
 	// a person's preset (exact picks) matches by its own id and name
@@ -128,7 +131,7 @@ func TestModelSummaryCLI(t *testing.T) {
 		t.Errorf("one argument: code %d, stderr %q, stdout %q", code, errb.String(), out.String())
 	}
 	modelTiersPath = filepath.Join(t.TempDir(), "elsewhere.json")
-	if code := modelSummaryCLI([]string{"claude", seed}, &out, &errb); code != 0 || !strings.HasPrefix(out.String(), "preset\tbalanced\tBalanced\n") {
+	if code := modelSummaryCLI([]string{"claude", seed}, &out, &errb); code != 0 || !strings.HasPrefix(out.String(), "preset\teconomy\tEconomy\n") {
 		t.Errorf("claude + seed: code %d, stdout %q", code, out.String())
 	}
 }

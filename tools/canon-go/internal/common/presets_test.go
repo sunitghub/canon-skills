@@ -211,6 +211,46 @@ func TestSeedDefaultsAreTheDefaultPreset(t *testing.T) {
 	}
 }
 
+// t-84b1: Economy is the default tier (Sonnet plans and builds), and the four canon presets stay four different sets of picks, so
+// `sprint start`'s run_preset and Factory > Pipeline's tier name one of them and never a tie that the first listed wins.
+func TestEconomyIsTheDefaultAndPresetsDiffer(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "sprint-check-app", "model-tiers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seed map[string]any
+	if err := json.Unmarshal(raw, &seed); err != nil {
+		t.Fatal(err)
+	}
+	cp := map[string][]string{}
+	for _, m := range seed["copilot_models"].([]any) {
+		cp["copilot"] = append(cp["copilot"], m.(map[string]any)["id"].(string))
+	}
+	seen := map[string]string{}
+	var def string
+	for _, r := range seed["presets"].([]any) {
+		p := r.(map[string]any)
+		id, _ := p["id"].(string)
+		if p["default"] == true {
+			def = id
+		}
+		picks, _ := ResolvePreset(seed, p, []string{"claude", "copilot"}, cp)
+		b, _ := json.Marshal(picks)
+		if other, dup := seen[string(b)]; dup {
+			t.Errorf("presets %s and %s resolve to the same picks: %s", other, id, b)
+		}
+		seen[string(b)] = id
+		if id == "economy" {
+			if picks["plan"]["claude"] != "claude-sonnet-5-5" || picks["build"]["claude"] != "claude-sonnet-5-5" {
+				t.Errorf("economy plans on %q and builds on %q for Claude Code, want Sonnet 5.5 for both", picks["plan"]["claude"], picks["build"]["claude"])
+			}
+		}
+	}
+	if def != "economy" || len(seen) != 4 {
+		t.Errorf("default preset %q over %d presets, want economy over 4", def, len(seen))
+	}
+}
+
 // t-f5fa mutation triage: the cases the sweep showed untested. A current Second eval pick never makes a family unavailable to the
 // Evaluator (candidates are tried against the floors only); an "off" tier is Off whatever the current pick; a kept pick that pairs the two
 // evaluators is caught in a later round; an id that is not claude-<family>-… never counts as a family.

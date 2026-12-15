@@ -29,7 +29,7 @@ for kv in sys.argv[3:]:
 json.dump(doc, open(sys.argv[2], "w"))
 PY
 }
-ECONOMY=(plan:claude=claude-sonnet-5-5 build:claude=claude-haiku-5-5 plan:copilot=claude-sonnet-5.5 build:copilot=claude-haiku-5.5)
+ECONOMY=(plan:claude=claude-sonnet-5-5 build:claude=claude-sonnet-5-5 plan:copilot=claude-sonnet-5.5 build:copilot=claude-sonnet-5.5)   # t-84b1: Economy plans and builds on Sonnet, the seed
 fm() { awk -v k="$2" -F': *' '$1 == k { print $2; exit }' ".tickets/$1/ticket.md"; }
 end() { "$TKT" close "$1" --no-sprint >/dev/null; }   # one active sprint at a time: end each before the next start (approve reads only plan.md)
 signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [ ] Plan approved\n\n## Approach\nx\n' "$2" > ".tickets/$1/plan.md"; spec_verdict ".tickets/$1"; }
@@ -38,7 +38,7 @@ signoff() { printf '# Plan\n\n## Sign-off\n%s\n\n- [ ] Plan approved\n\n## Appro
 reg "${ECONOMY[@]}"
 id="$("$TKT" create "Economy run" | awk '{ print $NF }')"
 out="$(COPILOT_CLI=1 "$SPRINT" start "$id" 2>&1)"; end "$id"
-assert_contains "$out" "Models (Economy · Copilot CLI): Plan Claude Sonnet 5.5 · Spec check Claude Sonnet 5.5 · Build Claude Haiku 5.5 · Close Claude Sonnet 5.5 · Reviewer Claude Sonnet 5.5 · Evaluator Claude Sonnet 5.5 · Second eval Off"   # t-3e06: Close after Build
+assert_contains "$out" "Models (Economy · Copilot CLI): Plan Claude Sonnet 5.5 · Spec check Claude Sonnet 5.5 · Build Claude Sonnet 5.5 · Close Claude Sonnet 5.5 · Reviewer Claude Sonnet 5.5 · Evaluator Claude Sonnet 5.5 · Second eval Off"   # t-3e06: Close after Build
 assert_eq "economy" "$(fm "$id" run_preset)"
 assert_eq "copilot" "$(fm "$id" run_agent)"
 assert_eq "canon-default" "$(fm "$id" run_pipeline)"
@@ -69,13 +69,13 @@ id2="$("$TKT" create "Copilot build line" | awk '{ print $NF }')"
 COPILOT_CLI=1 "$SPRINT" start "$id2" >/dev/null 2>&1; end "$id2"
 signoff "$id2" "Tier: normal | Risk: x"
 out="$(COPILOT_CLI=1 "$SPRINT" approve "$id2" 2>&1)"
-assert_contains "$out" "Build model (Admin > Model tiers): claude-haiku-5.5"
+assert_contains "$out" "Build model (Admin > Model tiers): claude-sonnet-5.5"
 # `Plan model: default` is no override (gate-model.sh's rule): no "(ticket)"
 signoff "$id2" "Tier: normal | Risk: x | Plan model: default"
 out="$(COPILOT_CLI=1 "$SPRINT" approve "$id2" 2>&1)"
 assert_contains "$out" "Models (Economy · Copilot CLI): Plan Claude Sonnet 5.5 · Spec check"
 # the picks changed after start: approve records the preset it resolves beside the start's
-reg plan:claude=claude-sonnet-5-5 plan:copilot=claude-sonnet-5.5   # Balanced's build again, Plan on Sonnet: Custom
+reg build:claude=claude-haiku-5-5 build:copilot=claude-haiku-5.5   # Haiku builds, which no canon preset holds: Custom
 signoff "$id" "Tier: normal | Risk: x"
 COPILOT_CLI=1 "$SPRINT" approve "$id" >/dev/null 2>&1
 assert_eq "economy" "$(fm "$id" run_preset)"

@@ -49,3 +49,57 @@ func TestQuickRouteWritesAndRefusesForeignOrigin(t *testing.T) {
 		t.Fatal("POST /api/tickets with quick: true wrote no quick: true line")
 	}
 }
+
+// t-84b1: a ticket the board creates in an Economy project is marked quick, exactly when `sprint start --quick` would take it (the light
+// check on, the spec check not on every sprint); any other tier, a refused file and a project with no file make no mark. Protects POST
+// /api/tickets, which the daemon reads (cheapLaunch) to start the session on the Build model.
+func TestCheapPathMarkFollowsTheProjectTier(t *testing.T) {
+	id, root := pipelineEnv(t)
+	for _, c := range []struct {
+		name, file string
+		want       bool
+	}{
+		{"no file is the legacy Balanced tier", "", false},
+		{"canon-default", "extends: canon-default\n", false},
+		{"balanced", "extends: balanced\n", false},
+		{"economy", "extends: economy\n", true},
+		{"economy with a switch of the user's", "extends: economy\noff: [mutation-test]\n", true},
+		{"economy with the light check off", "extends: economy\nlight-check: off\n", false},
+		{"economy with the spec check on every sprint", "extends: economy\non: [spec-check]\n", false},
+		{"max", "extends: max\n", false},
+		{"checker-not-builder", "extends: checker-not-builder\n", false},
+		{"a file the reader refuses", "extends: economy\nthis is not a pipeline\n", false},
+	} {
+		os.RemoveAll(filepath.Join(root, "canon-config"))
+		if c.file != "" {
+			pipelineWriteFile(t, root, c.file)
+		}
+		if got := cheapPathByTier(root); got != c.want {
+			t.Errorf("%s: cheapPathByTier = %v, want %v", c.name, got, c.want)
+		}
+	}
+	// through the route: the new ticket.md carries the mark (Economy) or not (Balanced)
+	made := func(title string) string {
+		w := postAgentRoute("/api/tickets?project="+id, "http://127.0.0.1:8423", `{"title":"`+title+`","type":"task"}`)
+		if w.Code != http.StatusOK {
+			t.Fatalf("create %s = %d: %s", title, w.Code, w.Body.String())
+		}
+		entries, _ := os.ReadDir(filepath.Join(root, ".tickets"))
+		for _, e := range entries {
+			raw, _ := os.ReadFile(filepath.Join(root, ".tickets", e.Name(), "ticket.md"))
+			if strings.Contains(string(raw), title) {
+				return string(raw)
+			}
+		}
+		t.Fatalf("no ticket.md holds %q", title)
+		return ""
+	}
+	pipelineWriteFile(t, root, "extends: economy\n")
+	if tk := made("Economy ticket"); strings.Count(tk, "\nquick: true\n") != 1 {
+		t.Errorf("an Economy project's ticket has no quick mark:\n%s", tk)
+	}
+	pipelineWriteFile(t, root, "extends: balanced\n")
+	if tk := made("Balanced ticket"); strings.Contains(tk, "quick:") {
+		t.Errorf("a Balanced project's ticket was marked quick:\n%s", tk)
+	}
+}

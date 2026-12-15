@@ -1,9 +1,10 @@
 package board
 
-// Protects Factory > Pipeline's light check box (t-6027: POST /api/pipeline op light, GET /api/pipeline's light) and the ticket
-// modal's Full check switch (POST /api/ticket/<id>/full_check, the worktree overlay).
+// Protects the project's light check through a Pipeline tab save (t-84b1: the tier sets it, the file's own line is kept, the op is gone)
+// and the ticket modal's Full check switch (POST /api/ticket/<id>/full_check, the worktree overlay).
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,47 +12,34 @@ import (
 	"testing"
 )
 
-func TestPipelineLightOp(t *testing.T) {
+func TestPipelineLightLineIsKeptNotSet(t *testing.T) {
 	id, root := pipelineEnv(t)
-	if _, g := pipelineGetReq(id); g["light"] != "off" {
-		t.Fatalf("no file: light = %v, want off", g["light"])
+	// t-84b1: the tier sets the light check (Economy on, Balanced off) and the page has no switch for it: the op is gone
+	if code, m := post(id, `{"op":"light","on":true}`); code != 400 || !strings.Contains(fmt.Sprint(m["error"]), "op must be toggle, order or reset") {
+		t.Fatalf("op light = %d %v, want 400", code, m)
 	}
-	// off with no file writes nothing
-	if code, m := post(id, `{"op":"light","on":false}`); code != 200 || m["created"] != false || pipelineFileText(root) != "<none>" {
-		t.Fatalf("off with no file = %d %v, file %q", code, m, pipelineFileText(root))
+	if got := pipelineFileText(root); got != "<none>" {
+		t.Fatalf("a refused op wrote %q", got)
 	}
-	// on with no file creates it (the no-file short-circuit counts the light line)
-	code, m := post(id, `{"op":"light","on":true}`)
-	if code != 200 || m["created"] != true || m["light"] != "on" {
-		t.Fatalf("on = %d %v", code, m)
+	// a file from before the tiers keeps its light line through a save, and the reader agrees with it
+	pipelineWriteFile(t, root, "extends: economy\nlight-check: off\n")
+	if code, m := post(id, `{"op":"toggle","id":"mutation-test","on":false}`); code != 200 {
+		t.Fatalf("toggle = %d %v", code, m)
 	}
-	if got := pipelineFileText(root); got != "extends: canon-default\n"+pipelineLightNote+"\nlight-check: on\n" {
-		t.Fatalf("file = %q", got)
+	if got := pipelineFileText(root); got != "extends: economy\n"+pipelineLightNote+"\nlight-check: off\noff: [mutation-test]\n" {
+		t.Fatalf("a save dropped or changed the light line: %q", got)
 	}
-	if out, err := runPipeline("light", "--project", root); err != nil || strings.TrimSpace(out) != "on" {
-		t.Fatalf("pipeline.sh light disagrees with the view: %q %v", out, err)
+	if out, err := runPipeline("light", "--project", root); err != nil || strings.TrimSpace(out) != "off" {
+		t.Fatalf("pipeline.sh light = %q %v, want off", out, err)
 	}
-	// other lines are kept; off drops only the light line
-	post(id, `{"op":"toggle","id":"mutation-test","on":false}`)
-	if code, _ := post(id, `{"op":"light","on":false}`); code != 200 {
-		t.Fatalf("off = %d", code)
+	// no light line: the tier's default
+	pipelineWriteFile(t, root, "extends: economy\n")
+	if out, _ := runPipeline("light", "--project", root); strings.TrimSpace(out) != "on" {
+		t.Fatalf("economy with no light line reads %q, want on", out)
 	}
-	if got := pipelineFileText(root); got != "extends: canon-default\noff: [mutation-test]\n" {
-		t.Fatalf("off kept the line or dropped another: %q", got)
-	}
-	if _, g := pipelineGetReq(id); g["light"] != "off" {
-		t.Fatalf("view after off = %v", g["light"])
-	}
+	pipelineWriteFile(t, root, "extends: canon-default\n")
 	if out, _ := runPipeline("light", "--project", root); strings.TrimSpace(out) != "off" {
-		t.Fatalf("pipeline.sh light after off = %q", out)
-	}
-	// an explicit off line reads off in both
-	os.WriteFile(filepath.Join(root, "canon-config", "pipeline.yaml"), []byte("extends: canon-default\nlight-check: off\n"), 0o644)
-	if _, g := pipelineGetReq(id); g["light"] != "off" {
-		t.Fatalf("explicit off = %v", g["light"])
-	}
-	if code, _ := post(id, `{"op":"light"}`); code != 400 {
-		t.Fatalf("light without on = %d, want 400", code)
+		t.Fatalf("legacy with no light line reads %q, want off", out)
 	}
 }
 
@@ -82,7 +70,7 @@ func TestPipelineCommitted(t *testing.T) {
 	if _, g := pipelineGetReq(id); g["committed"] != true {
 		t.Fatalf("no file: committed = %v, want true", g["committed"])
 	}
-	post(id, `{"op":"light","on":true}`)
+	post(id, `{"op":"reset"}`) // writes extends: economy
 	if _, g := pipelineGetReq(id); insideWorkTree(root) && g["committed"] != false {
 		t.Fatalf("untracked file: committed = %v, want false", g["committed"])
 	}

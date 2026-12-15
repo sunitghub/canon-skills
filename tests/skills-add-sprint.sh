@@ -24,14 +24,11 @@ out="$("$SKILLS" add sprint "$project" 2>&1)"
 [[ "$out" != *"added the platforms line"* ]] || fail "a new block claimed to add the platforms line to an existing one"   # t-5c4b
 
 assert_dir_exists "$project/.tickets"
-# t-7a51: a new project (no .tickets/, no pipeline file before this add) gets the light check on, said once; skills.sh add sprint
-assert_contains "$out" "  [sprint]  created canon-config/pipeline.yaml (light check on for small, easy-to-undo changes)"
+# t-84b1: a new project (no .tickets/, no pipeline file before this add) is on the Economy tier, said once; skills.sh add sprint
+assert_contains "$out" "  [sprint]  created canon-config/pipeline.yaml (Economy tier: the cheap path and the light check for small, easy-to-undo changes)"
+assert_eq "extends: economy" "$(cat "$project/canon-config/pipeline.yaml")"
+assert_eq "economy" "$("$TOOLS_DIR/pipeline.sh" tier --project "$project")"
 assert_eq "on" "$("$TOOLS_DIR/pipeline.sh" light --project "$project")"
-grep -qF "# light-check: on = fewer close checks" "$project/canon-config/pipeline.yaml" || fail "the seed has no comment saying how to turn it off"
-grep -qF 'pipelineLightNote = "# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check"' "$ROOT/tools/canon-go/internal/board/pipeline.go" \
-  || fail "the seed's comment and the board's pipelineLightNote differ"
-note="$(sed -n 's/^const pipelineLightNote = "\(.*\)"$/\1/p' "$ROOT/tools/canon-go/internal/board/pipeline.go")"
-assert_eq "$note" "$(sed -n 2p "$project/canon-config/pipeline.yaml")"   # the seed's comment is the board's pipelineLightNote
 assert_file_exists "$project/CLAUDE.md"
 assert_file_exists "$project/AGENTS.md"
 

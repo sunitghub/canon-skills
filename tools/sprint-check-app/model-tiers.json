@@ -1,7 +1,7 @@
 {
   "defaults": {
     "plan": {
-      "claude": "claude-opus-5-5",
+      "claude": "claude-sonnet-5-5",
       "copilot": "claude-sonnet-5.5"
     },
     "build": {
@@ -243,7 +243,6 @@
   "presets": [
     {
       "id": "balanced",
-      "default": true,
       "name": "Balanced",
       "desc": "Opus plans, Sonnet builds, closes and checks, Haiku for light work.",
       "tiers": {
@@ -260,12 +259,13 @@
     },
     {
       "id": "economy",
+      "default": true,
       "name": "Economy",
-      "desc": "Sonnet plans and closes, Haiku builds; the checks stay on Sonnet. Pairs with the Trimmed close pipeline (Factory > Pipeline), a separate choice.",
+      "desc": "Sonnet plans, builds, closes and checks, Haiku for light work. Carries the cheap path and the light check (Factory > Pipeline follows it).",
       "tiers": {
         "plan": "mid",
         "speccheck": "mid",
-        "build": "cheap",
+        "build": "mid",
         "close": "mid",
         "reviewer": "mid",
         "evaluator": "mid",

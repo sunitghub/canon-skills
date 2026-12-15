@@ -338,18 +338,16 @@ offer_remove_subagent_log_permission() {
   done
 }
 
-# ensure_light_check <project> — t-7a51 (user 2026-11-30: on for new projects): a new project's canon-config/pipeline.yaml turns the
-# light check on (fewer close checks for two-way changes). The caller decides "new" before .tickets/ exists; never canon itself.
-# The comment line is the board's pipelineLightNote (internal/board/pipeline.go), which a Pipeline tab save writes back.
-ensure_light_check() {
+# ensure_pipeline_tier <project> — t-84b1 (t-7a51 before it: on for new projects): a new project's canon-config/pipeline.yaml names the
+# Economy tier, which carries the cheap path and the light check (fewer close checks for two-way changes). The caller decides "new"
+# before .tickets/ exists; never canon itself. tools/ticket-root.sh's canon_own_change counts this seed, and the old one, as canon's own.
+ensure_pipeline_tier() {
   local project_dir="$1" cfg
   [ "$(cd "$project_dir" && pwd -P)" = "$(cd "$SKILLS_ROOT" && pwd -P)" ] && return 0
   cfg="$project_dir/canon-config"
   mkdir -p "$cfg" || return 0
-  printf '%s\n' "extends: canon-default" \
-    "# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check" \
-    "light-check: on" > "$cfg/pipeline.yaml" || return 0
-  echo "  [sprint]  created canon-config/pipeline.yaml (light check on for small, easy-to-undo changes)"
+  printf '%s\n' "extends: economy" > "$cfg/pipeline.yaml" || return 0
+  echo "  [sprint]  created canon-config/pipeline.yaml (Economy tier: the cheap path and the light check for small, easy-to-undo changes)"
 }
 
 ensure_sprint_project_marker() {
@@ -423,7 +421,7 @@ _post_register_prompts() {
     local new_project=0   # t-7a51: read before the marker makes .tickets/: a project canon has never run in
     [[ ! -e "$project_dir/.tickets" && ! -e "$project_dir/canon-config/pipeline.yaml" && ! -L "$project_dir/canon-config/pipeline.yaml" ]] && new_project=1
     ensure_sprint_project_marker "$project_dir"
-    (( new_project )) && ensure_light_check "$project_dir"
+    (( new_project )) && ensure_pipeline_tier "$project_dir"
     ensure_promoted_learnings "$project_dir"
     ensure_gitattributes "$project_dir"
     upsert_gate_agents "$project_dir"

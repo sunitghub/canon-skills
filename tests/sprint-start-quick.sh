@@ -136,6 +136,31 @@ run start "$tid"; assert_eq 0 "$rc" "normal start outside Cockpit: $out"
 ! grep -q '^quick:' ".tickets/$tid/ticket.md" || fail "the normal start left quick: on the ticket"
 [[ "$out" != *"Plan model"* ]] || fail "a Cockpit-less start printed the Plan switch line: $out"
 
+# 9. t-84b1: the tier in `extends:` decides it. Economy is on the cheap path with no light-check line (its default is on); Max has the light
+# check off; Checker != builder runs the spec check on every sprint, so even with the light check on it is refused. Protects `sprint start
+# --quick` for every project the board marks quick at create (internal/board cheapPathByTier uses the same two tests).
+tier_project() {   # <pipeline.yaml text, printf %b>
+  local p; p="$(make_project)"; cd "$p"
+  git config user.email t@t; git config user.name t
+  printf '.tickets/\n.claude/\n' > .git/info/exclude
+  mkdir canon-config; printf '%b' "$1" > canon-config/pipeline.yaml
+  echo base > README; git add -A; git commit -qm base
+}
+tier_project 'extends: economy\n'
+run start "Economy cheap" --quick "${OK[@]}"
+assert_eq 0 "$rc" "economy with no light-check line: $out"
+assert_grep '^quick: true$' ".tickets/$(awk '/Sprint started:/ { print $3 }' <<< "$out")/ticket.md"
+tier_project 'extends: economy\nlight-check: off\n'
+refused "the project's light check is off" "Economy light off" --quick "${OK[@]}"
+tier_project 'extends: economy\non: [spec-check]\n'
+refused "runs the spec check on every sprint" "Economy spec" --quick "${OK[@]}"
+tier_project 'extends: max\n'
+refused "the project's light check is off" "Max" --quick "${OK[@]}"
+tier_project 'extends: checker-not-builder\nlight-check: on\n'
+refused "runs the spec check on every sprint" "Checker" --quick "${OK[@]}"
+tier_project 'extends: balanced\n'
+refused "the project's light check is off" "Balanced" --quick "${OK[@]}"
+
 # 7. C6: without --quick nothing changed: the normal usage line still names --lite only
 run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" "[--lite]"
 echo "sprint-start-quick: ok"

@@ -8,7 +8,7 @@
 #   pipeline.sh ids                                  the default's node ids, one per line
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
 #   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off; economy: on unless the file says off; max: off)
-#   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
+#   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: `tier <id>`, then one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
 # The project file: `extends: <tier>` (required; t-84b1): balanced (also the legacy `canon-default`, and no file), economy (code-simplifier off by default, light check on),
 # max (spec check and reviewer on every tier, light check off, no `on:`, `off:` or `light-check:` line), checker-not-builder (spec check and reviewer on every tier, `off:` cannot name them). `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
 # list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
@@ -187,6 +187,7 @@ BEGIN {
   if (ENVIRON["PIPE_LIGHT"] != "") { print (LIGHT == "" ? "off" : LIGHT); exit 0 }
   if (ENVIRON["PIPE_TIER"] == "id") { print TIERID; exit 0 }
   if (ENVIRON["PIPE_TIER"] == "nodes") {
+    printf "tier\t%s\n", TIERID
     for (i = 1; i <= N; i++) {
       id = ID[i]
       by = (F[i, "locked"] == "true") ? "locked" : ((TIERID == "max" || tier_runs_all(id)) ? "tier" : "open")

@@ -112,4 +112,18 @@ out="$(ev_verdict "$ND")"; [[ "$out" == "t-abcd: eval_fail_count=0" ]] || fail "
 rm -rf "$WT/.tickets"
 out="$(ev_verdict "$WT")"; [[ "$out" == "t-abcd: eval_fail_count=0" ]] || fail "a worktree with no .tickets/ of its own reads main's and must stay quiet: $out"
 
+# t-84b1: canon_own_change counts skills.sh's new-project seed of canon-config/pipeline.yaml (extends: economy), and the t-7a51 seed before it,
+# as canon's own setup, only while the file is exactly one of them (protects `tkt finish --check` and the Send panel's "your changes" list)
+OWN="$(mktemp -d)"; mkdir -p "$OWN/canon-config"
+source "$ROOT/tools/ticket-root.sh"
+printf 'extends: economy\n' > "$OWN/canon-config/pipeline.yaml"
+canon_own_change "$OWN" '??' canon-config/pipeline.yaml || fail "the extends: economy seed is not canon's own"
+printf 'extends: canon-default\n# light-check: on = fewer close checks for small changes that are easy to undo (two-way); set it to off to always run every check\nlight-check: on\n' > "$OWN/canon-config/pipeline.yaml"
+canon_own_change "$OWN" '??' canon-config/pipeline.yaml || fail "the t-7a51 light-check seed is not canon's own"
+printf 'extends: economy\noff: [mutation-test]\n' > "$OWN/canon-config/pipeline.yaml"
+! canon_own_change "$OWN" '??' canon-config/pipeline.yaml || fail "a pipeline file with a switch of the person's counted as canon's own"
+printf 'extends: balanced\n' > "$OWN/canon-config/pipeline.yaml"
+! canon_own_change "$OWN" '??' canon-config/pipeline.yaml || fail "a Balanced pipeline file counted as canon's own"
+rm -rf "$OWN"
+
 printf 'ticket-root-worktree: ok\n'

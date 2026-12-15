@@ -435,11 +435,13 @@ e2e_dir="$(mktemp -d)"
   "$SKILLS" add sprint "$e2e_dir/proj" >/dev/null 2>&1 || fail "skills.sh add sprint failed in the fixture"
   rm -f wip.txt
   [[ "$(git status --porcelain -- .gitignore)" == " M .gitignore" ]] || fail "fixture: skills.sh add should leave .gitignore modified: $(git status --porcelain)"
-  # t-323f: the seed turns the light check on, and with it confirm-close refuses an uncommitted tree (tests/sprint-light.sh); this case
+  # t-323f: the seed's Economy tier turns the light check on, and with it confirm-close refuses an uncommitted tree (tests/sprint-light.sh); this case
   # is t-52f0's (canon's own .gitignore edit, uncommitted, never blocks the close), so it runs with the light check off
-  sed -i.bak 's/^light-check: on$/light-check: off/' canon-config/pipeline.yaml && rm -f canon-config/pipeline.yaml.bak
+  printf 'light-check: off\n' >> canon-config/pipeline.yaml
   eid="$("$SPRINT" start "first close after setup" | awk '/Sprint started:/ { print $3 }')"
   mkdir -p .claude; fr_gate_docs ".tickets/$eid" ".claude/subagent-runs.jsonl" "$(date +%s)-7000" "$(git rev-parse HEAD)"
+  # t-84b1: the Economy tier turns code-simplifier off, and the close shows a removed gate like any other
+  printf '| code-simplifier | skipped | removed in this project'"'"'s pipeline |\n' >> ".tickets/$eid/acceptance.md"; printf 'Pipeline: removed code-simplifier (canon-config/pipeline.yaml)\n' >> ".tickets/$eid/summary.md"
   out="$(confirm_active; env -u CLAUDECODE "$SPRINT" complete 2>&1)" || true; [[ "$out" == *"Sprint completed: $eid"* ]] || fail "t-52f0 case 'real skills.sh add' did not close: $out"
 )
 rm -rf "$e2e_dir"
