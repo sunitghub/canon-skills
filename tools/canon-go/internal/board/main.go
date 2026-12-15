@@ -1039,15 +1039,7 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, map[string]any{"ok": true, "tags": tags})
 		return
 	}
-	if m := apiTicketDemoRe.FindStringSubmatch(path); m != nil {
-		if handled, st, res := writeLiveTicket(m[1], "demo", payload, eroot); handled {
-			sendJSONStatus(w, res, st)
-			return
-		}
-		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "demo", boolValue(payload["demo"]), eroot)})
-		return
-	}
-	if m := apiTicketManualRe.FindStringSubmatch(path); m != nil { // t-51c6: Manual is Lite's sibling, the same write path
+	if m := apiTicketManualRe.FindStringSubmatch(path); m != nil { // t-51c6: Manual; t-f38f: CI below it is the same write path
 		if handled, st, res := writeLiveTicket(m[1], "manual", payload, eroot); handled {
 			sendJSONStatus(w, res, st)
 			return
@@ -1055,20 +1047,12 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "manual", boolValue(payload["manual"]), eroot)})
 		return
 	}
-	if m := apiTicketQuickRe.FindStringSubmatch(path); m != nil { // t-17be: Cheap path (quick: true), the session starts on the Build model; the same write path
-		if handled, st, res := writeLiveTicket(m[1], "quick", payload, eroot); handled {
+	if m := apiTicketCIRe.FindStringSubmatch(path); m != nil { // t-f38f: the ticket modal's CI switch: `ci: true` on, no line off (as board create; tkt ci on also commits the docs); the same write path
+		if handled, st, res := writeLiveTicket(m[1], "ci", payload, eroot); handled {
 			sendJSONStatus(w, res, st)
 			return
 		}
-		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "quick", boolValue(payload["quick"]), eroot)})
-		return
-	}
-	if m := apiTicketFullRe.FindStringSubmatch(path); m != nil { // t-6027: Full check, the light check's override up; the same write path
-		if handled, st, res := writeLiveTicket(m[1], "full_check", payload, eroot); handled {
-			sendJSONStatus(w, res, st)
-			return
-		}
-		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "full_check", boolValue(payload["full_check"]), eroot)})
+		sendJSON(w, map[string]bool{"ok": writeBoolField(m[1], "ci", boolValue(payload["ci"]), eroot)})
 		return
 	}
 	if m := apiDocRe.FindStringSubmatch(path); m != nil {
@@ -1359,18 +1343,12 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 			body,
 			boolValue(payload["ci"]),
 			stringValue(payload, "gate", "full"),
-			boolValue(payload["demo"]),
 			boolValue(payload["manual"]),
 			stringValue(payload, "skills", ""),
 			newTags,
 			eroot,
 		)
-		if id, _ := created["id"].(string); id != "" && boolValue(payload["full_check"]) { // t-6027: New Ticket's Full check
-			if writeBoolField(id, "full_check", true, eroot) {
-				created["full_check"] = "true"
-			}
-		}
-		if id, _ := created["id"].(string); id != "" && (boolValue(payload["quick"]) || cheapPathByTier(eroot)) { // t-17be: New task's Cheap path; t-84b1: and every ticket in an Economy project
+		if id, _ := created["id"].(string); id != "" && cheapPathByTier(eroot) { // t-84b1: every ticket made in an Economy project is marked (t-f38f: no switch writes it any more)
 			if writeBoolField(id, "quick", true, eroot) {
 				created["quick"] = "true"
 			}
@@ -2112,7 +2090,7 @@ func emitStatusChanged(id, from, to, root string) {
 }
 
 // setBoolFrontmatter returns the frontmatter lines with the boolean `field` set: ON ensures a `field: true` line (appended as the last
-// field), OFF removes any such line (absent = false, matching `tkt demo` and `tkt manual`).
+// field), OFF removes any such line (absent = false, matching `tkt manual` and `tkt ci off`).
 func setBoolFrontmatter(lines []string, field string, want bool) []string {
 	var kept []string
 	for _, ln := range lines {
@@ -2126,7 +2104,7 @@ func setBoolFrontmatter(lines []string, field string, want bool) []string {
 	return kept
 }
 
-// writeBoolField toggles a boolean frontmatter field (`demo`, or `manual` since t-51c6) on an existing ticket. Returns true if the ticket
+// writeBoolField toggles a boolean frontmatter field (`manual` since t-51c6, `ci` since t-f38f) on an existing ticket. Returns true if the ticket
 // exists (idempotent). t-64a0: the byte layout is pinned by tests/sprint-check-api.sh.
 func writeBoolField(id, field string, want bool, root string) bool {
 	loc, ok := ticketLoc(id, root)
@@ -2269,7 +2247,7 @@ func ticketSkeleton(typ string) string {
 	return "## Problem\n<!-- What is wrong or missing, and for whom? -->\n\n" + skeletonRest
 }
 
-func createTicket(title, typ, status string, priority int, body string, ci bool, gate string, demo, manual bool, skills string, tags []string, root string) ticket {
+func createTicket(title, typ, status string, priority int, body string, ci bool, gate string, manual bool, skills string, tags []string, root string) ticket {
 	td := ticketsDirForRoot(root)
 	os.MkdirAll(td, 0755)
 	existing := map[string]bool{}
@@ -2314,10 +2292,6 @@ func createTicket(title, typ, status string, priority int, body string, ci bool,
 	if strings.ToLower(gate) == "eval" {
 		gateLine = "gate: eval\n"
 	}
-	demoLine := ""
-	if demo {
-		demoLine = "demo: true\n"
-	}
 	manualLine := ""
 	if manual {
 		manualLine = "manual: true\n"
@@ -2346,7 +2320,7 @@ func createTicket(title, typ, status string, priority int, body string, ci bool,
 		tagsLine = l + "\n"
 	}
 	evalLine := "eval_override: false"
-	text := fmt.Sprintf("---\nid: %s\ntitle: %s\nstatus: %s\ntype: %s\npriority: %d\ncreated: %s\n%s%s%s%s%s%s%s\n---\n\n%s\n", id, strings.ReplaceAll(title, "\n", " "), status, typ, priority, time.Now().UTC().Format("2006-01-02T15:04:05Z"), ciLine, gateLine, demoLine, manualLine, skillsLine, tagsLine, evalLine, strings.TrimSpace(body))
+	text := fmt.Sprintf("---\nid: %s\ntitle: %s\nstatus: %s\ntype: %s\npriority: %d\ncreated: %s\n%s%s%s%s%s%s\n---\n\n%s\n", id, strings.ReplaceAll(title, "\n", " "), status, typ, priority, time.Now().UTC().Format("2006-01-02T15:04:05Z"), ciLine, gateLine, manualLine, skillsLine, tagsLine, evalLine, strings.TrimSpace(body))
 	path := filepath.Join(dir, "ticket.md")
 	if os.WriteFile(path, []byte(text), 0644) == nil {
 		emitEvent("ticket.created", root, map[string]string{"ticket": id, "title": title, "type": typ, "priority": strconv.Itoa(priority)})
@@ -2548,10 +2522,8 @@ var (
 	apiTicketStatusRe   = regexp.MustCompile(`^/api/ticket/([^/]+)/status$`)
 	apiTicketBodyRe     = regexp.MustCompile(`^/api/ticket/([^/]+)/body$`)
 	apiTicketVisualRe   = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/visual$`)
-	apiTicketDemoRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/demo$`)
 	apiTicketManualRe   = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/manual$`)
-	apiTicketFullRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/full_check$`) // t-6027
-	apiTicketQuickRe    = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/quick$`)      // t-17be
+	apiTicketCIRe       = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/ci$`) // t-f38f
 	apiTicketTagsRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/tags$`)
 	apiGitHubPostRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/github/(send|import|merge|merge-stop|take-back|open-pr|land|ready|commit-push|finish-push|finish-reset|finish-dismiss|test-close)$`)
 	apiWorktreeUnlockRe = regexp.MustCompile(`^/api/worktree-unlock/([^/]+)$`)
@@ -3078,7 +3050,7 @@ var docOverlayFields = []string{"docs", "acceptance_has_items", "acceptance_unch
 	"models_used", "plan_has_approach", "plan_approved", "unchecked_count"}
 
 // t-8be2: the worktree copy also owns the ticket's own fields (title is the body's first heading).
-var ticketOverlayFields = []string{"status", "title", "body", "demo", "manual", "light", "full_check", "quick", "tags"} // t-7a51: light; t-6027: full_check; t-17be: quick
+var ticketOverlayFields = []string{"status", "title", "body", "manual", "ci", "light", "quick", "tags"} // t-7a51: light; t-17be: quick; t-f38f: ci
 
 func registeredWorktrees(root string) []map[string]any {
 	out := []map[string]any{}
@@ -3303,7 +3275,7 @@ func writeLiveDoc(docFile string, payload map[string]any, root string) (handled 
 
 // ── Writing a worktree-bound ticket's own fields from the board (t-8be2) ───
 // Tested by tests/sprint-check-live-ticket.sh. The worktree copy owns a
-// bound ticket's status, Description and Demo too. status/demo are single-field edits of the bytes on disk at that
+// bound ticket's status, Description and options too. status and the options are single-field edits of the bytes on disk at that
 // moment; a body save is guarded by base_hash like a doc. ACTIVE follows tkt's per-checkout file.
 var liveTicketNames = map[string]bool{"ticket.md": true}
 var liveTicketStatuses = map[string]bool{"open": true, "in_progress": true, "closed": true, "cancelled": true, "archived": true}
@@ -3367,7 +3339,7 @@ func liveSetActive(active rootLoc, id, status string) error {
 	return nil
 }
 
-// writeLiveTicket handles POST /api/ticket/<id>/{status,demo,manual,body} for a worktree-bound ticket. handled is false
+// writeLiveTicket handles POST /api/ticket/<id>/{status,manual,ci,body} for a worktree-bound ticket. handled is false
 // for an unbound one (the caller then writes main's copy as before).
 func writeLiveTicket(id, kind string, payload map[string]any, root string) (handled bool, status int, res map[string]any) {
 	dir, _, wtPath, live := liveForDocFull(id+"/ticket.md", root)
@@ -3445,7 +3417,7 @@ func writeLiveTicket(id, kind string, payload map[string]any, root string) (hand
 			return fail(http.StatusBadRequest, "bad_tags", err.Error())
 		}
 		updated = text[:m[2]] + strings.Join(setTagsLine(strings.Split(text[m[2]:m[3]], "\n"), tags), "\n") + text[m[3]:]
-	default: // "demo", "manual" (t-51c6), "full_check" (t-6027) or "quick" (t-17be): the same boolean line, named by kind
+	default: // "manual" (t-51c6) or "ci" (t-f38f): the same boolean line, named by kind
 		updated = text[:m[2]] + strings.Join(setBoolFrontmatter(strings.Split(text[m[2]:m[3]], "\n"), kind, boolValue(payload[kind])), "\n") + text[m[3]:]
 	}
 	data := []byte(updated)
@@ -6184,6 +6156,7 @@ func saveModelTiers(data map[string]any) map[string]any {
 	}
 	delete(data, "presets")         // t-f5fa: canon's presets live in the seed only
 	delete(data, retiredSourcesKey) // t-a324: the read's count, never part of the file
+	common.DropRetiredSteps(data)   // t-f38f: a page loaded before the Lite evaluator went still posts its pick
 	if hasRetiredSource(data) {
 		return map[string]any{"ok": false, "error": retiredSourceKind}
 	}

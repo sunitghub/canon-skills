@@ -447,42 +447,8 @@ cmd_gate() {
   printf "%s: gate=%s\n" "$id" "$value"
 }
 
-cmd_demo() {
-  local id="${1:-}" value="${2:-}"
-  [[ -z "$id" ]] && { echo "Usage: tkt demo <id> [on|off]" >&2; exit 1; }
-
-  local file
-  file="$(find_ticket "$id")"
-  id="$(get_field "$file" id)"
-
-  # No value → print the current state (absent frontmatter line = false).
-  if [[ -z "$value" ]]; then
-    local cur
-    cur="$(get_field "$file" demo)"
-    printf "%s: demo=%s\n" "$id" "${cur:-false}"
-    return 0
-  fi
-
-  case "$value" in
-    on|true)   value=true ;;
-    off|false) value=false ;;
-    *) echo "Error: value must be 'on' or 'off'" >&2; exit 1 ;;
-  esac
-
-  if [[ "$value" == "true" ]]; then
-    # demo mode: sprint complete runs the reduced close-path (security-review +
-    # binding evaluator, on Admin's Lite evaluator pick) — see skills/sprint/reference/complete.md.
-    set_or_add_field "$file" demo true
-  else
-    # false is the default, represented by the ABSENCE of the line (mirrors ci/gate).
-    remove_field "$file" demo
-  fi
-
-  printf "%s: demo=%s\n" "$id" "$value"
-}
-
 # t-51c6: tkt manual <id> [on|off] — the ticket's user-tested close: the gates re-test nothing, the user's recorded testing (sprint manual-qa)
-# is the evidence, and the user's yes at the close question is the sign-off. Lite's sibling (complete.md "Manual mode"); absent = false.
+# is the evidence, and the user's yes at the close question is the sign-off. (complete.md "Manual mode"); absent = false.
 cmd_manual() {
   local id="${1:-}" value="${2:-}"
   [[ -z "$id" ]] && { echo "Usage: tkt manual <id> [on|off]" >&2; exit 1; }
@@ -672,12 +638,12 @@ cmd_show() {
     local body ov dm mn
     body="$(ticket_body "$file")"
     body="${body#"${body%%[!$'\n']*}"}" # the blank line after the title is layout, not content
-    ov="$(get_field "$file" eval_override)"; dm="$(get_field "$file" demo)"; mn="$(get_field "$file" manual)"
-    printf '{"id":%s,"status":%s,"type":%s,"priority":%s,"created":%s,"title":%s,"body":%s,"eval_override":%s,"eval_fail_count":%s,"demo":%s,"manual":%s}\n' \
+    ov="$(get_field "$file" eval_override)"; mn="$(get_field "$file" manual)"
+    printf '{"id":%s,"status":%s,"type":%s,"priority":%s,"created":%s,"title":%s,"body":%s,"eval_override":%s,"eval_fail_count":%s,"manual":%s}\n' \
       "$(json_str "$(get_field "$file" id)")" "$(json_str "$(get_field "$file" status)")" "$(json_str "$(get_field "$file" type)")" \
       "$(json_num "$(get_field "$file" priority)" null)" "$(json_str "$(get_field "$file" created)")" "$(json_str "$(get_title "$file")")" \
       "$(json_str "$body")" "$([[ "$ov" == true ]] && echo true || echo false)" "$(json_num "$(get_field "$file" eval_fail_count)" 0)" \
-      "$([[ "$dm" == true ]] && echo true || echo false)" "$([[ "$mn" == true ]] && echo true || echo false)"
+      "$([[ "$mn" == true ]] && echo true || echo false)"
     return
   fi
 
@@ -934,7 +900,7 @@ cmd_learn() {
   # may carry a suffix, e.g. "## Findings (advisory)"), except a bare "No findings." line. The reviewer is
   # advisory, so the evaluator can pass while a real defect (fixed mid-sprint) lives only here (t-13b3).
   # review.md's own template asks for one finding per line with no bullet marker, so any line shape counts.
-  # review-notes.md is absent on bugfix/demo/trivial closes — optional. Each line is capped, and the count
+  # review-notes.md is absent on bugfix/trivial closes — optional. Each line is capped, and the count
   # is bounded, so a huge report can't bloat the candidate; the full text stays in review-notes.md.
   local revn="$tdir/review-notes.md" rfindings="" rverdict=""
   if [[ -f "$revn" ]]; then
@@ -1417,11 +1383,11 @@ cmd_send_issue() {
   local file tdir title
   file="$(find_ticket "$id")"
   # t-f1fc: the frontmatter in one awk (get_fields), the folder by parameter expansion: each program start costs ~0.08 s in Git Bash
-  local fm_id fm_github fm_runs fm_manual fm_status fm_demo fm_type fm_priority fm_htitle fm_title
+  local fm_id fm_github fm_runs fm_manual fm_status fm_type fm_priority fm_htitle fm_title
   { IFS= read -r fm_id || true; IFS= read -r fm_github || true; IFS= read -r fm_runs || true; IFS= read -r fm_manual || true
-    IFS= read -r fm_status || true; IFS= read -r fm_demo || true; IFS= read -r fm_type || true; IFS= read -r fm_priority || true
+    IFS= read -r fm_status || true; IFS= read -r fm_type || true; IFS= read -r fm_priority || true
     IFS= read -r fm_htitle || true; IFS= read -r fm_title || true
-  } <<< "$(get_fields "$file" id github runs manual status demo type priority @title title)"
+  } <<< "$(get_fields "$file" id github runs manual status type priority @title title)"
   id="$fm_id"
   tdir="${file%/*}"
   # t-54c9: get_title's rule without its own awk: the heading, else the title field, else the folder (ticket.md) or the file's stem
@@ -1537,7 +1503,7 @@ cmd_send_issue() {
   fi
   local caps; caps="$(cap_headroom "$root" "$plan" tkt "$id" "$($dry || echo send)")"   # t-cc88: in # Working on this, which import-issue never writes back
 
-  local lite="$fm_demo" tracked=false; _tickets_tracked "$root" "$id" && tracked=true
+  local tracked=false; _tickets_tracked "$root" "$id" && tracked=true
   local body; body="$(mktemp "${TMPDIR:-/tmp}/tkt-issue.XXXXXX")"
   # shellcheck disable=SC2064  # expand now: $body is local
   trap "rm -f '$body' '$pbak'" EXIT
@@ -1578,13 +1544,7 @@ cmd_send_issue() {
     # t-eeb5 (ToDo-Demo PR #2): the session joined two unrelated histories to merge main in, and the PR carried another history's commits.
     printf '   Never merge with --allow-unrelated-histories. If your branch and the base branch share no history, stop and say so in the PR.\n'
     printf '4. Build it and run the tests; tick each acceptance item only when it is true.\n'
-    if [[ "$lite" == true ]]; then   # t-4d39: a Lite ticket closes Lite in the cloud too; the binding evaluator still runs
-      printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`. This is a Lite ticket (demo: true): it runs the Lite close, security-review and a fresh evaluator\n' "$id"
-      printf '   (on Admin'"'"'s Lite evaluator pick, Sonnet 5.5 by default); the advisory reviewer and the rest of wrapup are skipped, their rows `skipped | demo mode`. Neither kept gate is\n'
-      printf '   skipped or written by hand.\n'
-    else
-      printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand.\n' "$id"
-    fi
+    printf '5. Run `sprint confirm-close %s` (this issue is the person'"'"'s yes to close), then `sprint complete`: a fresh reviewer and a fresh evaluator are dispatched, and neither is skipped or written by hand.\n' "$id"
     # t-b775 (ToDo-Demo, 2026-11-19): the session ran sprint complete before summary.md, committed late docs while its evaluator ran (claude.ai's
     # own stop hook asks to commit everything), and committed HANDOFF.md, which the repository did not track: a forced local re-grade.
     printf '   Follow .claude/skills/sprint/reference/complete-checklist.md (Codex/Pi: .agents/skills/…); write .tickets/%s/summary.md before `sprint complete`.\n' "$id"
@@ -1617,8 +1577,7 @@ cmd_send_issue() {
     printf '   (`tkt import-results %s --pr <N>`, then `tkt merge-pr %s`, N being the PR number). Reply with both commands, N filled in,\n' "$id" "$id"
     printf '   say that if import-results names a re-grade, they close it there with Continue here on the card (`tkt land %s`), and say you are done.\n' "$id"
     printf '\nIf a step cannot be done, say so in the PR description; do not skip it silently.\n'
-    $mam && printf '\n<!-- canon:manual-after-merge -->'   # t-e790: read back by import-issue (above lite and the ticket marker)
-    [[ "$lite" == true ]] && printf '\n<!-- canon:lite -->'
+    $mam && printf '\n<!-- canon:manual-after-merge -->'   # t-e790: read back by import-issue (above the ticket marker)
     printf '\n<!-- canon:ticket %s -->\n' "$id"
   } > "$body"
 
@@ -1736,14 +1695,11 @@ cmd_import_issue() {
   type="$(awk -F' · ' '{print $2}' <<< "$hdr")"; pri="$(awk -F' · ' '{sub(/^P/, "", $3); print $3}' <<< "$hdr")"
   title="$(awk -F' · ' '{ t = $4; for (i = 5; i <= NF; i++) t = t " · " $i; print t }' <<< "$hdr")"
   [[ -n "$title" ]] || title="$id"
-  # t-4d39: send-issue marks a Lite ticket with this line directly above the closing ticket marker; the same text anywhere
-  # else (a ticket's own notes, a code block, an issue sync-issues wraps: it always leaves a blank line there) is content.
-  local lite=false mam=false
-  awk -v t="<!-- canon:ticket $id -->" '$0 == t { found = (prev == "<!-- canon:lite -->") } { prev = $0 } END { exit !found }' "$tmp/body" \
-    && lite=true
-  # t-e790: a Manual ticket sent with --manual-after-merge: this line sits right above the lite marker or the ticket marker
-  awk -v t="<!-- canon:ticket $id -->" -v m="<!-- canon:manual-after-merge -->" \
-    '$0 == t { found = (prev == m || (prev == "<!-- canon:lite -->" && prev2 == m)) } { prev2 = prev; prev = $0 } END { exit !found }' "$tmp/body" \
+  # t-e790: a Manual ticket sent with --manual-after-merge: this line sits right above the ticket marker. t-f38f: an issue sent before Lite
+  # was removed may carry <!-- canon:lite --> between them: read through it, set nothing from it.   # t-f38f
+  local mam=false old_lite='<!-- canon:lite -->'   # t-f38f: the old marker is read through here only
+  awk -v t="<!-- canon:ticket $id -->" -v m="<!-- canon:manual-after-merge -->" -v ol="$old_lite" \
+    '$0 == t { found = (prev == m || (prev == ol && prev2 == m)) } { prev2 = prev; prev = $0 } END { exit !found }' "$tmp/body" \
     && mam=true
   # Split the body into its "# " parts; "(none yet)" means the part was empty.
   # Only the five headings send-issue writes start a part; any other "# " line (a note, a shell comment) is content.
@@ -1782,7 +1738,6 @@ cmd_import_issue() {
       printf -- '---\nid: %s\nstatus: open\ncreated: %s\ntype: %s\npriority: %s\neval_override: false\neval_fail_count: 0\n' \
         "$id" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${type:-task}" "${pri:-2}"
       [[ -n "$repo" ]] && printf 'github: %s#%s\n' "$repo" "$n"
-      $lite && printf 'demo: true\n'
       printf -- '---\n# %s\n' "$title"
       [[ -n "$desc" ]] && printf '\n%s\n' "$desc"
     } > "$tdir/ticket.md"
@@ -1791,7 +1746,6 @@ cmd_import_issue() {
     if [[ -n "$repo" && -z "$(get_field "$tdir/ticket.md" github)" ]]; then
       set_or_add_field "$tdir/ticket.md" github "$repo#$n"
     fi
-    if $lite; then set_or_add_field "$tdir/ticket.md" demo true; fi   # adds only: a body without the marker never clears it
     # t-e790: the cloud copy of a Manual ticket sent on purpose has Manual off (a tracked ticket.md brings manual: true along),
     # so its close does not wait for a manual-qa record a cloud session cannot write
     if $mam && [[ -n "$(get_field "$tdir/ticket.md" manual)" ]]; then remove_field "$tdir/ticket.md" manual; echo "import-issue: Manual is off in this copy: the person tests it after the merge" >&2; fi
@@ -4558,7 +4512,6 @@ main() {
     archive)        cmd_set_status "${1:-}" archived ;;
     ci)             cmd_ci "$@" ;;
     gate)           cmd_gate "$@" ;;
-    demo)           cmd_demo "$@" ;;
     manual)         cmd_manual "$@" ;;
     tags)           cmd_tags "$@" ;;
     current)        cmd_current ;;

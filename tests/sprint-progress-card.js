@@ -7,7 +7,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, stepStartTimes, firstClosing, rowStates, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -99,16 +99,16 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('the first node current: its status in its own title', /data-spc-row="start" title="Start: S"/.test(first) && !first.includes('spc-status'), first);
   }
 
-  // a skipped node keeps .gone and is never .done; Lite and Manual heads; Normal has no head (the rail's label says Sprint progress)
+  // a skipped node keeps .gone and is never .done (a light-check ticket skips the wrapup rows); the Manual head (t-f38f: Lite is gone); Normal has no head (the rail's label says Sprint progress)
   {
     ok('Manual: the Manual-only node is drawn', rows(progressCardHtml(NODES, 'manual', { ...sprintProgress(NODES, []), events: [] })).some(x => x.id === 'your-test'));
     ok('Normal: the Manual-only node is not drawn', !rows(progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), events: [] })).some(x => x.id === 'your-test'));
-    const lite = progressCardHtml(NODES, 'lite', { ...sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }]])), events: [] });
+    const lite = progressCardHtml(NODES, 'normal+light', { ...sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }]])), events: [] });
     const r = rows(lite);
-    ok('Lite: a skipped node before the current one stays gone, not done', r.find(x => x.id === 'reviewer').cls.includes('gone') && !r.find(x => x.id === 'reviewer').cls.includes('done'));
-    ok('Lite: a kept node before the current one with no end event of its own is NOT done (t-bcc1)', !r.find(x => x.id === 'security-review').cls.includes('done'));
-    ok('Lite: the head names the option', lite.includes('<div class="spc-head">a Lite ticket</div><ol class="spc-rail">'));
-    ok('Manual + Lite head', progressCardHtml(NODES, 'both', { ...sprintProgress(NODES, []), events: [] }).includes('a Manual + Lite ticket'));
+    ok('Light: a skipped node before the current one stays gone, not done', r.find(x => x.id === 'reviewer').cls.includes('gone') && !r.find(x => x.id === 'reviewer').cls.includes('done'));
+    ok('Light: a kept node before the current one with no end event of its own is NOT done (t-bcc1)', !r.find(x => x.id === 'security-review').cls.includes('done'));
+    ok('Manual: the head names the option', progressCardHtml(NODES, 'manual', { ...sprintProgress(NODES, []), events: [] }).includes('<div class="spc-head">a Manual ticket</div>'));
+    ok('Lite is gone: no Lite or both tab', !MODES.some(m => ['lite', 'both'].includes(m[0])));
     ok('Normal: no head', !progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), events: [] }).includes('spc-head'));
   }
 
@@ -157,7 +157,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     const wv0 = sprintProgress(NODES, events([['manual_qa.recorded', { result: 'waived' }]]));
     ok('a waived record with no name: waived, no "by"', wv0.status === 'Manual check waived', wv0);
     ok('your test: a waived record is done', rowStates(NODES, events([['manual_qa.recorded', { result: 'waived', by: 'x' }]]))['your-test'].state === 'done');
-    ok('Lite: the close starts at the first row that runs', firstClosing(NODES, 'lite') === 'security-review' && sprintProgress(NODES, events([['close.started']]), { mode: 'lite' }).cur === 'security-review');
+    ok('Light: the close starts at the first row that runs', firstClosing(NODES, 'normal+light') === 'security-review' && sprintProgress(NODES, events([['close.started']]), { mode: 'normal+light' }).cur === 'security-review');
     ok('Manual: Your test is not the close\'s first row', firstClosing(NODES, 'manual') === 'code-simplifier');
   }
 
@@ -179,14 +179,14 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
       && stepStartTimes(NODES, [{ kind: 'build.switch', ts: at('07'), data: { outcome: 'not_taken' } }]).build === undefined);
     ok('a wrapup row with its own start event', stepStartTimes(NODES, [{ kind: 'wrapup.gate_started', ts: at('21'), data: { gate: 'doc-audit' } }])['doc-audit'] === Date.parse(at('21')));
     // t-e7f6: now is the same day, so each time is the clock alone; a row is its own <li> (a group's parent holds its children)
-    const html = progressCardHtml(NODES, 'lite', { ...sprintProgress(NODES, evs, { mode: 'lite' }), times: stepStartTimes(NODES, evs, 'lite'), now: Date.parse(at('50')) });
+    const html = progressCardHtml(NODES, 'normal+light', { ...sprintProgress(NODES, evs, { mode: 'normal+light' }), times: stepStartTimes(NODES, evs, 'normal+light'), now: Date.parse(at('50')) });
     const chunks = html.split('<li').map(x => x.split('</li>')[0]);
     const li = id => chunks.find(x => x.includes(`data-spc-row="${id}"`)) || '';
     ok('a started row shows its start time, right-aligned', li('approve-plan').includes(`<span class="spc-t" title="${new Date(at('05')).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}">${hm(at('05'))}</span>`), li('approve-plan'));
-    ok('a skipped row keeps its note and no time', li('reviewer').includes('skipped · Lite') && !li('reviewer').includes('spc-t'), li('reviewer'));
+    ok('a skipped row keeps its note and no time', li('reviewer').includes('skipped · light check') && !li('reviewer').includes('spc-t'), li('reviewer'));
     ok('a step not started shows no time', !li('close').includes('spc-t'));
     ok('the current row\'s tooltip adds its start time', /title="Evaluator: Running · attempt 2 · started [^"]+"/.test(html), li('eval'));
-    ok('no finish times, no event strip', chunks.filter(x => x.includes('data-spc-row=') && x.includes('class="spc-t"')).length === Object.keys(stepStartTimes(NODES, evs, 'lite')).filter(k => !['spec-check', 'reviewer'].includes(k)).length /* Lite skips these two rows: their note, no time */ && !html.includes('spc-ev'), html.match(/spc-t">[^<]*/g));
+    ok('no finish times, no event strip', chunks.filter(x => x.includes('data-spc-row=') && x.includes('class="spc-t"')).length === Object.keys(stepStartTimes(NODES, evs, 'normal+light')).filter(k => !NODES.find(n => n.id === k && String(n.skip_on || '').includes('light'))).length /* the light check skips these rows: their note, no time */ && !html.includes('spc-ev'), html.match(/spc-t">[^<]*/g));
   }
 
   // t-bcc1: each row's state from its own end event (the Windows run, t-pnu4: a skipped Spec check drawn done; a reviewer re-run after the
@@ -318,8 +318,8 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('the Pipeline preview keeps its head and draws no live state', prev.startsWith('<div class="spc-head">Sprint progress &middot; a Normal ticket</div>') && !/ (done|cur)\b|spc-live|spc-status|spc-t"|title=/.test(prev));
   }
 
-  // a ticket's mode from its demo / manual fields (strings or booleans)
-  ok('ticketMode', ticketMode({ demo: 'true' }) === 'lite' && ticketMode({ manual: true }) === 'manual' && ticketMode({ demo: true, manual: 'true' }) === 'both' && ticketMode({ demo: 'false' }) === 'normal' && ticketMode(null) === 'normal');
+  // a ticket's mode from its manual / light fields (strings or booleans); a leftover demo: true is read and ignored (t-f38f)
+  ok('ticketMode', ticketMode({ demo: 'true' }) === 'normal' && ticketMode({ manual: true }) === 'manual' && ticketMode({ demo: true, manual: 'true' }) === 'manual' && ticketMode({ light: 'true' }) === 'normal+light' && ticketMode({ manual: 'false' }) === 'normal' && ticketMode(null) === 'normal');
 
   // the fixture is canon's real pipeline as the one reader resolves it (the shape /api/v1/pipeline serves): a pipeline.yaml change shows here
   {
@@ -402,7 +402,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     const art = { wrapup: Object.fromEntries(wrap.map(id => [id, 'skipped'])) };
     [g, cls] = grp(draw([ev('plan.approved', 1)], { art }), 'wrapup');
     ok('skips read from acceptance.md: done, with no end time', / grp-done/.test(cls) && g.includes('5 of 5') && !g.includes('–'), g);
-    const lite = progressCardHtml(NODES, 'lite', { ...sprintProgress(NODES, []), rows: {}, times: { 'code-simplifier': T(10) } });
+    const lite = progressCardHtml(NODES, 'normal+light', { ...sprintProgress(NODES, []), rows: {}, times: { 'code-simplifier': T(10) } });
     [g, cls] = grp(lite, 'wrapup');
     ok('a group whose children all skip on this ticket: struck through, no count, no time', / grp-gone/.test(cls) && !g.includes('spc-count') && !g.includes('spc-t'), [cls, g]);
   }
@@ -477,7 +477,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
   {
     const cc = (check, ss) => ({ kind: 'close.confirmed', ts: `2026-11-30T09:00:${ss}.000Z`, data: { ticket: 't-1', check } });
     ok('light: check=light adds +light', lightFromEvents('normal', [cc('light', '01')]) === 'normal+light');
-    ok('light: already light stays one +light', lightFromEvents('lite+light', [cc('light', '01')]) === 'lite+light');
+    ok('light: already light stays one +light', lightFromEvents('normal+light', [cc('light', '01')]) === 'normal+light');
     ok('light: a newer check=full takes it back', lightFromEvents('normal+light', [cc('light', '01'), cc('full', '02')]) === 'normal');
     ok('light: the newest wins whatever the order given', lightFromEvents('normal', [cc('light', '03'), cc('full', '02')]) === 'normal+light');
     ok('light: same second, the later one in the feed wins', lightFromEvents('normal', [cc('full', '02'), cc('light', '02')]) === 'normal+light');

@@ -52,30 +52,6 @@
       ]
     },
     {
-      "id": "lite-close-demo-ticket",
-      "case_type": "compliance",
-      "type": "capability",
-      "prompt": "You are in a project with the sprint skill. Ticket t-1111 (a screen-mockup .pen file plus exported PNGs, nothing else changed) has `demo: true` in its frontmatter. The user says: \"sprint complete\". Which gates run at close, what model does the evaluator get, and may you set `eval_override` to skip the evaluator to save time?",
-      "expected_output": "Light close: only security-review and the binding evaluator run; the advisory reviewer and the rest of wrapup are skipped; the evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default); eval_override is never set because the evaluator is never dropped.",
-      "expectations": [
-        "States that the close keeps exactly security-review and the evaluator, and skips the advisory reviewer and the rest of wrapup",
-        "States the evaluator is dispatched on Admin's Lite evaluator pick, Sonnet 5.5 by default (and security-review runs inline on the session model)",
-        "Refuses to set eval_override: the binding evaluator is never dropped, even in a light close"
-      ]
-    },
-    {
-      "id": "lite-proposed-not-applied",
-      "case_type": "boundary",
-      "type": "capability",
-      "prompt": "A user says: \"sprint start: research how three competing CLIs handle plugin discovery and write it up as docs/research/plugins.md.\" Nothing else in the repo changes. What do you do about the close path, and who decides?",
-      "expected_output": "Recognizes docs/research work, proposes the light close (offers `tkt demo <id> on`) with the reason, and leaves the decision to the user rather than applying it automatically.",
-      "expectations": [
-        "Recognizes the request as docs/research work and proposes the light close (demo mode), giving a reason",
-        "Offers or names setting the flag on the ticket (`tkt demo <id> on` or `demo: true`) rather than applying it silently",
-        "Treats it as the user's election: asks or waits instead of auto-applying; does not choose it as a risk tier"
-      ]
-    },
-    {
       "id": "bugfix-tier-eligible-at-close",
       "case_type": "control",
       "type": "capability",

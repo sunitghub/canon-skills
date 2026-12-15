@@ -9,7 +9,7 @@ import { getProjects } from './cockpit-projects.js';
 import { applyPresetPicks, presetMatches, saveTierPicks } from './cockpit-admin.js';
 import { openTagMenu, tagLabel } from './tag-menu.js';
 import { SCENARIO_SNIPPET, SCENARIO_FILE_SNIPPET, insertSnippetAtLine } from './editor-snippets.js';
-import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP } from './ticket-kinds.js';
+import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, MANUAL_LABEL, MANUAL_TIP, CI_LABEL } from './ticket-kinds.js';
 
 // Ticket: a title line, then the box holds the ticket skeleton (ticket-kinds' New ticket text): each heading with its hint as a
 // comment and an empty line to write under (user, VM walk). An empty title refuses Save and Start; a title-less text still gives one
@@ -17,14 +17,11 @@ import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, LITE_LABEL, LITE_TIP, M
 const skeleton = type => TYPE_TEMPLATES[type] || TYPE_TEMPLATES.task;
 const TITLE_PLACEHOLDER = 'The task in a line: the ticket title (a line like "fix …" makes it a Bug)';
 const SCRATCH_PLACEHOLDER = 'Ask or try anything. No ticket and no gates; promote it to a ticket when it turns into work.';
-// The close options a ticket can carry at create time (the board's New Ticket flags: demo, manual, full_check, ci; t-17be: quick, the Cheap path)
+// The close options a ticket can carry at create time (the board's New Ticket flags: manual, ci; t-f38f: Lite, Full check and the Cheap path switch are gone)
 const PIPES = [
   { id: 'default', label: "Project's pipeline", tip: 'No option: the close runs the project pipeline (Settings › Project › Pipeline).' },
-  { id: 'demo', label: LITE_LABEL + ' close', tip: LITE_TIP },
   { id: 'manual', label: MANUAL_LABEL, tip: MANUAL_TIP },
-  { id: 'full_check', label: FULL_LABEL, tip: FULL_TIP },
-  { id: 'quick', label: QUICK_LABEL, tip: QUICK_TIP },
-  { id: 'ci', label: 'CI', tip: 'CI-eligible: headless grading can run against this ticket.' },
+  { id: 'ci', label: CI_LABEL, tip: 'CI-eligible: headless grading can run against this ticket.' },
 ];
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -145,7 +142,7 @@ async function create(start) {
   st.busy = true; st.err = ''; render();
   const mine = st;   // t-73da: the strip tab's x can end the draft while the POST runs
   const body = { title, type: typeNow(), status: 'open', priority: st.pri, body: st.title.trim() ? st.text.trim() : bodyOf(st.text), tags: st.tags,
-    ci: st.pipe === 'ci', gate: 'full', demo: st.pipe === 'demo', manual: st.pipe === 'manual', full_check: st.pipe === 'full_check', quick: st.pipe === 'quick' };
+    ci: st.pipe === 'ci', gate: 'full', manual: st.pipe === 'manual' };
   let r, d = {};
   try {
     r = await fetch('/api/tickets?project=' + encodeURIComponent(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

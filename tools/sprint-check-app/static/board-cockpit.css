@@ -492,7 +492,7 @@
     }
     .ck-loopbar .ck-loop-note { margin-left: auto; }
     /* Lives in .card-footer, right-aligned (margin-left:auto), not a .card-head flex child —
-       card-head has no slack for a 6th element on a ci:true + demo:true card (same
+       card-head has no slack for a 6th element on a ci:true + manual:true card (same
        overflow this file already documents for .card-archive above). */
     .card-start {
       margin: 0 0 0 auto; background: var(--accent); color: var(--th-on-accent, #fff); border: 0;

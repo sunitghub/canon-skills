@@ -33,16 +33,16 @@ func pipe(spec string) string {
 	return strings.Join([]string{
 		row("10", "start", "step", "on", "-", "-", "-", "-"),
 		row("20", "plan", "step", "on", "-", "-", "-", "-"),
-		row("25", "spec-check", "agent", spec, "lite", "-", "spec.verdict", "run the spec check for <id>"),
+		row("25", "spec-check", "agent", spec, "light", "-", "spec.verdict", "run the spec check for <id>"),
 		row("30", "approve-plan", "you", "on", "-", "-", "plan.approved-stamp", "run sprint approve <id>"),
 		row("40", "build", "step", "on", "-", "-", "-", "-"),
 		row("45", "your-test", "you", "on", "-", "manual", "-", "-"),
-		gate("50", "code-simplifier", "lite", "-"),
-		gate("54", "doc-audit", "lite", "-"),
-		gate("60", "skill-eval", "lite", "reviewer"),
-		row("70", "reviewer", "agent", "on", "lite,manual", "-", "review.done", "dispatch the reviewer"),
+		gate("50", "code-simplifier", "light", "-"),
+		gate("54", "doc-audit", "light", "-"),
+		gate("60", "skill-eval", "light", "reviewer"),
+		row("70", "reviewer", "agent", "on", "light,manual", "-", "review.done", "dispatch the reviewer"),
 		gate("80", "security-review", "-", "-"),
-		gate("90", "mutation-test", "lite,manual", "-"),
+		gate("90", "mutation-test", "light,manual", "-"),
 		row("95", "fast-evidence", "step", "on", "manual", "-", "evidence.fast", "stamp the fast evidence"),
 		row("100", "eval", "agent", "on", "-", "-", "eval.verdict", "dispatch the evaluator"),
 		row("105", "test-stamp", "step", "on", "manual", "-", "evidence.test-sh", "stamp the full suite"),
@@ -79,7 +79,7 @@ func run(dir, stdin string, args ...string) (string, int) {
 }
 
 func TestWalk(t *testing.T) {
-	lite := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: true\n", 1)
+	light := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)
 	manual := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nmanual: true\n", 1)
 	cases := []struct {
 		name  string
@@ -98,7 +98,7 @@ func TestWalk(t *testing.T) {
 		{"ticked box, no pin", map[string]string{"ticket.md": ticketMD, "spec-review.md": specMD,
 			"plan.md": strings.Replace(planMD, "Approved: sha256:"+hex64+" 2026-11-25T10:00:00Z\n", "", 1)}, "on",
 			"next: approve-plan (you) — run sprint approve t-abcd\n"},
-		{"lite fresh", map[string]string{"ticket.md": lite}, "on",
+		{"light fresh", map[string]string{"ticket.md": light}, "on",
 			"next: approve-plan (you) — run sprint approve t-abcd\n"},
 		{"project off", map[string]string{"ticket.md": ticketMD}, "off",
 			"next: approve-plan (you) — run sprint approve t-abcd\n"},
@@ -112,7 +112,7 @@ func TestWalk(t *testing.T) {
 		{"evaluator ran before security-review (t-6x4z 8:07)", map[string]string{"ticket.md": ticketMD, "spec-review.md": specMD, "plan.md": planMD,
 			"acceptance.md": acc("code-simplifier", "doc-audit", "skill-eval"), "review-notes.md": reviewMD, "eval-report.md": evalMD}, "on",
 			"missed: security-review — row security-review\nmissed: mutation-test — row mutation-test\nmissed: fast-evidence — stamp the fast evidence\nnext: test-stamp (step) — stamp the full suite\n"},
-		{"lite: no reviewer, no sweep", map[string]string{"ticket.md": lite, "plan.md": planMD, "acceptance.md": acc("security-review")}, "on",
+		{"light: no reviewer, no sweep", map[string]string{"ticket.md": light, "plan.md": planMD, "acceptance.md": acc("security-review")}, "on",
 			"next: fast-evidence (step) — stamp the fast evidence\n"},
 		{"manual: no reviewer, sweep or stamp", map[string]string{"ticket.md": manual, "spec-review.md": specMD, "plan.md": planMD,
 			"acceptance.md": acc("code-simplifier", "doc-audit", "skill-eval", "security-review")}, "on",
@@ -180,15 +180,27 @@ func TestAtClose(t *testing.T) {
 			t.Errorf("%s: exit %d %q, want %d %q", c.name, code, got, c.code, c.want)
 		}
 	}
-	lite := with(map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: true\n", 1)})
-	if got, code := run(ticket(t, lite), pipe("on"), "--at", "reviewer"); code != 2 || !strings.Contains(got, "not ON") {
-		t.Errorf("reviewer on a Lite ticket: exit %d %q, want 2 naming it not ON", code, got)
+	light := with(map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)})
+	if got, code := run(ticket(t, light), pipe("on"), "--at", "reviewer"); code != 2 || !strings.Contains(got, "not ON") {
+		t.Errorf("reviewer on a light ticket: exit %d %q, want 2 naming it not ON", code, got)
+	}
+}
+
+// t-f38f: Lite is gone; a leftover `demo: true` (or any value) on an old ticket changes nothing in the chain (protects `sprint approve`/the close walk).
+func TestLeftoverDemoIgnored(t *testing.T) {
+	for _, v := range []string{"true", "yes"} {
+		old := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: "+v+"\nfull_check: "+v+"\n", 1) // t-f38f
+		got, code := run(ticket(t, map[string]string{"ticket.md": old}), pipe("on"))
+		want, wcode := run(ticket(t, map[string]string{"ticket.md": ticketMD}), pipe("on"))
+		if code != 0 || wcode != 0 || got != want {
+			t.Errorf("demo: %s: exit %d %q, want the plain ticket's exit %d %q", v, code, got, wcode, want)
+		}
 	}
 }
 
 // --at is what `sprint approve` runs: 1 and the missed line while an earlier ON node's produces fails.
 func TestAt(t *testing.T) {
-	lite := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: true\n", 1)
+	light := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)
 	cases := []struct {
 		name  string
 		files map[string]string
@@ -199,7 +211,7 @@ func TestAt(t *testing.T) {
 		{"no spec check", map[string]string{"ticket.md": ticketMD}, "on", 1, "missed: spec-check — run the spec check for t-abcd\n"},
 		{"template verdict", map[string]string{"ticket.md": ticketMD, "spec-review.md": strings.Replace(specMD, "READY — no gap", "READY | GAPS — <one sentence>", 1)}, "on", 1, "missed: spec-check — run the spec check for t-abcd\n"},
 		{"spec check done", map[string]string{"ticket.md": ticketMD, "spec-review.md": specMD}, "on", 0, ""},
-		{"lite", map[string]string{"ticket.md": lite}, "on", 0, ""},
+		{"light", map[string]string{"ticket.md": light}, "on", 0, ""},
 		{"project off", map[string]string{"ticket.md": ticketMD}, "off", 0, ""},
 	}
 	for _, c := range cases {
@@ -223,12 +235,12 @@ func TestUnreadableIsExit2(t *testing.T) {
 		{"bad order", strings.Replace(pipe("on"), "10\tstart", "x\tstart", 1), ok, nil},
 		{"bad on", strings.Replace(pipe("on"), "\tagent\ton\t", "\tagent\tmaybe\t", 1), ok, nil},
 		{"unknown rule", strings.Replace(pipe("on"), "spec.verdict", "review.verdict", 1), ok, nil},
-		{"unknown skip_on", strings.Replace(pipe("on"), "\tlite\t", "\tfast\t", 1), ok, nil},
+		{"unknown skip_on", strings.Replace(pipe("on"), "\tlight\t", "\tfast\t", 1), ok, nil},
 		{"unknown only", strings.Replace(pipe("on"), "\tmanual\t", "\tdemo\t", 1), ok, nil},
 		{"no ticket.md", pipe("on"), map[string]string{}, nil},
 		{"no frontmatter", pipe("on"), map[string]string{"ticket.md": "# t\n"}, nil},
-		{"demo: yes", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: yes\n", 1)}, nil},
-		{"demo twice", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: false\ndemo: true\n", 1)}, nil},
+		{"light: yes", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: yes\n", 1)}, nil},
+		{"light twice", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: false\nlight: true\n", 1)}, nil},
 		{"--at a node that is off", pipe("off"), ok, []string{"--at", "spec-check"}},
 		{"--at bad id", pipe("on"), ok, []string{"--at", "Bad"}},
 		{"extra arg", pipe("on"), ok, []string{"x"}},
@@ -328,7 +340,7 @@ func TestAtReadsOnlyEarlierNodes(t *testing.T) {
 	}
 }
 
-// The ticket's options decide which nodes are ON (Lite skips spec-check, Manual adds your-test); slice 1's output stops at the
+// The ticket's options decide which nodes are ON (light skips the sweep, Manual adds your-test); slice 1's output stops at the
 // build, so a Manual ticket is checked here, where its option is read and applied (mutation sweep, t-2bfe close).
 func TestOptionsDecideActive(t *testing.T) {
 	manual := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nmanual: true\n", 1)
@@ -340,7 +352,7 @@ func TestOptionsDecideActive(t *testing.T) {
 		t.Error("manual: yes was read, want an error (a guess could switch a node on or off)")
 	}
 	yourTest := Node{ID: "your-test", On: "on", SkipOn: "-", Only: "manual"}
-	skipManual := Node{ID: "x", On: "on", SkipOn: "lite,manual", Only: "-"}
+	skipManual := Node{ID: "x", On: "on", SkipOn: "light,manual", Only: "-"}
 	cases := []struct {
 		name string
 		n    Node
@@ -360,7 +372,7 @@ func TestOptionsDecideActive(t *testing.T) {
 }
 
 // t-7a51: `light: true` (sprint confirm-close's mark for a two-way change) skips exactly the nodes whose skip_on names light,
-// read like demo; a bad light value is an error; the Lite-only spec check stays on.
+// read like manual; a bad light value is an error; the light-skipped spec check stays on for high-risk.
 func TestLight(t *testing.T) {
 	light := strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)
 	tk, err := ReadTicket(ticket(t, map[string]string{"ticket.md": light}))
@@ -412,9 +424,9 @@ func TestNothingAfterTheLastHoldingNode(t *testing.T) {
 // is unknown; a project's off: on a tier-gated node stays on for high-risk only (the high-risk floor); on: is plain output
 // ("all", skip_on without normal) and runs on every tier.
 func TestTierGatedNodes(t *testing.T) {
-	spec := Node{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-"}
-	offSpec := Node{ID: "reviewer", On: "off", SkipOn: "lite,light,manual,normal", Only: "-"}
-	allSpec := Node{ID: "reviewer", On: "all", SkipOn: "lite,light,manual", Only: "-"}
+	spec := Node{ID: "spec-check", On: "on", SkipOn: "light,normal", Only: "-"}
+	offSpec := Node{ID: "reviewer", On: "off", SkipOn: "light,manual,normal", Only: "-"}
+	allSpec := Node{ID: "reviewer", On: "all", SkipOn: "light,manual", Only: "-"}
 	cases := []struct {
 		name string
 		n    Node
@@ -426,12 +438,12 @@ func TestTierGatedNodes(t *testing.T) {
 		{"trivial tier skips", spec, Ticket{Tier: "trivial"}, false},
 		{"high-risk runs", spec, Ticket{Tier: "high-risk"}, true},
 		{"missing tier runs", spec, Ticket{}, true},
-		{"lite still skips a high-risk spec check", Node{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-"}, Ticket{Tier: "high-risk", Demo: true}, false},
+		{"light still skips a high-risk spec check", Node{ID: "spec-check", On: "on", SkipOn: "light,normal", Only: "-"}, Ticket{Tier: "high-risk", Light: true}, false},
 		{"off, normal tier: skipped", offSpec, Ticket{Tier: "normal"}, false},
 		{"off, high-risk: floor keeps it on", offSpec, Ticket{Tier: "high-risk"}, true},
 		{"off, unknown tier: off", offSpec, Ticket{}, false},
 		{"on: runs on normal tier", allSpec, Ticket{Tier: "normal"}, true},
-		{"on: still skipped by lite", allSpec, Ticket{Tier: "normal", Demo: true}, false},
+		{"on: still skipped by light", allSpec, Ticket{Tier: "normal", Light: true}, false},
 	}
 	for _, c := range cases {
 		if got, err := Active(c.n, c.t); err != nil || got != c.want {
@@ -470,9 +482,9 @@ func TestPlanTier(t *testing.T) {
 // (spec check and the switched-off reviewer skipped), and a high-risk plan keeps the reviewer on (the floor). Prod path: sprint next.
 func TestWalkTierFromPlan(t *testing.T) {
 	nodes := []Node{
-		{ID: "spec-check", On: "on", SkipOn: "lite,normal", Only: "-", Produces: "spec.verdict"},
-		{ID: "reviewer", On: "off", SkipOn: "lite,light,manual,normal", Only: "-", Produces: "review.done"},
-		{ID: "build", On: "on", SkipOn: "lite", Only: "-", Produces: "-"},
+		{ID: "spec-check", On: "on", SkipOn: "light,normal", Only: "-", Produces: "spec.verdict"},
+		{ID: "reviewer", On: "off", SkipOn: "light,manual,normal", Only: "-", Produces: "review.done"},
+		{ID: "build", On: "on", SkipOn: "light", Only: "-", Produces: "-"},
 	}
 	planAt := func(tier string) string {
 		return strings.Replace(planMD, "Tier: normal | Risk: low", "Tier: "+tier+" | Risk: low", 1)

@@ -82,7 +82,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if (!((i, "locked") in HAVE) || F[i, "locked"] !~ /^(true|false)$/) fail(f, 0, "node '" ID[i] "' needs locked: true or false")
     if (F[i, "locked"] == "true" && F[i, "reason"] == "") fail(f, 0, "locked node '" ID[i] "' needs a reason")
     if ((i, "group") in HAVE && F[i, "group"] != "wrapup") fail(f, 0, "node '" ID[i] "': group must be wrapup")
-    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(lite|light|manual|normal)(,(lite|light|manual|normal))*$/) fail(f, 0, "node '" ID[i] "': skip_on must be lite, light, manual and/or normal (t-1a01), comma-joined")
+    if ((i, "skip_on") in HAVE && F[i, "skip_on"] !~ /^(light|manual|normal)(,(light|manual|normal))*$/) fail(f, 0, "node '" ID[i] "': skip_on must be light, manual and/or normal (t-1a01), comma-joined")
     if ((i, "only") in HAVE && F[i, "only"] != "manual") fail(f, 0, "node '" ID[i] "': only must be manual")
     if ((i, "before_approval") in HAVE && F[i, "before_approval"] != "true") fail(f, 0, "node '" ID[i] "': before_approval must be true")
     if ((i, "produces") in HAVE && F[i, "produces"] !~ /^[a-z]+\.[a-z-]+$/) fail(f, 0, "node '" ID[i] "': produces must be an artifact rule id (internal/artifact)")

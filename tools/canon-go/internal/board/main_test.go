@@ -246,7 +246,7 @@ func TestTicketsServeClosedAndTags(t *testing.T) {
 
 func TestCreateTicketDefaultsAndIDShape(t *testing.T) {
 	setupTestProject(t)
-	created := createTicket("", "", "", 2, "", false, "full", false, false, "", nil, "")
+	created := createTicket("", "", "", 2, "", false, "full", false, "", nil, "")
 	id := created["id"].(string)
 	if !regexp.MustCompile(`^t-[a-z0-9]{4}$`).MatchString(id) {
 		t.Fatalf("id = %q, want t-[a-z0-9]{4}", id)
@@ -268,7 +268,7 @@ func TestCreateTicketDefaultsAndIDShape(t *testing.T) {
 func TestCreateTicketGate(t *testing.T) {
 	setupTestProject(t)
 	// eval mode writes the gate line and surfaces it in the ticket JSON
-	ev := createTicket("eval gate", "task", "open", 2, "", true, "eval", false, false, "", nil, "")
+	ev := createTicket("eval gate", "task", "open", 2, "", true, "eval", false, "", nil, "")
 	if ev["gate"] != "eval" {
 		t.Fatalf("gate JSON = %v, want eval", ev["gate"])
 	}
@@ -277,7 +277,7 @@ func TestCreateTicketGate(t *testing.T) {
 		t.Fatalf("ticket.md missing 'gate: eval':\n%s", raw)
 	}
 	// full mode (default) writes no gate line
-	full := createTicket("full gate", "task", "open", 2, "", true, "full", false, false, "", nil, "")
+	full := createTicket("full gate", "task", "open", 2, "", true, "full", false, "", nil, "")
 	raw2, _ := os.ReadFile(filepath.Join(ticketsDir, full["id"].(string), "ticket.md"))
 	if strings.Contains(string(raw2), "gate:") {
 		t.Fatalf("full-mode ticket.md should have no gate line:\n%s", raw2)
@@ -287,7 +287,7 @@ func TestCreateTicketGate(t *testing.T) {
 // t-e53c: eval_override is human-only (hand-edit), so a created ticket is always seeded false, like `tkt create`.
 func TestCreateTicketSeedsEvalOverrideFalse(t *testing.T) {
 	setupTestProject(t)
-	c := createTicket("override", "task", "open", 2, "", false, "full", false, false, "", nil, "")
+	c := createTicket("override", "task", "open", 2, "", false, "full", false, "", nil, "")
 	raw, _ := os.ReadFile(filepath.Join(ticketsDir, c["id"].(string), "ticket.md"))
 	if !strings.Contains(string(raw), "\neval_override: false\n") || strings.Contains(string(raw), "eval_override: true") {
 		t.Fatalf("ticket.md must carry exactly eval_override: false:\n%s", raw)
@@ -297,7 +297,7 @@ func TestCreateTicketSeedsEvalOverrideFalse(t *testing.T) {
 // t-354b: createTicket writes an allowlisted, order-preserving, deduped skills line.
 func TestCreateTicketSkills(t *testing.T) {
 	setupTestProject(t)
-	c := createTicket("maint", "chore", "open", 2, "", false, "full", false, false, "context-check,dead-code-cleanup,bogus,context-check", nil, "")
+	c := createTicket("maint", "chore", "open", 2, "", false, "full", false, "context-check,dead-code-cleanup,bogus,context-check", nil, "")
 	raw, _ := os.ReadFile(filepath.Join(ticketsDir, c["id"].(string), "ticket.md"))
 	if !strings.Contains(string(raw), "skills: context-check,dead-code-cleanup") {
 		t.Fatalf("ticket.md missing expected skills line:\n%s", raw)
@@ -305,12 +305,12 @@ func TestCreateTicketSkills(t *testing.T) {
 	if strings.Contains(string(raw), "bogus") {
 		t.Fatalf("non-allowlisted skill leaked into frontmatter:\n%s", raw)
 	}
-	man := createTicket("user tested", "task", "open", 2, "", false, "full", false, true, "", nil, "") // t-51c6
+	man := createTicket("user tested", "task", "open", 2, "", false, "full", true, "", nil, "") // t-51c6
 	rawm, _ := os.ReadFile(filepath.Join(ticketsDir, man["id"].(string), "ticket.md"))
-	if !strings.Contains(string(rawm), "\nmanual: true\n") || strings.Contains(string(rawm), "demo:") {
-		t.Fatalf("a manual ticket should carry manual: true and no demo line:\n%s", rawm)
+	if !strings.Contains(string(rawm), "\nmanual: true\n") || strings.Contains(string(rawm), "ci:") {
+		t.Fatalf("a manual ticket should carry manual: true and no ci line:\n%s", rawm)
 	}
-	none := createTicket("plain", "task", "open", 2, "", false, "full", false, false, "", nil, "")
+	none := createTicket("plain", "task", "open", 2, "", false, "full", false, "", nil, "")
 	raw2, _ := os.ReadFile(filepath.Join(ticketsDir, none["id"].(string), "ticket.md"))
 	if strings.Contains(string(raw2), "skills:") {
 		t.Fatalf("no-skills ticket should have no skills line:\n%s", raw2)
@@ -368,7 +368,7 @@ func TestTicketFMStatusOnly(t *testing.T) {
 
 func TestWriteStatusUpdatesActive(t *testing.T) {
 	setupTestProject(t)
-	created := createTicket("Active test", "task", "open", 2, "", false, "full", false, false, "", nil, "")
+	created := createTicket("Active test", "task", "open", 2, "", false, "full", false, "", nil, "")
 	id := created["id"].(string)
 
 	if !writeStatus(id, "in_progress", "") {
@@ -648,9 +648,9 @@ func TestTicketDocSwapAfterCheckRefused(t *testing.T) {
 			r := writeVisual("t-swap", "a.png", base64.StdEncoding.EncodeToString([]byte("pwned")), "")
 			return r["ok"] == true
 		}},
-		// break-it (t-2800 close): the main copy's tags and demo/manual writes read ticket.md after findTicketPath's check
+		// break-it (t-2800 close): the main copy's tags and ci/manual writes read ticket.md after findTicketPath's check
 		{"tags write", 3, func() bool { return writeTags("t-swap", []string{"pwned"}, "") }},
-		{"demo write", 3, func() bool { return writeBoolField("t-swap", "demo", true, "") }},
+		{"ci write", 3, func() bool { return writeBoolField("t-swap", "ci", true, "") }},
 		{"ticket replace", 3, func() bool { return replaceTicket("t-swap", "", func(s string) string { return s + "pwned\n" }) }},
 	} {
 		// Swap before each rootLoc call the route makes in turn, so the last read or write is graded, not only the
@@ -1024,7 +1024,7 @@ func TestScopedWritesTargetProject(t *testing.T) {
 	os.MkdirAll(filepath.Join(B, ".tickets"), 0755)
 	broot, _ := filepath.EvalSymlinks(B)
 
-	tk := createTicket("Scoped", "task", "open", 2, "body", false, "full", false, false, "", nil, broot)
+	tk := createTicket("Scoped", "task", "open", 2, "body", false, "full", false, "", nil, broot)
 	id := fmt.Sprint(tk["id"])
 	if _, err := os.Stat(filepath.Join(broot, ".tickets", id, "ticket.md")); err != nil {
 		t.Fatalf("scoped create did not land in project B: %v", err)
@@ -2705,11 +2705,11 @@ func TestRemoteAgents(t *testing.T) {
 	}
 }
 
-// t-51c6: Manual is Lite's sibling on the same write path: writeBoolField sets and clears each field alone, is idempotent, and a longer
-// field name that starts the same (manual_x:, demo_x:) is never touched.
-func TestManualWritesLikeDemo(t *testing.T) {
+// t-51c6: Manual and (t-f38f) CI share one write path: writeBoolField sets and clears each field alone, is idempotent, and a longer
+// field name that starts the same (manual_x:, ci_x:) is never touched. Protects the modal switches' POST /api/ticket/<id>/{manual,ci}.
+func TestManualWritesLikeCI(t *testing.T) {
 	setupTestProject(t)
-	tk := createTicket("toggle", "task", "open", 2, "", false, "full", false, false, "", nil, "")
+	tk := createTicket("toggle", "task", "open", 2, "", false, "full", false, "", nil, "")
 	id := tk["id"].(string)
 	path := filepath.Join(ticketsDir, id, "ticket.md")
 	read := func() string { raw, _ := os.ReadFile(path); return string(raw) }
@@ -2718,15 +2718,15 @@ func TestManualWritesLikeDemo(t *testing.T) {
 	if !first || !second || strings.Count(read(), "\nmanual: true\n") != 1 {
 		t.Fatalf("manual ON must write one line and be idempotent:\n%s", read())
 	}
-	if !writeBoolField(id, "demo", true, "") || !writeBoolField(id, "manual", false, "") || strings.Contains(read(), "manual:") || !strings.Contains(read(), "\ndemo: true\n") {
+	if !writeBoolField(id, "ci", true, "") || !writeBoolField(id, "manual", false, "") || strings.Contains(read(), "manual:") || !strings.Contains(read(), "\nci: true\n") {
 		t.Fatalf("manual OFF must remove only the manual line:\n%s", read())
 	}
 	raw := read()
-	os.WriteFile(path, []byte(strings.Replace(raw, "\ndemo: true\n", "\ndemo: true\nmanual_x: keep\ndemo_x: keep\n", 1)), 0644)
+	os.WriteFile(path, []byte(strings.Replace(raw, "\nci: true\n", "\nci: true\nmanual_x: keep\nci_x: keep\n", 1)), 0644)
 	writeBoolField(id, "manual", true, "")
 	writeBoolField(id, "manual", false, "")
-	writeBoolField(id, "demo", false, "")
-	if got := read(); !strings.Contains(got, "manual_x: keep") || !strings.Contains(got, "demo_x: keep") || strings.Contains(got, "\ndemo: true") {
+	writeBoolField(id, "ci", false, "")
+	if got := read(); !strings.Contains(got, "manual_x: keep") || !strings.Contains(got, "ci_x: keep") || strings.Contains(got, "\nci: true") {
 		t.Fatalf("a longer field name must survive a toggle:\n%s", got)
 	}
 	if writeBoolField("t-zzzz", "manual", true, "") {

@@ -325,7 +325,7 @@ func TestEveryAllowedValueAndEveryStrictKey(t *testing.T) {
 	for _, v := range []string{"0", "1", "2", "3", "4"} {
 		ok = append(ok, set("priority: 1", "priority: "+v))
 	}
-	for _, k := range []string{"manual", "demo", "eval_override", "ci", "light", "full_check"} { // t-7a51: light, full_check
+	for _, k := range []string{"manual", "eval_override", "ci", "light"} { // t-7a51: light
 		for _, v := range []string{"true", "false"} {
 			ok = append(ok, set("eval_override: false", "eval_override: false\n"+k+": "+v))
 			if k == "eval_override" {
@@ -333,6 +333,8 @@ func TestEveryAllowedValueAndEveryStrictKey(t *testing.T) {
 			}
 		}
 	}
+	// t-f38f: Lite and Full check are gone; a leftover demo or full_check line is a free key, whatever its value (protects closing an old ticket)
+	ok = append(ok, set("tags:", "demo: true\ntags:"), set("tags:", "demo: x\nfull_check: x\ntags:")) // t-f38f
 	for _, body := range ok {
 		if fs := Check("ticket.md", []byte(body), "t-abcd"); len(fs) != 0 {
 			t.Errorf("want accepted:\n%s\ngot %v", body, fs)
@@ -340,10 +342,8 @@ func TestEveryAllowedValueAndEveryStrictKey(t *testing.T) {
 	}
 	bad := map[string]string{
 		set("tags:", "manual: x\ntags:"):                   "ticket.flag",
-		set("tags:", "demo: x\ntags:"):                     "ticket.flag",
 		set("tags:", "ci: x\ntags:"):                       "ticket.flag",
 		set("tags:", "light: yes\ntags:"):                  "ticket.flag", // t-7a51
-		set("tags:", "full_check: x\ntags:"):               "ticket.flag",
 		set("tags:", "light: true\nlight: false\ntags:"):   "ticket.key-duplicate",
 		set("priority: 1", "priority: 12"):                 "ticket.priority",
 		set("eval_fail_count: 0", "eval_fail_count: 3x"):   "ticket.eval-fail-count",

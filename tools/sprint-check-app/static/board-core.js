@@ -360,14 +360,14 @@ export function initCore() {
     // t-5ef8: the rail's Sprint progress card reads v1 pipeline, sprint/<id> and events for the tab's project; t-e7f6: + pipeline (its setup line).
     const READ_RE = /^\/api\/(settings$|pipeline$|tickets|handoff|logbook|tags$|git|why|doc\/|commit\/|project-stats|skills-health|worktrees|worktree-lock\/|ticket-feature\/|ticket-commit\/|ticket-machines$|cockpit-changes$|ticket\/[^/]+\/github\/|github\/|v1\/(pipeline$|sprint\/|events$))/;
     // t-8485: editable-tab WRITE endpoints that also take ?project (POST). Scope
-    // these so drag-status / create / edit-body / edit-doc / demo / visual / worktree
+    // these so drag-status / create / edit-body / edit-doc / visual / worktree
     // create/unlock done inside a project tab target THAT project. Deliberately
     // EXCLUDES the OUT set (cockpit / cockpit-restart / version / ci-workflow /
     // headless-run) and /api/projects (registry add) — those stay unscoped.
     // t-d271: the GitHub workflow routes (ticket/<id>/github/*, github/sync*) run tkt in the tab's project.
     // t-d254: ticket-commit/ (GET plan + POST commit) — unscoped, a tab would classify
     // and COMMIT in the board's default project instead of the tab's (live-caught, VM).
-    const WRITE_RE = /^\/api\/(settings$|tickets$|tags$|ticket\/[^/]+\/(status|body|demo|manual|full_check|quick|tags|visual|github\/)|doc\/|worktrees$|worktree-unlock\/|ticket-commit\/|github\/)/;
+    const WRITE_RE = /^\/api\/(settings$|tickets$|tags$|ticket\/[^/]+\/(status|body|manual|ci|tags|visual|github\/)|doc\/|worktrees$|worktree-unlock\/|ticket-commit\/|github\/)/;
     const _fetch = window.fetch.bind(window);
     window.fetch = function(input, init){
       try {

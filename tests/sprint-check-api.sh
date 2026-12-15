@@ -456,41 +456,41 @@ grep -q '^skills: context-check,dead-code-cleanup$' "$WORK/.tickets/$sid/ticket.
 if grep -q 'bogus' "$WORK/.tickets/$sid/ticket.md"; then fail "sprint-check-api: create leaked a non-allowlisted skill ($sid)"; fi
 ns="$(new_ticket '{"title":"noskills create","type":"chore"}')"
 if grep -q '^skills:' "$WORK/.tickets/$ns/ticket.md"; then fail "sprint-check-api: create without skills wrote a skills line ($ns)"; fi
-# create-with-demo (t-dfaa): demo: true; absent otherwise; created is a full UTC timestamp (t-19d1)
-did="$(new_ticket '{"title":"demo create","type":"task","demo":true}')"
-grep -q '^demo: true$' "$WORK/.tickets/$did/ticket.md" || fail "sprint-check-api: create with demo:true did not write 'demo: true' ($did)"
-nd="$(new_ticket '{"title":"nodemo create","type":"task"}')"
-if grep -q '^demo:' "$WORK/.tickets/$nd/ticket.md"; then fail "sprint-check-api: create without demo wrote a demo line ($nd)"; fi
+# create-with-ci (t-dfaa, t-f38f: the Lite flag is gone, CI took its place): ci: true; absent otherwise; created is a full UTC timestamp (t-19d1)
+did="$(new_ticket '{"title":"ci create","type":"task","ci":true}')"
+grep -q '^ci: true$' "$WORK/.tickets/$did/ticket.md" || fail "sprint-check-api: create with ci:true did not write 'ci: true' ($did)"
+nd="$(new_ticket '{"title":"noci create","type":"task"}')"
+if grep -q '^ci:' "$WORK/.tickets/$nd/ticket.md"; then fail "sprint-check-api: create without ci wrote a ci line ($nd)"; fi
 grep -qE '^created: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$WORK/.tickets/$did/ticket.md" \
   || fail "sprint-check-api: create wrote a non-ISO created: $(grep '^created:' "$WORK/.tickets/$did/ticket.md")"
 
-# ── demo toggle (t-64a0): ON inserts once, idempotent, OFF removes; a non-t-xxxx id is not the route ─────────
-tog="$(new_ticket '{"title":"demo toggle","type":"task"}')"
-if grep -q '^demo:' "$WORK/.tickets/$tog/ticket.md"; then fail "sprint-check-api: a new toggle ticket has a demo line ($tog)"; fi
-curl -s -X POST "$B/api/ticket/$tog/demo" -d '{"demo":true}' >/dev/null
-grep -q '^demo: true$' "$WORK/.tickets/$tog/ticket.md" || fail "sprint-check-api: demo toggle ON did not write 'demo: true' ($tog)"
-again="$(curl -s -X POST "$B/api/ticket/$tog/demo" -d '{"demo":true}')"
-[[ "$(printf '%s' "$again" | json_get ok)" == True ]] || fail "sprint-check-api: idempotent demo ON did not return ok:true ($tog): $again"
-[[ "$(grep -c '^demo:' "$WORK/.tickets/$tog/ticket.md")" == 1 ]] || fail "sprint-check-api: idempotent demo ON duplicated the demo line ($tog)"
-curl -s -X POST "$B/api/ticket/$tog/demo" -d '{"demo":false}' >/dev/null
-if grep -q '^demo:' "$WORK/.tickets/$tog/ticket.md"; then fail "sprint-check-api: demo toggle OFF did not remove the demo line ($tog)"; fi
-code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/api/ticket/notaticket/demo" -d '{"demo":true}')"
-[[ "$code" == 404 ]] || fail "sprint-check-api: the demo route accepted a non-t-xxxx id (status $code)"
+# ── ci toggle (t-64a0, t-f38f): ON inserts once, idempotent, OFF removes; a non-t-xxxx id is not the route ─────────
+tog="$(new_ticket '{"title":"ci toggle","type":"task"}')"
+if grep -q '^ci:' "$WORK/.tickets/$tog/ticket.md"; then fail "sprint-check-api: a new toggle ticket has a ci line ($tog)"; fi
+curl -s -X POST "$B/api/ticket/$tog/ci" -d '{"ci":true}' >/dev/null
+grep -q '^ci: true$' "$WORK/.tickets/$tog/ticket.md" || fail "sprint-check-api: ci toggle ON did not write 'ci: true' ($tog)"
+again="$(curl -s -X POST "$B/api/ticket/$tog/ci" -d '{"ci":true}')"
+[[ "$(printf '%s' "$again" | json_get ok)" == True ]] || fail "sprint-check-api: idempotent ci ON did not return ok:true ($tog): $again"
+[[ "$(grep -c '^ci:' "$WORK/.tickets/$tog/ticket.md")" == 1 ]] || fail "sprint-check-api: idempotent ci ON duplicated the ci line ($tog)"
+curl -s -X POST "$B/api/ticket/$tog/ci" -d '{"ci":false}' >/dev/null
+if grep -q '^ci:' "$WORK/.tickets/$tog/ticket.md"; then fail "sprint-check-api: ci toggle OFF did not remove the ci line ($tog)"; fi
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/api/ticket/notaticket/ci" -d '{"ci":true}')"
+[[ "$code" == 404 ]] || fail "sprint-check-api: the ci route accepted a non-t-xxxx id (status $code)"
 # ── manual (t-51c6): the same write as demo, its own field; create-with-manual; a non-t-xxxx id is not the route ─────────
 mid="$(new_ticket '{"title":"manual create","type":"task","manual":true}')"
 grep -q '^manual: true$' "$WORK/.tickets/$mid/ticket.md" || fail "sprint-check-api: create with manual:true did not write 'manual: true' ($mid)"
-if grep -q '^demo:' "$WORK/.tickets/$mid/ticket.md"; then fail "sprint-check-api: create with manual wrote a demo line ($mid)"; fi
+if grep -q '^ci:' "$WORK/.tickets/$mid/ticket.md"; then fail "sprint-check-api: create with manual wrote a ci line ($mid)"; fi
 if grep -q '^manual:' "$WORK/.tickets/$nd/ticket.md"; then fail "sprint-check-api: create without manual wrote a manual line ($nd)"; fi
 curl -s -X POST "$B/api/ticket/$tog/manual" -d '{"manual":true}' >/dev/null
 grep -q '^manual: true$' "$WORK/.tickets/$tog/ticket.md" || fail "sprint-check-api: manual toggle ON did not write 'manual: true' ($tog)"
 again="$(curl -s -X POST "$B/api/ticket/$tog/manual" -d '{"manual":true}')"
 [[ "$(printf '%s' "$again" | json_get ok)" == True ]] || fail "sprint-check-api: idempotent manual ON did not return ok:true ($tog): $again"
 [[ "$(grep -c '^manual:' "$WORK/.tickets/$tog/ticket.md")" == 1 ]] || fail "sprint-check-api: idempotent manual ON duplicated the line ($tog)"
-curl -s -X POST "$B/api/ticket/$tog/demo" -d '{"demo":true}' >/dev/null
+curl -s -X POST "$B/api/ticket/$tog/ci" -d '{"ci":true}' >/dev/null
 curl -s -X POST "$B/api/ticket/$tog/manual" -d '{"manual":false}' >/dev/null
 if grep -q '^manual:' "$WORK/.tickets/$tog/ticket.md"; then fail "sprint-check-api: manual toggle OFF did not remove the manual line ($tog)"; fi
-grep -q '^demo: true$' "$WORK/.tickets/$tog/ticket.md" || fail "sprint-check-api: manual OFF removed the demo line ($tog)"
-curl -s -X POST "$B/api/ticket/$tog/demo" -d '{"demo":false}' >/dev/null
+grep -q '^ci: true$' "$WORK/.tickets/$tog/ticket.md" || fail "sprint-check-api: manual OFF removed the ci line ($tog)"
+curl -s -X POST "$B/api/ticket/$tog/ci" -d '{"ci":false}' >/dev/null
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/api/ticket/notaticket/manual" -d '{"manual":true}')"
 [[ "$code" == 404 ]] || fail "sprint-check-api: the manual route accepted a non-t-xxxx id (status $code)"
 
@@ -891,9 +891,9 @@ cp_json | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["source"
   || fail "sprint-check-api: GET copilot-models without a read is not the seed fallback"
 curl -s "$B/api/admin/model-tiers/options" | python3 -c 'import sys,json,shutil
 d=json.load(sys.stdin); o=d["options"]
-assert [s["id"] for s in d["steps"]]==["plan","speccheck","build","close","reviewer","evaluator","evaluator2","liteeval","light"] and [a["id"] for a in d["agents"]]==(["claude","copilot"] if shutil.which("copilot") else ["claude"]), d
+assert [s["id"] for s in d["steps"]]==["plan","speccheck","build","close","reviewer","evaluator","evaluator2","light"] and [a["id"] for a in d["agents"]]==(["claude","copilot"] if shutil.which("copilot") else ["claude"]), d
 assert not any("haiku" in x["id"] for x in o["evaluator"]["claude"]+o["evaluator"]["copilot"]), o["evaluator"]
-assert any("haiku" in x["id"] for x in o["liteeval"]["claude"]) and "haiku" in o["light"]["claude"][0]["id"] and any("sonnet" in x["id"] for x in o["light"]["claude"]), o["light"]   # t-cd14: the Lite evaluator may be Haiku; Light work offers every model, Haiku first
+assert "liteeval" not in o and "haiku" in o["light"]["claude"][0]["id"] and any("sonnet" in x["id"] for x in o["light"]["claude"]), o["light"]   # t-f38f: the Lite evaluator step is gone; t-cd14: Light work offers every model, Haiku first
 assert all(x["id"].startswith(("claude-","gpt-")) for x in o["reviewer"]["copilot"]) and all("." not in x["id"] or x["group"] for x in o["reviewer"]["copilot"]), o' \
   || fail "sprint-check-api: the options route does not follow the pick rules"
 # the read starts a program: like every such route it needs a loopback Origin (agentOriginOK, t-d42a): a foreign one and none are refused
@@ -1064,4 +1064,4 @@ if command -v node >/dev/null 2>&1; then
   done
 fi
 
-echo "sprint-check-api: ok ($route_count routes pinned; /api/tickets models_used + ci + gate + type_outcome + doc names; ticket-image/-feature serve the fixture and refuse traversal/wrong type/missing; /visual refusals, >8MB cap, collision suffix; headless-run idle/running/done + gate:eval dispatch; create writes gate/eval_override/skills/demo/ISO created; demo toggle; ci-workflow template + refuse-on-exists; worktrees ticket_present; cockpit-docs worktree-only; cockpit stale + build stamp; version; registry + scoped reads/writes; register-skill allowlist + ASSUME_YES; model tiers in the data dir; /static/ refusals + 300 hostile names)"
+echo "sprint-check-api: ok ($route_count routes pinned; /api/tickets models_used + ci + gate + type_outcome + doc names; ticket-image/-feature serve the fixture and refuse traversal/wrong type/missing; /visual refusals, >8MB cap, collision suffix; headless-run idle/running/done + gate:eval dispatch; create writes gate/eval_override/skills/ci/ISO created; ci toggle; the retired demo/full_check/quick routes write nothing; ci-workflow template + refuse-on-exists; worktrees ticket_present; cockpit-docs worktree-only; cockpit stale + build stamp; version; registry + scoped reads/writes; register-skill allowlist + ASSUME_YES; model tiers in the data dir; /static/ refusals + 300 hostile names)"

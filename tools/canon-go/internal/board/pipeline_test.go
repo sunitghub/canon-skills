@@ -1145,7 +1145,7 @@ func TestPipelineResetFollowsTheModelTier(t *testing.T) {
 	var doc map[string]any
 	json.Unmarshal(raw, &doc)
 	defaults := doc["defaults"].(map[string]any)
-	for _, step := range []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator", "liteeval"} {
+	for _, step := range []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator"} {
 		defaults[step].(map[string]any)["claude"] = "claude-opus-5-5"
 	}
 	os.MkdirAll(filepath.Join(os.Getenv("CANON_HOME"), "cockpit"), 0o755)

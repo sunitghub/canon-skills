@@ -1,13 +1,10 @@
 package board
 
 // Protects the project's light check through a Pipeline tab save (t-84b1: the tier sets it, the file's own line is kept, the op is gone)
-// and the ticket modal's Full check switch (POST /api/ticket/<id>/full_check, the worktree overlay).
+// (t-f38f: the Full check switch and its route are gone; the overlay test lives in quick_test.go).
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -40,26 +37,6 @@ func TestPipelineLightLineIsKeptNotSet(t *testing.T) {
 	pipelineWriteFile(t, root, "extends: canon-default\n")
 	if out, _ := runPipeline("light", "--project", root); strings.TrimSpace(out) != "off" {
 		t.Fatalf("legacy with no light line reads %q, want off", out)
-	}
-}
-
-func TestFullCheckWritesLikeManual(t *testing.T) {
-	setupTestProject(t)
-	tk := createTicket("full", "task", "open", 2, "", false, "full", false, false, "", nil, "")
-	id := tk["id"].(string)
-	path := filepath.Join(ticketsDir, id, "ticket.md")
-	read := func() string { raw, _ := os.ReadFile(path); return string(raw) }
-	if !writeBoolField(id, "full_check", true, "") || strings.Count(read(), "\nfull_check: true\n") != 1 {
-		t.Fatalf("full_check ON:\n%s", read())
-	}
-	if !writeBoolField(id, "full_check", false, "") || strings.Contains(read(), "full_check:") {
-		t.Fatalf("full_check OFF:\n%s", read())
-	}
-	if !apiTicketFullRe.MatchString("/api/ticket/" + id + "/full_check") {
-		t.Fatal("the full_check route does not match its literal path")
-	}
-	if !slices.Contains(ticketOverlayFields, "full_check") || !slices.Contains(ticketOverlayFields, "light") {
-		t.Fatalf("a bound worktree ticket's full_check/light must come from the worktree: %v", ticketOverlayFields)
 	}
 }
 

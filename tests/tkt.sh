@@ -163,20 +163,11 @@ assert_contains "$("$TKT" gate "$gate_id")" "$gate_id: gate=full"
 bad_gate_output="$(run_fail "$TKT" gate "$gate_id" bogus)"
 assert_contains "$bad_gate_output" "must be 'eval' or 'full'"
 
-# ── tkt demo (t-dfaa): on sets demo: true, off removes it, no-arg prints, bad errors ─
+# t-f38f: Lite is gone, so `tkt demo` is an unknown command and writes nothing (protects the CLI after the removal)
 demo_id="$("$TKT" create "Demo mode ticket")"
-grep -q "^demo:" ".tickets/$demo_id/ticket.md" && fail "expected no 'demo:' line on a fresh ticket" || true
-assert_contains "$("$TKT" demo "$demo_id")" "$demo_id: demo=false"
-assert_contains "$("$TKT" demo "$demo_id" on)" "$demo_id: demo=true"
-assert_grep "^demo: true$" ".tickets/$demo_id/ticket.md"
-assert_contains "$("$TKT" demo "$demo_id")" "$demo_id: demo=true"
-"$TKT" demo "$demo_id" off >/dev/null
-grep -q "^demo:" ".tickets/$demo_id/ticket.md" && fail "expected 'demo:' line removed after 'demo off'" || true
-assert_contains "$("$TKT" demo "$demo_id")" "$demo_id: demo=false"
-bad_demo_output="$(run_fail "$TKT" demo "$demo_id" bogus)"
-assert_contains "$bad_demo_output" "must be 'on' or 'off'"
-demo_usage_output="$(run_fail "$TKT" demo)"
-assert_contains "$demo_usage_output" "Usage: tkt demo <id> [on|off]"
+demo_out="$(run_fail "$TKT" demo "$demo_id" on)"
+assert_contains "$demo_out" "Unknown command: demo"
+grep -q "^demo:" ".tickets/$demo_id/ticket.md" && fail "tkt demo wrote a demo: line" || true
 
 # ── tkt manual (t-51c6): on sets manual: true, off removes it, no-arg prints, bad errors, JSON carries it, a high-risk plan warns ─
 man_id="$("$TKT" create "Manual mode ticket")"
@@ -555,10 +546,10 @@ assert_json_eq() { # <expected> <js expr over j> <json>
   local actual; actual="$(printf '%s' "$3" | jq_node "$2")" || fail "output is not valid JSON: $3"
   assert_eq "$1" "$actual"
 }
-# t-51c6: the JSON carries manual next to demo
+# t-51c6: the JSON carries manual (t-f38f: demo is gone from it)
 assert_json_eq "false" 'String(j.manual)' "$("$TKT" show "$man_id" --json)"
 "$TKT" manual "$man_id" on >/dev/null
-assert_json_eq "true|false" '[j.manual,j.demo].join("|")' "$("$TKT" show "$man_id" --json)"
+assert_json_eq "true|false" '[j.manual,"demo" in j].join("|")' "$("$TKT" show "$man_id" --json)"
 "$TKT" manual "$man_id" off >/dev/null
 
 json_project="$(make_project)"
@@ -586,13 +577,12 @@ json_project="$(make_project)"
 
   shown="$("$TKT" show "$open_id" --json)"
   assert_json_eq "$open_id|open|bug|1|Plain one|Body line" '[j.id,j.status,j.type,j.priority,j.title,j.body].join("|")' "$shown"
-  assert_json_eq "false|0|false" '[j.eval_override,j.eval_fail_count,j.demo].join("|")' "$shown"
+  assert_json_eq "false|0" '[j.eval_override,j.eval_fail_count].join("|")' "$shown"
   assert_json_eq "string" 'typeof j.created' "$shown"
   assert_eq "$(awk '/^created: /{print $2; exit}' ".tickets/$open_id/ticket.md")" "$(printf '%s' "$shown" | jq_node 'j.created')"
   # Gate fields are real types, read from the frontmatter when present.
   sed -i.bak 's/^eval_override: .*/eval_override: true/; s/^eval_fail_count: .*/eval_fail_count: 2/' ".tickets/$open_id/ticket.md"; rm -f ".tickets/$open_id/ticket.md.bak"
-  "$TKT" demo "$open_id" on >/dev/null
-  assert_json_eq "true|2|true" '[j.eval_override,j.eval_fail_count,j.demo].join("|")' "$("$TKT" show "$open_id" --json)"
+  assert_json_eq "true|2" '[j.eval_override,j.eval_fail_count].join("|")' "$("$TKT" show "$open_id" --json)"
 
   # Text mode is unchanged.
   text="$("$TKT" show "$open_id")"

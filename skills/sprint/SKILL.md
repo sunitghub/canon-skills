@@ -81,15 +81,6 @@ Use the full planning pipeline when any condition applies:
 
 High-risk sprints run orient, grill, impact-analysis, required mitigation tests, and wrapup.
 
-### Lite (light close)
-
-**Orthogonal to the risk tiers above:** a user-elected close modifier, never chosen by the agent. Set by `demo: true` (`tkt demo <id> on`, or the board's **Lite** option), or at start with `sprint start --lite` (the spec check then never runs). Two intents, both explicit: a **live demo** (20–30 min time-box), and **docs / research / UX work** (a sprint whose whole surface is `.md`/`.pen` plus exported visuals; the evaluator still grades it against its criteria). Docs-style requests get the light close **proposed** (`tkt demo <id> on`), never applied; a request that also touches code is normal or high-risk.
-
-The close-path: **keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).** The evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default) (`security-review` runs inline on the session model). It never drops below the binding evaluator, so it never sets `eval_override`. It is the one gate reduction set by a user flag, so it is loud (Lite markers on the Wrapup Gates rows, a `summary.md` demo line). Details: `reference/complete.md`'s "Demo mode".
-
-**Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.**
-(ticket-id mode; explicit `--model` wins.)
-
 ## Job types (JTBD)
 
 Job type is a second dimension, **orthogonal to the risk tiers above**. The tier decides how much
@@ -104,7 +95,7 @@ step* — it never changes which gates run.
 
 The invariant: job type may *add* a planning step; only structural risk may *reduce* gates.
 
-## Cheap path (t-e6b7)
+## Cheap path (t-e6b7: `sprint start --quick`, or Economy's `quick: true` mark)
 
 A small request with none of the high-risk triggers above, in a project whose light check is on, starts with one command and no
 checklist read:
@@ -113,7 +104,7 @@ checklist read:
 one-way (data, outside call, security) or the project runs the spec check on every sprint: then use the normal start below.
 It prints the criteria, which you put to the person as the one yes/no. On their yes run `sprint approve <id>`, build at once (no stop),
 close with the normal `sprint complete`.
-A ticket the person marked **Cheap path** (board New task or ticket modal, `quick: true`) starts its Cockpit session on the Build model, with the prompt
+A ticket marked `quick: true` (the board writes it at create in an Economy project; no switch sets it) starts its Cockpit session on the Build model, with the prompt
 `sprint start <id> --quick (cheap path: give --criterion, --file, --test and --approach from the ticket)`: give those four from the ticket. If `--quick` refuses,
 run the normal `sprint start <id>`: it clears the mark and the session switches to the Plan model when the turn ends (end your turn as it says).
 

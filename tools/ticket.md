@@ -26,7 +26,6 @@ tkt archive <id>              # mark archived (hidden from board, searchable)
 tkt reopen <id>               # reopen
 tkt ci <id> [on|off]          # mark CI-eligible for headless grading (default on); reminds you to `git add -f` the ticket's docs where .tickets/ is gitignored
 tkt gate <id> [eval|full]     # headless gate mode: eval-only vs full (needs ci on)
-tkt demo <id> [on|off]        # demo close-path: security-review + evaluator only (Haiku), skipping the advisory reviewer and the rest of wrapup; never drops below the evaluator; no arg prints the state, off removes the line
 tkt manual <id> [on|off]      # user-tested close: your sign-off (sprint manual-qa) replaces re-testing; evaluator read-only; refused at the close for high-risk or gate-file work
 tkt copy-back <id>            # copy a worktree's own ticket folder back to main (the board's Done/Discard runs it)
 tkt why <file>                # tickets whose commits touched a file
@@ -75,7 +74,7 @@ reconcile the whole repo.
 | Command | Output |
 |---|---|
 | `tkt ls [--status=X] --json` | array of `{"id","status","type","priority","title"}`; `priority` is a number (`null` if the ticket has none); `[]` when none match |
-| `tkt show <id> --json` | `{"id","status","type","priority","created","title","body","eval_override","eval_fail_count","demo","manual"}`; `body` is the text below the title line without its leading blank line; as in text mode, every later line is kept, `# ` and `---` lines included; `eval_override` and `demo` are booleans, `eval_fail_count` a number, defaulting to `false`/`0` when the frontmatter line is absent |
+| `tkt show <id> --json` | `{"id","status","type","priority","created","title","body","eval_override","eval_fail_count","manual"}`; `body` is the text below the title line without its leading blank line; as in text mode, every later line is kept, `# ` and `---` lines included; `eval_override` and `demo` are booleans, `eval_fail_count` a number, defaulting to `false`/`0` when the frontmatter line is absent |
 | `sprint status --json` | `{"active":true,"ticket":<tkt show --json>,"files":{"ticket.md":bool,"acceptance.md":bool,"plan.md":bool}}`; with no active sprint `{"active":false}` and exit 1 |
 
 Strings are JSON-escaped (`"`, `\`, and control characters as `\n`, `\t`, `\r`, `\b`, `\f` or `\u00XX`); UTF-8 passes through. `canon sessions --json` covers live sessions.

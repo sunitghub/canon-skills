@@ -209,7 +209,7 @@ if [[ "$gate_tags" != "$doc_tags" ]]; then
   exit 1
 fi
 
-# ── Check I: the demo-mode / gate-floor invariant "never drops below the binding
+# ── Check I: the gate-floor invariant "never drops below the binding
 # evaluator" is intentionally distributed (not de-duplicated) across the workflow
 # docs — DECISIONS.md 2026-08-07 keeps the "superset" phrasing in place as
 # drift-resistant rather than consolidating it. This locks the verbatim phrase in
@@ -238,24 +238,6 @@ NO_DESTRUCTIVE_GIT='never run git checkout, git reset, or git clean to make an u
 for file in "$SHARED" "$EVAL" "$REVIEW"; do
   label="$(basename "$file")"
   grep -qF "$NO_DESTRUCTIVE_GIT" "$file" || fail "doc-mirror-parity: $label is missing the destructive-git-command guardrail verbatim (\"$NO_DESTRUCTIVE_GIT\") — the gate-safety wording has diverged across the gate docs"
-done
-
-# ── Check K: the demo-mode policy is deliberately mirrored between SKILL.md
-# (sprint-start, needed to propose demo mode before a ticket exists) and
-# complete.md (close-time, needed to execute the close-path) — separate
-# consumers per efficiency-notes.md's mirrored-docs exception, so lock instead of
-# merging (t-936d). This is what t-8f16's headless/demo contradiction slipped
-# through: Check I only locked the evaluator-floor phrase, not the gate list
-# or the headless carve-out that actually drifted.
-DEMO_GATE_LIST='keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).'
-DEMO_HAIKU="evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default)"   # t-11b2, t-cd14
-DEMO_HEADLESS='Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.'
-
-for file in "$SPRINT_SKILL" "$COMPLETE"; do
-  label="$(basename "$file")"
-  grep -qF "$DEMO_GATE_LIST" "$file" || fail "doc-mirror-parity: $label is missing the demo-mode gate-list phrase verbatim — the demo close-path's gate set has diverged between SKILL.md and complete.md"
-  grep -qF "$DEMO_HAIKU" "$file" || fail "doc-mirror-parity: $label is missing the demo-mode Haiku-forcing phrase verbatim"
-  grep -qF "$DEMO_HEADLESS" "$file" || fail "doc-mirror-parity: $label is missing the demo-mode headless carve-out phrase verbatim — this is the exact fact that drifted in t-8f16"
 done
 
 # ── Check L: the "probe only in a scratch copy" rule (t-bb2d) is mirrored in shared-gate-protocol.md, eval.md and review.md — each gate doc is

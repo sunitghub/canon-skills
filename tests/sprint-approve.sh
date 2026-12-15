@@ -176,8 +176,8 @@ assert_eq "" "$(buildline "$(COCKPIT_TICKET='' "$SPRINT" approve "$id")")"
 assert_grep '^- \[x\] Plan approved' "$plan"
 
 # t-2bfe: approve refuses while the spec check has not run (it was t-d826's warning, read past twice on Windows Copilot): exit 1,
-# the missed line naming the fix, plan.md byte for byte as it was. Only when the pipeline runs it for this ticket: Lite skips it, and
-# t-1a01: normal and trivial skip it too (the plan's Tier decides); high-risk runs it, a project's off: does not lift that floor.
+# the missed line naming the fix, plan.md byte for byte as it was. Only when the pipeline runs it for this ticket:
+# t-1a01: normal and trivial skip it (t-f38f: Lite is gone) (the plan's Tier decides); high-risk runs it, a project's off: does not lift that floor.
 try() { set +e; err="$("$@" approve "$id" 2>&1)"; code=$?; set -e; }
 refused() { assert_eq 1 "$code"; assert_eq "$before" "$(cksum < "$plan")"; assert_contains "$err" "$1"; [[ "$err" != *"You approved"* ]] || fail "a refused approve echoed the plan: $err"; }
 printf '{}' > "$CANON_HOME/cockpit/model-tiers.json"
@@ -190,8 +190,10 @@ printf '# Spec check: %s\n\n## Verdict\nREADY | GAPS — <one sentence>\n' "$id"
 try "$SPRINT"; refused "missed: spec-check"
 spec_verdict ".tickets/$id"; try "$SPRINT"; assert_eq 0 "$code"; assert_grep '^Approved: sha256:' "$plan"
 rm -f ".tickets/$id/spec-review.md"
-"$TKT" demo "$id" on >/dev/null; signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"   # Lite: skip_on: lite
-"$TKT" demo "$id" off >/dev/null
+# t-f38f: Lite is gone: a leftover demo: true skips nothing, so a high-risk plan is still refused without its spec check
+awk 'NR==1 { print; print "demo: true"; next } 1' ".tickets/$id/ticket.md" > ".tickets/$id/ticket.tmp" && mv ".tickets/$id/ticket.tmp" ".tickets/$id/ticket.md"
+signoff "Tier: high-risk"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"
+awk '$0 != "demo: true"' ".tickets/$id/ticket.md" > ".tickets/$id/ticket.tmp" && mv ".tickets/$id/ticket.tmp" ".tickets/$id/ticket.md"
 signoff "Tier: normal"; try "$SPRINT"; assert_eq 0 "$code"; rm -f ".tickets/$id/spec-review.md"   # t-1a01: normal tier skips the spec check
 signoff "Tier: normal | Risk: x"; try "$SPRINT"; assert_eq 0 "$code"
 signoff "Tier: high-risk"; before="$(cksum < "$plan")"; try "$SPRINT"; refused "missed: spec-check"   # high-risk runs it (no verdict yet)

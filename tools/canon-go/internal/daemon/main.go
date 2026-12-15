@@ -147,7 +147,7 @@ type session struct {
 	remoteSaid   bool      // t-94ca: its accepted/not-accepted event is written (guarded by mu)
 	convID       string    // t-b1c8: the conversation id given to claude (--session-id or --resume), which names its transcript; empty for other agents
 	stage        string    // t-3425: "plan" or "build", the stage the session's model is for ("" for pi and term); t-3e06: "close" once the close began
-	cheap        bool      // t-17be: launched on the Build model for a ticket marked Cheap path, plan not yet approved (guarded by mu)
+	cheap        bool      // t-17be: launched on the Build model for a ticket marked quick (Economy's mark), plan not yet approved (guarded by mu)
 	model        string    // t-3425: the model it runs on (passed as --model, or typed with /model at the switch)
 	started      time.Time // t-391a: spawn time for the /sessions listing
 	// copilotResumeAttempt is true iff this spawn used copilot's --resume=<id>
@@ -4882,7 +4882,7 @@ func (s *server) switchStage(se *session) {
 	se.mu.Lock()
 	cheap := se.cheap
 	se.mu.Unlock()
-	// t-17be: a session launched on the Build model for a Cheap path ticket whose quick mark is gone with the plan still unapproved (sprint
+	// t-17be: a session launched on the Build model for a quick-marked ticket (Economy, sprint start --quick) whose quick mark is gone with the plan still unapproved (sprint
 	// start --quick refused it, the normal start cleared the mark) goes to the Plan model once; sessionModel then answers the plan stage.
 	backToPlan := cheap && prev == "plan" && stage == "plan" && !s.cheapLaunch(se.projectRoot, se.ticket)
 	if !backToPlan && (stage == prev || stage == "plan") { // the ticket has not moved past the session's stage
@@ -5316,7 +5316,7 @@ func (s *server) sessionModel(root, ticket, agent string) (model, stage, source 
 	return "", stage, ""
 }
 
-// cheapLaunch (t-17be) is true for a ticket whose ticket.md carries `quick: true` (the board's Cheap path option, or `sprint start --quick`)
+// cheapLaunch (t-17be) is true for a ticket whose ticket.md carries `quick: true` (the board marks it at create under Economy, or `sprint start --quick`)
 // while its plan has no approval record. It reads the ticket's own copy where its sprint runs, like ticketStatusIn.
 func (s *server) cheapLaunch(root, ticket string) bool {
 	if isScratch(ticket) {

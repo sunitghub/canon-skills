@@ -25,19 +25,19 @@ var ModelValueRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // (validation, the migration, retire/remove, the Refresh flag, the audit names and the Pipeline rows read it; static/cockpit-admin.js
 // mirrors it for the cards). A claude pick is an Anthropic model; a copilot pick is an Anthropic or an OpenAI model (Copilot CLI runs both).
 var (
-	TierSteps     = []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator", "evaluator2", "liteeval", "light"} // the order a sprint runs them (Admin numbers them so)
+	TierSteps     = []string{"plan", "speccheck", "build", "close", "reviewer", "evaluator", "evaluator2", "light"} // the order a sprint runs them (Admin numbers them so)
 	TierAgents    = []string{"claude", "copilot"}
-	TierStepLabel = map[string]string{"plan": "Plan", "build": "Build", "close": "Close", "speccheck": "Spec check", "reviewer": "Reviewer", "evaluator": "Evaluator", "evaluator2": "Second eval", "liteeval": "Lite evaluator", "light": "Simple / Light work"}
-	TierStepRole  = map[string]string{"speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory", "liteeval": "binding"} // shown after the label in Admin
+	TierStepLabel = map[string]string{"plan": "Plan", "build": "Build", "close": "Close", "speccheck": "Spec check", "reviewer": "Reviewer", "evaluator": "Evaluator", "evaluator2": "Second eval", "light": "Simple / Light work"}
+	TierStepRole  = map[string]string{"speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory"} // shown after the label in Admin
 	// TierStepChecks: the step whose work this one checks (t-3425): Admin notes a checker picked the same as the maker (never blocks).
 	// t-9b13: the spec check grades the plan, so it is compared with Plan.
-	TierStepChecks = map[string]string{"speccheck": "plan", "reviewer": "build", "evaluator": "build", "liteeval": "build"}
+	TierStepChecks = map[string]string{"speccheck": "plan", "reviewer": "build", "evaluator": "build"}
 	// GateAgentStep: the Admin step that picks each gate agent's model (t-9b13), so a page never guesses it from the agent's role
 	GateAgentStep = map[string]string{"canon-spec-checker": "speccheck", "canon-reviewer": "reviewer", "canon-evaluator": "evaluator"}
 	// TierStepFrom: a step added after a registry was saved starts from this step's picks (t-9b13: the spec check from the Reviewer's)
 	// t-3e06: the Close step (the session's model from close.started) from the Reviewer's: a judgment model in every preset, where Build's
-	// would put an Economy close on Haiku (the t-c3gi failure); t-cd14: the Lite evaluator from the Evaluator's picks
-	TierStepFrom   = map[string]string{"speccheck": "reviewer", "close": "reviewer", "liteeval": "evaluator"}
+	// would put an Economy close on Haiku (the t-c3gi failure)
+	TierStepFrom   = map[string]string{"speccheck": "reviewer", "close": "reviewer"}
 	TierAgentLabel = map[string]string{"claude": "Claude Code", "copilot": "Copilot CLI"}
 	// TierStepAnytime: a step used throughout a sprint, not at one point in it: Admin gives it no number (t-864c, user)
 	TierStepAnytime = map[string]bool{"light": true}
@@ -76,7 +76,7 @@ func RegistryModel(doc map[string]any, id string) (prov string, entry map[string
 func IsLegacy(m map[string]any) bool { b, _ := m["legacy"].(bool); return b }
 
 // HaikuClass: a Haiku model (its alias is haiku, or its id names haiku). The Evaluator and the Second eval are never one, under any agent
-// (user, 2026-11-14); the Lite evaluator (t-cd14) has its own pick and may be any model.
+// (user, 2026-11-14).
 func HaikuClass(id string, m map[string]any) bool {
 	return strings.EqualFold(AliasOf(m), "haiku") || strings.Contains(strings.ToLower(id), "haiku")
 }
@@ -317,6 +317,28 @@ func dropRetiredSources(doc map[string]any) int {
 	return len(list) - len(kept)
 }
 
+// DropRetiredSteps (t-f38f) takes the Lite evaluator's pick (`liteeval`, a step Lite removed) out of doc's defaults and out of every
+// my_presets entry's picks, so a file saved while it existed still loads and saves. Reports whether it changed doc.
+func DropRetiredSteps(doc map[string]any) bool {
+	changed := false
+	if d, _ := doc["defaults"].(map[string]any); d != nil {
+		if _, ok := d["liteeval"]; ok { // t-f38f
+			delete(d, "liteeval") // t-f38f
+			changed = true
+		}
+	}
+	list, _ := doc["my_presets"].([]any)
+	for _, e := range list {
+		p, _ := e.(map[string]any)
+		picks, _ := p["picks"].(map[string]any)
+		if _, ok := picks["liteeval"]; ok { // t-f38f
+			delete(picks, "liteeval") // t-f38f
+			changed = true
+		}
+	}
+	return changed
+}
+
 // LoadModelTiersDropped is LoadModelTiers plus how many retired Models API sources the read left out (t-a324). The file itself is
 // not rewritten here: the next save writes it without them, and until then every read reports the same count.
 func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
@@ -352,6 +374,7 @@ func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 	}
 	// t-8f6d: a user file saved before the per-step, per-agent defaults is read in the new shape (written so on its next save);
 	// t-aba6: and its Copilot picks in Copilot's own ids.
+	DropRetiredSteps(found[0])
 	MigrateTierDefaults(found[0], found[len(found)-1])
 	FillNewSteps(found[0])
 	MigrateCopilotPicks(found[0])

@@ -2,7 +2,7 @@
 # sprint-start-quick — t-e6b7: `sprint start <id|"title"> --quick --criterion .. --file .. --test .. --approach ..`, the cheap path.
 # It seeds the ticket, acceptance.md and plan.md from the arguments, prints only a short block ending in one yes/no, and never records
 # the approval (no Approved: pin; sprint approve stays the person's). Every refusal (light check off, a project switching the spec check
-# on for every sprint, full_check, a one-way planned file, a malformed argument) exits 1 before the ticket is created or started.
+# on for every sprint, a one-way planned file, a malformed argument) exits 1 before the ticket is created or started.
 # On a quick ticket in a Cockpit session sprint approve does not say "end your turn now" (the 4-turn budget has no turn for it).
 # Protects `sprint start` and `sprint approve` for every project with the light check on: the cheap path of t-e6b7.
 set -euo pipefail
@@ -91,9 +91,6 @@ for f in db/migrations/001.sql schema.prisma .github/workflows/ci.yml src/auth/l
   refused "the planned files are one-way" "One way" --quick --criterion c --file "$f" --test t --approach a
 done
 refused "Use the normal sprint start" "One way" --quick --criterion c --file ok.js --file db/migrations/x.sql --test t --approach a
-tid="$("$TKT" create "Full" -t task -p 2)"
-sed -i.bak 's/^status: open$/status: open\nfull_check: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"
-refused "full_check: true" "$tid" --quick "${OK[@]}"
 
 # 6. C4: malformed input, run before any gate: wrong shapes, empty, control characters, Unicode whitespace, half-typed ids and flags
 project on
@@ -101,7 +98,7 @@ nb=$'\xc2\xa0'; ls2=$'\xe2\x80\xa8'
 refused "all required" "Missing" --quick --criterion c --file f.js --test t
 refused "all required" "Missing" --quick --criterion c --file f.js --approach a
 refused "all required" "Missing" --quick
-refused "do not combine" "Both" --quick --lite "${OK[@]}"
+refused "unknown argument" "Both" --quick --lite "${OK[@]}"   # t-f38f: --lite is gone
 refused "unknown argument" "Unknown" --quick --bogus x "${OK[@]}"
 refused "needs a value" "Half" --quick --criterion
 for bad in "" " " "$nb" "$nb$nb" $'a\nb' $'a\rb' $'a\tb' "a${ls2}b" "# heading" "x <!-- y" "x --> y"; do
@@ -161,6 +158,7 @@ refused "runs the spec check on every sprint" "Checker" --quick "${OK[@]}"
 tier_project 'extends: balanced\n'
 refused "the project's light check is off" "Balanced" --quick "${OK[@]}"
 
-# 7. C6: without --quick nothing changed: the normal usage line still names --lite only
-run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" "[--lite]"
+# 7. C6: without --quick the normal usage line names no option (t-f38f: --lite is gone), and --lite is refused
+run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" 'sprint start <ticket-id>'; [[ "$out" != *--lite* ]] || fail "the usage line still names --lite: $out"
+run start x --lite; assert_eq 1 "$rc"
 echo "sprint-start-quick: ok"

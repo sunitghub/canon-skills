@@ -408,7 +408,7 @@ func pipelineView(root string) map[string]any {
 	utier := pipelineUserTier()
 	out["tier"], out["tier_name"] = tier, pipelineTierName(tier)
 	out["user_tier"], out["user_tier_name"], out["follows"] = utier, pipelineTierName(utier), tier == utier
-	out["light"] = light         // t-84b1: the tier's light check (the Pipeline preview's cheap path reads it); the page no longer sets it
+	out["light"] = light         // t-84b1: the tier's light check (the page no longer sets it; t-f38f: the preview strip has no cheap-path button)
 	out["committed"] = committed // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
 	if gerr == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)

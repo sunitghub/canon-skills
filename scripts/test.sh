@@ -88,7 +88,6 @@ tests=(
   "$ROOT/tests/sprint-gate-model.sh"
   "$ROOT/tests/sprint-gate-prompt.sh"
   "$ROOT/tests/sprint-gate-done.sh"
-  "$ROOT/tests/sprint-start-lite.sh"
   "$ROOT/tests/sprint-start-quick.sh"
   "$ROOT/tests/sprint-start-context.sh"
   "$ROOT/tests/sprint-control-chars.sh"

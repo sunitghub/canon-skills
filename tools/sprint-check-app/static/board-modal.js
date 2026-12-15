@@ -1,6 +1,6 @@
 import { withBusy } from './busy.js';
 import { DEBUG, LIVE_EDITABLE_SLUGS, availableDocTypes, docSlug, loadData, state } from './board-core.js';
-import { FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, ticketTags, age, effectiveStatus, esc, escAttr, titleCase, typeBadge } from './board-helpers.js';
+import { CI_LABEL, CI_TIP, MANUAL_LABEL, MANUAL_TIP, ticketTags, age, effectiveStatus, esc, escAttr, titleCase, typeBadge } from './board-helpers.js';
 import { ckRowState, fetchDoc, findTicketById, postWrite, readiness, renderBoard } from './board-render.js';
 import { activateGhost, exitEditMode, refreshModalActions, renderModalBody, saveEdit } from './board-docs.js';
 import { cockpitState } from './board-cockpit.js';
@@ -70,7 +70,7 @@ export function showStaleEditNotice(t) {
   };
 }
 
-// t-bb97: the status chips row, now also holding the Lite switch (it moved here from the Plan sign-off bar).
+// t-bb97: the status chips row, now also holding the Manual and CI switches (they moved here from the Plan sign-off bar).
 // t-37e8: the Tags item of the modal header: the chips, and a button that opens the shared dropdown (a closed ticket is read-only).
 function tagsMetaHTML(t) {
   const tags = ticketTags(t);
@@ -110,12 +110,12 @@ function renderModalMeta(t) {
   ].map(m => `<div class="meta-item"><span class="meta-label">${esc(m.label)}</span><span class="meta-val">${m.html ?? esc(m.val)}</span></div>`).join('');
   bindTagsMeta(t);
 
-  // Lite (`demo`) and Manual (`manual`, t-51c6) are the same kind of switch on the same write path.
-  const optionSwitch = (field, label, tip) => {
+  // Manual (`manual`, t-51c6) and CI (`ci`, t-f38f) are the same kind of switch on the same write path.
+  const optionSwitch = (field, label, tip, route) => {
     const on = String(t[field]) === 'true';
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = field === 'manual' ? 'signoff-manual-toggle' : field === 'full_check' ? 'signoff-full-toggle' : field === 'quick' ? 'signoff-quick-toggle' : 'signoff-demo-toggle';   // each keeps its own class: the tests and styles name them
+    btn.className = field === 'manual' ? 'signoff-manual-toggle' : 'signoff-ci-toggle';   // each keeps its own class: the tests and styles name them
     btn.setAttribute('role', 'switch');
     btn.setAttribute('aria-checked', String(on));
     btn.dataset.option = field;
@@ -128,12 +128,12 @@ function renderModalMeta(t) {
       const next = String(t[field]) !== 'true';
       btn.disabled = true;
       try {
-        const res = await postWrite(field === 'manual' ? `/api/ticket/${t.id}/manual` : field === 'full_check' ? `/api/ticket/${t.id}/full_check` : field === 'quick' ? `/api/ticket/${t.id}/quick` : `/api/ticket/${t.id}/demo`, { [field]: next }, `change ${label}`);   // literal routes: the Cockpit scoping test reads them
+        const res = await postWrite(route, { [field]: next }, `change ${label}`);   // each caller passes its literal route: the Cockpit scoping test reads them
         if (res.ok) { t[field] = next ? 'true' : 'false'; const cur0 = findTicketById(t.id); if (cur0) cur0[field] = t[field]; adoptTicketWrite(t.id, res.data); }
       } finally {
         renderBoard();
         const cur = state.tickets.find(tk => tk.id === state.selectedId);
-        if (cur) { renderModalMeta(cur); renderModalBody(cur); }
+        if (cur) { renderModalMeta(cur); renderModalBody(cur); renderModalHeadless(cur); }   // t-f38f: the CI switch shows or hides the headless panel
       }
     });
     const item = document.createElement('div');
@@ -141,10 +141,8 @@ function renderModalMeta(t) {
     item.appendChild(btn);
     document.getElementById('m-meta').appendChild(item);
   };
-  optionSwitch('demo', LITE_LABEL, LITE_TIP);
-  optionSwitch('manual', MANUAL_LABEL, MANUAL_TIP);
-  optionSwitch('full_check', FULL_LABEL, FULL_TIP);   // t-6027
-  optionSwitch('quick', QUICK_LABEL, QUICK_TIP);   // t-17be
+  optionSwitch('manual', MANUAL_LABEL, MANUAL_TIP, `/api/ticket/${t.id}/manual`);
+  optionSwitch('ci', CI_LABEL, CI_TIP, `/api/ticket/${t.id}/ci`);
 }
 
 // t-84b1: the ticket header's Model tier chip: the ticket's run_preset (sprint.started; "Custom" for custom), else the person's Model tier;

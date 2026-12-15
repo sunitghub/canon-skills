@@ -108,13 +108,13 @@ grep -qF "get('theme')" "$ROOT/tools/sprint-check-app/static/theme-boot.js" || f
 grep -q "&theme=" <<<"$page" || fail "canon: project iframe src does not carry the shell theme"
 
 # ── Phase 2b-ii: the wrapper scopes WRITE POSTs, not just reads (t-8485) ──────
-# A WRITE_RE covering the editable-tab write set (status/body/demo/visual + doc)
+# A WRITE_RE covering the editable-tab write set (status/body/manual/ci/visual + doc)
 # must be present, and the wrapper must scope POST/PUT (not only GET). The OUT
 # set (cockpit/version/ci/headless) must NOT appear in WRITE_RE. t-1780:
 # worktree create/unlock moved OUT of the OUT-set — they're project-scoped now.
 grep -q "WRITE_RE" <<<"$board" || fail "canon: the board missing WRITE_RE (write POSTs not scoped)"
 write_re_line="$(grep -m1 "const WRITE_RE" <<<"$board")"
-for tok in status body demo visual doc tickets 'worktrees\$' worktree-unlock ticket-commit; do
+for tok in status body manual '|ci|' visual doc tickets 'worktrees\$' worktree-unlock ticket-commit; do
   grep -q "$tok" <<<"$write_re_line" || fail "canon: WRITE_RE missing the '$tok' write path"
 done
 for bad in cockpit version ci-workflow headless; do

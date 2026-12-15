@@ -51,8 +51,7 @@ SPEC_FILE="${1:-}"
   echo "               verdict without re-running the grader and says so loudly." >&2
   echo "" >&2
   echo "  <ticket-id>  a t-xxxx id: grades .tickets/<id>/acceptance.md and writes" >&2
-  echo "               eval-report.md into that ticket folder. If the ticket has" >&2
-  echo "               demo: true and no --model is given, the evaluator defaults to Haiku." >&2
+  echo "               eval-report.md into that ticket folder." >&2
   echo "  <spec-file>  any markdown file with - [ ] checklist items as criteria;" >&2
   echo "               eval-report.md is written next to it." >&2
   echo "" >&2
@@ -107,23 +106,6 @@ elif [[ "${CANON_GATE_CACHE:-}" == "1" ]]; then
   CACHE_ON=1
 else
   CACHE_ON=0
-fi
-
-# Demo mode → default the evaluator to Haiku (ticket-id mode only). Mirrors the
-# interactive close's "Demo mode takes the Lite evaluator pick" (complete.md step 1; headless keeps Haiku):
-# when the ticket carries demo: true and the caller passed no explicit --model, run
-# the (still-binding) evaluator on Haiku for a cheap demo/light-close grade. This
-# reads the flag for MODEL selection only — it never skips a gate, so headless still
-# runs its full (eval-only) gate set. Scoped to sprint-headless-eval; sprint-headless
-# still ignores demo. Precedence: explicit --model > demo:true→haiku > env/claude default.
-# Trailing CR is trimmed so a CRLF ticket.md (Windows) still matches "true".
-if [[ -z "$MODEL" && -n "$TICKET_DIR" && -f "$TICKET_DIR/ticket.md" ]]; then
-  DEMO_FLAG="$(get_field "$TICKET_DIR/ticket.md" demo 2>/dev/null || true)"
-  DEMO_FLAG="${DEMO_FLAG%$'\r'}"
-  if [[ "$DEMO_FLAG" == "true" ]]; then
-    MODEL="haiku"
-    echo "Notice: ticket $(basename "$TICKET_DIR") has demo: true and no --model — defaulting the evaluator to Haiku." >&2
-  fi
 fi
 
 # Base ref precedence: explicit --base-ref > $GITHUB_BASE_REF > the default branch (t-99d2: origin/<default>, else the local

@@ -56,8 +56,8 @@ func approvePlan(t *testing.T, dir string) {
 const cheapTicket = "---\nid: t-ab12\nstatus: open\nquick: true\n---\n# T\n"
 const cheapTiers = "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus"
 
-// t-17be: a ticket marked Cheap path launches on the Build model with the cheap prompt, and no implement.started at launch. Protects the
-// Cockpit spawn (handleStart -> spawn) of every ticket the board's Cheap path option marks.
+// t-17be: a ticket marked `quick: true` (Economy's mark at create, or sprint start --quick) launches on the Build model with the cheap prompt, and no implement.started at launch. Protects the
+// Cockpit spawn (handleStart -> spawn) of every ticket Economy's quick mark covers.
 func TestCheapLaunchOnBuildModel(t *testing.T) {
 	t.Setenv("CANON_HOME", t.TempDir())
 	_, se, _, argv := cheapSession(t, cheapTicket, cheapTiers)
@@ -130,7 +130,7 @@ func TestCheapApprovalTypesNothingThenCloseSwitches(t *testing.T) {
 }
 
 // t-17be (C3): when sprint start --quick refused and the normal start cleared the mark, the session goes to the Plan model once; a session
-// that was never cheap gets no Plan switch. Protects the refusal path of the Cheap path option.
+// that was never cheap gets no Plan switch. Protects the refusal path of the quick mark (Economy, sprint start --quick).
 func TestCheapRefusedSwitchesToPlanOnce(t *testing.T) {
 	t.Setenv("CANON_HOME", t.TempDir())
 	restQuietWait(t, 200*time.Millisecond, 2*time.Second)

@@ -195,9 +195,6 @@ b775_lines() {
   grep -qxF "   Never add or edit HANDOFF.md, LEARNINGS.md, PROMOTED.md, AGENTS.md or CLAUDE.md in this repository." "$1" || fail "$2: the issue lacks the never-add line (t-b775)"
 }
 b775_lines "$STUB_BODY" "normal ticket"
-idl="$("$TKT" create "Lite one" -t task)"; "$TKT" demo "$idl" on >/dev/null; "$TKT" send-issue "$idl" --dry-run > "$stub/lite-dry" 2>"$stub/lite-err" || true
-grep -qF "This is a Lite ticket (demo: true)" "$stub/lite-dry" || fail "the Lite dry run is not a Lite issue: $(head -5 "$stub/lite-dry") $(cat "$stub/lite-err")"
-id_n="$id"; id="$idl"; b775_lines "$stub/lite-dry" "Lite ticket"; id="$id_n"
 grep -qxF "6. Run \`tkt export $id\` and push nothing else for it: export prints where the ticket went." "$STUB_BODY" \
   || fail "the issue lacks the export line (t-67c5)"
 grep -qxF "   If \`sprint complete\` could not pass, still run \`tkt export $id\`, and say in the PR which step failed and why." "$STUB_BODY" \
@@ -322,13 +319,13 @@ cp "$STUB_BODY" "$stub/mam-body"
 out="$(run_fail "$TKT" send-issue "$idm" 2>&1)"; assert_contains "$out" "$idm was already sent"; [[ "$out" != *"is a Manual ticket"* ]] || fail "an already-sent Manual ticket hit the Manual refusal"
 # The cloud's import-issue: a tracked ticket.md that says manual: true (it rode along in the clone) ends without it; a body
 # without the marker leaves it alone.
-awk -v m="<!-- canon:manual-after-merge -->" '{ print } $0 == m { print "<!-- canon:lite -->" }' "$stub/mam-body" > "$stub/mam-lite-body"   # Lite + Manual: the marker sits above lite
+awk -v m="<!-- canon:manual-after-merge -->" '{ print } $0 == m { print "<!-- canon:lite -->" }' "$stub/mam-body" > "$stub/mam-lite-body"   # an issue sent by an older canon: Lite + Manual, the marker sits above lite (t-f38f: read through, sets nothing)
 for withmark in yes no lite; do
   imp="$(make_project)"; mkdir -p "$imp/.tickets/$idm"; cp ".tickets/$idm/ticket.md" "$imp/.tickets/$idm/ticket.md"
   case "$withmark" in yes) cp "$stub/mam-body" "$stub/imp-body" ;; lite) cp "$stub/mam-lite-body" "$stub/imp-body" ;; *) grep -vx '<!-- canon:manual-after-merge -->' "$stub/mam-body" > "$stub/imp-body" ;; esac
   (cd "$imp" && "$TKT" import-issue 57 --body-file "$stub/imp-body" >/dev/null 2>&1) || fail "import-issue of the Manual body failed ($withmark)"
   if [[ "$withmark" != no ]]; then ! grep -q '^manual:' "$imp/.tickets/$idm/ticket.md" || fail "the cloud copy kept manual: true ($withmark)"
-    [[ "$withmark" != lite ]] || assert_grep '^demo: true$' "$imp/.tickets/$idm/ticket.md"
+    ! grep -q '^demo:' "$imp/.tickets/$idm/ticket.md" || fail "the cloud copy gained a demo line from an old canon:lite marker ($withmark)"   # t-f38f: Lite is gone
     [[ -z "$(bash -c 'source "$1/tools/ticket-root.sh"; manual_criteria "$2" lines' _ "$ROOT" "$imp/.tickets/$idm/acceptance.md")" ]] || fail "the cloud copy's acceptance.md has a [manual] criterion"
   else assert_grep '^manual: true$' "$imp/.tickets/$idm/ticket.md"; fi
   rm -rf "$imp"

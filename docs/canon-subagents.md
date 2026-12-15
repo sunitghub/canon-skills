@@ -124,7 +124,7 @@ edit, it gets the active branch only, and it returns the `subagent-report.md` sh
 ## Model tiers: is the Balanced preset optimal?
 
 Board › Admin › Model tiers, preset `Balanced (default)` (`tools/sprint-check-app/model-tiers.json` `presets[0]`):
-plan `top`, spec check / build / reviewer / evaluator / lite evaluator `mid`, second eval `off`, light work `cheap`.
+plan `top`, spec check / build / reviewer / evaluator `mid`, second eval `off`, light work `cheap`.
 
 **Which steps are sessions and which are subagents: optimal.** It matches the article.
 - Plan (Opus) and Build (Sonnet) are the *same session*: `/model` switches when the turn ends, and the
@@ -162,8 +162,8 @@ security-review → mutation-test → **Evaluator** (agent) → Close.
 **What fits the article:**
 - Most of the gates run inline as skills or tools on the session model (code-simplifier, code-reviewer, doc-audit,
   security-review, mutation-test). Only the steps whose value is a reader without history are subagents.
-- Gates run only when their condition holds (changed code, changed docs, a changed skill, high risk), and Lite and
-  Manual tickets skip optional gates. That keeps cost in line with the work, the way the article's
+- Gates run only when their condition holds (changed code, changed docs, a changed skill, high risk), and Manual
+  tickets skip optional gates. That keeps cost in line with the work, the way the article's
   "progressive disclosure" does.
 - The binding Evaluator comes last and grades the final commit: the article's "optional verifier after the answer".
 

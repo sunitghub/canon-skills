@@ -19,7 +19,7 @@ func regDoc() map[string]any {
 	_ = json.Unmarshal([]byte(`{
 	 "defaults": {"plan": {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, "build": {"claude": "claude-sonnet-5-5", "copilot": "gpt-6-sol"},
 	  "reviewer": {"claude": "claude-sonnet-5", "copilot": "gpt-6-luna"}, "evaluator": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"},
-	  "liteeval": {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, "light": {"claude": "claude-haiku-4-5", "copilot": "claude-haiku-4.5"}},
+	  "light": {"claude": "claude-haiku-4-5", "copilot": "claude-haiku-4.5"}},
 	 "copilot_models": [{"id": "claude-opus-5.5"}, {"id": "claude-sonnet-5.5"}, {"id": "claude-sonnet-5"}, {"id": "claude-haiku-5.5"}, {"id": "claude-haiku-4.5"},
 	  {"id": "gpt-6-sol"}, {"id": "gpt-6.1-sol"}, {"id": "gpt-6-luna"}],
 	 "models": {
@@ -232,7 +232,6 @@ func TestMigrateTierDefaults(t *testing.T) {
 		"light":      {"claude": "claude-haiku-5-5", "copilot": "claude-haiku-5.5"},
 		"speccheck":  {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, // t-9b13: from the old Review & Eval pick, as the reviewer
 		"evaluator2": {},                                                          // t-864c: Off (no pick) until one is chosen
-		"liteeval":   {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, // t-cd14: from the old Review & Eval pick, as the evaluator
 		"close":      {"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}, // t-3e06: from the old Review & Eval pick, as the reviewer
 	}
 	got, _ := json.Marshal(old["defaults"])
@@ -296,12 +295,9 @@ func TestTierDefaultsValidation(t *testing.T) {
 		"an OpenAI evaluator under Copilot": set("evaluator", "copilot", "gpt-6-sol"),
 		"a Haiku reviewer":                  set("reviewer", "claude", "claude-haiku-5-5"),
 		"an Opus evaluator":                 set("evaluator", "claude", "claude-opus-5-5"),
-		// t-cd14: the Lite evaluator is not the binding Evaluator, so Haiku is allowed; Simple / Light work takes any model
-		"a Haiku Lite evaluator under Claude Code": set("liteeval", "claude", "claude-haiku-4-5"),
-		"a Haiku Lite evaluator under Copilot":     set("liteeval", "copilot", "claude-haiku-5.5"),
-		"a GPT Lite evaluator under Copilot":       set("liteeval", "copilot", "gpt-6-sol"),
-		"a Sonnet Light work pick":                 set("light", "claude", "claude-sonnet-5-5"),
-		"a GPT Light work pick under Copilot":      set("light", "copilot", "gpt-6-sol"),
+		// t-cd14: Simple / Light work takes any model
+		"a Sonnet Light work pick":            set("light", "claude", "claude-sonnet-5-5"),
+		"a GPT Light work pick under Copilot": set("light", "copilot", "gpt-6-sol"),
 	} {
 		if !modelTiersValid(d) {
 			t.Errorf("%s should be accepted", name)
@@ -439,18 +435,12 @@ func TestTierOptions(t *testing.T) {
 	if got := strings.Join(ids("reviewer", "copilot"), " "); got != "claude-opus-5.5 claude-sonnet-5.5 claude-sonnet-5 claude-haiku-5.5 claude-haiku-4.5 gpt-6-sol gpt-6.1-sol gpt-6-luna" {
 		t.Errorf("Copilot CLI reviewer options = %s (Copilot's own ids)", got)
 	}
-	// t-cd14: Simple / Light work offers every model, Haiku first; the Lite evaluator offers every model too, Haiku included
+	// t-cd14: Simple / Light work offers every model, Haiku first
 	if got := strings.Join(ids("light", "copilot"), " "); got != "claude-haiku-5.5 claude-haiku-4.5 claude-opus-5.5 claude-sonnet-5.5 claude-sonnet-5 gpt-6-sol gpt-6.1-sol gpt-6-luna" {
 		t.Errorf("Copilot CLI light options = %s (every model, Haiku first)", got)
 	}
 	if got := strings.Join(ids("light", "claude"), " "); got != "claude-haiku-4-5 claude-haiku-5-5 claude-opus-5-5 claude-sonnet-5 claude-sonnet-5-5" {
 		t.Errorf("Claude Code light options = %s (every model, Haiku first)", got)
-	}
-	if got := strings.Join(ids("liteeval", "claude"), " "); got != "claude-opus-5-5 claude-sonnet-5 claude-sonnet-5-5 claude-haiku-4-5 claude-haiku-5-5" {
-		t.Errorf("Claude Code liteeval options = %s (every model, Haiku included)", got)
-	}
-	if got := strings.Join(ids("liteeval", "copilot"), " "); got != strings.Join(ids("reviewer", "copilot"), " ") {
-		t.Errorf("Copilot CLI liteeval options = %s, want every Copilot id", got)
 	}
 	if g := opts["reviewer"]["copilot"][5].Group; g != "OpenAI" {
 		t.Errorf("a GPT model is grouped %q", g)
@@ -496,10 +486,10 @@ func TestTierOptionsViewNamesChecks(t *testing.T) {
 		got[st["id"]], roles[st["id"]] = st["checks"], st["role"]
 	}
 	// the role Admin shows after each label: the spec check is advisory like the reviewer (t-9b13)
-	if want := map[string]string{"plan": "", "build": "", "close": "", "speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory", "liteeval": "binding", "light": ""}; fmt.Sprint(roles) != fmt.Sprint(want) {
+	if want := map[string]string{"plan": "", "build": "", "close": "", "speccheck": "advisory", "reviewer": "advisory", "evaluator": "binding", "evaluator2": "advisory", "light": ""}; fmt.Sprint(roles) != fmt.Sprint(want) {
 		t.Errorf("steps[].role = %v, want %v", roles, want)
 	}
-	want := map[string]string{"plan": "", "build": "", "close": "", "speccheck": "plan", "reviewer": "build", "evaluator": "build", "evaluator2": "", "liteeval": "build", "light": ""} // t-9b13: the spec check is compared with Plan
+	want := map[string]string{"plan": "", "build": "", "close": "", "speccheck": "plan", "reviewer": "build", "evaluator": "build", "evaluator2": "", "light": ""} // t-9b13: the spec check is compared with Plan
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("steps[].checks = %v, want %v", got, want)
 	}
@@ -540,12 +530,6 @@ func TestFillNewStepsFromReviewer(t *testing.T) {
 	}
 	if s := doc["defaults"].(map[string]any)["speccheck"].(map[string]any)["claude"]; s != "claude-haiku-5-5" {
 		t.Errorf("the saved speccheck pick was replaced: %v", s)
-	}
-	// t-cd14: the Lite evaluator starts from the Evaluator's picks (an old file's Lite closes keep the model its binding gate used)
-	evDoc := map[string]any{"defaults": map[string]any{"evaluator": map[string]any{"claude": "claude-opus-5-5", "copilot": "claude-opus-5.5"}}}
-	common.FillNewSteps(evDoc)
-	if got, _ := json.Marshal(evDoc["defaults"].(map[string]any)["liteeval"]); string(got) != `{"claude":"claude-opus-5-5","copilot":"claude-opus-5.5"}` {
-		t.Errorf("liteeval = %s, want the evaluator's picks", got)
 	}
 	// through the loader: a user file without the step reads it filled
 	dir := t.TempDir()
@@ -694,7 +678,7 @@ func TestTierStepsNumberedInRunOrder(t *testing.T) {
 	for _, st := range tierOptionsView()["steps"].([]map[string]string) {
 		got = append(got, st["seq"]+":"+st["id"])
 	}
-	if want := "1:plan 2:speccheck 3:build 4:close 5:reviewer 6:evaluator 7:evaluator2 8:liteeval :light"; strings.Join(got, " ") != want {
+	if want := "1:plan 2:speccheck 3:build 4:close 5:reviewer 6:evaluator 7:evaluator2 :light"; strings.Join(got, " ") != want {
 		t.Errorf("steps = %q, want %q", strings.Join(got, " "), want)
 	}
 }
@@ -711,7 +695,7 @@ func TestPresetsNeverReachTheUserFile(t *testing.T) {
 	defer func() { modelTiersPath, copilotBin = old, oldBin }()
 	doc := regDoc()
 	doc["presets"] = []any{map[string]any{"id": "balanced", "name": "Balanced", "default": true, "tiers": map[string]any{"plan": "top", "speccheck": "mid", "build": "mid",
-		"reviewer": "mid", "evaluator": "mid", "evaluator2": "off", "liteeval": "mid", "light": "cheap"}}}
+		"reviewer": "mid", "evaluator": "mid", "evaluator2": "off", "light": "cheap"}}}
 	raw, _ := json.Marshal(doc)
 	if err := os.WriteFile(seedFile, raw, 0o644); err != nil {
 		t.Fatal(err)
@@ -767,5 +751,45 @@ func TestPresetsNeverReachTheUserFile(t *testing.T) {
 	page["my_presets"] = []any{map[string]any{"id": "x", "name": "", "picks": map[string]any{}}}
 	if res := saveModelTiers(page); res["ok"] == true || !strings.Contains(fmt.Sprint(res["error"]), "1-40 printable") {
 		t.Errorf("a preset with no name was saved: %v", res)
+	}
+}
+
+// t-f38f: Lite and its evaluator pick are gone. A registry saved while it existed (defaults.liteeval, my_presets[].picks.liteeval) loads
+// without the step and a page that still posts it saves. Protects Admin > Model tiers: the board's GET and POST /api/admin/model-tiers.
+func TestLiteEvalStepRetired(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CANON_HOME", dir)
+	seed := filepath.Join(dir, "seed.json")
+	old := modelTiersPath
+	modelTiersPath = seed
+	defer func() { modelTiersPath = old }()
+	raw, _ := json.Marshal(regDoc())
+	if err := os.WriteFile(seed, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stale := regDoc()
+	stale["defaults"].(map[string]any)["liteeval"] = map[string]any{"claude": "claude-sonnet-5-5", "copilot": "claude-sonnet-5.5"}                                                                                       // t-f38f
+	stale["my_presets"] = []any{map[string]any{"id": "team", "name": "Team", "picks": map[string]any{"liteeval": map[string]any{"claude": "claude-sonnet-5-5"}, "plan": map[string]any{"claude": "claude-sonnet-5-5"}}}} // t-f38f
+	user, _ := json.Marshal(stale)
+	if err := os.MkdirAll(registryDir(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelTiersUserFile(), user, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded := loadModelTiers()
+	if _, has := loaded["defaults"].(map[string]any)["liteeval"]; has { // t-f38f
+		t.Error("the load kept defaults.liteeval") // t-f38f
+	}
+	if _, has := loaded["my_presets"].([]any)[0].(map[string]any)["picks"].(map[string]any)["liteeval"]; has { // t-f38f
+		t.Error("the load kept my_presets[].picks.liteeval") // t-f38f
+	}
+	// a page loaded before the change still posts the pick: the save drops it and succeeds
+	if res := saveModelTiers(stale); res["ok"] != true {
+		t.Fatalf("saving a registry that carries liteeval was refused: %v", res) // t-f38f
+	}
+	saved, _ := os.ReadFile(modelTiersUserFile())
+	if strings.Contains(string(saved), "liteeval") { // t-f38f
+		t.Errorf("the saved file still names liteeval:\n%s", saved) // t-f38f
 	}
 }

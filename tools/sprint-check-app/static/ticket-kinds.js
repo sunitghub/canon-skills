@@ -15,19 +15,11 @@ export function detectTicketType(title) {
   return   { type: 'task',    reason: 'general task' };
 }
 
-// t-be64: the badge, the switch, the New-ticket pill and the model hint name the reason (demo, docs, UX work), not the
-// effect. The ticket flag stays `demo: true` (CLI, route, docs); only this text is "Lite".
-export const LITE_LABEL = 'Lite';
-export const LITE_TIP = 'Lite close — for live demos or docs/research/UX-mockup work: sprint complete runs security-review + the binding evaluator only (on Admin\'s Lite evaluator pick), skipping the advisory reviewer + rest of wrapup. Never drops below the evaluator.';
-
-// t-51c6: Manual, Lite's sibling: the user tests by hand and signs off; the ticket flag is `manual: true`.
+// t-51c6: Manual: the user tests by hand and signs off; the ticket flag is `manual: true`.
 export const MANUAL_LABEL = 'Manual';
-// t-6027: the light check's override up (full_check: true): every check runs at this ticket's close
-export const FULL_LABEL = 'Full check';
-export const FULL_TIP = 'Run every check at the close, even for a small change that is easy to undo.';
-// t-17be: Cheap path (quick: true): the session starts on the Build model and the start is one short step (sprint start --quick).
-export const QUICK_LABEL = 'Cheap path';
-export const QUICK_TIP = 'Cheap path \u2014 for a small change that is easy to undo: the session starts on the Build model (no Plan-model turn) and plans in one short step. If the change does not qualify, the session switches to the Plan model and the normal start runs.';
+// t-f38f: the modal's CI switch (`ci: true`: headless grading in CI may pick the ticket up; `tkt ci <id> on` also commits its docs).
+export const CI_LABEL = 'CI';
+export const CI_TIP = 'CI \u2014 the ticket is eligible for headless grading in CI (sprint-headless). Turning it on here only marks the ticket; `tkt ci <id> on` also commits its docs so CI can read them.';
 export const MANUAL_TIP = 'Manual close — you test by hand: the reviewer, mutation sweep and full-suite stamp are skipped, the evaluator only audits your recorded testing (read-only), and your yes at the close is the sign-off. Not for high-risk or gate-file work.';
 
 // t-b0c9: the intent skeleton a new ticket starts with. The same text lives in tools/tkt (ticket_skeleton) and

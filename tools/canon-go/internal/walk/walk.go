@@ -75,13 +75,13 @@ func Parse(r io.Reader) ([]Node, error) {
 	return out, nil
 }
 
-// Ticket is what a ticket's options change in the chain: Lite (`demo: true`), Manual (`manual: true`) and the light check
+// Ticket is what a ticket's options change in the chain: Manual (`manual: true`) and the light check
 // (`light: true`, written by sprint confirm-close for a two-way change, t-7a51). Tier is the plan's `Tier:` in ## Sign-off
 // ("" when missing or not one of the four): a tier-gated node (skip_on: normal, t-1a01) is skipped on trivial, bugfix and
 // normal, and runs on high-risk or when the Tier is unknown.
 type Ticket struct {
-	Demo, Manual, Light bool
-	Tier                string
+	Manual, Light bool
+	Tier          string
 }
 
 var tierLine = regexp.MustCompile(`^\s*tier\s*:\s*(trivial|bugfix|normal|high-risk)(\s|$)`)
@@ -115,7 +115,7 @@ func PlanTier(dir string) string {
 	return tier
 }
 
-// ReadTicket reads dir/ticket.md's options. A missing frontmatter, or a `demo`/`manual`/`light` line the schema refuses (a
+// ReadTicket reads dir/ticket.md's options. A missing frontmatter, or a `manual`/`light` line the schema refuses (a
 // duplicate, not true or false), is an error: a guess could switch a check off. Other fields are not this walk's business.
 func ReadTicket(dir string) (Ticket, error) {
 	p := filepath.Join(dir, "ticket.md")
@@ -126,7 +126,7 @@ func ReadTicket(dir string) (Ticket, error) {
 	fs, _ := artifact.Frontmatter(ls)
 	option := map[int]bool{}
 	for _, f := range fs {
-		option[f.Line] = f.Key == "demo" || f.Key == "manual" || f.Key == "light"
+		option[f.Line] = f.Key == "manual" || f.Key == "light"
 	}
 	for _, f := range artifact.Check("ticket.md", []byte(strings.Join(ls, "\n")), "") {
 		if f.Rule == "ticket.frontmatter" || (option[f.Line] && (f.Rule == "ticket.key-duplicate" || f.Rule == "ticket.flag")) {
@@ -138,8 +138,6 @@ func ReadTicket(dir string) (Ticket, error) {
 	for _, f := range fs {
 		v := strings.TrimSpace(f.Raw) == "true"
 		switch f.Key {
-		case "demo":
-			t.Demo = v
 		case "manual":
 			t.Manual = v
 		case "light":
@@ -159,10 +157,6 @@ func Active(n Node, t Ticket) (bool, error) {
 	if n.SkipOn != "-" {
 		for _, o := range strings.Split(n.SkipOn, ",") {
 			switch o {
-			case "lite":
-				if t.Demo {
-					return false, nil
-				}
 			case "manual":
 				if t.Manual {
 					return false, nil

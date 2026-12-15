@@ -8,7 +8,7 @@
 @group	Close
 @group	Gates
 @group	Records and cost
-Start and plan	start <ticket-id> | "title" [--lite | --quick --criterion T --file P --test T --approach T]	Start a sprint on a ticket or title; --lite: Lite; --quick: cheap path, plan from the request
+Start and plan	start <ticket-id> | "title" [--quick --criterion T --file P --test T --approach T]	Start a sprint on a ticket or title; --quick: cheap path, plan from the request
 Start and plan	continue <ticket-id>	Resume an in_progress ticket (read-only)
 Start and plan	import-issue <N> [--body-file F] [--force]	In a cloud session: rebuild the ticket a `tkt send-issue` issue carries, then start its sprint
 Start and plan	approve <id> [--check]	Pin ## Approach by sha256; refused before the spec check; --check: 0 if the pin still matches

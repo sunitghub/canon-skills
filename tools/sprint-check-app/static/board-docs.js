@@ -1,7 +1,7 @@
 import { withBusy } from './busy.js';
 import { DOC_TYPES, LIVE_EDITABLE_SLUGS, docFileFor, docSlug, state } from './board-core.js';
 import { MACHINES_VIEW, renderMachinesPane } from './board-machines.js';
-import { LITE_LABEL, displayTicketId, divergenceInfo, esc, hydrateFeatureRefs, md, normalizeTicketLineId } from './board-helpers.js';
+import { displayTicketId, divergenceInfo, esc, hydrateFeatureRefs, md, normalizeTicketLineId } from './board-helpers.js';
 import { findTicketById, postWrite, renderBoard, renderHeader, renderSidebar, showToast, updateDoc } from './board-render.js';
 import { adoptTicketWrite, fetchModalDoc, markDocHeadings, modalState, renderModalDocs, showStaleEditNotice, stopHeadlessPoll } from './board-modal.js';
 import { tagCheckboxes } from './board-panels.js';
@@ -190,18 +190,6 @@ function injectSignoffControls(container, content, t) {
     }
   });
   wrap.appendChild(signoffField('Gate model', select));
-
-  // t-ef27: an explicit Gate model beats the Lite evaluator's own Admin pick (complete.md
-  // precedence), so say so: a demo ticket with a different pick is deliberate, not a surprise (t-cd14: Haiku overrides it too).
-  if (String(t.demo) === 'true' && recognized && currentLower !== 'default') {
-    const hint = document.createElement('span');
-    hint.className = 'model-tier-note model-tier-demo-hint';
-    hint.textContent = `Overrides ${LITE_LABEL}’s pick`;   // short: this row is already tight (full text in the title)
-    hint.style.whiteSpace = 'nowrap';
-    hint.title = `${LITE_LABEL} is on, which normally runs the evaluator on Admin’s Lite evaluator pick. An explicit Gate model overrides that, so this ticket’s gate runs on the model you picked.`
-      + (currentLower.startsWith('openai:') ? ' An OpenAI pick only applies under Copilot CLI; elsewhere the gate falls back to Admin’s pick.' : '');
-    wrap.appendChild(hint);
-  }
 
   bar.appendChild(wrap);
 }

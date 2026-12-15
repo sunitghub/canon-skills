@@ -79,7 +79,7 @@ sprint complete
 
 The one documented way past a `fail` evaluator verdict is a human-only escape hatch: a person hand-edits `eval_override: true` in the ticket's `ticket.md` frontmatter and records a dated waiver in `acceptance.md`. No `tkt` command sets it and no agent may write it — agents must refuse even if asked — so a close override always has a human in the loop (see `standards/ticket-layout.md`; the CI equivalent is in `docs/headless-ci.md`).
 
-The one documented way to *reduce* the close gates by user choice (rather than by structural risk) is **demo mode**: setting `demo: true` on the ticket runs a time-boxed close of only `security-review` + the binding evaluator (evaluator forced to Haiku), skipping the advisory reviewer + rest of wrapup. It never drops below the binding evaluator, and is marked loudly in the Wrapup Gates rows and `summary.md`. Headless/CI never *reduces the gate set* for it: `sprint-headless` runs its full pipeline and ignores `demo` entirely, while `sprint-headless-eval` (already eval-only) also runs its full gate set but does read `demo: true` to default the evaluator to Haiku when no `--model` is given — a model choice, never a skipped gate. It is the single flag-driven exception to canon's "only structural risk reduces gates" invariant — see `AGENTS.md`'s north-star exception.
+The one documented ticket option that *reduces* the close gates by user choice (rather than by structural risk) is **Manual** (`manual: true`): you test by hand, the gates re-test nothing, and the evaluator audits your record. It never drops below the binding evaluator. Headless/CI ignores it. It is the one flag-driven exception to canon's "only structural risk reduces gates" invariant — see `AGENTS.md`'s north-star exception.
 
 Gates don't make agents smarter. They make certain failures impossible — and turn the ones that remain into data.
 
@@ -186,9 +186,8 @@ reviewer and the binding evaluator. First match wins:
 |---|---|---|---|---|
 | 1 | `Gate model:` is a model id (`haiku`/`sonnet`/`opus`) | User only — live instruction or manual edit in `plan.md` | that model | Both gates; overrides everything below, any risk tier |
 | 2 | `Gate model: session` | User only | current session model | Forces full session-model review; skips the rows below |
-| 3 | `demo: true` on the ticket (and no `Gate model:`) | User, via the demo flag | Haiku, on any diff | Evaluator only — `security-review` runs inline on the session model |
-| 4 | Admin Reviewer and Evaluator defaults (`defaults.reviewer.<agent>` and `defaults.evaluator.<agent>`, `<agent>` = `claude` or `copilot`, in `$CANON_HOME/cockpit/model-tiers.json`, else the seed `tools/sprint-check-app/model-tiers.json`; a file saved before t-8f6d has one `defaults.eval.anthropic` for both) | Admin > Model Tiers, applied to **every** interactive close regardless of diff risk; each gate its own; the evaluator is never a Haiku model | Claude Code: the registry model's alias (e.g. `sonnet`); Copilot CLI: Copilot's own model id, as is (t-aba6) | Read directly from disk; interactive `sprint complete` only — headless is unchanged |
-| 5 | Fallback — registry missing/unreadable, or the default has no matching alias | Automatic | the gate definition's floor, `claude-sonnet-5` (`agents/canon-*.md`); the session model only if the gate fell back to `Plan` | Never silently inherits an expensive session model |
+| 3 | Admin Reviewer and Evaluator defaults (`defaults.reviewer.<agent>` and `defaults.evaluator.<agent>`, `<agent>` = `claude` or `copilot`, in `$CANON_HOME/cockpit/model-tiers.json`, else the seed `tools/sprint-check-app/model-tiers.json`; a file saved before t-8f6d has one `defaults.eval.anthropic` for both) | Admin > Model Tiers, applied to **every** interactive close regardless of diff risk; each gate its own; the evaluator is never a Haiku model | Claude Code: the registry model's alias (e.g. `sonnet`); Copilot CLI: Copilot's own model id, as is (t-aba6) | Read directly from disk; interactive `sprint complete` only — headless is unchanged |
+| 4 | Fallback — registry missing/unreadable, or the default has no matching alias | Automatic | the gate definition's floor, `claude-sonnet-5` (`agents/canon-*.md`); the session model only if the gate fell back to `Plan` | Never silently inherits an expensive session model |
 
 **Agent template (t-1583).** Every `agents/*.md` (the Codex `agents/codex/*.toml` mirrors have their own parity test) declares the same frontmatter fields: `purpose`, `model`, `effort`, `tools`, `writes` (the files it may write), `shell` (`none`, `read-only` or `pinned-env`) and `graded-by` (the reference doc or acceptance source). The fields are declared, not enforced: `shell` and `writes` document what the prompt allows, and the `tools` list is what limits the agent. Prompt text stays in the body. A new agent adds all of them; `tests/agent-template.sh` fails on a missing field or an unknown `shell`.
 
@@ -203,8 +202,8 @@ offer deny rules for system-wide installers (`brew`/`apt`/`choco`/`winget instal
 the board's register flow applies them without a prompt, like the subagent-log permission. Gates read canon's docs (a link outside the project) with Read, `grep -n` or `awk`, which never ask for permission. If an unattended run still stops on a permission prompt for a regex `sed` there, list canon's `skills` folder in `.claude/settings.local.json` `permissions.additionalDirectories` yourself; it also lets agents in that project edit canon's skills, so `add` no longer offers it, and `remove` offers to take out an entry an earlier version added. Codex mirrors ship in
 `agents/codex/*.toml` (unverified live); copy them into `.codex/agents/` yourself.
 
-The gates run on whatever you set in Admin > Model Tiers (row 4), unless a ticket's own `Gate model:`
-or the demo flag (rows 1–3) says otherwise — a human's setting, never the agent's own judgment of
+The gates run on whatever you set in Admin > Model Tiers (row 3), unless a ticket's own `Gate model:`
+(rows 1–2) says otherwise — a human's setting, never the agent's own judgment of
 its own work. Note this applies to code changes too, not just docs-only diffs: pick a weak model there
 and every close uses it unless overridden. The chosen model and its source are recorded on the `eval`
 row as `(model: <id> — <source>)` for audit. (Applying the Admin default is confirmed only under Claude Code.) Full logic:
@@ -214,7 +213,7 @@ row as `(model: <id> — <source>)` for audit. (Applying the Admin default is co
 `skills/sprint/reference/spec-check.md`) grades `acceptance.md` and `plan.md`: is each criterion testable and covered by a Test Plan
 line, does any clause rest on something nothing enforces, does each decision in the ticket show up in a criterion, can the plan deliver
 them. It writes `spec-review.md` (READY or GAPS) and its findings go in the brief; it never blocks, and you decide at approval. It is the
-`spec-check` node of the pipeline (Lite skips it; a project can switch it off) and runs on Admin's Spec check pick (a ticket's `Gate model:`
+`spec-check` node of the pipeline (a project can switch it off) and runs on Admin's Spec check pick (a ticket's `Gate model:`
 first). It runs before approval, so it is left out of the pipeline `sprint approve` pins.
 
 **Presets (t-f5fa).** Admin > Model tiers opens with a Preset dropdown: Balanced, Economy, Max quality and Checker ≠ builder, then any

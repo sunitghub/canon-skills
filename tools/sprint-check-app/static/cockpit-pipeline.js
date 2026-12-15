@@ -8,17 +8,16 @@ import { withBusy } from './busy.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
 import { factoryProject, setFactoryProject } from './cockpit-factory.js';
-import { TAG, MODES, CHEAP, label, progressCardHtml, skippedBy } from './sprint-progress-card.js';
+import { TAG, MODES, label, progressCardHtml, skippedBy } from './sprint-progress-card.js';
 
 const INLINE = new Set(['code-simplifier', 'code-reviewer', 'security-review', 'doc-audit']);   // run in your session, on its model
 const FILE = 'canon-config/pipeline.yaml';
 let pipePid = '', pipeData = null, pipeBusy = false, pipeGen = 0, focusAfter = '', tierName = '';
-// t-51c6: "Preview a ticket": what a ticket's Lite or Manual option skips, read from each node's skip_on / only (pipeline.yaml, the one list).
+// t-51c6: "Preview a ticket": what a ticket's Manual option skips, read from each node's skip_on / only (pipeline.yaml, the one list).
 // Display only: nothing here is saved or sent, and a project-level switch-off keeps its own wording.
 let pipePrev = 'normal';
-const CHEAP_LINE = 'Cheap path: Start, Plan and Approve plan are one step. Canon writes the criteria from your prompt; your one yes is the plan approval, still yours and still required.';
 const prevBtn = ([k, v]) => `<button type="button" data-pl-prev="${k}" aria-pressed="${k === pipePrev}">${v}</button>`;
-const prevManual = () => pipePrev === 'manual' || pipePrev === 'both';
+const prevManual = () => pipePrev === 'manual';
 
 const $ = id => document.getElementById(id);
 
@@ -95,18 +94,16 @@ function rowHtml(n, group) {
     : `<button type="button" class="pl-sw" role="switch" data-pl-tg="${escAttr(n.id)}" aria-checked="${n.on}" aria-label="${escAttr(label(n.id))} runs"></button>`;
   const why = n.locked ? n.reason : byTier ? TIER_SET_WHY(n) : n.tier_off ? `The ${tierName} tier turns this off by default. Switch on to run it.` : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
   const sb = skippedBy(n, pipePrev), idle = n.only === 'manual' && !prevManual(), ro = n.id === 'eval' && prevManual();
-  const fold = pipePrev === 'cheap' && (n.id === 'plan' || n.id === 'approve-plan') ? '<span class="pl-sk mn">folded into Start &middot; cheap path</span>' : '';
-  const chips = fold + (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
+  const chips = (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
     + (idle ? '<span class="pl-sk mn">Manual tickets only</span>' : '')
     + (ro ? '<span class="pl-sk mn">read-only audit &middot; Manual</span>' : '');
-  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'lite' ? 'Lite' : o === 'light' ? 'Light check' : o === 'normal' ? 'normal-tier' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
-  const cheapNote = pipePrev === 'cheap' && n.id === 'start' ? `<span class="pl-w" data-pl-cheap>${esc(CHEAP_LINE)}</span>` : '';
+  const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'light' ? 'Light check' : o === 'normal' ? 'normal-tier' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
   const evalNote = n.id === 'eval' ? `<span class="pl-w">${ro ? 'On a Manual ticket it runs nothing and writes no tests: it checks your record is fresh, has no failing step, and matches the diff and the acceptance.' : 'On a Manual ticket it becomes a read-only audit of your record.'}</span>` : '';
   const model = n.model
-    ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)};${n.id === 'eval' ? ' a Lite ticket runs it on the Lite evaluator pick, and' : ''} a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`
+    ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)}; a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`
     : INLINE.has(n.id) ? '<span class="pl-w">runs in your session &middot; session model</span>' : '';
   const swShown = sb && !n.locked && !byTier ? `<button type="button" class="pl-sw" role="switch" aria-checked="false" disabled aria-label="${escAttr(label(n.id))} is skipped on this ticket"></button>` : sw;
-  return `<div class="pl-row${n.on ? '' : ' off'}${n.group === 'wrapup' ? ' sub' : ''}${sb ? ' skp' : ''}${idle ? ' idle' : ''}" data-pl-row="${escAttr(n.id)}"><span>${tag}</span><div><span class="pl-n">${esc(label(n.id))}</span>${chips}${why ? `<span class="pl-w">${esc(why)}</span>` : ''}${skipNote}${cheapNote}${evalNote}${model}</div>${mv}${swShown}</div>`;
+  return `<div class="pl-row${n.on ? '' : ' off'}${n.group === 'wrapup' ? ' sub' : ''}${sb ? ' skp' : ''}${idle ? ' idle' : ''}" data-pl-row="${escAttr(n.id)}"><span>${tag}</span><div><span class="pl-n">${esc(label(n.id))}</span>${chips}${why ? `<span class="pl-w">${esc(why)}</span>` : ''}${skipNote}${evalNote}${model}</div>${mv}${swShown}</div>`;
 }
 
 // t-2087: nothing is saved straight away when the change would create the file: a confirm says what is written and how to share it;
@@ -119,8 +116,7 @@ function confirmWrite(body, action, ctl) {
 }
 
 function render(d) {
-  if (pipePrev === 'cheap' && d.light !== 'on') pipePrev = 'normal';   // t-62a2: the cheap preview needs the light check
-  $('fac-pipe-prev-seg').innerHTML = [...MODES, ...(d.ok && d.light === 'on' ? [CHEAP] : [])].map(prevBtn).join('');
+  $('fac-pipe-prev-seg').innerHTML = MODES.map(prevBtn).join('');
   const rows = $('fac-pipe-rows'), src = $('fac-pipe-src'), reset = $('fac-pipe-reset'), yaml = $('fac-pipe-yaml'), sum = $('fac-pipe-file-sum');
   reset.disabled = !(d.can_reset && (d.changed || !d.ok));
   if (d.exists && !d.ok) reset.disabled = !d.can_reset;
@@ -196,7 +192,7 @@ export function initPipeline() {
     $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, `Reset: ${FILE} now names your Model tier.`, '', $('fac-pipe-reset')));
     $('fac-pipe-prev').innerHTML = '<span class="pl-prev-k">Preview a ticket</span><span class="pl-prev-seg" id="fac-pipe-prev-seg">'
       + MODES.map(prevBtn).join('')
-      + '</span><span class="pl-prev-h">Lite and Manual are set per ticket (New Ticket, Options). They only skip optional gates: a gate this project switched off stays off, and locked rows always run. Nothing here saves the preview.</span>';
+      + '</span><span class="pl-prev-h">Manual is set per ticket (New Ticket, Options). It only skips optional gates: a gate this project switched off stays off, and locked rows always run. Nothing here saves the preview.</span>';
     $('fac-pipe-prev').addEventListener('click', e => {
       const b = e.target.closest('[data-pl-prev]'); if (!b) return;
       pipePrev = b.dataset.plPrev;

@@ -519,10 +519,9 @@ out="$(cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_fail "$SPRINT_HEADLESS_EVAL"
 assert_contains "$out" "not a valid model"
 [[ -s "$CAP_ARGS" ]] && fail "sprint-headless-eval model test: claude was invoked despite an invalid --model"
 
-# 14h–14k. sprint-headless-eval demo:true → default evaluator to Haiku (t-9dda).
-# Ticket-id mode reads the ticket's demo flag for MODEL selection only (no gate change).
-# seed a demo ticket (frontmatter demo: true) + a non-demo ticket, each with acceptance criteria.
-seed_eval_ticket() {  # <id> <demo:true|"">
+# 14h–14k. sprint-headless-eval and the model it passes (t-9dda; t-f38f: Lite is gone, so a leftover demo: true no longer picks Haiku).
+# seed a ticket (a leftover `demo: true` line, or none) with acceptance criteria.
+seed_eval_ticket() {  # <id> <extra frontmatter line|"">
   local id="$1" demo_line="$2"
   mkdir -p "$WORK/.tickets/$id"
   cat > "$WORK/.tickets/$id/ticket.md" <<EOF
@@ -545,29 +544,28 @@ EOF
 seed_eval_ticket t-demo "demo: true"
 seed_eval_ticket t-ndm0 ""
 
-# 14h. demo: true + no --model → --model haiku (auto-default)
+# 14h. a leftover demo: true + no --model → no --model and no notice (the old Haiku default is gone)
 : > "$CAP_ARGS"
 demo_out="$(cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_ok "$SPRINT_HEADLESS_EVAL" t-demo --base-ref HEAD 2>&1)"
-assert_model_arg haiku
-assert_contains "$demo_out" "demo: true and no --model"
+assert_no_model_arg
+[[ "$demo_out" != *"defaulting the evaluator to Haiku"* ]] || fail "sprint-headless-eval still defaults a demo ticket to Haiku: $demo_out"
 
-# 14i. demo: true + explicit --model sonnet → explicit wins (sonnet, not haiku)
+# 14i. an explicit --model is passed as given
 : > "$CAP_ARGS"
 (cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_ok "$SPRINT_HEADLESS_EVAL" t-demo --base-ref HEAD --model sonnet >/dev/null)
 assert_model_arg sonnet
-if grep -qx "<<ARG>>haiku" "$CAP_ARGS"; then fail "sprint-headless-eval demo test: explicit --model must win over demo:true"; fi
 
-# 14j. ticket WITHOUT demo + no --model → no --model (unchanged default)
+# 14j. ticket without the line + no --model → no --model (unchanged default)
 : > "$CAP_ARGS"
 (cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_ok "$SPRINT_HEADLESS_EVAL" t-ndm0 --base-ref HEAD >/dev/null)
 assert_no_model_arg
 
-# 14k. spec-file mode never reads demo (scope): a demo ticket exists, but a spec-file path → no --model
+# 14k. spec-file mode: no --model
 : > "$CAP_ARGS"
 (cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_ok "$SPRINT_HEADLESS_EVAL" specs/x.md --base-ref HEAD >/dev/null)
 assert_no_model_arg
 
-# 14l. a manual: true ticket (t-51c6) is ignored like demo is for the gate set: no --model default, nothing about Manual in the run
+# 14l. a manual: true ticket (t-51c6) is ignored for the gate set: no --model default, nothing about Manual in the run
 seed_eval_ticket t-man0 "manual: true"
 : > "$CAP_ARGS"
 man_out="$(cd "$WORK" && PATH="$STUB_CAP_DIR:$PATH" run_ok "$SPRINT_HEADLESS_EVAL" t-man0 --base-ref HEAD 2>&1)"

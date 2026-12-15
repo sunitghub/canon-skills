@@ -210,15 +210,16 @@ out="$("$P" resolve --project "$T" --full | sed -n 4p)"; [[ "$(printf '%s' "$out
 [[ "$("$P" resolve)" != *your-test* ]] || fail "pipeline: the Manual-only node is in the plain list, so every approve-time pin would change"
 full="$("$P" resolve --full)"
 yt="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "your-test" { print $3 "|" $5 "|" $11 }')"; [[ "$yt" == "you|locked|manual" ]] || fail "pipeline: your-test is not a locked you node that is only for manual: $yt"
-lite="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /lite/ { printf "%s ", $2 }')"; [[ "$lite" == "spec-check code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test " ]] || fail "pipeline: Lite skips $lite"
+[[ "$(printf '%s\n' "$full" | cut -f10 | grep -c lite || true)" == 0 ]] || fail "pipeline: a node still names lite in skip_on (t-f38f: Lite is gone)"
+refuse_default "node 'a': skip_on must be light, manual and/or normal (t-1a01), comma-joined" "${N1}    skip_on: lite\n"
 man="$(printf '%s\n' "$full" | awk -F'\t' '$10 ~ /manual/ { printf "%s ", $2 }')"; [[ "$man" == "reviewer mutation-test fast-evidence test-stamp " ]] || fail "pipeline: Manual skips $man"
 for locked in start plan approve-plan build your-test security-review eval close; do [[ "$(printf '%s\n' "$full" | awk -F'\t' -v n="$locked" '$2 == n { print $10 }')" == "-" ]] || fail "pipeline: locked node $locked is skipped by a ticket option"; done
-refuse_default "node 'a': skip_on must be lite, light, manual and/or normal (t-1a01), comma-joined" "${N1}    skip_on: bogus\n"
+refuse_default "node 'a': skip_on must be light, manual and/or normal (t-1a01), comma-joined" "${N1}    skip_on: bogus\n"
 refuse_default "node 'a': only must be manual" "${N1}    only: lite\n"
 
 # ── t-9b13: spec-check runs before approval, so it is left out of the approve-time pin; a node marked so must really run before it ──
 sc="$(printf '%s\n' "$full" | awk -F'\t' '$2 == "spec-check" { print $1 "|" $3 "|" $4 "|" $5 "|" $8 "|" $10 }')"
-[[ "$sc" == "25|agent|on|open|skills/sprint/reference/spec-check.md|lite,normal" ]] || fail "pipeline: spec-check is not the open pre-approval agent node: $sc"
+[[ "$sc" == "25|agent|on|open|skills/sprint/reference/spec-check.md|normal" ]] || fail "pipeline: spec-check is not the open pre-approval agent node: $sc"
 [[ "$("$P" resolve)" != *spec-check* ]] || fail "pipeline: spec-check is in the plain list, so every approved ticket's pin would change"
 # the pinned list is the same as the default's without the node: adding it changes no project's pin (tools/sprint _pipeline_state hashes it)
 fakedef "$(awk '/^  - id: spec-check$/ { skip = 1; next } skip && /^  - id: / { skip = 0 } !skip' "$ROOT/skills/sprint/pipeline.yaml")" resolve
@@ -375,22 +376,22 @@ tierrow() { "$P" resolve --full --project "$1" | awk -F'\t' -v id="$2" '$2 == id
 # economy: code-simplifier off, the light check on; every other node as canon's default
 d="$(mkproj 'extends: economy\n')"
 assert_eq "economy" "$("$P" tier --project "$d")"; assert_eq "on" "$("$P" light --project "$d")"
-assert_eq "off/lite,light" "$(tierrow "$d" code-simplifier)"
-assert_eq "on/lite,normal" "$(tierrow "$d" spec-check)"; assert_eq "on/lite,light,manual,normal" "$(tierrow "$d" reviewer)"
+assert_eq "off/light" "$(tierrow "$d" code-simplifier)"
+assert_eq "on/normal" "$(tierrow "$d" spec-check)"; assert_eq "on/light,manual,normal" "$(tierrow "$d" reviewer)"
 assert_eq "$(printf '%s\n' "$legacy" | grep -v "	code-simplifier	" | cut -f2,4 | paste -sd, -)" "$("$P" resolve --full --project "$d" | grep -v "	code-simplifier	" | cut -f2,4 | paste -sd, -)"
 d="$(mkproj 'extends: economy\non: [code-simplifier, spec-check]\nlight-check: off\noff: [mutation-test]\n')"   # the user's switches on top
-assert_eq "on/lite,light" "$(tierrow "$d" code-simplifier)"; assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "off/lite,light,manual" "$(tierrow "$d" mutation-test)"
+assert_eq "on/light" "$(tierrow "$d" code-simplifier)"; assert_eq "all/-" "$(tierrow "$d" spec-check)"; assert_eq "off/light,manual" "$(tierrow "$d" mutation-test)"
 assert_eq "off" "$("$P" light --project "$d")"
 # max: spec check and reviewer on every tier, light off, nothing switchable
 d="$(mkproj 'extends: max\n')"
 assert_eq "max" "$("$P" tier --project "$d")"; assert_eq "off" "$("$P" light --project "$d")"
-assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "all/lite,light,manual" "$(tierrow "$d" reviewer)"; assert_eq "on/lite,light" "$(tierrow "$d" code-simplifier)"
+assert_eq "all/-" "$(tierrow "$d" spec-check)"; assert_eq "all/light,manual" "$(tierrow "$d" reviewer)"; assert_eq "on/light" "$(tierrow "$d" code-simplifier)"
 refuse "max: every check is locked" 'extends: max\noff: [mutation-test]\n'
 refuse "line 2: max: every check is locked" 'extends: max\nlight-check: on\n'
 refuse "max: every check is locked" 'extends: max\non: [reviewer]\n'
 # checker-not-builder: the spec check and the reviewer on every tier and not switchable; the rest is the user's
 d="$(mkproj 'extends: checker-not-builder\noff: [mutation-test]\n')"
-assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "all/lite,light,manual" "$(tierrow "$d" reviewer)"
+assert_eq "all/-" "$(tierrow "$d" spec-check)"; assert_eq "all/light,manual" "$(tierrow "$d" reviewer)"
 refuse "node 'reviewer' is set by the checker-not-builder tier and cannot be switched off" 'extends: checker-not-builder\noff: [reviewer]\n'
 refuse "node 'spec-check' is set by the checker-not-builder tier" 'extends: checker-not-builder\noff: [mutation-test, spec-check]\n'
 # the evaluator and the other locked nodes are never switchable, on any tier

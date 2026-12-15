@@ -1,6 +1,6 @@
 import { docSlug, state } from './board-core.js';
 import { readiness } from './board-render.js';
-import { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP } from './ticket-kinds.js';
+import { MANUAL_LABEL, MANUAL_TIP, CI_LABEL, CI_TIP } from './ticket-kinds.js';
 import { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, renderGherkinFence, md } from './markdown.js';
 
 export { esc, escAttr, resolveMockupSrc, parseFeatureRefBody, renderRunnerLabel, renderFeatureRefPlaceholder, md };
@@ -229,11 +229,6 @@ export function manualBadge(t) {
   return `<span class="manual-badge" title="${escAttr(MANUAL_TIP)} Set with: tkt manual ${esc(t.id)} off">${esc(MANUAL_LABEL.toUpperCase())}</span>`;
 }
 
-export function liteBadge(t) {
-  if (String(t.demo) !== 'true') return '';
-  return `<span class="lite-badge" title="${escAttr(LITE_TIP)} Set with: tkt demo ${esc(t.id)} off">${esc(LITE_LABEL.toUpperCase())}</span>`;
-}
-
 // t-6328: `branch_divergence` ({branch,status,where,merged}) is sent only when this ticket's
 // status differs on a live worktree / unmerged branch. Returns null when absent.
 export function divergenceInfo(t) {
@@ -298,4 +293,4 @@ export function hydrateFeatureRefs(container, ticketId) {
       });
   });
 }
-export { LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, FULL_LABEL, FULL_TIP, QUICK_LABEL, QUICK_TIP };
+export { MANUAL_LABEL, MANUAL_TIP, CI_LABEL, CI_TIP };

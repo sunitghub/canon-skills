@@ -42,7 +42,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
-9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on; Lite skips it. `sprint gate-prompt <id> speccheck` (records start);
+9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on. `sprint gate-prompt <id> speccheck` (records start);
    dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
    `sprint gate-done <id> speccheck` + cost flags; once.
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
@@ -63,7 +63,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 |---|---|
 | high-risk sprint (security, irreversible, shared state, gray areas) | steps "Research high-risk work", "Grill high-risk work", "Impact analysis for high-risk work" |
 | `type: bug` ticket or a refactor | step 4 "Job-type planning step"; step 5's bug-pattern note |
-| docs, research or UX request (light close), or a `skills:` maintenance chore | step 3 "Docs/UX light-close recognition", "Maintenance-skills chore" |
+| a `skills:` maintenance chore | step 3 "Maintenance-skills chore" |
 | the change is user-visible (UI, CSS, theming) | step 4 "Visual acceptance criteria" |
 | a new tool, endpoint or parser reads input it does not control | step 4 "Untrusted-input criterion" |
 | Given/When/Then criteria | step 4 "Scenario-backed acceptance criteria" |

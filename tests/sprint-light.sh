@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # sprint-light (t-7a51) — the light check: with `light-check: on` in canon-config/pipeline.yaml, `sprint confirm-close` marks a two-way,
-# committed change `light: true`, writes the seven skipped Wrapup Gates rows and says so; a one-way door or `full_check: true` keep the
-# full check and say why; a dirty tree is refused with nothing recorded (t-323f); the light check off changes nothing.
+# committed change `light: true`, writes the seven skipped Wrapup Gates rows and says so; a one-way door keeps the
+# full check and says why; a dirty tree is refused with nothing recorded (t-323f); the light check off changes nothing.
 # `sprint complete` refuses a light ticket whose change grew one-way.
 # The door reads from the commit the sprint started at (sprint.started's base), so a push during the close hides nothing. On a light ticket
-# the evaluator's model is Admin's, never Lite's Light-pick rule; only confirm-close writes `light`.
+# the evaluator's model is Admin's; only confirm-close writes `light`.
 # Protects `sprint confirm-close`, `sprint complete` and `sprint gate-model` for every project with the light check on.
 set -euo pipefail
 
@@ -46,7 +46,7 @@ for g in code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mu
 done
 assert_contains "$(event_line close.confirmed "$ID")" '"check":"light"'
 gm="$("$SPRINT" gate-model "$ID" evaluator 2>&1)"
-[[ "$gm" != *Lite* && "$gm" != *"ticket rule"* ]] || fail "a light ticket's evaluator took a ticket rule: $gm"
+[[ "$gm" != *"ticket rule"* ]] || fail "a light ticket's evaluator took a ticket rule: $gm"
 # the seven are exactly the nodes pipeline.yaml skips on light
 want="$("$TOOLS_DIR/pipeline.sh" resolve --full | awk -F'\t' '$10 ~ /(^|,)light(,|$)/ { printf "%s%s", (n++ ? " " : ""), $2 }')"
 assert_eq "$want" "$(sed -n 's/^LIGHT_NODES="\(.*\)"$/\1/p' "$SPRINT")"
@@ -84,10 +84,10 @@ assert_eq 0 "$rc"; assert_contains "$out" "Full check: git status could not be r
 project on; commit src/app.js 'console.log(1)'; for i in 1 2 3 4 5 6 7; do echo x > "n$i.js"; done
 confirm; assert_eq 1 "$rc"; assert_contains "$out" " and 2 more"; rm n?.js
 
-# 5. full_check: true overrides up
+# 5. t-f38f: Full check is gone: a leftover full_check: true no longer forces the full close
 project on; commit src/app.js 'console.log(1)'
 printf 'full_check: true\n' > "$work/fc"; sed -i.bak '/^priority:/r '"$work/fc" ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
-confirm; assert_contains "$out" "Full check: full_check is set"; assert_eq "" "$(field light)"
+confirm; assert_eq 0 "$rc"; assert_contains "$out" "$LIGHT_LINE"; assert_eq true "$(field light)"
 
 # 6. light check off, or no file: nothing new
 for mode in off none; do
@@ -169,4 +169,4 @@ assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"; [[ ! -e ".tic
 tkt_writes="$(grep -nE 'set(_or_add)?_field[^#]*[" ]light[" ]' "$TOOLS_DIR/tkt" || true)"
 [[ -z "$tkt_writes" ]] || fail "tkt writes light (only sprint confirm-close may): $tkt_writes"
 
-echo "sprint-light: ok (subfolder status reads the whole tree; a hand-written light refused, a full re-confirm clears light; pre-start commits stay in the door; two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; dirty or untracked (each file named, canon's audit log exempt, settings.json counted) -> refused, nothing recorded, then light once committed; one-way and full_check -> full with why; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"
+echo "sprint-light: ok (subfolder status reads the whole tree; a hand-written light refused, a full re-confirm clears light; pre-start commits stay in the door; two-way + committed -> light, rows, line, check=light, Admin evaluator; grown one-way refused at complete; dirty or untracked (each file named, canon's audit log exempt, settings.json counted) -> refused, nothing recorded, then light once committed; one-way -> full with why; a leftover full_check changes nothing; off/none -> nothing; a mid-close push hides nothing; a light close completes; only confirm-close writes light)"

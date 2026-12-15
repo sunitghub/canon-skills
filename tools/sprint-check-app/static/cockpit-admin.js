@@ -129,9 +129,8 @@ const MT_STEP_UI={
   close:{runs:'your session',used:'Used by: a Cockpit session once the close begins (sprint pre-gate-check records close.started; it switches with /model when the turn ends): wrapup, security-review, the gate relays and the close records. Never the gates\' own model.'},
   speccheck:{runs:'fresh subagent',used:'Used by: sprint start, before you approve: a fresh agent grades acceptance.md and plan.md. Advisory: it never blocks.'},
   reviewer:{runs:'fresh subagent',used:'Used by: sprint complete step 2, the fresh reviewer.'},
-  evaluator:{runs:'fresh subagent',used:'Used by: sprint complete step 3, the binding evaluator. Never a Haiku model; a Lite ticket runs it on the Lite evaluator pick instead.'},
+  evaluator:{runs:'fresh subagent',used:'Used by: sprint complete step 3, the binding evaluator. Never a Haiku model.'},
   evaluator2:{runs:'fresh subagent',used:'Used by: sprint complete, after the binding evaluator passes: a second opinion on another model, on high-risk tickets (or Second eval: on). Off until you pick one; never the Evaluator\'s model.'},
-  liteeval:{runs:'fresh subagent',used:'Used by: sprint complete step 3 on a Lite ticket: the binding evaluator runs on this model instead of the Evaluator\'s. Any model, Haiku included.'},
   light:{runs:'light work',used:'Used by: explore and orient, light implement steps and Factory Build. Any model; Haiku 5.5 is the default.'}};
 const mtRegistryAgent=()=>mtOpts.registry_agent||'claude';   // whose picks are registry ids (the board's registryAgent): the registry cards' Default badge and Remove's holders
 const mtStepLabel=st=>(st.seq?st.seq+'. ':'')+st.label+(st.role?` (${st.role})`:'');   // t-864c (user): numbered in the order a sprint runs them
@@ -203,9 +202,8 @@ function mtRender(){
       const body=off.map(opt).join('')+(groups.length>1?groups.map(g=>`<optgroup label="${escAttr(g)}">${models.filter(o=>o.group===g).map(opt).join('')}</optgroup>`).join(''):models.map(opt).join(''));
       // t-3425: a checker on the builder's model is allowed, only noted (the step it checks is the board's, steps[].checks)
       const built=st.checks?(mtData.defaults[st.checks]||{})[mtAgent]||'':'';
-      const liteNote=st.id==='light'?'<div class="setting-d mt-used">The evaluator on Lite tickets has its own pick: Lite evaluator.</div>':'';
       const cheapNote=st.id==='plan'?'<div class="setting-d mt-cheap">Two-way tickets on the cheap path (sprint start --quick) fold this step into Start, and their session starts on the Build model. Close keeps its own pick.</div>':'';
-      const note=liteNote+cheapNote+(built&&built===cur?`<div class="setting-d mt-used mt-same">Same model as ${esc(((mtOpts.steps||[]).find(x=>x.id===st.checks)||{}).label||st.checks)}: the check runs on the model that made what it checks.</div>`:'');
+      const note=cheapNote+(built&&built===cur?`<div class="setting-d mt-used mt-same">Same model as ${esc(((mtOpts.steps||[]).find(x=>x.id===st.checks)||{}).label||st.checks)}: the check runs on the model that made what it checks.</div>`:'');
       // t-b809 (user): while a preset waits for Apply, each card says what it becomes or that it stays (never disabled: it stays editable)
       const pend=mtPresetPend?(mtOpts.presets||[]).find(p=>p.id===mtPresetPend):null, to=pend?((pend.picks||{})[st.id]||{})[mtAgent]:undefined;
       const will=pend&&to!==undefined&&to!==cur;

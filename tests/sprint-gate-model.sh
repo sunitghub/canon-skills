@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # sprint-gate-model — t-c723: the model every close gate (and the spec check) is dispatched with. Protects `sprint gate-model` and the line
 # `gate-snapshot.sh pre --role` prints right before each dispatch (Admin's pick for this agent, with complete.md's fail-safes; a Gate model
-# line or a Lite evaluator defers to complete.md), complete-checklist.md's Model bullet that tells the agent to pass it, and
+# line defers to complete.md), complete-checklist.md's Model bullet that tells the agent to pass it, and
 # `sprint eval-verdict`'s refusal of a verdict line in the wrong shape (count unchanged), which cost the Windows Copilot run a second evaluator.
 
 set -euo pipefail
@@ -96,7 +96,7 @@ assert_contains "$(gm evaluator)" "none: omit model (Admin's Evaluator pick haik
 assert_contains "$(COPILOT_CLI=1 gm evaluator)" "none: omit model (Admin's Evaluator pick claude-haiku-5.5 is a Haiku model"
 assert_eq "none: omit model (Admin's Reviewer pick claude-mythos-1 has no alias the Agent tool takes)" "$(gm reviewer)"
 assert_eq "model: gpt-6-terra (Admin Spec check default, copilot)" "$(COPILOT_CLI=1 gm speccheck)"   # no speccheck: the reviewer pick (the loader fills it)
-assert_eq "gate-snapshot: dispatch canon-evaluator: none: omit model (Admin's Evaluator pick haiku is a Haiku model; the binding evaluator never runs on Haiku outside Lite)" "$(snap evaluator)"
+assert_eq "gate-snapshot: dispatch canon-evaluator: none: omit model (Admin's Evaluator pick haiku is a Haiku model; the binding evaluator never runs on Haiku)" "$(snap evaluator)"
 reg '{"defaults":{},'"$MODELS"'}'
 assert_eq "none: omit model (no Admin Reviewer default for claude)" "$(gm reviewer)"
 # an Agent-tool alias must be the whole pick, not a part of it
@@ -104,7 +104,7 @@ reg '{"defaults":{"reviewer":{"claude":"my-opus"},"evaluator":{"claude":"sonnet-
 assert_eq "none: omit model (Admin's Reviewer pick my-opus has no alias the Agent tool takes)" "$(gm reviewer)"
 assert_eq "none: omit model (Admin's Evaluator pick sonnet-legacy has no alias the Agent tool takes)" "$(gm evaluator)"
 
-# 3. the ticket's own rule wins: a Gate model line (any value), or a Lite ticket's evaluator
+# 3. the ticket's own rule wins: a Gate model line (any value)
 reg '{"defaults":{"reviewer":{"claude":"claude-opus-5-5"},"evaluator":{"claude":"claude-sonnet-5-5"}},'"$MODELS"'}'
 signoff "Tier: normal | Risk: x | Gate model: haiku"
 assert_eq "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\"" "$(gm reviewer)"
@@ -112,13 +112,12 @@ signoff "Tier: normal | Risk: x | Gate model: session"
 assert_eq "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\"" "$(gm evaluator)"
 signoff "Tier: normal | Risk: x"
 awk 'NR==1 { print; print "demo: true"; next } 1' "$t/ticket.md" > "$t/ticket.tmp" && mv "$t/ticket.tmp" "$t/ticket.md"
-# t-cd14: a Lite ticket's evaluator is Admin's own Lite evaluator pick (an old file without it starts from its Evaluator pick), never Light work's
-assert_eq "model: sonnet (Admin Lite evaluator default, claude)" "$(gm evaluator)"
+# t-f38f: Lite is gone: a leftover demo: true and a leftover liteeval pick change nothing, the evaluator is Admin's Evaluator pick
 reg '{"defaults":{"reviewer":{"claude":"claude-opus-5-5"},"evaluator":{"claude":"claude-sonnet-5-5"},"liteeval":{"claude":"claude-haiku-5-5"},"light":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'
-assert_eq "model: haiku (Admin Lite evaluator default, claude)" "$(gm evaluator)"   # a Haiku Lite evaluator is allowed; the Evaluator never is
-snap evaluator >/dev/null   # t-e7f6: the Lite evaluator's gate.started names its model like any Admin pick
-started="$(event_line gate.started "$id")"; assert_contains "$started" '"role":"evaluator"'; assert_contains "$started" '"model":"haiku"'
-assert_eq "model: opus (Admin Reviewer default, claude)" "$(gm reviewer)"                           # Lite changes only the evaluator
+assert_eq "model: sonnet (Admin Evaluator default, claude)" "$(gm evaluator)"
+snap evaluator >/dev/null   # t-e7f6: the evaluator's gate.started names its model like any Admin pick
+started="$(event_line gate.started "$id")"; assert_contains "$started" '"role":"evaluator"'; assert_contains "$started" '"model":"sonnet"'
+assert_eq "model: opus (Admin Reviewer default, claude)" "$(gm reviewer)"
 
 # 4. complete-checklist.md tells the agent to dispatch with canon's printed prompt, whose stderr names the model (t-63c6), inside its cap
 assert_contains "$(cat "$ROOT/skills/sprint/reference/complete-checklist.md")" "stderr names the \`model\` to pass"
@@ -144,7 +143,7 @@ assert_contains "$(cat "$ROOT/agents/canon-evaluator.md")" "starts the line with
 # t-597f: protects every close gate dispatch from a land worktree (no .tickets/ of its own: the main checkout's, t-cd06). The docs'
 # relative `.tickets/<id>/gate-snapshot.txt` works there, `pre` names each role's report as an absolute path in the main checkout, and a
 # report written relative to the worktree (a stray .tickets/) stops `post` and `sprint complete` with the files named.
-sed -i.bak '/^demo: true$/d' "$t/ticket.md"; rm -f "$t/ticket.md.bak"   # t-40a9: pre walks the pipeline; Lite has no reviewer
+sed -i.bak '/^demo: true$/d' "$t/ticket.md"; rm -f "$t/ticket.md.bak"   # t-40a9: pre walks the pipeline
 git commit -q --allow-empty -m wt; LW="$W/land-wt"; git worktree add -q "$LW" -b "land/$id"
 "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1 || fail "t-40a9: the test-sh stamp at the land commit failed"
 main_t="$(cd "$project/.tickets/$id" && pwd -P)"

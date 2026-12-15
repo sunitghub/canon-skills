@@ -64,7 +64,7 @@ type Config struct {
 // Everything else, including any command added to tkt later and merge-pr (it runs the PR's code here), needs su.
 var (
 	readOnlyTkt = map[string]bool{"current": true, "ls": true, "show": true, "why": true, "github-doctor": true, "github-status": true}
-	runTkt      = map[string]bool{"create": true, "start": true, "demo": true, "close": true, "reopen": true, "archive": true, "send-issue": true, "import-issue": true, "open-pr": true, "import-results": true}
+	runTkt      = map[string]bool{"create": true, "start": true, "close": true, "reopen": true, "archive": true, "send-issue": true, "import-issue": true, "open-pr": true, "import-results": true}
 )
 
 // suFlags are refused on every tkt subcommand without su: --test runs any command and --body-file reads any file.
@@ -131,7 +131,6 @@ var welcomeEntries = []entry{
 	{"tkt --help", "every tkt command, including the rarely needed ones", false},
 	{"tkt create [title] -d <desc> -p <0-4>", "create a ticket and print its id", false},
 	{"tkt start <id>", "set it in progress and mark it ACTIVE", false},
-	{"tkt demo <id> [on|off]", "mark a ticket for the light (demo) close", false},
 	{"tkt close <id>", "close a ticket", false},
 	{"tkt reopen <id>", "open a closed ticket again", false},
 	{"tkt archive <id>", "hide a ticket from the board columns", false},

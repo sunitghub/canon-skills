@@ -13,7 +13,7 @@ import (
 
 func FuzzRun(f *testing.F) {
 	f.Add([]byte(pipe("on")), []byte(ticketMD), []byte(specMD), []byte(acc("code-simplifier")), false, "")
-	f.Add([]byte(pipe("off")), []byte(strings.Replace(ticketMD, "priority: 1\n", "priority: 1\ndemo: true\n", 1)), []byte(""), []byte(""), true, "test-sh")
+	f.Add([]byte(pipe("off")), []byte(strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)), []byte(""), []byte(""), true, "test-sh")
 	f.Add([]byte("\x00\t\t\n\r\n"), []byte("---\n---\n"), []byte("## Verdict\n| x\n"), []byte("## Wrapup Gates\n| | |\n|"), true, ",")
 	f.Fuzz(func(t *testing.T, stdin, tk, spec, accept []byte, at bool, ev string) {
 		dir := filepath.Join(t.TempDir(), "t-abcd")

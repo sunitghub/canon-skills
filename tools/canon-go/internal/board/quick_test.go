@@ -9,44 +9,53 @@ import (
 	"testing"
 )
 
-// t-17be: the Cheap path option writes `quick: true` like full_check (route, create payload, modal overlay) and a foreign Origin is refused
-// before anything is written. Protects the board's POST /api/ticket/<id>/quick and POST /api/tickets (New task's Cheap path), which the
-// daemon reads to launch the session on the Build model.
-func TestQuickRouteWritesAndRefusesForeignOrigin(t *testing.T) {
+// t-f38f: the ticket modal's CI switch writes `ci: true` on and removes the line off, a foreign Origin is refused before anything is
+// written, and the removed Lite, Full check and Cheap path routes (t-f38f) change nothing. Protects the board's POST /api/ticket/<id>/ci and the
+// worktree overlay a bound ticket's options come from.
+func TestCIRouteWritesAndRemovedRoutesDoNothing(t *testing.T) {
 	setupTestProject(t)
-	tk := createTicket("cheap", "task", "open", 2, "", false, "full", false, false, "", nil, "")
+	tk := createTicket("ci switch", "task", "open", 2, "", false, "full", false, "", nil, "")
 	id := tk["id"].(string)
 	path := filepath.Join(ticketsDir, id, "ticket.md")
 	read := func() string { raw, _ := os.ReadFile(path); return string(raw) }
-	route := "/api/ticket/" + id + "/quick"
+	route := "/api/ticket/" + id + "/ci"
 
-	if w := postAgentRoute(route, "http://127.0.0.1:8423", `{"quick":true}`); w.Code != http.StatusOK || strings.Count(read(), "\nquick: true\n") != 1 {
-		t.Fatalf("quick ON = %d:\n%s", w.Code, read())
+	if w := postAgentRoute(route, "http://127.0.0.1:8423", `{"ci":true}`); w.Code != http.StatusOK || strings.Count(read(), "\nci: true\n") != 1 {
+		t.Fatalf("ci ON = %d:\n%s", w.Code, read())
 	}
-	if w := postAgentRoute(route, "http://127.0.0.1:8423", `{"quick":false}`); w.Code != http.StatusOK || strings.Contains(read(), "quick:") {
-		t.Fatalf("quick OFF = %d:\n%s", w.Code, read())
+	if w := postAgentRoute(route, "http://127.0.0.1:8423", `{"ci":false}`); w.Code != http.StatusOK || strings.Contains(read(), "ci:") {
+		t.Fatalf("ci OFF = %d:\n%s", w.Code, read())
 	}
 	before := read()
-	if w := postAgentRoute(route, "http://evil.example", `{"quick":true}`); w.Code != http.StatusForbidden || read() != before {
+	if w := postAgentRoute(route, "http://evil.example", `{"ci":true}`); w.Code != http.StatusForbidden || read() != before {
 		t.Fatalf("foreign Origin = %d, ticket changed:\n%s", w.Code, read())
 	}
-	if !slices.Contains(ticketOverlayFields, "quick") {
-		t.Fatalf("a bound worktree ticket's quick must come from the worktree: %v", ticketOverlayFields)
+	for _, kind := range []string{"demo", "full_check", "quick"} { // t-f38f
+		postAgentRoute("/api/ticket/"+id+"/"+kind, "http://127.0.0.1:8423", `{"`+kind+`":true,"demo":true,"full_check":true,"quick":true}`) // t-f38f
+		if read() != before {
+			t.Fatalf("the removed /%s route wrote to the ticket:\n%s", kind, read())
+		}
 	}
-
-	if w := postAgentRoute("/api/tickets", "http://127.0.0.1:8423", `{"title":"New cheap","type":"task","quick":true}`); w.Code != http.StatusOK {
-		t.Fatalf("create with quick = %d: %s", w.Code, w.Body.String())
+	for _, f := range []string{"manual", "ci", "light", "quick"} {
+		if !slices.Contains(ticketOverlayFields, f) {
+			t.Errorf("a bound worktree ticket's %s must come from the worktree: %v", f, ticketOverlayFields)
+		}
 	}
-	found := false
+	for _, f := range []string{"demo", "full_check"} { // t-f38f
+		if slices.Contains(ticketOverlayFields, f) {
+			t.Errorf("%s is gone but still an overlay field", f)
+		}
+	}
+	// a create payload's quick/demo/full_check asks for nothing: a project with no pipeline file marks no ticket quick // t-f38f
+	if w := postAgentRoute("/api/tickets", "http://127.0.0.1:8423", `{"title":"New plain","type":"task","quick":true,"demo":true,"full_check":true}`); w.Code != http.StatusOK { // t-f38f
+		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
+	}
 	entries, _ := os.ReadDir(ticketsDir)
 	for _, e := range entries {
 		raw, _ := os.ReadFile(filepath.Join(ticketsDir, e.Name(), "ticket.md"))
-		if strings.Contains(string(raw), "New cheap") && strings.Contains(string(raw), "\nquick: true\n") {
-			found = true
+		if strings.Contains(string(raw), "New plain") && (strings.Contains(string(raw), "\nquick:") || strings.Contains(string(raw), "\ndemo:") || strings.Contains(string(raw), "\nfull_check:")) { // t-f38f
+			t.Fatalf("a create payload wrote a removed option:\n%s", raw)
 		}
-	}
-	if !found {
-		t.Fatal("POST /api/tickets with quick: true wrote no quick: true line")
 	}
 }
 

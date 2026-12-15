@@ -1,5 +1,5 @@
 import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, state } from './board-core.js';
-import { FULL_LABEL, FULL_TIP, LITE_LABEL, LITE_TIP, MANUAL_LABEL, MANUAL_TIP, titleCase } from './board-helpers.js';
+import { MANUAL_LABEL, MANUAL_TIP, titleCase } from './board-helpers.js';
 import { editScratchTitle, newScratchId, openScratch, postWrite, renderBoard, startPromote } from './board-render.js';
 import { openTagMenu, tagChipsHTML } from './board-tags.js';
 import { blobToBase64, insertPlainText, nextPasteVisualIndex, readClipboardImages, resetPanelDrag, resetPanelResize, uploadVisual } from './board-panels.js';
@@ -21,9 +21,7 @@ export function initCreate() {
     let selectedPri  = 2;
     let ciEnabled = false;
     let gateEval = false;
-    let demoEnabled = false;
     let manualEnabled = false;
-    let fullEnabled = false;   // t-6027: Full check
     let templateUntouched = true;
     let stagedVisuals = [];
     let createTags = [];   // t-37e8: the tags picked in the dropdown; sent with the create
@@ -44,12 +42,8 @@ export function initCreate() {
 
     const ciBtn = document.getElementById('c-ci');
     const gateBtn = document.getElementById('c-gate-eval');
-    const demoBtn = document.getElementById('c-demo');
-    demoBtn.textContent = LITE_LABEL; demoBtn.title = LITE_TIP;
     const manualBtn = document.getElementById('c-manual');
     manualBtn.textContent = MANUAL_LABEL; manualBtn.title = MANUAL_TIP;
-    const fullBtn = document.getElementById('c-full');
-    fullBtn.textContent = FULL_LABEL; fullBtn.title = FULL_TIP;
 
     // Eval-only is only meaningful when CI is on; keep it disabled + reset otherwise.
     function syncGate() {
@@ -60,18 +54,15 @@ export function initCreate() {
 
     ciBtn.addEventListener('click', () => { ciEnabled = !ciEnabled; ciBtn.classList.toggle('active', ciEnabled); syncGate(); });
     gateBtn.addEventListener('click', () => { if (!ciEnabled) return; gateEval = !gateEval; gateBtn.classList.toggle('active', gateEval); });
-    // Demo is independent of CI (no gate coupling).
-    demoBtn.addEventListener('click', () => { demoEnabled = !demoEnabled; demoBtn.classList.toggle('active', demoEnabled); });
-    // Manual is independent of Lite and CI too (t-51c6): each only skips optional gates.
+    // Manual is independent of CI (t-51c6): it only skips optional gates.
     manualBtn.addEventListener('click', () => { manualEnabled = !manualEnabled; manualBtn.classList.toggle('active', manualEnabled); });
-    fullBtn.addEventListener('click', () => { fullEnabled = !fullEnabled; fullBtn.classList.toggle('active', fullEnabled); });
 
     function open() {
       selectedType = 'task'; selectedPri = 2; templateUntouched = true;
-      ciEnabled = false; gateEval = false; demoEnabled = false; manualEnabled = false; fullEnabled = false; stagedVisuals = [];
+      ciEnabled = false; gateEval = false; manualEnabled = false; stagedVisuals = [];
       createTags = []; paintCreateTags();
       ciBtn.classList.remove('active');
-      gateBtn.classList.remove('active'); demoBtn.classList.remove('active'); manualBtn.classList.remove('active'); fullBtn.classList.remove('active'); syncGate();
+      gateBtn.classList.remove('active'); manualBtn.classList.remove('active'); syncGate();
       titleEl.value = ''; detectEl.textContent = '';
       bodyEl.value = TYPE_TEMPLATES['task'] || '';
       queueEl.textContent = '→ will open in: Open';
@@ -141,7 +132,7 @@ export function initCreate() {
       titleEl.style.borderColor = '';
       document.getElementById('c-submit').disabled = true;
       try {
-        const created = await postWrite('/api/tickets', { title, type: selectedType, status: 'open', priority: selectedPri, body: bodyEl.value, ci: ciEnabled, gate: gateEval ? 'eval' : 'full', demo: demoEnabled, manual: manualEnabled, full_check: fullEnabled, tags: createTags }, 'create the ticket');
+        const created = await postWrite('/api/tickets', { title, type: selectedType, status: 'open', priority: selectedPri, body: bodyEl.value, ci: ciEnabled, gate: gateEval ? 'eval' : 'full', manual: manualEnabled, tags: createTags }, 'create the ticket');
         if (!created.ok) { document.getElementById('c-submit').disabled = false; return; }
         const ticket = created.data;
 

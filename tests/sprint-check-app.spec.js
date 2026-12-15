@@ -1067,7 +1067,7 @@ test.describe('board modal', () => {
     await expect(page.locator('#create-modal')).not.toContainText('Eval Override');
     await expect(page.locator('#c-gate-eval')).toBeDisabled(); // the open-time reset ran (syncGate) — no leftover reference to the removed pill
     const options = page.locator('#c-ci').locator('xpath=..').locator('button');
-    await expect(options).toHaveText(['CI', 'Eval-only', 'Lite', 'Manual', 'Full check']);
+    await expect(options).toHaveText(['CI', 'Eval-only', 'Manual'])   // t-f38f: Lite and Full check are gone;
   });
 
   test('New Ticket Eval-only toggle is CI-gated and writes gate: eval (t-4e57)', async ({ page }) => {
@@ -1107,41 +1107,6 @@ test.describe('board modal', () => {
     }
   });
 
-  test('New Ticket Demo toggle writes demo: true and shows the DEMO card badge (t-dfaa)', async ({ page }) => {
-    const title = `Demo toggle test ${Date.now()}`;
-    let createdId = '';
-    try {
-      await page.goto(BASE);
-      await page.waitForLoadState('networkidle');
-
-      await page.locator('#btn-create').click();
-      await page.waitForSelector('#create-modal', { timeout: 3000 });
-
-      // Demo is independent of CI — enabled without turning CI on
-      const demoPill = page.locator('#c-demo');
-      await expect(demoPill).toBeEnabled();
-      await demoPill.click();
-      await expect(demoPill).toHaveClass(/active/);
-
-      await page.locator('#c-title').fill(title);
-      await page.locator('#c-submit').click();
-
-      const card = page.locator('.card', { hasText: title });
-      await expect(card).toBeVisible();
-      createdId = adoptBoardTicket(PROJECT_ROOT, await card.getAttribute('data-id') || '', title);
-
-      // Frontmatter carries demo: true
-      const tm = fs.readFileSync(path.join(PROJECT_ROOT, '.tickets', createdId, 'ticket.md'), 'utf8');
-      expect(tm).toMatch(/^demo: true$/m);
-
-      // The card renders the DEMO badge
-      await expect(card.locator('.lite-badge')).toBeVisible();
-      await expect(card.locator('.lite-badge')).toHaveText('LITE');   // t-d0c4: the board says Lite
-    } finally {
-      if (createdId) removeTestTicket(PROJECT_ROOT, createdId);
-    }
-  });
-
   test('New Ticket Manual chip writes manual: true, shows the MANUAL card badge and the modal switch works (t-51c6)', async ({ page }) => {
     const title = `Manual toggle test ${Date.now()}`;
     let createdId = '';
@@ -1151,12 +1116,12 @@ test.describe('board modal', () => {
       await page.locator('#btn-create').click();
       await page.waitForSelector('#create-modal', { timeout: 3000 });
 
-      // Manual is independent of Lite and CI: enabled with neither on, and it does not turn Lite on
+      // Manual is independent of CI: enabled with neither on
       const manualPill = page.locator('#c-manual');
       await expect(manualPill).toBeEnabled();
       await manualPill.click();
       await expect(manualPill).toHaveClass(/active/);
-      await expect(page.locator('#c-demo')).not.toHaveClass(/active/);
+      await expect(page.locator('#c-demo, #c-full')).toHaveCount(0);   // t-f38f: Lite and Full check have no chip
 
       await page.locator('#c-title').fill(title);
       await page.locator('#c-submit').click();
@@ -1167,9 +1132,8 @@ test.describe('board modal', () => {
       const file = path.join(PROJECT_ROOT, '.tickets', createdId, 'ticket.md');
       const tm = fs.readFileSync(file, 'utf8');
       expect(tm).toMatch(/^manual: true$/m);
-      expect(tm).not.toMatch(/^demo:/m);
+      expect(tm).not.toMatch(/^(demo|full_check):/m);
       await expect(card.locator('.manual-badge')).toHaveText('MANUAL');
-      await expect(card.locator('.lite-badge')).toHaveCount(0);
 
       // The ticket modal's Manual switch turns it off (the route removes the line) and back on
       await card.click();
@@ -1186,90 +1150,40 @@ test.describe('board modal', () => {
     }
   });
 
-  // t-6027: Full check, the light check's override up (full_check: true): New Ticket's chip creates it, the modal's switch writes
-  // POST /api/ticket/<id>/full_check, and a closed ticket's switch is locked. Protects New Ticket and the ticket modal.
-  test('New Ticket Full check writes full_check: true and the modal switch turns it off and on (t-6027)', async ({ page }) => {
-    const title = `Full check test ${Date.now()}`;
-    let createdId = '';
+  // t-f38f: the ticket modal's CI switch (POST /api/ticket/<id>/ci) turns the ci: true line off and on, a closed ticket's is locked, and a
+  // leftover demo/full_check/quick line shows no Lite, Full check or Cheap path switch. Protects the ticket modal's Options.
+  test('the modal CI switch writes ci: true and turns it off, a closed ticket\'s is locked, and no Lite / Full check / Cheap path switch is left (t-f38f)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT), closed = newTicketId(PROJECT_ROOT);   // real t-xxxx ids: the ci route accepts no other
     try {
-      await page.goto(BASE);
-      await page.waitForLoadState('networkidle');
-      await page.locator('#btn-create').click();
-      await page.waitForSelector('#create-modal', { timeout: 3000 });
-      const pill = page.locator('#c-full');
-      await expect(pill).toHaveText('Full check');
-      await expect(pill).toHaveAttribute('title', 'Run every check at the close, even for a small change that is easy to undo.');
-      await pill.click();
-      await expect(pill).toHaveClass(/active/);
-      await page.locator('#c-title').fill(title);
-      await page.locator('#c-submit').click();
-      const card = page.locator('.card', { hasText: title });
-      await expect(card).toBeVisible();
-      createdId = adoptBoardTicket(PROJECT_ROOT, await card.getAttribute('data-id') || '', title);
-      const file = path.join(PROJECT_ROOT, '.tickets', createdId, 'ticket.md');
-      expect(fs.readFileSync(file, 'utf8')).toMatch(/^full_check: true$/m);
-      await card.click();
-      const sw = page.locator('#m-meta .signoff-full-toggle');
-      await expect(sw).toHaveAttribute('data-option', 'full_check');
-      await expect(sw).toHaveAttribute('title', 'Run every check at the close, even for a small change that is easy to undo.');
-      await expect(sw).toHaveAttribute('aria-checked', 'true');
-      await sw.click();
-      await expect(sw).toHaveAttribute('aria-checked', 'false');
-      expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^full_check:/m);
-      await sw.click();
-      await expect(sw).toHaveAttribute('aria-checked', 'true');
-      expect(fs.readFileSync(file, 'utf8')).toMatch(/^full_check: true$/m);
-    } finally {
-      if (createdId) removeTestTicket(PROJECT_ROOT, createdId);
-    }
-  });
-  // t-17be: Cheap path (quick: true) on the ticket modal: the switch writes POST /api/ticket/<id>/quick (the daemon reads the line to launch
-  // the session on the Build model), and a closed ticket's switch is locked. Protects the ticket modal.
-  test('the modal Cheap path switch writes quick: true and turns it off, and a closed ticket\'s is locked (t-17be)', async ({ page }) => {
-    const id = newTicketId(PROJECT_ROOT), closed = newTicketId(PROJECT_ROOT);   // real t-xxxx ids: the quick route accepts no other
-    try {
-      for (const [tid, status, title] of [[id, 'open', 'Open cheap path'], [closed, 'closed', 'Closed cheap path']]) {
+      for (const [tid, status, title] of [[id, 'open', 'Open ci switch'], [closed, 'closed', 'Closed ci switch']]) {
         const dir = path.join(PROJECT_ROOT, '.tickets', tid); fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${tid}`, `status: ${status}`, 'type: task', 'priority: 2', 'created: 2026-12-15T00:00:00Z', '---', '', `# ${title}`, ''].join('\n'));
+        fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${tid}`, `status: ${status}`, 'type: task', 'priority: 2', 'demo: true', 'full_check: true', 'quick: true', 'created: 2026-12-15T00:00:00Z', '---', '', `# ${title}`, ''].join('\n'));
       }
       await page.goto(BASE);
       await page.waitForLoadState('networkidle');
       await page.locator('#board-search').fill(id);
       await page.locator(`.card[data-id="${id}"]`).click();
-      const sw = page.locator('#m-meta .signoff-quick-toggle');
-      await expect(sw).toHaveAttribute('data-option', 'quick');
-      await expect(sw).toContainText('Cheap path');
+      const sw = page.locator('#m-meta .signoff-ci-toggle');
+      await expect(sw).toHaveAttribute('data-option', 'ci');
+      await expect(sw).toContainText('CI');
       await expect(sw).toHaveAttribute('aria-checked', 'false');
+      await expect(page.locator('#m-meta .signoff-demo-toggle, #m-meta .signoff-full-toggle, #m-meta .signoff-quick-toggle')).toHaveCount(0);
+      await expect(page.locator(`.card[data-id="${id}"] .lite-badge`)).toHaveCount(0);   // a leftover demo: true draws no Lite badge
       const file = path.join(PROJECT_ROOT, '.tickets', id, 'ticket.md');
       await sw.click();
       await expect(sw).toHaveAttribute('aria-checked', 'true');
-      expect(fs.readFileSync(file, 'utf8')).toMatch(/^quick: true$/m);
+      expect(fs.readFileSync(file, 'utf8')).toMatch(/^ci: true$/m);
       await sw.click();
       await expect(sw).toHaveAttribute('aria-checked', 'false');
-      expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^quick:/m);
+      expect(fs.readFileSync(file, 'utf8')).not.toMatch(/^ci:/m);
       await page.keyboard.press('Escape');
       await page.locator('#board-search').fill(closed);
       await page.locator(`.card[data-id="${closed}"]`).click();
-      await expect(page.locator('#m-meta .signoff-quick-toggle')).toBeDisabled();
+      await expect(page.locator('#m-meta .signoff-ci-toggle')).toBeDisabled();
+      await expect(page.locator('#m-meta .signoff-ci-toggle')).toHaveAttribute('title', 'Ticket is closed — no further edits.');
     } finally {
       removeTestTicket(PROJECT_ROOT, id);
       removeTestTicket(PROJECT_ROOT, closed);
-    }
-  });
-  test('a closed ticket\'s Full check switch is locked (t-6027)', async ({ page }) => {
-    const id = newTicketId(PROJECT_ROOT, '6027');
-    try {
-      const dir = path.join(PROJECT_ROOT, '.tickets', id); fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: closed', 'type: task', 'priority: 2', 'full_check: true', 'created: 2026-11-30T00:00:00Z', '---', '', '# Closed full check', ''].join('\n'));
-      await page.goto(BASE);
-      await page.waitForLoadState('networkidle');
-      await page.locator('#board-search').fill(id);
-      await page.locator(`.card[data-id="${id}"]`).click();
-      const sw = page.locator('#m-meta .signoff-full-toggle');
-      await expect(sw).toBeDisabled();
-      await expect(sw).toHaveAttribute('title', 'Ticket is closed — no further edits.');
-    } finally {
-      removeTestTicket(PROJECT_ROOT, id);
     }
   });
 
@@ -2640,26 +2554,17 @@ test.describe('board modal', () => {
         await page.locator('.model-tier-select').locator('xpath=..').screenshot({ path: path.join(dir, `gate-model-openai-${theme}.png`) });
       }
 
-      // Demo is on (frontmatter): an explicit model replaces the forced-Haiku evaluator, and the Plan tab says so.
+      // t-f38f: Lite is gone, so a model pick overrides nothing: no hint, whatever the pick, and no Lite switch beside it
       const hint = page.locator('.model-tier-demo-hint');
-      await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');
-      await expect(hint).toHaveText('Overrides Lite’s pick');
-      await expect(hint).toHaveAttribute('title', /Copilot CLI/);
+      await expect(hint).toHaveCount(0);
+      await expect(page.locator('.signoff-demo-toggle')).toHaveCount(0);
       await select.selectOption('sonnet');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).toContain('Gate model: sonnet');
-      await expect(hint).toHaveAttribute('title', /overrides that/);
-      await expect(hint).not.toHaveAttribute('title', /Copilot CLI/);
       await select.selectOption('haiku');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).toContain('Gate model: haiku');
-      await expect(hint).toHaveText('Overrides Lite’s pick');   // t-cd14: the Lite evaluator defaults to Sonnet, so Haiku overrides it too
+      await expect(hint).toHaveCount(0);
       await select.selectOption('default');
       await expect.poll(() => fs.readFileSync(planPath, 'utf8')).not.toContain('Gate model');
-      await expect(hint).toHaveCount(0);   // Default = no override, nothing to warn about
-      // With demo off there is nothing to override either.
-      await select.selectOption('sonnet');
-      await expect(hint).toHaveText('Overrides Lite’s pick');
-      await page.locator('.signoff-demo-toggle').click();
-      await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'false');
       await expect(hint).toHaveCount(0);
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -2907,14 +2812,14 @@ test.describe('board modal', () => {
     }
   });
 
-  test('Plan-tab Demo toggle writes/removes the demo frontmatter and updates the card badge live (t-64a0)', async ({ page }) => {
-    const title = `Plan demo toggle ${Date.now()}`;
+  test('Plan-tab CI switch writes/removes the ci frontmatter (t-64a0, t-f38f: it was the Lite switch)', async ({ page }) => {
+    const title = `Plan ci toggle ${Date.now()}`;
     let id = '';
     try {
       await page.goto(BASE);
       await page.waitForLoadState('networkidle');
 
-      // Create via the UI so the server assigns a real t-xxxx id (the demo endpoint's
+      // Create via the UI so the server assigns a real t-xxxx id (the ci endpoint's
       // strict id regex requires it — a synthetic long fixture id would be rejected).
       await page.locator('#btn-create').click();
       await page.waitForSelector('#create-modal', { timeout: 3000 });
@@ -2924,7 +2829,7 @@ test.describe('board modal', () => {
       await expect(card).toBeVisible();
       id = adoptBoardTicket(PROJECT_ROOT, await card.getAttribute('data-id') || '', title);
 
-      // Seed a plan.md so the Plan tab renders the signoff controls (incl. the Demo toggle).
+      // Seed a plan.md so the Plan tab renders the signoff controls (incl. the CI switch).
       const ticketDir = path.join(PROJECT_ROOT, '.tickets', id);
       fs.writeFileSync(path.join(ticketDir, 'plan.md'), [
         '# Plan', '', '## Sign-off', 'Tier: normal | Risk: low', '',
@@ -2937,26 +2842,23 @@ test.describe('board modal', () => {
       await page.locator(`.card[data-id="${id}"]`).click();
       await page.locator('.doc-tab', { hasText: 'Plan' }).click();
 
-      const toggle = page.locator('.signoff-demo-toggle');
+      const toggle = page.locator('.signoff-ci-toggle');
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await expect(toggle).not.toHaveClass(/active/);
-      await expect(page.locator(`.card[data-id="${id}"] .lite-badge`)).toHaveCount(0);
 
-      // Toggle ON → frontmatter gains demo: true, button flips, card badge appears live
+      // Toggle ON → frontmatter gains ci: true, button flips
       await toggle.click();
       await expect.poll(() =>
         fs.readFileSync(path.join(ticketDir, 'ticket.md'), 'utf8')
-      ).toMatch(/^demo: true$/m);
-      await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');
-      await expect(page.locator(`.card[data-id="${id}"] .lite-badge`)).toBeVisible();
+      ).toMatch(/^ci: true$/m);
+      await expect(page.locator('.signoff-ci-toggle')).toHaveAttribute('aria-checked', 'true');
 
-      // Toggle OFF → demo line removed, badge gone
-      await page.locator('.signoff-demo-toggle').click();
+      // Toggle OFF → ci line removed
+      await page.locator('.signoff-ci-toggle').click();
       await expect.poll(() =>
-        /^demo:/m.test(fs.readFileSync(path.join(ticketDir, 'ticket.md'), 'utf8'))
+        /^ci:/m.test(fs.readFileSync(path.join(ticketDir, 'ticket.md'), 'utf8'))
       ).toBe(false);
-      await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'false');
-      await expect(page.locator(`.card[data-id="${id}"] .lite-badge`)).toHaveCount(0);
+      await expect(page.locator('.signoff-ci-toggle')).toHaveAttribute('aria-checked', 'false');
     } finally {
       if (id) removeTestTicket(PROJECT_ROOT, id);
     }
@@ -4037,12 +3939,12 @@ test.describe('cockpit in board (t-ddc8)', () => {
     }));
   }
 
-  function writeTicket(id, status, { acceptanceCriteria = null, plan = null, ci = false, demo = false, manual = false, light = false } = {}) {
+  function writeTicket(id, status, { acceptanceCriteria = null, plan = null, ci = false, manual = false, light = false } = {}) {
     const dir = path.join(PROJECT_ROOT, '.tickets', id);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'ticket.md'), [
       '---', `id: ${id}`, `status: ${status}`, 'type: feature', 'priority: 2',
-      `ci: ${ci}`, `demo: ${demo}`, ...(manual ? ['manual: true'] : []), ...(light ? ['light: true'] : []),
+      `ci: ${ci}`, ...(manual ? ['manual: true'] : []), ...(light ? ['light: true'] : []),
       'created: 2026-08-24T00:00:00Z', '---', '', `# Cockpit test ${id}`, '',
     ].join('\n'));
     if (acceptanceCriteria) {
@@ -9384,8 +9286,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    for (const [opts, head, struck] of [[{ demo: true }, 'a Lite ticket', 'reviewer'], [{ manual: true }, 'a Manual ticket', 'mutation-test'], [{}, null, null]]) {
-      test(`the ticket's options pick the card's mode: ${head || 'Normal'}`, async ({ page }) => {
+    for (const [opts, head, struck, name] of [[{ manual: true }, 'a Manual ticket', 'mutation-test', 'Manual'], [{}, null, null, 'Normal'], [{ demo: true }, null, null, 'Normal (a leftover demo: true is ignored, t-f38f)']]) {
+      test(`the ticket's options pick the card's mode: ${name}`, async ({ page }) => {
         const id = newTicketId(PROJECT_ROOT, '5ef8');
         try {
           await openRail(page, id, { opts });
@@ -9412,7 +9314,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       try {
         await openRail(page, id, {
-          opts: { demo: true },
+          opts: { light: true },   // t-f38f: the light check skips the same rows Lite did
           sprint: [ev('gate.started', { role: 'evaluator', attempt: '1' }, at(30), id)],
           events: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at(20), id),
             ev('gate.started', { role: 'evaluator', attempt: '1' }, at(30), id), ev('plan.approved', {}, at(59), 't-zzzz')],
@@ -9422,7 +9324,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         const hm = t => page.evaluate(x => { const d = new Date(x), n = new Date(), c = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
           return d.toDateString() === n.toDateString() ? c : `${d.getMonth() + 1}/${d.getDate()} ${c}`; }, t);
         await expect(card(page).locator('[data-spc-row="approve-plan"] .spc-t')).toHaveText(await hm(at('05')));   // not t-zzzz's 10:59
-        await expect(card(page).locator('[data-spc-row="security-review"] .spc-t')).toHaveText(await hm(at(20)));   // Lite: the close's first row
+        await expect(card(page).locator('[data-spc-row="security-review"] .spc-t')).toHaveText(await hm(at(20)));   // the light check: the close's first row
         await expect(card(page).locator('[data-spc-row="eval"] .spc-t')).toHaveText(await hm(at(30)));
         await expect(card(page).locator('[data-spc-row="reviewer"] .spc-t')).toHaveCount(0);   // skipped: its note, no time
         await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toContainText('skipped');
@@ -11767,7 +11669,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     await expect(page.locator('.doc-edit-hint')).toBeVisible();
     await expect(page.locator('#m-docs .doc-ghost[data-ghost="research"]')).toBeVisible();   // research.md is still available to create
     await expect(page.locator('#m-body .doc-bullet[data-check-idx]')).toHaveCount(2);   // the checkboxes toggle now
-    await expect(page.locator('.signoff-demo-toggle')).toBeEnabled();
+    await expect(page.locator('.signoff-ci-toggle')).toBeEnabled();
     await expect(page.locator('.signoff-controls select').first()).toBeEnabled();
     await expect(page.locator('#doc-working-note')).toHaveCount(0);       // no session is working
     // A file the server will not write in a worktree (here design.md) is offered read-only, never an Edit that cannot save.
@@ -11845,7 +11747,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     expect(posts[2].body.base_hash).toMatch(/^etag-\d+$/);
   });
 
-  // t-8be2: a worktree-bound ticket's own fields (status, Description, Demo) come from its worktree copy, and a Description
+  // t-8be2: a worktree-bound ticket's own fields (status, Description, CI) come from its worktree copy, and a Description
   // save is guarded by the ticket_etag the page read. The server is stubbed; the real one is tests/sprint-check-live-ticket.sh.
   const ownBoard = async (page, { post } = {}) => {
     const live = 't-8b01', plain = 't-8b02';
@@ -11870,7 +11772,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const body = req.postDataJSON(); posts.push({ url: req.url(), body });
       return post ? post(route, body, posts.length)
         : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, etag: `tk-${posts.length + 1}`,
-          ...(/\/(status|demo)$/.test(req.url()) ? { body: '# Ticket t-8b01\n\nagent edited body' } : {}) }) });   // a status/Demo write also returns the Description its etag describes
+          ...(/\/(status|ci)$/.test(req.url()) ? { body: '# Ticket t-8b01\n\nagent edited body' } : {}) }) });   // a status/CI write also returns the Description its etag describes
     });
     await page.goto(BASE);
     await page.waitForLoadState('networkidle');
@@ -11961,20 +11863,20 @@ test.describe('cockpit in board (t-ddc8)', () => {
     expect(posts[1].body.base_hash).toBe('tk-2');                          // the status write's etag, not the stale tk-1
   });
 
-  test('a Demo toggle on a bound ticket keeps the page current, so the next Description save is not stale (t-8be2)', async ({ page }) => {
+  test('a CI toggle on a bound ticket keeps the page current, so the next Description save is not stale (t-8be2)', async ({ page }) => {
     const { live, posts } = await ownBoard(page);
     await page.locator(`.card[data-id="${live}"]`).click();
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();   // t-e946: the modal opens on Description; the toggle lives on Plan
-    await page.locator('.signoff-demo-toggle').click();
+    await page.locator('.signoff-ci-toggle').click();
     await expect.poll(() => posts.length).toBe(1);
-    expect(posts[0].url).toMatch(/\/api\/ticket\/t-8b01\/demo$/);
+    expect(posts[0].url).toMatch(/\/api\/ticket\/t-8b01\/ci$/);
     await page.locator('.doc-tab', { hasText: 'Description' }).click();
     await editDoc(page);
     await expect(page.locator('#m-edit-area')).toHaveValue(/agent edited body/);   // the text and the etag arrive as a pair
     await page.locator('#m-edit-area').fill('# Ticket t-8b01\n\nafter the toggle');
     await page.locator('#btn-save-top').click();
     await expect.poll(() => posts.length).toBe(2);
-    expect(posts[1].body.base_hash).toBe('tk-2');                          // the Demo write's etag, not the stale tk-1
+    expect(posts[1].body.base_hash).toBe('tk-2');                          // the CI write's etag, not the stale tk-1
   });
 
   test('with a long branch name and a narrow window the working note still leaves the Edit hint inside the modal (t-26f9) @webkit', async ({ page }) => {
@@ -12153,7 +12055,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     expect(inm[inm.length - 1]).toBe('');
   });
 
-  test('modal writes keep or revert their UI on failure: doc save, checkbox, demo, new doc, create ticket (t-1940)', async ({ page }) => {
+  test('modal writes keep or revert their UI on failure: doc save, checkbox, ci, new doc, create ticket (t-1940)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT);
     await page.route('**/api/tickets**', route => route.request().method() === 'GET'
       ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([T1940(id, { docs: [
@@ -12167,7 +12069,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content }) });
     });
     await scriptedPosts(page, '**/api/doc/**', ['409', '409', '409', '409']);
-    await scriptedPosts(page, `**/api/ticket/${id}/demo`, ['html403']);
+    await scriptedPosts(page, `**/api/ticket/${id}/ci`, ['html403']);
     const toast = page.locator('#drop-toast');
     await page.goto(BASE);
     await page.waitForLoadState('networkidle');
@@ -12205,13 +12107,13 @@ test.describe('cockpit in board (t-ddc8)', () => {
     await expect(area).toHaveValue(/typed but not saved/);
     await page.locator('#btn-cancel-top').click();
 
-    // Demo toggle: a refused change leaves it showing the saved (off) state.
+    // CI toggle: a refused change leaves it showing the saved (off) state.
     await page.locator('.doc-tab', { hasText: 'Plan' }).click();
-    const demo = page.locator('.signoff-demo-toggle');
+    const demo = page.locator('.signoff-ci-toggle');
     await expect(demo).toHaveAttribute('aria-checked', 'false');
     await demo.click();
-    await expect(toast).toContainText("Couldn't change Lite: HTTP 403");
-    await expect(page.locator('.signoff-demo-toggle')).toHaveAttribute('aria-checked', 'false');
+    await expect(toast).toContainText("Couldn't change CI: HTTP 403");
+    await expect(page.locator('.signoff-ci-toggle')).toHaveAttribute('aria-checked', 'false');
     // Sign-off tier: a refused change re-renders to the saved value.
     const tier = page.locator('.signoff-controls select').first();
     await expect(tier).toHaveValue('normal');
@@ -12359,10 +12261,10 @@ test.describe('cockpit in board (t-ddc8)', () => {
     }
   });
 
-  test('Start stays visible on a card that is both ci:true and demo:true (card-head has no slack for a 6th badge) @webkit', async ({ page }) => {
+  test('Start stays visible on a card that is both ci:true and manual:true (card-head has no slack for a 6th badge) @webkit', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'ckoverf');
     try {
-      writeTicket(id, 'open', { ci: true, demo: true });
+      writeTicket(id, 'open', { ci: true, manual: true });
       await page.goto(BASE);
       await page.waitForLoadState('networkidle');
       await page.locator('#board-search').fill(id);
@@ -15652,7 +15554,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   const OPTIONS = {
     ok: true,
     steps: [{ id: 'plan', label: 'Plan', seq: '1' }, { id: 'speccheck', label: 'Spec check', role: 'advisory', checks: 'plan', seq: '2' }, { id: 'build', label: 'Build', seq: '3' }, { id: 'close', label: 'Close', seq: '4' }, { id: 'reviewer', label: 'Reviewer', role: 'advisory', checks: 'build', seq: '5' },
-      { id: 'evaluator', label: 'Evaluator', role: 'binding', checks: 'build', seq: '6' }, { id: 'evaluator2', label: 'Second eval', role: 'advisory', seq: '7' }, { id: 'liteeval', label: 'Lite evaluator', role: 'binding', checks: 'build', seq: '8' }, { id: 'light', label: 'Simple / Light work', seq: '' }],
+      { id: 'evaluator', label: 'Evaluator', role: 'binding', checks: 'build', seq: '6' }, { id: 'evaluator2', label: 'Second eval', role: 'advisory', seq: '7' }, { id: 'light', label: 'Simple / Light work', seq: '' }],
     agents: [{ id: 'claude', label: 'Claude Code' }, { id: 'copilot', label: 'Copilot CLI' }],
     user_file: '/home/u/.canon/cockpit/model-tiers.json',   // t-b809: named in the Save hint
     // t-f5fa: the board's resolved presets (common.ResolvePreset): one matching FIXTURE's picks, one that changes Build, with a note
@@ -15662,7 +15564,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
         notes: ['Copilot CLI · Plan: no opus model, so claude-sonnet-5.5'] },
     ],
     // t-864c: the board's Second eval lists: Off first, never the Evaluator's pick (m-sonnet; claude-sonnet-5.5) or a Haiku model
-    options: Object.fromEntries(['plan', 'build', 'speccheck', 'reviewer', 'evaluator', 'evaluator2', 'liteeval', 'light'].map(st => st === 'evaluator2'
+    options: Object.fromEntries(['plan', 'build', 'speccheck', 'reviewer', 'evaluator', 'evaluator2', 'light'].map(st => st === 'evaluator2'
       ? [st, { claude: [{ id: '', name: 'Off', group: 'Off' }], copilot: [{ id: '', name: 'Off', group: 'Off' }, ...OPT([['gpt-6-luna', 'GPT-6 Luna', '1x']])] }] : [st, {
       claude: OPT(st === 'evaluator' ? [['m-sonnet', 'Sonnet Test']] : st === 'light' ? [['m-haiku', 'Haiku Test'], ['m-sonnet', 'Sonnet Test']] : [['m-sonnet', 'Sonnet Test'], ['m-haiku', 'Haiku Test']]),
       copilot: OPT(st === 'evaluator' ? [['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']] : st === 'light' ? [['claude-haiku-4.5', 'Claude Haiku 4.5', '0.33x'], ['claude-sonnet-5.5', 'Claude Sonnet 5.5', '1x'], ['gpt-6-luna', 'GPT-6 Luna', '1x']]
@@ -15716,7 +15618,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   // t-a811: each step card says whether it runs in your own session or in a fresh subagent, for both agents.
   test('Model tiers step cards say your session or fresh subagent (t-a811)', async ({ page }) => {
     await openModelTiers(page);
-    const want = { plan: 'your session', build: 'your session', speccheck: 'fresh subagent', reviewer: 'fresh subagent', evaluator: 'fresh subagent', evaluator2: 'fresh subagent', liteeval: 'fresh subagent', light: 'light work' };
+    const want = { plan: 'your session', build: 'your session', speccheck: 'fresh subagent', reviewer: 'fresh subagent', evaluator: 'fresh subagent', evaluator2: 'fresh subagent', light: 'light work' };
     for (const agent of ['claude', 'copilot']) {
       if (agent === 'copilot') await page.locator('#mt-agent').selectOption('copilot');
       for (const [step, tag] of Object.entries(want)) await expect(page.locator(`#mt-step-${step} .mt-runs`)).toHaveText(tag);
@@ -15730,17 +15632,15 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect(page.locator('.mt-cheap')).toHaveCount(1);
   });
 
-  // t-cd14: the Lite evaluator has its own card (numbered 8, binding), Simple / Light work offers every model with a note pointing at it, and
-  // the Evaluator card says where a Lite ticket's evaluator is picked. Prod path: Admin > Model tiers.
-  test('Model tiers: Lite evaluator card and Light work offers every model (t-cd14)', async ({ page }) => {
+  // t-cd14, t-f38f: Simple / Light work offers every model, Haiku first; the Lite evaluator card is gone and no card points at it.
+  // Prod path: Admin > Model tiers.
+  test('Model tiers: no Lite evaluator card and Light work offers every model (t-cd14, t-f38f)', async ({ page }) => {
     await openModelTiers(page);
-    await expect(page.locator('#mt-step-liteeval .setting-k')).toHaveText('8. Lite evaluator (binding)');
-    await expect(page.locator('#mt-step-liteeval .setting-d').first()).toContainText('on a Lite ticket');
-    await expect(page.locator('#mt-step-liteeval select option')).toHaveText(['Sonnet Test', 'Haiku Test']);   // any model, Haiku included
+    await expect(page.locator('#mt-step-liteeval')).toHaveCount(0);
     await expect(page.locator('#mt-step-light select option')).toHaveText(['Haiku Test', 'Sonnet Test']);     // every model, Haiku first
     await expect(page.locator('#mt-step-light .setting-d').first()).not.toContainText('evaluator');
-    await expect(page.locator('#mt-step-light .mt-used')).toHaveText('The evaluator on Lite tickets has its own pick: Lite evaluator.');
-    await expect(page.locator('#mt-step-evaluator .setting-d').first()).toContainText('Lite evaluator pick');
+    await expect(page.locator('#mt-step-light .mt-used')).toHaveCount(0);
+    await expect(page.locator('#mt-step-evaluator .setting-d').first()).not.toContainText('Lite');
     await page.locator('#mt-agent').selectOption('copilot');
     await expect(page.locator('#mt-step-light select option')).toHaveText(['Claude Haiku 4.5 \u00b7 0.33x', 'Claude Sonnet 5.5 \u00b7 1x', 'GPT-6 Luna \u00b7 1x']);
   });
@@ -16061,7 +15961,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await page.locator('#mt-agent').selectOption('claude');
     const panel = page.locator('#mt-panel');
     await expect(panel.locator('#mt-agent')).toHaveCount(1);
-    await expect(panel.locator('#mt-defaults .mt-default-card')).toHaveCount(9);   // t-3e06: + Close; t-cd14: + Lite evaluator
+    await expect(panel.locator('#mt-defaults .mt-default-card')).toHaveCount(8);   // t-3e06: + Close (t-f38f: no Lite evaluator)
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme });
       const b = await panel.evaluate(el => { const c = getComputedStyle(el); return [parseFloat(c.borderTopWidth), c.borderTopStyle, c.borderTopColor, getComputedStyle(document.body).backgroundColor]; });
@@ -16069,7 +15969,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     const top = async id => (await page.locator(`#mt-step-${id} select`).boundingBox()).y;
-    for (const [a, b] of [['plan', 'speccheck'], ['build', 'close'], ['reviewer', 'evaluator'], ['evaluator2', 'liteeval']]) {
+    for (const [a, b] of [['plan', 'speccheck'], ['build', 'close'], ['reviewer', 'evaluator']]) {
       expect(Math.abs(await top(a) - await top(b))).toBeLessThan(1);   // descriptions of different lengths, one line of pickers
     }
   });
@@ -16077,8 +15977,8 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   test('Model tiers shows one card per step for the chosen agent, with each step\'s list (t-8f6d)', async ({ page }) => {
     const posts = await openModelTiers(page);
     const opts = async step => page.locator(`#mt-step-${step} select option`).evaluateAll(o => o.map(x => x.value));
-    await expect(page.locator('#mt-defaults .mt-default-card')).toHaveCount(9);   // t-3e06: + Close; t-cd14: + Lite evaluator
-    await expect(page.locator('#mt-defaults .mt-default-card .setting-k')).toHaveText(['1. Plan', '2. Spec check (advisory)', '3. Build', '4. Close', '5. Reviewer (advisory)', '6. Evaluator (binding)', '7. Second eval (advisory)', '8. Lite evaluator (binding)', 'Simple / Light work']);   // t-864c (user): numbered in run order; t-3e06: Close after Build
+    await expect(page.locator('#mt-defaults .mt-default-card')).toHaveCount(8);   // t-3e06: + Close (t-f38f: no Lite evaluator)
+    await expect(page.locator('#mt-defaults .mt-default-card .setting-k')).toHaveText(['1. Plan', '2. Spec check (advisory)', '3. Build', '4. Close', '5. Reviewer (advisory)', '6. Evaluator (binding)', '7. Second eval (advisory)', 'Simple / Light work']);   // t-864c (user): numbered in run order; t-3e06: Close after Build
     await expect(page.locator('#mt-agent')).toHaveValue('claude');
     expect(await opts('reviewer')).toEqual(['m-sonnet', 'm-haiku']);   // Claude Code: Anthropic only
     expect(await opts('evaluator')).toEqual(['m-sonnet']);             // never a Haiku model
@@ -16351,7 +16251,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     expect(light[0]).toBe(light[1]);
     expect(dark[0]).not.toBe(light[0]);
     // t-8f6d: one default card per step, each with one picker for the chosen agent (Claude Code first)
-    await expect(page.locator('#mt-defaults .mt-default-card .mt-picker')).toHaveCount(9);   // t-9b13: six steps; t-864c: the Second eval; t-3e06: Close; t-cd14: the Lite evaluator
+    await expect(page.locator('#mt-defaults .mt-default-card .mt-picker')).toHaveCount(8);   // t-9b13: six steps; t-864c: the Second eval; t-3e06: Close (t-f38f: no Lite evaluator)
     await expect(page.locator('#mt-agent option')).toHaveText(['Claude Code', 'Copilot CLI']);
     // Anthropic tab active by default with the 6 seeded models (t-99b2: the 5.5 models sit before their predecessors)
     await expect(page.locator('.mt-tab.active')).toContainText('Anthropic');
@@ -18327,10 +18227,10 @@ test.describe('ticket modal editor (t-a205)', () => {
 // t-612f: expandable doc nodes (+ / −), the Lite switch, the top-left resize grip, the keyboard-only card outline
 test.describe('ticket modal polish (t-612f)', () => {
   const made = [];
-  function writeTicket(id, { status = 'open', withDesign = false, type = 'task', demo = false } = {}) {
+  function writeTicket(id, { status = 'open', withDesign = false, type = 'task' } = {}) {
     const dir = path.join(PROJECT_ROOT, '.tickets', id);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, `status: ${status}`, `type: ${type}`, ...(demo ? ['demo: true'] : []), 'priority: 2', 'created: 2026-06-28T00:00:00Z', '---', '', `# Polish fixture ${id}`, '', '## Context', 'Why this ticket exists.', '', '## Notes', 'More words.', ''].join('\n'));
+    fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, `status: ${status}`, `type: ${type}`, 'priority: 2', 'created: 2026-06-28T00:00:00Z', '---', '', `# Polish fixture ${id}`, '', '## Context', 'Why this ticket exists.', '', '## Notes', 'More words.', ''].join('\n'));
     const filler = Array.from({ length: 40 }, (_, i) => `Filler line ${i + 1} so the sections below start off screen.`).join('\n\n');
     fs.writeFileSync(path.join(dir, 'acceptance.md'), ['# Acceptance', '', `Ticket: \`${id}\``, '', '## Criteria', '- [x] One', '- [ ] Two', '', filler, '', '## Test Plan', '- [ ] Run it', '', '## QA', 'Notes only.', ''].join('\n'));
     fs.writeFileSync(path.join(dir, 'plan.md'), ['# Plan', '', '## Sign-off', 'Tier: normal | Risk: fixture', '', '- [ ] Plan approved', '', '## Approach', 'Fixture approach text.', ''].join('\n'));
@@ -18451,18 +18351,18 @@ test.describe('ticket modal polish (t-612f)', () => {
     await expect(kids(page, 'acceptance')).toHaveCount(4, { timeout: 20000 });
   });
 
-  test('Lite is a green switch and the Codex note is gone @webkit', async ({ page }) => {
-    const id = newTicketId(PROJECT_ROOT), cid = newTicketId(PROJECT_ROOT);   // the demo endpoint wants exactly t- plus four characters
+  test('CI is a green switch and the Codex note is gone @webkit', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT), cid = newTicketId(PROJECT_ROOT);   // the ci endpoint wants exactly t- plus four characters
     writeTicket(id); writeTicket(cid, { status: 'closed' });
     await openModalFor(page, id);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
-    const sw = page.locator('.signoff-demo-toggle');
+    const sw = page.locator('.signoff-ci-toggle');
     await expect(sw).toHaveAttribute('role', 'switch');
     await expect(sw).toHaveAttribute('aria-checked', 'false');
-    await expect(sw).toHaveText('Lite');
+    await expect(sw).toHaveText('CI');
     await expect(page.locator('.section-jumps')).not.toContainText('No effect under Codex');
     const look = () => page.evaluate(() => {
-      const t = document.querySelector('.signoff-demo-toggle .sw-track'), k = document.querySelector('.signoff-demo-toggle .sw-knob');
+      const t = document.querySelector('.signoff-ci-toggle .sw-track'), k = document.querySelector('.signoff-ci-toggle .sw-knob');
       const p = document.createElement('i'); p.style.backgroundColor = 'var(--col-done)'; document.body.appendChild(p); const green = getComputedStyle(p).backgroundColor; p.remove();
       return { bg: getComputedStyle(t).backgroundColor, green, knob: k.getBoundingClientRect().left - t.getBoundingClientRect().left };
     });
@@ -18474,7 +18374,7 @@ test.describe('ticket modal polish (t-612f)', () => {
     await expect.poll(async () => { const x = await look(); return x.bg === x.green && x.knob > 10; }).toBe(true);
     await openModalFor(page, cid);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
-    await expect(page.locator('.signoff-demo-toggle')).toBeDisabled();
+    await expect(page.locator('.signoff-ci-toggle')).toBeDisabled();
   });
 
   test('the top-left grip resizes with the bottom-right corner fixed; the bottom-right grip still resizes @webkit', async ({ page }) => {
@@ -18590,25 +18490,6 @@ test.describe('ticket modal polish (t-612f)', () => {
     });
     expect(r.card).toBeLessThan(r.body - 100);                                              // a short doc leaves room below its card
     expect(r.scrolls).toBeLessThanOrEqual(1);                                               // and shows no scrollbar
-  });
-
-  test('a Feature card with the Lite badge fits its header in a narrow column: id on one line, no badge clipped (t-d0c4) @webkit', async ({ page }) => {
-    const id = newTicketId(PROJECT_ROOT);
-    writeTicket(id, { type: 'feature', demo: true, status: 'in_progress' });
-    await page.setViewportSize({ width: 760, height: 900 });
-    await page.goto(BASE);
-    await page.waitForLoadState('networkidle');
-    await page.locator('#board-search').fill(id);
-    const card = page.locator(`.card[data-id="${id}"]`);
-    await expect(card.locator('.lite-badge')).toHaveText('LITE');
-    const r = await page.evaluate(i => {
-      const c = document.querySelector(`.card[data-id="${i}"]`), q = s => c.querySelector(s).getBoundingClientRect(), cb = c.getBoundingClientRect();
-      const idr = document.createRange(); idr.selectNodeContents(c.querySelector('.card-id'));
-      return { card: cb, badge: q('.lite-badge'), type: q('.type-badge'), idTop: q('.card-id').top, idLines: new Set([...idr.getClientRects()].map(x => Math.round(x.top))).size };
-    }, id);
-    expect(r.badge.right).toBeLessThanOrEqual(r.card.right - 4);                            // the badge is not clipped at the card edge
-    expect(r.idLines).toBe(1);                                                              // t-xxxx does not wrap
-    expect(Math.abs(r.type.top - r.idTop)).toBeLessThan(6);                                 // t-be64: the type stays on the id's row; only Lite/CI wrap below
   });
 
   test('a soft card: 12px radius, hairline border and no coloured edge, the branch under the title on In progress only, "N to check" from the files (t-be64)', async ({ page }) => {
@@ -18743,40 +18624,38 @@ test.describe('ticket modal polish (t-612f)', () => {
     await expect(page.locator('#m-body')).toContainText('issue: https://github.com/acme/app/issues/1');
   });
 
-  test('the Lite switch lives in the header chips row, not the Plan sign-off bar, and still toggles the ticket (t-bb97)', async ({ page }) => {
+  test('the CI switch lives in the header chips row, not the Plan sign-off bar, and still toggles the ticket (t-bb97)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT);
     writeTicket(id);
     await openModalFor(page, id);
-    const sw = page.locator('#m-meta .signoff-demo-toggle');
+    const sw = page.locator('#m-meta .signoff-ci-toggle');
     await expect(sw).toHaveAttribute('aria-checked', 'false');
     await sw.click();
-    await expect(page.locator('#m-meta .signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');
-    await expect.poll(() => fs.readFileSync(path.join(PROJECT_ROOT, '.tickets', id, 'ticket.md'), 'utf8')).toMatch(/demo: true/);
-    await expect(page.locator(`.card[data-id="${id}"] .lite-badge`)).toHaveText('LITE');
+    await expect(page.locator('#m-meta .signoff-ci-toggle')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => fs.readFileSync(path.join(PROJECT_ROOT, '.tickets', id, 'ticket.md'), 'utf8')).toMatch(/ci: true/);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
     await expect(page.locator('.signoff-controls')).toHaveCount(1);
-    await expect(page.locator('.signoff-controls .signoff-demo-toggle')).toHaveCount(0);   // gone from the sign-off bar
+    await expect(page.locator('.signoff-controls .signoff-ci-toggle')).toHaveCount(0);   // gone from the sign-off bar
     await expect(page.locator('.signoff-controls .signoff-field-label')).toHaveText(['Tier', 'Risk', 'Gate model']);
-    await expect(page.locator('#m-meta .signoff-demo-toggle')).toHaveAttribute('aria-checked', 'true');   // still there on the Plan tab
+    await expect(page.locator('#m-meta .signoff-ci-toggle')).toHaveAttribute('aria-checked', 'true');   // still there on the Plan tab
   });
 
-  test('with Lite on and a model picked, tier, Risk, model and the hint stay on one row in the default dialog (t-887e, t-bb97) @webkit', async ({ page }) => {
+  test('with a model picked, tier, Risk and model stay on one row in the default dialog (t-887e, t-bb97, t-f38f: the Lite hint is gone) @webkit', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT);
-    writeTicket(id, { demo: true });
+    writeTicket(id);
     await page.setViewportSize({ width: 1400, height: 900 });
     await openModalFor(page, id);
     await page.locator('#m-docs .doc-tab', { hasText: 'Plan' }).click();
     await page.locator('.model-tier-select').selectOption('opus');
-    await expect(page.locator('.model-tier-demo-hint')).toHaveText('Overrides Lite’s pick');
+    await expect(page.locator('.model-tier-demo-hint')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => document.getElementById('modal').getAnimations().length)).toBe(0);
     const r = await page.evaluate(() => {
       const q = s => document.querySelector(s).getBoundingClientRect();
-      return { pane: q('.section-jumps'), tier: q('.signoff-tier-select'), risk: q('.signoff-risk-input'), model: q('.model-tier-select'), hint: q('.model-tier-demo-hint') };
+      return { pane: q('.section-jumps'), tier: q('.signoff-tier-select'), risk: q('.signoff-risk-input'), model: q('.model-tier-select') };
     });
     expect(r.pane.width).toBeGreaterThan(640);                                              // above the wrap point, so the single row is expected
-    for (const c of [r.risk, r.model, r.hint]) expect(Math.abs((c.top + c.bottom) / 2 - (r.tier.top + r.tier.bottom) / 2)).toBeLessThanOrEqual(2);   // one row
+    for (const c of [r.risk, r.model]) expect(Math.abs((c.top + c.bottom) / 2 - (r.tier.top + r.tier.bottom) / 2)).toBeLessThanOrEqual(2);   // one row
     expect(r.risk.width).toBeGreaterThanOrEqual(140);                                       // Risk is the part that gives
-    expect(r.hint.right).toBeLessThanOrEqual(r.pane.right + 1);                             // the hint is not clipped
   });
 
   test('a narrow dialog puts the Risk field alone on a full-width line; the Risk tooltip carries its text (t-d0c4) @webkit', async ({ page }) => {
@@ -24476,7 +24355,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     'your-test': 'Manual tickets only: you test by hand, and sprint manual-qa records what you saw. Waiting for your test until a fresh record exists.' };
   // t-51c6: what each ticket option skips, as pipeline.yaml declares it (skip_on), and the one Manual-only node
   const LIGHT_WHY = "When you confirm a ticket's close, canon reads its change. A change that touches no data, outside service or security file skips the tidy-up checks, the second reviewer and the mutation test. The security review, the full test run and the evaluator always run. Any other change gets every check, and Full check on a ticket always runs them all.";   // t-6027: How canon decides, word for word
-  const SK = { 'spec-check': 'lite', 'code-simplifier': 'lite,light', 'code-reviewer': 'lite,light', 'doc-audit': 'lite,light', 'skill-eval': 'lite,light', 'break-it': 'lite,light', reviewer: 'lite,light,manual', 'mutation-test': 'lite,light,manual', 'fast-evidence': 'manual', 'test-stamp': 'manual' };   // t-7a51: light
+  const SK = { 'code-simplifier': 'light', 'code-reviewer': 'light', 'doc-audit': 'light', 'skill-eval': 'light', 'break-it': 'light', reviewer: 'light,manual', 'mutation-test': 'light,manual', 'fast-evidence': 'manual', 'test-stamp': 'manual' };   // t-7a51: light
   const DEF = [['start', 'step', 10], ['plan', 'step', 20], ['spec-check', 'agent', 25], ['approve-plan', 'you', 30], ['build', 'step', 40], ['your-test', 'you', 45], ['code-simplifier', 'gate', 50, 'wrapup'],
     ['code-reviewer', 'gate', 52, 'wrapup'], ['doc-audit', 'gate', 54, 'wrapup'], ['skill-eval', 'gate', 60], ['break-it', 'agent', 62], ['reviewer', 'agent', 70],
     ['security-review', 'gate', 80], ['mutation-test', 'gate', 90], ['fast-evidence', 'step', 95], ['eval', 'agent', 100], ['test-stamp', 'step', 105], ['close', 'step', 110]];   // t-749b
@@ -24578,10 +24457,10 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Opus 5.5\u2002Copilot CLI \u00b7 GPT-6 Luna');
     await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Sonnet 5\u2002Copilot CLI \u00b7 Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Lite evaluator pick');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).not.toContainText('Lite');   // t-f38f: the Lite evaluator pick is gone
   });
 
-  // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Lite and Manual skip for a ticket; the page
+  // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Manual skips for a ticket (t-f38f: Lite is gone); the page
   // reads skip_on / only from GET /api/pipeline and never writes (a skipped row's switch is shown off and disabled, nothing is posted).
   // t-323f (the VM's ToDo-Demo): the heading names the tier and says changes; an uncommitted file asks for a commit, and the line survives a
   // switch of project or tab (t-84b1: the file names the tier, the old light-check box is gone). Protects Factory > Pipeline's heading.
@@ -24629,7 +24508,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();   // remembered
   });
 
-  test('Preview a ticket shows what Lite and Manual skip, dims those rows with the switch off, and writes nothing (t-51c6)', async ({ page }) => {
+  test('Preview a ticket shows Normal and Manual only: what Manual skips, dims those rows with the switch off, and writes nothing (t-51c6)', async ({ page }) => {
     const b = await board(page);
     await open(page);
     const row = id => page.locator(`[data-pl-row="${id}"]`), chip = id => row(id).locator('.pl-sk');
@@ -24637,9 +24516,10 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-prev [data-pl-prev="normal"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#fac-pipe-rows .pl-row.skp')).toHaveCount(0);
     await expect(chip('your-test')).toHaveText('Manual tickets only');
-    await expect(row('reviewer')).toContainText('Skipped on Lite, Light check and Manual tickets');   // t-7a51: Light check, never Manual
-    await expect(row('code-reviewer')).toContainText('Skipped on Lite and Light check tickets');
-    await expect(row('spec-check')).toContainText('Skipped on Lite tickets');
+    await expect(row('reviewer')).toContainText('Skipped on Light check and Manual tickets');   // t-7a51: Light check, never Manual
+    await expect(row('code-reviewer')).toContainText('Skipped on Light check tickets');
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveText(['Normal', 'Manual']);   // t-f38f: the strip is Normal + Manual
+    await expect(page.locator('#fac-pipe-rows')).not.toContainText('Lite');
     // Manual: Reviewer and mutation-test skipped, wrapup gates run, Evaluator is a read-only audit, Your test is live
     await page.locator('#fac-pipe-prev [data-pl-prev="manual"]').click();
     for (const id of ['reviewer', 'mutation-test']) {
@@ -24653,23 +24533,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(chip('your-test')).toHaveCount(0);
     // security-review, the Evaluator and every locked row are never skipped
     for (const id of ['start', 'plan', 'approve-plan', 'build', 'security-review', 'eval', 'close']) await expect(row(id)).not.toHaveClass(/skp/);
-    // Lite: the wrapup gates, skill-eval, break-it, Reviewer and mutation-test; no read-only audit
-    await page.locator('#fac-pipe-prev [data-pl-prev="lite"]').click();
-    for (const id of ['code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'reviewer', 'mutation-test']) await expect(chip(id)).toHaveText('skipped \u00b7 Lite');
-    await expect(chip('eval')).toHaveCount(0);
-    await expect(chip('your-test')).toHaveText('Manual tickets only');
-    // Manual + Lite: Reviewer and mutation-test name both
-    await page.locator('#fac-pipe-prev [data-pl-prev="both"]').click();
-    await expect(chip('reviewer')).toHaveText('skipped \u00b7 Lite + Manual');
-    await expect(chip('code-reviewer')).toHaveText('skipped \u00b7 Lite');
-    await expect(chip('eval')).toHaveText('read-only audit \u00b7 Manual');
     // the preview only reads: no POST
     expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
   });
 
   // t-2755: the Sprint progress card beside the list. Prod path: a person opens Factory > Pipeline, picks a kind of ticket and reads its close path;
   // the page draws it from GET /api/pipeline's nodes (progressCardHtml) and sends nothing.
-  test('the Sprint progress card follows Preview a ticket: skipped, waiting, read-only, Haiku and the sign-off line per kind (t-2755)', async ({ page }) => {
+  test('the Sprint progress card follows Preview a ticket: skipped, waiting, read-only and the sign-off line per kind (t-2755, t-f38f: Normal and Manual)', async ({ page }) => {
     const b = await board(page);
     await open(page);
     const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`), note = id => row(id).locator('.spc-note');
@@ -24678,19 +24548,12 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Normal ticket');
     await expect(card.locator('.spc-row')).toHaveCount(17);
     await expect(row('your-test')).toHaveCount(0);
-    // t-9b13: Spec check runs for Normal and Manual tickets, between Plan and Approve plan; Lite and Manual + Lite skip it
+    // t-9b13: Spec check runs for Normal and Manual tickets, between Plan and Approve plan
     await expect(row('spec-check').locator('.spc-n')).toHaveText('Spec check');
     await expect(row('spec-check')).not.toHaveClass(/gone/);
     expect(await card.locator('.spc-row').evaluateAll(r => r.map(x => x.dataset.spcRow).slice(1, 4))).toEqual(['plan', 'spec-check', 'approve-plan']);
     await expect(card.locator('.spc-row.gone')).toHaveCount(0);
     await expect(card.locator('.spc-line')).toHaveCount(0);
-    // Lite: the wrapup gates, skill-eval, break-it, Reviewer, mutation-test skipped; the Evaluator runs on Haiku
-    await page.locator('#fac-pipe-prev [data-pl-prev="lite"]').click();
-    await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Lite ticket');
-    for (const id of ['spec-check', 'code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'reviewer', 'mutation-test']) { await expect(note(id)).toHaveText('skipped \u00b7 Lite'); await expect(row(id)).toHaveClass(/gone/); }
-    await expect(note('eval')).toHaveText('Lite pick');
-    await expect(row('security-review')).not.toHaveClass(/gone/);
-    await expect(row('your-test')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
     await page.locator('#fac-pipe-prev [data-pl-prev="manual"]').click();
     await expect(card.locator('.spc-row')).toHaveCount(18);
@@ -24702,55 +24565,26 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(note('eval')).toHaveText('read-only audit');
     await expect(row('code-reviewer')).not.toHaveClass(/gone/);
     await expect(row('close').locator('.spc-line')).toHaveText('Your sign-off closes: the question reads your record back.');
-    // Manual + Lite: the screenshot's card
-    await page.locator('#fac-pipe-prev [data-pl-prev="both"]').click();
-    await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Manual + Lite ticket');
-    await expect(note('reviewer')).toHaveText('skipped \u00b7 Lite + Manual');
-    await expect(note('code-simplifier')).toHaveText('skipped \u00b7 Lite');
-    await expect(note('spec-check')).toHaveText('skipped \u00b7 Lite');
-    await expect(note('eval')).toHaveText('read-only audit');
-    await expect(note('your-test')).toHaveText('waiting for your test');
     // display only: choosing a kind sent no request
     expect(b.log.length).toBe(gets);
     expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
   });
 
-  // t-62a2: the cheap path preview. Prod path: Factory > Pipeline (GET /api/pipeline's light + nodes): with the light check on a person previews the
-  // two-way cheap path (Start, Plan and Approve plan as one row); with it off the button is absent. Display only: nothing is posted.
-  test('the cheap path preview folds Start, Plan and Approve plan into one row, only when the tier light check is on (t-62a2)', async ({ page }) => {
+  // t-f38f: the cheap-path preview is gone with the Cheap path switch (Economy still marks tickets at create): the strip is Normal and Manual
+  // whether the tier's light check is on or off, and a plan's folded rows are never drawn. Prod path: Factory > Pipeline. Display only.
+  test('the Preview a ticket strip is Normal and Manual, with the light check on or off, and draws no cheap-path row (t-f38f)', async ({ page }) => {
     const b = await board(page);
     (await b.of('proj-a')).light = 'on';
     await open(page);
-    const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`), btn = page.locator('#fac-pipe-prev [data-pl-prev="cheap"]');
-    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(5);
-    await expect(btn).toHaveText('Two-way \u00b7 cheap path');
-    await btn.click();
-    await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Two-way \u00b7 cheap path ticket');
-    await expect(row('cheap-start').locator('.spc-n')).toHaveText('Start \u00b7 Agree on done');
-    for (const id of ['start', 'plan', 'approve-plan', 'spec-check']) await expect(row(id)).toHaveCount(0);
-    for (const id of ['code-simplifier', 'code-reviewer', 'doc-audit', 'reviewer']) await expect(row(id).locator('.spc-note')).toHaveText('skipped \u00b7 light check');
-    for (const id of ['build', 'security-review', 'eval']) await expect(row(id)).toHaveCount(1);
-    await expect(row('build').locator('.spc-note')).toHaveCount(0);
-    await expect(row('security-review').locator('.spc-note')).toHaveCount(0);
-    // the step rows keep every node: Plan and Approve plan say they are folded, Start says why, Approve plan stays locked
-    const rows = page.locator('#fac-pipe-rows');
-    await expect(rows.locator('[data-pl-row="plan"] .pl-sk')).toHaveText('folded into Start \u00b7 cheap path');
-    await expect(rows.locator('[data-pl-row="approve-plan"] .pl-sk')).toHaveText('folded into Start \u00b7 cheap path');
-    await expect(rows.locator('[data-pl-row="approve-plan"] .pl-lock')).toHaveCount(1);
-    await expect(rows.locator('[data-pl-row="approve-plan"] [data-pl-tg]')).toHaveCount(0);
-    await expect(rows.locator('[data-pl-row="start"] [data-pl-cheap]')).toContainText('your one yes is the plan approval, still yours and still required');
-    await expect(rows.locator('[data-pl-cheap]')).toHaveCount(1);
-    // Normal shows none of it
-    await page.locator('#fac-pipe-prev [data-pl-prev="normal"]').click();
-    await expect(row('cheap-start')).toHaveCount(0);
-    await expect(row('plan')).toHaveCount(1);
+    const card = page.locator('#fac-pipe-cardprev'), rows = page.locator('#fac-pipe-rows');
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveText(['Normal', 'Manual']);
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev="cheap"]')).toHaveCount(0);
+    await expect(card.locator('[data-spc-row="cheap-start"]')).toHaveCount(0);
     await expect(rows.locator('[data-pl-cheap]')).toHaveCount(0);
-    // a project whose tier has the light check off (t-84b1: the tier decides it): the button goes, and a preview left on cheap falls back to Normal
-    await btn.click();
-    await page.locator('#fac-pipe-project').selectOption('proj-b');
-    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(4);
+    await expect(rows.locator('[data-pl-row="plan"] .pl-sk')).toHaveCount(0);
+    await page.locator('#fac-pipe-project').selectOption('proj-b');   // a project whose tier has the light check off
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveText(['Normal', 'Manual']);
     await expect(page.locator('#fac-pipe-prev [data-pl-prev="normal"]')).toHaveAttribute('aria-pressed', 'true');
-    await expect(row('cheap-start')).toHaveCount(0);
     expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
   });
 
@@ -24759,7 +24593,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     (await b.of('proj-a')).off.add('doc-audit');
     await open(page);
     const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`);
-    for (const k of ['normal', 'lite', 'manual', 'both']) {
+    for (const k of ['normal', 'manual']) {
       await page.locator(`#fac-pipe-prev [data-pl-prev="${k}"]`).click();
       await expect(row('doc-audit').locator('.spc-note')).toHaveText('off in this project');
       await expect(row('doc-audit')).toHaveClass(/gone/);
@@ -24831,8 +24665,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="skill-eval"] .pl-mv')).toHaveCount(0);
     // models: display only, on the agent rows that run on the Admin default; inline gates read "session model"
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toContainText('Claude Sonnet 5');
-    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).toContainText('Lite ticket runs it on the Lite evaluator pick');
-    await expect(page.locator('[data-pl-row="reviewer"]')).not.toContainText('Lite ticket');
+    await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).not.toContainText('Lite');   // t-f38f: the Lite evaluator pick is gone
     await expect(page.locator('[data-pl-row="security-review"]')).toContainText('session model');
     // mutation-test says it needs python3 (a machine without it records a skip with a reason at close)
     await expect(page.locator('[data-pl-row="mutation-test"] .pl-w').first()).toContainText('needs python3');
@@ -25787,8 +25620,8 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(tagReqs.some(u => u.startsWith('POST'))).toBe(true);
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
-      await page.locator('#cx-pipe').click(); await page.locator('[data-cxpipe="demo"]').click();
-      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Lite close');
+      await page.locator('#cx-pipe').click(); await page.locator('[data-cxpipe="ci"]').click();
+      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: CI');
       await page.locator('#cx-proj').click(); await page.locator('[data-cxproj="proj-b"]').click();
       await expect(page.locator('#cx-proj')).toHaveText('proj-b ▾');
       await page.locator('#cx-save').click();
@@ -25796,12 +25629,13 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.dk-saved button')).toHaveText(['Open ticket', 'New task']);   // t-6a0f: no "Open in Deep (board)": there is no Deep board
       expect(posts).toHaveLength(1);
       expect(new URL(posts[0].url).searchParams.get('project')).toBe('proj-b');
-      expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['github', 'perf'], demo: true, manual: false, full_check: false, ci: false, status: 'open' });
+      expect(posts[0].body).toMatchObject({ title: 'Fix the login crash', body: '## Problem: users cannot sign in', type: 'feature', priority: 1, tags: ['github', 'perf'], manual: false, ci: true, status: 'open' });
+      expect(posts[0]).not.toHaveProperty('demo'); expect(posts[0]).not.toHaveProperty('full_check'); expect(posts[0]).not.toHaveProperty('quick');   // t-f38f
     });
 
-    // t-17be: the Cheap path pick posts quick: true (the daemon then launches the session on the Build model) and is one of the close options,
-    // so it excludes Lite, Manual and Full check. Prod path: the New task composer's Start (POST /api/tickets).
-    test('New task: the Cheap path pick posts quick: true and no other close option (t-17be)', async ({ page }) => {
+    // t-f38f: the New task close menu is Project's pipeline, Manual and CI (Lite, Full check and Cheap path are gone); a pick posts its flag and no
+    // other close option. Prod path: the New task composer's Start (POST /api/tickets).
+    test('New task: the close menu is Project\'s pipeline, Manual and CI, and Manual posts manual: true alone (t-f38f)', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const posts = [];
       await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
@@ -25809,13 +25643,15 @@ test.describe('desktop shell (t-ac13)', () => {
       await newTicket(page);
       await page.locator('#cx-text').fill('Show due dates');
       await page.locator('#cx-pipe').click();
-      await expect(page.locator('[data-cxpipe="quick"] b')).toHaveText('Cheap path');
-      await page.locator('[data-cxpipe="quick"]').click();
-      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Cheap path');
+      await expect(page.locator('[data-cxpipe] b')).toHaveText(["Project's pipeline", 'Manual', 'CI']);
+      await expect(page.locator('[data-cxpipe="quick"], [data-cxpipe="demo"], [data-cxpipe="full"]')).toHaveCount(0);
+      await page.locator('[data-cxpipe="manual"]').click();
+      await expect(page.locator('#cx-pipe')).toContainText('Pipeline: Manual');
       await page.locator('#cx-start').click();
       await expect(page.locator('#dk-compose')).toBeHidden();
       expect(posts).toHaveLength(1);
-      expect(posts[0]).toMatchObject({ quick: true, demo: false, manual: false, full_check: false, ci: false });
+      expect(posts[0]).toMatchObject({ manual: true, ci: false });
+      for (const k of ['demo', 'full_check', 'quick']) expect(posts[0]).not.toHaveProperty(k);
     });
 
     test('New task: an empty title is refused, a failed create keeps the text, and Start opens the new ticket', async ({ page }) => {

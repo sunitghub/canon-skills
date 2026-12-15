@@ -84,7 +84,7 @@ func tagsPayload(v any) (string, bool) {
 	return "", false
 }
 
-// tagsFrontmatterLine is "tags: a,b" (without a newline), or "" for no tags (absent line = none, as skills and demo).
+// tagsFrontmatterLine is "tags: a,b" (without a newline), or "" for no tags (absent line = none, as skills).
 func tagsFrontmatterLine(tags []string) string {
 	if len(tags) == 0 {
 		return ""

@@ -14,7 +14,7 @@ func presetDoc() map[string]any {
 	_ = json.Unmarshal([]byte(`{
 	 "defaults": {"plan": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "speccheck": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"},
 	  "build": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "close": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "reviewer": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"},
-	  "evaluator": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "evaluator2": {}, "liteeval": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "light": {"claude": "claude-haiku-5-5", "copilot": "claude-haiku-4.5"}},
+	  "evaluator": {"claude": "claude-sonnet-5", "copilot": "claude-sonnet-5"}, "evaluator2": {}, "light": {"claude": "claude-haiku-5-5", "copilot": "claude-haiku-4.5"}},
 	 "models": {"anthropic": [{"id": "claude-haiku-4-5-20251001", "alias": "haiku"}, {"id": "claude-sonnet-5", "alias": "sonnet"}, {"id": "claude-opus-6-0", "legacy": true},
 	  {"id": "claude-haiku-5-5"}, {"id": "claude-opus-5-5", "alias": "opus"}, {"id": "claude-sonnet-5-5"}]}}`), &doc)
 	return doc
@@ -33,7 +33,7 @@ func preset(t map[string]string) map[string]any {
 // Protects GET /api/admin/model-tiers/options' presets, which Admin applies.
 func TestResolvePresetTiers(t *testing.T) {
 	doc := presetDoc()
-	all := map[string]string{"plan": "top", "speccheck": "mid", "build": "cheap", "reviewer": "mid", "evaluator": "cheap", "evaluator2": "mid", "liteeval": "cheap", "light": "cheap"}
+	all := map[string]string{"plan": "top", "speccheck": "mid", "build": "cheap", "reviewer": "mid", "evaluator": "cheap", "evaluator2": "mid", "light": "cheap"}
 	picks, notes := ResolvePreset(doc, preset(all), []string{"claude", "copilot"},
 		map[string][]string{"copilot": {"claude-haiku-4.5", "claude-sonnet-5", "claude-sonnet-5.5", "claude-haiku-5.5", "gpt-6-luna"}})
 	want := map[string][2]string{
@@ -43,7 +43,6 @@ func TestResolvePresetTiers(t *testing.T) {
 		"reviewer":   {"claude-sonnet-5-5", "claude-sonnet-5.5"},
 		"evaluator":  {"claude-sonnet-5-5", "claude-sonnet-5.5"}, // cheap, but never Haiku: the next family
 		"evaluator2": {"", ""},                                   // equal to the Evaluator: Off
-		"liteeval":   {"claude-haiku-5-5", "claude-haiku-5.5"},   // t-cd14: the Lite evaluator may be a Haiku model, unlike the Evaluator
 		"light":      {"claude-haiku-5-5", "claude-haiku-5.5"},
 	}
 	for step, w := range want {

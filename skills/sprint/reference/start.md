@@ -39,17 +39,6 @@ Start checklist — rules that need no reference read (each owned by the step na
 2. **Skill check.** Read the Start context's `skills:` line (the project's active skills; `sprint skills list` shows the whole catalog) and ask: does an existing skill already cover this work? If yes, use it — don't reinvent. If no skill covers it and the work is reusable across projects, note it as a candidate for a new skill in `plan.md`. Building a new skill follows the same sprint flow as any other work.
 
 3. **Classify tier.** Decide normal vs high-risk using the workflow tiers in `skills/sprint/SKILL.md`. The `trivial` and `bugfix` tiers are not chosen here — they are *complete-time downgrades* decided at close from the actual diff (see `reference/complete.md` steps 2-3); a sprint always starts as normal or high-risk.
-   - **Docs/UX light-close recognition.** If the request reads as docs/research/UX
-     work — signals like *study, research, docs, documentation, UX, mockup, screen
-     mockup, wireframe, design*, and the deliverable is `.md`/`.pen` (+ exported
-     visuals) with no code — *propose* the Lite light-close (offer to run
-     `tkt demo <id> on`; at a fresh start, `sprint start <id> --lite` skips the spec check too) and say why: heavy wrapup + the advisory reviewer add
-     little with no code, while the binding evaluator (on the Lite evaluator pick) still grades the
-     doc/mockup against `acceptance.md`. It stays user-elected — propose, don't
-     auto-apply — and rides on top of the normal/high-risk tier you classified
-     above; it is not a substitute for that classification. A request that also
-     touches code is a full sprint regardless of keywords. See `SKILL.md`'s
-     "Lite (light close)" section.
    - **Maintenance-skills chore (t-354b).** If the active ticket's `ticket.md`
      frontmatter carries a `skills:` line (a Chore created via the board's
      Maintenance multi-select or `tkt create --skills`, allowlisted to
@@ -59,8 +48,8 @@ Start checklist — rules that need no reference read (each owned by the step na
      skill's expected output (e.g. "`context-doctor` writes `claude-optimization.md`
      with a Summary table"; "`dead-code-cleanup` reports candidates and removes
      only those the user confirms"). **Close tier follows what actually changed,
-     never the "maintenance" label** (same invariant as bugfix/demo): a run whose
-     whole output is reports/`.md` takes the Lite light-close (the binding
+     never the "maintenance" label** (same invariant as bugfix): a run whose
+     whole output is reports/`.md` is a two-way change (the project's light check may close it light; the binding
      evaluator still grades the report), while a `dead-code-cleanup` that actually
      **deletes code** is a normal-tier close with the binding evaluator mandatory.
      `dead-code-cleanup` is advisory-first — never delete without explicit user
@@ -266,7 +255,7 @@ Start checklist — rules that need no reference read (each owned by the step na
 
 10. **Sprint brief.** First the **spec check** (t-9b13): once `acceptance.md` and `plan.md` are written, dispatch the
    spec checker (`sprint approve` refuses until its verdict is written, t-2bfe), unless `sprint pipeline resolve --full --project <root>` says `spec-check` is off or one of the ticket's options is in
-   its `skip_on` column (today `lite`: a `demo: true` ticket). A verdict from this sprint makes it refuse a second run; a deliberate re-run (a plan that changed shape) deletes the old `spec-review.md` and passes `--again`, so a failed re-run leaves no stale verdict. Then
+   its `skip_on` column (the ticket's options: `light`, `manual`, `normal`). A verdict from this sprint makes it refuse a second run; a deliberate re-run (a plan that changed shape) deletes the old `spec-review.md` and passes `--again`, so a failed re-run leaves no stale verdict. Then
    `sprint gate-prompt <id> speccheck` (it records the pre itself when none is open, t-bb74: the card shows the spec check running;
    it runs once a sprint, t-2756: GAPS are folded into the brief, never re-run for, and `--again` is only for a plan that changed shape); the `Agent` tool with
    `subagent_type: "canon-spec-checker"` (fallback `general-purpose`), given `sprint gate-prompt <id> speccheck`'s output verbatim
@@ -285,7 +274,7 @@ Start checklist — rules that need no reference read (each owned by the step na
    - Human checkpoint: required/not required; if required, the decision and approved autonomy
    - Acceptance criteria (verbatim from acceptance.md)
    - Test plan (verbatim from acceptance.md ## Test Plan)
-   - **Spec check:** its verdict (READY or GAPS) and each finding with its suggested fix, or why it did not run (Lite, off, failed)
+   - **Spec check:** its verdict (READY or GAPS) and each finding with its suggested fix, or why it did not run (off, failed)
    - **Open questions:** each item under the ticket's `## Open questions`, with its answer (a `plan.md ## Decisions` entry) or "carried forward: <question>" when it stays open past planning — none may silently disappear between ticket and plan (t-b0c9; no gate checks this, the questions are prose)
    - Other open questions or blockers still unresolved
 

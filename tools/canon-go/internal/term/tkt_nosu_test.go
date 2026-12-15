@@ -130,7 +130,7 @@ func TestSendIssueLaunchUsesTheTerminal(t *testing.T) {
 
 // Protects the exact list of tkt commands that run here without su, in sorted order: adding one is an edit here too.
 func TestRunTktIsExactlyThis(t *testing.T) {
-	want := "archive close create demo import-issue import-results open-pr reopen send-issue start"
+	want := "archive close create import-issue import-results open-pr reopen send-issue start"
 	if got := strings.Join(RunTkt(), " "); got != want {
 		t.Errorf("run-without-su tkt = %q, want %q", got, want)
 	}

@@ -384,17 +384,7 @@
     }
     .ci-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--th-on-ok-dim, var(--on-ok-dim)); flex-shrink: 0; }
 
-    /* t-be64: calm, not an alert: warn-coloured text and outline on a 10% tint */
-    .lite-badge {
-      --lite: var(--th-warn, var(--amber));
-      font-size: 10px; padding: 0 6px 0 5px; border-radius: 4px; font-weight: 700;
-      letter-spacing: .04em; text-transform: uppercase; position: relative; z-index: 1;
-      display: inline-flex; align-items: center; gap: 4px; color: var(--lite);
-      border: 1px solid color-mix(in srgb, var(--lite) 55%, transparent);
-      background: color-mix(in srgb, var(--lite) 10%, transparent);
-    }
-    .lite-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
-    /* t-51c6: Manual is Lite's sibling in the accent colour, so the two read apart */
+    /* t-51c6: the Manual badge, in the accent colour */
     .manual-badge {
       --manual: var(--th-accent, var(--accent));
       font-size: 10px; padding: 0 6px 0 5px; border-radius: 4px; font-weight: 700;

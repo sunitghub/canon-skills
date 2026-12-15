@@ -68,8 +68,8 @@ mkdir -p "$OUT/$id"; cp -R "$OUT/t-dir/." "$OUT/$id/"
 planted ".tickets/<id> linked out" - link ".tickets/$id" "$OUT/t-dir" -- "$TKT" start "$id"
 planted "ticket.md linked out" - link ".tickets/$id/ticket.md" "$OUT/file.txt" -- "$TKT" start "$id"
 planted "ticket.md.tmp dangling" 1 link ".tickets/$id/ticket.md.tmp" "$W/outnew" -- "$TKT" start "$id"
-planted "ticket.md.tmp dangling (remove_field: demo off)" 1 link ".tickets/$id/ticket.md.tmp" "$W/outnew" -- "$TKT" demo "$id" off
-planted "ticket.md.tmp dangling (set_or_add_field: demo on)" 1 link ".tickets/$id/ticket.md.tmp" "$W/outnew" -- "$TKT" demo "$id" on
+planted "ticket.md.tmp dangling (remove_field: manual off)" 1 link ".tickets/$id/ticket.md.tmp" "$W/outnew" -- "$TKT" manual "$id" off
+planted "ticket.md.tmp dangling (set_or_add_field: manual on)" 1 link ".tickets/$id/ticket.md.tmp" "$W/outnew" -- "$TKT" manual "$id" on
 planted "ACTIVE linked out" 1 link ".tickets/ACTIVE" "$OUT/file.txt" -- "$TKT" start "$id"
 planted ".gitignore seed dangling (ensure_tickets_dir)" 1 link ".tickets/.gitignore" "$W/outnew" -- "$TKT" create "Another" -t task
 planted "create under a linked .tickets" 1 link .tickets "$OUT" -- "$TKT" create "Another" -t task
@@ -145,7 +145,7 @@ echo "worktree-write-links: plain worktree, CANON_TICKETS_DIR and the person's o
 # with each folder canon writes under planted as a link to an outside folder. A folder link catches a writer with no guard at all (or one
 # that writes before its first guard); a second write after a guarded one is stopped by that guard's refusal first, so those are the
 # planted file cases above (each found by an evaluator). The full name-by-name matrix (~460 runs, ~4 min) is too slow for the suite.
-sweep_cmds=("$TKT start $id" "$TKT reopen $id" "$TKT demo $id on" "$TKT demo $id off" "$TKT manual $id on" "$TKT gate $id on" "$TKT tags $id add x"
+sweep_cmds=("$TKT start $id" "$TKT reopen $id" "$TKT manual $id on" "$TKT gate $id on" "$TKT tags $id add x"
   "$TKT learn $id" "$TKT compact --older-than 0" "$TKT create N -t task" "$SPRINT start $id" "$SPRINT approve $id" "$SPRINT eval-verdict $id"
   "$ROOT/tools/work-beat touch" "$ROOT/tools/work-beat clear" "$ROOT/tools/gate-snapshot.sh pre .tickets/$id/gate-snapshot.txt"
   "$ROOT/tools/gate-snapshot.sh post .tickets/$id/gate-snapshot.txt" "$ROOT/tools/evidence.sh stamp $id test-sh -- true"

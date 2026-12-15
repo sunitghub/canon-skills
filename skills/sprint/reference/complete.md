@@ -43,8 +43,8 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    then refuses unless each removed node has its Wrapup Gates row `| <node> | skipped | removed in this project's pipeline |` and summary.md has a
    `Pipeline: removed <ids> (canon-config/pipeline.yaml)` line naming it, and refuses a pipeline that differs from the pin (restore the file, or
    show the user and run `sprint approve` again; the refusal names what changed). The one exception is a node canon's default added after approval (t-4025): the pin lists `nodes=`, and a close that differs only by added nodes goes on with a notice and `pipeline_added=` on `sprint.completed`. A ticket approved before the pin only gets a notice. A passing close writes one
-   `wrapup.gate_finished` event with `result=removed` per removed node. A removed node is a user-elected reduction, the same class as Lite and
-   `eval_override`: the evaluator floor stays, and headless/CI ignores the file as it ignores `demo`. The refusals print the exact row or line to add.
+   `wrapup.gate_finished` event with `result=removed` per removed node. A removed node is a user-elected reduction, the same class as
+   `eval_override`: the evaluator floor stays, and headless/CI ignores the file. The refusals print the exact row or line to add.
    Factory › Pipeline's picker writes two named templates (t-2087): Trimmed close (`off: [code-simplifier, skill-eval]`); the reviewer and spec check are tier-gated (t-1a01: `on:` switches them on for every tier, and a high-risk sprint runs them regardless); each is an ordinary project pipeline here, and `docs/wrapup-gates.md` compares them with Lite, the default and the bugfix tier.
 
    **Bugfix tier — lighter wrapup.** For a `Tier: bugfix` sprint (eval-only), run a reduced
@@ -57,64 +57,12 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    Wrapup Gates table. Refresh-docs (the pipeline's last step) still runs. The advisory `reviewer`
    (step 2) is skipped for bugfix; the binding `evaluator` (step 3) always runs.
 
-   **Demo mode — light close for live demos or docs/UX work.** When `ticket.md` has `demo: true` (a
-   `tkt`-owned frontmatter flag, absent = false — see `standards/ticket-layout.md`), run the
-   **demo close-path**. The `demo` flag covers one light-close for two user-elected intents — a
-   live demo (time-box), or a docs/research/UX-mockup sprint whose whole surface is `.md`/`.pen`
-   (+ visuals) with no code to code-review or simplify. The close-path is identical for both:
-   **keep exactly `security-review` + the binding evaluator, skip the advisory reviewer + the rest of wrapup — a superset of what `bugfix` trims, additionally dropping `code-reviewer` (which `bugfix` keeps).**
-   (step 2 = advisory reviewer, step 3 = evaluator; refresh-docs, the pipeline's last step, still runs.) A Lite sprint that adds a file the release zip ships (under `docs/`) runs `tests/release-zip-slim.sh` before the close; contributor-only files go on `SLIM_EXCLUDE` (t-141a, t-9915; class: lite-stamp-misses-zip-caps; id: P-125). It **never drops below the binding evaluator** — that floor is non-negotiable. **The evaluator is forced to Haiku
-   (`security-review` runs inline on the session model)** — see the Model-tier section below.
-   This reduction is driven by an explicit **user flag, not structural
-   risk** — the one documented place a gate reduction is flag-driven rather than diff-driven,
-   the same class of explicit/auditable override as `eval_override` / `Gate model:` (see
-   `AGENTS.md`'s North-star paragraph and `DECISIONS.md`'s 2026-07-30 north-star-amendment entry).
-
-   **Maintenance-skill report-only guard (t-2201) — HARD, structural.** If `ticket.md` also carries a
-   `skills:` line (an *auto-Demo'd maintenance chore* — `t-354b`), the demo light-close is valid
-   **only if the sprint's diff is report-only**: `git diff --name-only $(sprint base-ref)
-   HEAD` (the same base-ref command the reviewer/evaluator gates use; canon gitignores `.tickets/`,
-   so its docs never count) must yield **only `.md` files**. If **any** non-`.md` (code) file
-   changed — e.g. a confirmed `dead-code-cleanup` removal landed in this ticket — the demo
-   light-close does **NOT** apply: run the **normal-tier** close instead (full wrapup + the
-   advisory `reviewer` + the full-session-model evaluator). This is **diff-derived, never the
-   agent's judgment, and only ever *tightens*** — an auto-Demo maintenance label can never lower a
-   gate on a code change; a code diff always forces the full close (honoring the north-star and
-   `dead-code-cleanup`'s own rule that confirmed removals go through the existing gates). A genuine
-   live-demo ticket (no `skills:` line) is unaffected — its `demo` is a deliberate human time-box
-   election, not an auto-elected maintenance default.
-
-   It is paid for by being **loud** — a demo close must never look like a full close:
-   - Every demo-skipped gate's `## Wrapup Gates` row reads `skipped | demo mode` (e.g.
-     `code-simplifier | skipped | demo mode`). `security-review` and `eval` read `ran`.
-   - `security-review` still gets a real `ran` row with checked evidence, so `_gate_wrapup_gates`
-     (which requires ≥1 non-placeholder `ran` row) and `_gate_eval_report` are both satisfied
-     with **no CLI change** — the CLI floor is unchanged; demo only trims agent-run/advisory gates.
-     `security-review` runs inline on the session model (only the evaluator runs on Admin's Lite evaluator pick (Sonnet 5.5 by default) —
-     see the Model-tier section below). If the diff has no security surface, `security-review`
-     still *runs* as the one retained wrapup gate, and its `ran` row records the honest evidence —
-     e.g. `ran | reviewed diff — no security-sensitive files changed` — rather than a manufactured
-     finding; that satisfies the ≥1-`ran`-row floor without pretending a review found something.
-   - `summary.md` (step 8) must state the ticket was **"closed in Demo mode (security-review +
-     evaluator; evaluator on <model>)"** — name the gate(s) that ran and the evaluator model (the Model line's).
-
-   `demo` is unaffected by tier: it applies on top of a normal/high-risk sprint. It does **not**
-   skip the evaluator, `_gate_plan_signoff`, `_gate_acceptance_sections`, or any other CLI gate —
-   only `trivial` skips the evaluator, and `demo` is never `trivial`. **Scope note:**
-   this close-path is settable via the shipped `tkt demo <id> on` command or by hand-setting
-   `demo: true` in `ticket.md`; the board surfaces (New-Ticket **Lite** checkbox,
-   Plan-tab toggle, tooltip, JSON parity) are shipped, and the
-   headless `ci + demo` guard/warning (Phase C) is the only piece still outstanding — neither is
-   required here. **Headless/CI never reduces the gate set for `demo`: `sprint-headless` runs its full pipeline and ignores `demo` entirely; `sprint-headless-eval` (already eval-only) also runs its full gate set but reads `demo: true` to default the evaluator to Haiku when no `--model` is given (headless keeps Haiku, DECISIONS 2026-07-27) — a model choice, never a skipped gate.**
-   (ticket-id mode; explicit `--model` wins.) See `docs/headless-ci.md` and `DECISIONS.md` 2026-08-06.
-   **A Claude cloud session closes Lite too (t-4d39):** `tkt send-issue` marks a `demo: true` ticket with a `<!-- canon:lite -->` line and a Lite step 5, and `sprint import-issue` sets `demo: true` from that line, so the cloud close takes this path (an interactive session, not headless). The line counts only directly above the issue's closing `canon:ticket` marker, where `send-issue` writes it: the same text in a ticket's notes or an issue `tkt sync-issues` wraps never sets Lite.
-
-   **Manual mode — the user's testing is the evidence (t-51c6).** When `ticket.md` has `manual: true` (`tkt manual <id> on`, or the board's **Manual** chip), the user tests by hand and the gates re-test nothing. It is independent of Lite and, like Lite, only skips optional gates: never `security-review`, never the binding evaluator, never a locked row of the pipeline. `sprint check-evidence` refuses it for a high-risk plan and, in canon's own checkout, for a diff that touches a gate file or gate prompt (`scripts/integrity-list.sh`'s lists), and prints why: those keep the full close (`tkt manual <id> off`).
-   - **Skipped, rows read `skipped | Manual mode`:** the advisory reviewer (step 2), the mutation sweep and the clean-clone full-suite stamp (step 3). The wrapup gates (code-simplifier, code-reviewer, doc-audit, skill-eval) still run unless the ticket is also Lite.
+   **Manual mode — the user's testing is the evidence (t-51c6).** When `ticket.md` has `manual: true` (`tkt manual <id> on`, or the board's **Manual** chip), the user tests by hand and the gates re-test nothing. It only skips optional gates, and the close never drops below the binding evaluator: never `security-review`, never the evaluator, never a locked row of the pipeline. `sprint check-evidence` refuses it for a high-risk plan and, in canon's own checkout, for a diff that touches a gate file or gate prompt (`scripts/integrity-list.sh`'s lists), and prints why: those keep the full close (`tkt manual <id> off`).
+   - **Skipped, rows read `skipped | Manual mode`:** the advisory reviewer (step 2), the mutation sweep and the clean-clone full-suite stamp (step 3). The wrapup gates (code-simplifier, code-reviewer, doc-audit, skill-eval) still run.
    - **Before the evaluator,** `sprint check-evidence <id>` must be ok, and `sprint complete` itself refuses a Manual ticket the same way (a fresh record with a passing step, work Manual mode is allowed for). It refuses with "waiting for your test" until a fresh `evidence/manual-qa.md` exists: ask the user what they tested and what they saw, record it with `sprint manual-qa`, and re-run it. Logs are not required (a stale one is a note).
-   - **The evaluator is dispatched read-only.** Its prompt (`sprint gate-prompt`, which adds this for a Manual ticket) says it runs and creates no tests, no mutants and no command that writes, and pastes the pre-flight output; `eval.md`'s "Manual mode" is its rule. The model is the Admin Evaluator default (the Lite evaluator pick when the ticket is also Lite); the stale-eval and run-id rules are unchanged.
+   - **The evaluator is dispatched read-only.** Its prompt (`sprint gate-prompt`, which adds this for a Manual ticket) says it runs and creates no tests, no mutants and no command that writes, and pastes the pre-flight output; `eval.md`'s "Manual mode" is its rule. The model is the Admin Evaluator default; the stale-eval and run-id rules are unchanged.
    - **The close question reads the record back:** "Ready to close sprint `<id>`? You tested N steps (P pass) at `<sha7>`, by `<who>`. Your yes is the sign-off: this closes on your testing." Only the user's yes to that question closes it; a record an agent wrote never closes by itself. A waiver reads back as "You waived the manual check at `<sha7>` (`<reason>`)" (t-a238).
-   - `summary.md` says "closed on manual sign-off by `<who>`". Headless/CI ignores `manual` (as it ignores `demo`), and `tkt send-issue` refuses a Manual ticket: a person cannot test in the cloud.
+   - `summary.md` says "closed on manual sign-off by `<who>`". Headless/CI ignores `manual`, and `tkt send-issue` refuses a Manual ticket: a person cannot test in the cloud.
    - **Sent with `--manual-after-merge` (t-e790, t-788f):** the cloud copy runs the full close with Manual off; after Import results and Check & merge the ticket is open here, Manual, `cloud_status: closed`. `sprint complete <id>` (or the card's **Test & close**) closes it after one local gate, the user's fresh all-pass `sprint manual-qa` record, and only when the merge commit's PR head is the graded commit plus late docs, the report has a `pass:` line and nothing but `[manual]` criteria is unchecked; it ticks those criteria citing manual-qa.md and records `close.confirmed` with `tier=manual-merged`. Anything else is refused and changes nothing.
 
 
@@ -145,7 +93,7 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
    blocks `sprint complete` and does not replace the evaluator's own mutants — **but not skippable without a reason**:
    record it in the Wrapup Gates table before the evaluator is dispatched, as `ran | 92 mutants, 7 survived: 6
    equivalent, 1 test added`, or `mutation-test | skipped | <reason>` — `no logic files changed`, `no python3`,
-   `only <language> logic changed (unsupported)`, `demo mode`, or another stated reason. A bare `skipped` is not a reason.
+   `only <language> logic changed (unsupported)`, or another stated reason. A bare `skipped` is not a reason.
 
    **Skill eval (advisory, normal+ tier).** When the sprint edited a skill's instructions or a gate agent, run
    that skill's own evals, so a prompt edit is graded by behaviour and not only by "the line is present". Run
@@ -218,14 +166,14 @@ Steps run in order (2-3 are the fresh-context gates; the rest run in the main se
 
 (t-7a51) A project whose `canon-config/pipeline.yaml` holds `light-check: on` (new projects get it from `sprint skills add sprint`) closes a
 **two-way** change on a lighter path. `sprint confirm-close` decides it once from the diff (`sprint door`, from the commit the sprint
-started at): a two-way door, a clean tree (the build committed) and no `full_check: true` marks the ticket `light: true`, writes the
+started at): a two-way door and a clean tree (the build committed) marks the ticket `light: true`, writes the
 `skipped | light check (two-way)` rows for code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer and mutation-test,
 and prints the `Light check:` line; an uncommitted build is refused (t-323f: exit 1, nothing recorded, the files named; canon's
-`.claude/subagent-runs.jsonl` never counts): commit it and run `sprint confirm-close` again; a one-way door, `full_check: true` or an
-unreadable `git status` prints a `Full check:` line saying why and changes nothing. Then run the close as
-Lite's ("Demo mode", step 1) but keep the evaluator on the Admin model (no Haiku rule): security-review, the full-suite stamp and the
+`.claude/subagent-runs.jsonl` never counts): commit it and run `sprint confirm-close` again; a one-way door or an
+unreadable `git status` prints a `Full check:` line saying why and changes nothing. Then run the close with the skipped rows
+above written (the reviewer gate, the wrapup gates and the mutation sweep are not dispatched), the evaluator on the Admin model: security-review, the full-suite stamp and the
 binding evaluator always run. `sprint complete` reads the door again and refuses if the change grew one-way: remove `light: true` and
-run the skipped gates; it also refuses a `light: true` that confirm-close did not decide for this close. The override goes only up: `full_check: true` in the ticket's frontmatter; nothing marks a one-way change light.
+run the skipped gates; it also refuses a `light: true` that confirm-close did not decide for this close. Nothing marks a one-way change light; to force the full close on a two-way change, turn the project's light check off (Factory › Pipeline).
 
 ## Gate dispatch mechanics (reviewer + evaluator)
 
@@ -254,15 +202,11 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
     (live-observed, `t-ef27`) — treat it as unavailable (below); never try another OpenAI model or version.
   - **Fallback — loud, never a stop or a dispatch error:** if Copilot rejects the id, or the close runs in
     Claude Code or pi (which can't dispatch a non-Anthropic model), run both gates on the normal chain
-    below (demo → Admin default → definition floor) and record
+    below (Admin default → definition floor) and record
     `(model: <alias> — fallback: openai:<id> unavailable in Copilot)` or
     `(model: <alias> — fallback: openai:<id> needs Copilot CLI)`. This recorded switch is the one explicit
     exception to the Copilot note's "never silently switch families" — an OpenAI pick is a deliberate
     cross-family choice, so it is announced, not silent.
-- **Demo mode takes the Lite evaluator pick (evaluator only, `t-cd14`; `t-11b2` had it on the Light work row).** If `ticket.md` has `demo: true` and `plan.md`
-  has **no** explicit `Gate model:`, the **binding evaluator** runs on Admin's **Lite evaluator** pick (any model, Sonnet 5.5 by default; `sprint gate-model` prints it and `sprint gate-prompt`
-  resolves it; with no usable pick, the agent file's floor), on any diff. Only the evaluator: `security-review` runs
-  inline on the session model (`/model` to make it cheap). An explicit `Gate model:` still wins (above).
 - **Admin Reviewer and Evaluator defaults (`t-4b5a`, per role and agent since `t-8f6d`) — applies unconditionally, no risk exception.**
   Read the registry **directly from disk** (not an HTTP fetch — the board/server isn't guaranteed
   running during an interactive close): the user's edits at `$CANON_HOME/cockpit/model-tiers.json`
@@ -293,7 +237,7 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
   (`claude-sonnet-5` in `agents/canon-*.md`, `t-c774`/`t-bdce`; on the fallback, the session model) if **any** of: the file
   is missing or unreadable; the gate's default (and the old `defaults.eval.anthropic`) is absent; its `id` has no matching entry
   in the registry; the **evaluator's** pick is a Haiku model (alias `haiku` or an id naming haiku: the binding gate is never
-  Haiku outside demo mode, and the board refuses to save one); or, under Claude Code, the entry's `alias` is not one the Agent tool's `model:` param
+  Haiku, and the board refuses to save one); or, under Claude Code, the entry's `alias` is not one the Agent tool's `model:` param
   accepts (`fable`, `opus`, `sonnet`, `haiku` — Admin lets a user add models with arbitrary
   aliases, and an unrecognized value would make the dispatch itself error).
 - **Apply the result.** With an explicit `Gate model:` value: `session` → pass **your own
@@ -307,9 +251,8 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
   recorded (Wrapup Gates table, `summary.md`) — `Admin Reviewer default` / `Admin Evaluator default`, `Gate model
   override` (including `Gate model: session`, recorded as `Gate model override — session`, and
   `Gate model: openai:<id>` under Copilot, recorded as `Gate model override, OpenAI`; its fallback is
-  recorded as `fallback: openai:<id> <reason>`), `demo
-  mode`, `definition floor` (the fail-safe fallthrough; `session` on the fallback) — so a later reader can tell an admin-wide setting from a
-  per-ticket decision, the same loudness convention `Gate model:`/`demo` already follow.
+  recorded as `fallback: openai:<id> <reason>`), `definition floor` (the fail-safe fallthrough; `session` on the fallback) — so a later reader can tell an admin-wide setting from a
+  per-ticket decision, the same loudness convention `Gate model:` already follows.
 - **The dispatch stays mandatory at every tier** — this check only picks the model, never
   removes the reviewer/evaluator dispatch. Unlike the retired low-risk check, the Admin default
   **does** apply to high-risk sprints too (that is the accepted tradeoff above); an explicit
@@ -467,12 +410,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
 2. **Reviewer gate (normal+ tier).** Skip only if `plan.md`'s `## Sign-off` section's `Tier:`
    field value itself is `trivial` **or** `bugfix` (anchored to that field, so the word appearing
    elsewhere in Sign-off's free text — e.g. a `Risk:` one-liner discussing the decision — never
-   triggers the skip), **or if `ticket.md` has `demo: true` AND the t-2201 guard doesn't void it**
-   (the demo close-path skips this advisory gate the same way `bugfix` does, while still running
-   the binding evaluator in step 3 — see "Demo mode" in step 1 — **but only if the sprint's diff
-   is report-only per the "Maintenance-skill report-only guard (t-2201)" above; if `ticket.md` also carries
-   a `skills:` line and any non-`.md` file changed, `demo` does NOT apply here and this gate is
-   NOT skipped** — re-check that guard before skipping on `demo` alone). `bugfix` is the **eval-only** tier: it skips *this advisory reviewer* but,
+   triggers the skip). `bugfix` is the **eval-only** tier: it skips *this advisory reviewer* but,
    unlike `trivial`, still runs the binding evaluator in step 3. A sprint always starts as normal or high-risk (`SKILL.md`'s tiers never let genuinely
    trivial work start a sprint), but can be *downgraded* to trivial mid-flight if grill or
    impact analysis reveals the real change is a one-liner with no coordinated multi-file intent
@@ -502,7 +440,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    tools (Read, Grep, Glob, and a shell: `Bash` in Claude Code, `execute` in Copilot CLI; no Edit, Write or Agent), its **effort** (`high`, which a
    dispatch can't set any other way), and a `claude-sonnet-5` model floor that replaces "inherit the
    session model". Still pass `model` from the model-tier check above. It overrides the
-   definition's model, so `Gate model:`, demo mode and the Admin default behave exactly as
+   definition's model, so `Gate model:` and the Admin default behave exactly as
    before. Bash stays available for git and for writing the report via `cat >>`; if a harness
    refuses file-modifying Bash, the subagent relays its report in-response per
    `shared-gate-protocol.md ## Report-writing safety`.

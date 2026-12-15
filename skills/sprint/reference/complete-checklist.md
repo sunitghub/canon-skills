@@ -67,7 +67,7 @@ A broad "continue"/"finish" is not approval.
 | Case | Read in `complete.md` |
 |---|---|
 | `Tier: bugfix` or `Tier: trivial` in Sign-off | step 1 "Bugfix tier — lighter wrapup"; step 2 "Bugfix downgrade" |
-| `demo: true`, `light: true` or `skills:` | "Demo mode"; "Light check"; "Maintenance-skill report-only guard" |
+| `light: true` | "Light check" |
 | `Gate model: openai:<id>`, Copilot CLI, Codex or pi | "Gate dispatch mechanics" |
 | no git, or no commit yet | step 1 "Folder without git"; mechanics rule 7 |
 | gate wrote outside its report, or snapshot post differs | mechanics rule 7 |

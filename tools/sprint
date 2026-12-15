@@ -85,7 +85,6 @@ _quick_parse() {
           --approach) [[ -z "$QK_APPROACH" ]] && _quick_text_ok "$2" && QK_APPROACH="$2" || bad="--approach is given twice, empty or unsafe" ;;
         esac
         shift 2 ;;
-      --lite) bad="--quick and --lite do not combine" ;;
       *) bad="unknown argument" ;;
     esac
   done
@@ -97,7 +96,7 @@ _quick_parse() {
 }
 
 # _quick_eligible <existing ticket id or empty> — exits 1, naming the reason and the normal start, unless the cheap path applies:
-# the light check is on, no project switch runs the spec check on every tier, the ticket asks for no full check, and canon's own door
+# the light check is on, no project switch runs the spec check on every tier, and canon's own door
 # rules (canon-go door, over the planned files as diff headers) find them two-way. Reads only.
 _quick_eligible() {
   local id="$1" root why="" b spec door f diff=""
@@ -106,7 +105,6 @@ _quick_eligible() {
   else
     spec="$("$SCRIPT_DIR/pipeline.sh" resolve --project "$root" --full 2>/dev/null | awk -F'\t' '$2 == "spec-check" && !seen++ { print $4 }')" || spec=""
     if [[ "$spec" == all ]]; then why="the project runs the spec check on every sprint"
-    elif [[ -n "$id" && "$(get_field "$(ticket_dir_for "$id")/ticket.md" full_check 2>/dev/null)" == true ]]; then why="$id has full_check: true"
     elif [[ -n "$id" && ( -s "$(ticket_dir_for "$id")/plan.md" || -s "$(ticket_dir_for "$id")/acceptance.md" ) ]]; then why="$id already has planning files"
     elif ! b="$(board_has '  door   ')"; then why="this install's canon-go has no door (run canon update)"
     else
@@ -154,16 +152,14 @@ _quick_say() {
 }
 
 cmd_start() {
-  local arg="${1:-}" lite=false quick=false a
+  local arg="${1:-}" quick=false a
   for a in "$@"; do [[ "$a" != --quick ]] || quick=true; done
   if $quick; then
     _quick_parse "$@"; arg="$QK_ARG"
   else
-  # t-667d: --lite, only as the last word: the person elects Lite at start, so the spec check never runs
-  if [[ -z "$arg" || "$arg" == --lite || $# -gt 2 || ( $# -eq 2 && "$2" != --lite ) ]]; then
-    echo "Usage: sprint start \"title\" | sprint start <ticket-id>  [--lite]" >&2; exit 1
+  if [[ -z "$arg" || $# -gt 1 ]]; then
+    echo "Usage: sprint start \"title\" | sprint start <ticket-id>" >&2; exit 1
   fi
-  [[ "${2:-}" != --lite ]] || lite=true
   fi
 
   local current_output current_rc
@@ -204,11 +200,10 @@ cmd_start() {
   # separate write needed here.
   "$TKT_BIN" start "$id" >/dev/null
   ! $quick || set_or_add_field "$(ticket_dir_for "$id")/ticket.md" quick true   # t-e6b7: the ticket records the path (the event schema is canon-go's, and a new key would need a build)
-  local was_cheap=false   # t-17be: a ticket marked Cheap path (board option) that is started the normal way: the mark ends, and the session (launched on Build's model) goes to Plan's
+  local was_cheap=false   # t-17be: a ticket marked quick (Economy's mark at create) that is started the normal way: the mark ends, and the session (launched on Build's model) goes to Plan's
   if ! $quick && [[ "$(get_field "$(ticket_dir_for "$id")/ticket.md" quick 2>/dev/null)" == true ]]; then
     was_cheap=true; remove_field "$(ticket_dir_for "$id")/ticket.md" quick
   fi
-  ! $lite || "$TKT_BIN" demo "$id" on >/dev/null   # t-667d: before the start steps and sprint.started; tkt demo is the one writer
   tdir="$(ticket_dir_for "$id")"
   wt_write_ok "$tdir/acceptance.md" "$tdir/plan.md" || exit 1   # t-f7e6
   mkdir -p "$tdir"
@@ -301,7 +296,6 @@ else
   echo "3. Fill in plan.md — write the approach, then wait for explicit approval before coding."
 fi)
 EOF
-  ! $lite || echo "$id: Lite (demo: true): the spec check and the wrapup gates are skipped; the evaluator still runs"
   if $was_cheap && [[ -n "${COCKPIT_TICKET:-}" ]]; then _stage_model_line plan "$tdir/plan.md"; fi
   _models_line "$tdir/plan.md" "$run_agent" "$run_summary"
   _unpromoted_line "$root"
@@ -977,7 +971,7 @@ _stage_model_line() {
   if [[ -z "$m" ]]; then m="$(_admin_stage_model "$stage" "$agent")"; src="Admin > Model tiers"; fi
   [[ -n "$m" ]] || return 0
   if [[ -n "${COCKPIT_TICKET:-}" && "$stage" == build && "$(get_field "$(dirname "$plan")/ticket.md" quick 2>/dev/null)" == true ]]; then
-    echo "Cheap path (t-e6b7): keep building, do not end your turn. A session not already on the $Stage model ($m, from $src) takes it when a turn ends."   # the 4-turn budget has no turn to spend on a stop; t-17be: a Cheap path session already launched on it
+    echo "Cheap path (t-e6b7, sprint start --quick): keep building, do not end your turn. A session not already on the $Stage model ($m, from $src) takes it when a turn ends."   # the 4-turn budget has no turn to spend on a stop; t-17be: a Cheap path session already launched on it
   elif [[ -n "${COCKPIT_TICKET:-}" ]]; then
     echo "This session switches to the $Stage model ($m, from $src) when this turn ends: end your turn now."
   else
@@ -1728,7 +1722,7 @@ _gate_reviewer_floor() {
 
 # _gate_review_notes_model <id> <tdir> — HARD RULE (t-072d): if the advisory
 # reviewer ran, its report must record the model too. Fires ONLY when
-# review-notes.md exists, so reviewer-skipped tiers (bugfix/demo/trivial, which
+# review-notes.md exists, so reviewer-skipped tiers (bugfix/trivial, which
 # write no review-notes.md) are unaffected — no tier detection needed here.
 _gate_review_notes_model() {
   local id="$1" tdir="$2" report="$tdir/review-notes.md"
@@ -1892,14 +1886,13 @@ cmd_confirm_close() {
 LIGHT_NODES="code-simplifier code-reviewer doc-audit skill-eval break-it reviewer mutation-test"
 
 # _light_decide <id> <ticket dir> — t-7a51: with the project's light check on, the close's check: light for a two-way door on a clean
-# tree with no full_check: true; else full, with why. Sets _check (light | full | refuse; empty when the light check is off) and _say
+# tree; else full, with why. Sets _check (light | full | refuse; empty when the light check is off) and _say
 # (one line). t-323f: a dirty tree is refuse, not full: the decision waits for the committed build (the VM close went full on it).
 _light_decide() {
   local id="$1" tdir="$2" door dirty n why
   _check=""; _say=""
   [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$(project_root)" 2>/dev/null)" == on ]] || return 0
   _check=full
-  if [[ "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]]; then _say="Full check: full_check is set"; return 0; fi
   # canon's own close records (the late docs the graded-head rule exempts) never count as the build
   # from the project's top, never the caller's folder: a subfolder's status would miss the rest of the tree (reviewer, t-7a51)
   # t-323f: canon's subagent audit log is canon's too; every file named (=all), never a folder collapsed to `.claude/`
@@ -1934,11 +1927,11 @@ _light_confirmed() {
 _gate_light() {
   local id="$1" tdir="$2" door why
   [[ "$(get_field "$tdir/ticket.md" light 2>/dev/null)" == true ]] || return 0
-  # light: true counts only as sprint confirm-close's own decision: the project's light check on, no full_check, and the newest
+  # light: true counts only as sprint confirm-close's own decision: the project's light check on, and the newest
   # close.confirmed since this sprint started says check=light (a hand-written flag skips nothing; security review 2026-11-30)
-  if [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$(project_root)" 2>/dev/null)" != on || "$(get_field "$tdir/ticket.md" full_check 2>/dev/null)" == true ]] \
+  if [[ "$("$SCRIPT_DIR/pipeline.sh" light --project "$(project_root)" 2>/dev/null)" != on ]] \
     || ! _light_confirmed "$id"; then
-    echo "Sprint $id cannot close: light: true was not set by sprint confirm-close for this close (the project's light check is off, full_check is set, or the newest confirmation was a full check). Remove light: true and run the skipped gates (code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer, mutation-test), or run sprint confirm-close $id again."
+    echo "Sprint $id cannot close: light: true was not set by sprint confirm-close for this close (the project's light check is off, or the newest confirmation was a full check). Remove light: true and run the skipped gates (code-simplifier, code-reviewer, doc-audit, skill-eval, break-it, reviewer, mutation-test), or run sprint confirm-close $id again."
     _gate_reject "$id" "$tdir" sprint light_unconfirmed
     return 1
   fi
@@ -2672,9 +2665,6 @@ cmd_gate_model() {
   if [[ -n "$(signoff_model_parse "$plan" gate 2>/dev/null)" ]]; then
     echo "ticket rule: the ticket's Gate model line — complete.md \"Model tier for gates\""; return 0
   fi
-  if [[ "$role" == evaluator && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then   # t-cd14: a Lite ticket's evaluator has its own Admin pick
-    _gate_admin_line liteeval "Lite evaluator" "$(_gate_agent)"; return 0
-  fi
   _gate_admin_line "$role" "$label" "$(_gate_agent)"
 }
 
@@ -2687,7 +2677,7 @@ _gate_admin_line() {
   [[ -n "$m" || -z "$note" ]] || { echo "none: omit model ($note)"; return 0; }
   [[ -n "$m" ]] || { echo "none: omit model (no Admin $label default for $agent)"; return 0; }
   if [[ "$role" == evaluator && "$(printf '%s' "$m" | tr 'A-Z' 'a-z')" == *haiku* ]]; then
-    echo "none: omit model (Admin's Evaluator pick $m is a Haiku model; the binding evaluator never runs on Haiku outside Lite)"; return 0
+    echo "none: omit model (Admin's Evaluator pick $m is a Haiku model; the binding evaluator never runs on Haiku)"; return 0
   fi
   if [[ "$agent" == claude && ! "$m" =~ ^(fable|opus|sonnet|haiku)$ ]]; then
     echo "none: omit model (Admin's $label pick $m has no alias the Agent tool takes)"; return 0
@@ -2849,14 +2839,14 @@ cmd_validate() {
   exec "$b" validate "$target"
 }
 
-# _copilot_model_id <alias> — complete.md "Copilot CLI dispatch": Copilot rejects Claude Code's aliases, so a Sign-off or Lite alias is
+# _copilot_model_id <alias> — complete.md "Copilot CLI dispatch": Copilot rejects Claude Code's aliases, so a Sign-off alias is
 # named by Copilot's id; anything else (already an id) is unchanged.
 _copilot_model_id() {
   case "$1" in sonnet) echo claude-sonnet-5.5 ;; haiku) echo claude-haiku-5.5 ;; opus) echo claude-opus-5 ;; *) echo "$1" ;; esac
 }
 
 # _gate_prompt_model <id> <role> — "<model to pass, or empty>\t<Model: line text>" for the gate. Always a Model line (t-072d refuses a
-# report without one): Admin's pick (the Lite evaluator's own, t-cd14); a ticket rule resolved here (the Sign-off's Gate model); else the
+# report without one): Admin's pick; a ticket rule resolved here (the Sign-off's Gate model); else the
 # agent file's floor, passed as no model. evaluator2 takes `sprint second-eval`'s model and fails when it says skip.
 _gate_prompt_model() {
   local id="$1" role="$2" tdir plan line v agent floor
@@ -2987,11 +2977,6 @@ cmd_gate_prompt() {
   if [[ -f "$root/skills/sprint/reference/$file" ]]; then proto="skills/sprint/reference/$file"
   elif [[ "$harness" == copilot ]]; then proto=".agents/skills/sprint/reference/$file"
   else proto=".claude/skills/sprint/reference/$file"; fi
-  # t-667d: Lite skips the spec check (the pipeline's skip_on: lite, read at sprint approve); refuse it here too, so a session following
-  # start-checklist step 9 by habit does not run it
-  if [[ "$role" == speccheck && "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true ]]; then
-    echo "gate-prompt: $id is Lite: the spec check is skipped; go on to the brief" >&2; exit 1
-  fi
   ev="$(_gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
   [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
   # t-bb74: sessions followed the checklist (gate-prompt, no pre), so the card never saw the spec check start. Record it here unless a
@@ -3080,9 +3065,6 @@ cmd_second_eval() {
   [[ "$sel" != off ]] || { echo "skip: Second eval: off on this ticket"; return 0; }
   # the binding evaluator already ran on this model when the ticket's Gate model set it: a second run on it is no second opinion
   [[ "$(signoff_model_resolve "$plan" gate 2>/dev/null)" != "$m" ]] || { echo "skip: the ticket's Gate model already put the binding evaluator on $m"; return 0; }
-  if [[ "$(get_field "$tdir/ticket.md" demo 2>/dev/null)" == true && -z "$(signoff_model_parse "$plan" gate 2>/dev/null)" ]]; then   # t-cd14: a Lite ticket's binding evaluator runs on the Lite evaluator pick
-    [[ "$(_admin_stage_model liteeval "$agent")" != "$m" ]] || { echo "skip: the Lite evaluator already runs on $m"; return 0; }
-  fi
   if [[ "$sel" != on && "$(_signoff_tier "$plan")" != high-risk ]]; then echo "skip: not high-risk (add | Second eval: on to run it)"; return 0; fi
   echo "$m"
 }

@@ -38,7 +38,7 @@ Commit & Push belongs to `sprint complete`'s own step 10, not this pipeline — 
 
 **Trivial change** (single-line, doc-only, mechanical rename): skip all steps except Refresh docs (Commit & Push isn't part of this pipeline — see above). This global clause overrides every per-gate skip criterion below — e.g. a one-line rename in a user-facing doc skips `doc-audit` via this clause.
 
-**`Tier: bugfix` and `demo: true`** also override the per-gate criteria below wholesale, the same way — they are defined in `skills/sprint/reference/complete.md`, not here, and this file has no independent knowledge of them: `bugfix` (`complete.md`'s "Bugfix tier — lighter wrapup") keeps `security-review`/inline `code-reviewer`, may skip `code-simplifier`/`doc-audit`; `demo` (`complete.md`'s "Demo mode") keeps only `security-review`, skips every other gate in this pipeline. Reading this file in isolation without checking `plan.md`'s `Tier:` or `ticket.md`'s `demo:` first will apply the wrong gate set on either path.
+**`Tier: bugfix`** also overrides the per-gate criteria below wholesale, the same way — it is defined in `skills/sprint/reference/complete.md`, not here, and this file has no independent knowledge of it: `bugfix` (`complete.md`'s "Bugfix tier — lighter wrapup") keeps `security-review`/inline `code-reviewer`, may skip `code-simplifier`/`doc-audit`. Reading this file in isolation without checking `plan.md`'s `Tier:` first will apply the wrong gate set.
 
 No skill or plugin of a gate's name being installed is not a criterion: "not loaded" is never a skip reason.
 

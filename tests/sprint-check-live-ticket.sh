@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # sprint-check-live-ticket (t-8be2) — for a ticket bound to a worktree, the board shows that worktree copy's
-# status, title, Description and Demo (t-26f9 did the docs) and writes status/demo/body THERE, never to main's
+# status, title, Description and CI (t-26f9 did the docs) and writes status/ci/body THERE, never to main's
 # ticket.md (the Go board, t-15d8: the only board). A body save is guarded by the etag it read (base_hash); status
-# and demo are single-field edits of the current bytes. The binding comes from the agent-writable .cockpit-cwd
+# and ci are single-field edits of the current bytes. The binding comes from the agent-writable .cockpit-cwd
 # lock, so every write re-validates its target (registered worktree, plain folders, no symlinks, size cap, atomic
 # rename) and ACTIVE follows tkt's per-checkout file.
 
@@ -44,8 +44,8 @@ run_checks() {
   fm t-lv03 open > "$repo/.tickets/t-lv03/ticket.md"
   git -C "$repo" add -A && git -C "$repo" commit -q -m init
   git -C "$repo" worktree add -q -b sprint/t-lv01 "$wt"
-  # The sprint's live copy: in progress, its own title and Description, Demo on.
-  printf -- '---\nid: t-lv01\nstatus: in_progress\ntype: task\npriority: 2\ndemo: true\n---\n# Live title\n\nlive description\nstatus: written in the body\n' > "$wt/.tickets/t-lv01/ticket.md"
+  # The sprint's live copy: in progress, its own title and Description, CI on.
+  printf -- '---\nid: t-lv01\nstatus: in_progress\ntype: task\npriority: 2\nci: true\n---\n# Live title\n\nlive description\nstatus: written in the body\n' > "$wt/.tickets/t-lv01/ticket.md"
   fm t-lv03 in_progress > "$out/.tickets/t-lv03/ticket.md"      # a decoy shaped like a worktree, NOT registered with git
   echo "$wt" > "$repo/.tickets/t-lv01/.cockpit-cwd"
   echo "$out" > "$repo/.tickets/t-lv03/.cockpit-cwd"
@@ -62,10 +62,10 @@ run_checks() {
   pj() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$TMP/$kind/post.json" "$1"; }
   local mainf="$repo/.tickets/t-lv01/ticket.md" wtf="$wt/.tickets/t-lv01/ticket.md" code main_before wt_before
 
-  # 1. Overlay: the worktree copy's status, title, body, demo and an etag of its exact bytes. branch_divergence stays on
+  # 1. Overlay: the worktree copy's status, title, body, ci and an etag of its exact bytes. branch_divergence stays on
   #    the payload (t-2241's dirty/merged signal); only the page hides its banner, as the statuses now agree.
-  [[ "$(tfield t-lv01 status title demo ticket_etag)" == "{\"demo\": \"true\", \"status\": \"in_progress\", \"ticket_etag\": \"$(sha "$wtf")\", \"title\": \"Live title\"}" ]] \
-    || fail "$label: a bound ticket must show the worktree's status/title/demo/etag, got $(tfield t-lv01 status title demo ticket_etag)"
+  [[ "$(tfield t-lv01 status title ci ticket_etag)" == "{\"ci\": \"true\", \"status\": \"in_progress\", \"ticket_etag\": \"$(sha "$wtf")\", \"title\": \"Live title\"}" ]] \
+    || fail "$label: a bound ticket must show the worktree's status/title/ci/etag, got $(tfield t-lv01 status title ci ticket_etag)"
   curl -s "$base/api/tickets" | python3 -c 'import json,sys; t={x["id"]:x for x in json.load(sys.stdin)}["t-lv01"]; d=t.get("branch_divergence") or {}; sys.exit(0 if d.get("where")=="worktree" and d.get("status")=="in_progress" else 1)' \
     || fail "$label: a bound ticket must keep its branch_divergence (where/status) on the payload"
   curl -s "$base/api/tickets" | python3 -c 'import json,sys; t={x["id"]:x for x in json.load(sys.stdin)}["t-lv01"]; sys.exit(0 if "live description" in t["body"] else 1)' \
@@ -79,7 +79,7 @@ run_checks() {
   code="$(post t-lv01/status '{"status":"closed"}')"
   [[ "$code" == 200 && "$(pj ok)" == True && "$(pj etag)" == "$(sha "$wtf")" ]] || fail "$label: a bound status write must succeed with the new etag, got $code $(cat "$TMP/$kind/post.json")"
   grep -q '^status: closed$' "$wtf" || fail "$label: the worktree copy's status was not written"
-  grep -q '^demo: true$' "$wtf" && grep -q 'live description' "$wtf" || fail "$label: a status write must keep every other field and the body"
+  grep -q '^ci: true$' "$wtf" && grep -q 'live description' "$wtf" || fail "$label: a status write must keep every other field and the body"
   grep -q '^status: written in the body$' "$wtf" || fail "$label: a status write must edit the frontmatter only, never a body line that starts with status:"
   [[ "$(sha "$mainf")" == "$main_before" ]] || fail "$label: main's ticket.md must be untouched by a bound status write"
   code="$(post t-lv01/status '{"status":"in_progress"}')"
@@ -98,11 +98,11 @@ run_checks() {
   done
   [[ "$(sha "$wtf")" == "$wt_before" && "$(sha "$mainf")" == "$main_before" ]] || fail "$label: a refused status changed a file"
 
-  # 3. Demo.
-  code="$(post t-lv01/demo '{"demo":false}')"
-  [[ "$code" == 200 && -z "$(grep '^demo:' "$wtf" || true)" && "$(sha "$mainf")" == "$main_before" ]] || fail "$label: Demo off must edit the worktree copy only, got $code"
-  code="$(post t-lv01/demo '{"demo":true}')"
-  [[ "$code" == 200 ]] && grep -q '^demo: true$' "$wtf" && [[ "$(sha "$mainf")" == "$main_before" ]] || fail "$label: Demo on must edit the worktree copy only"
+  # 3. CI.
+  code="$(post t-lv01/ci '{"ci":false}')"
+  [[ "$code" == 200 && -z "$(grep '^ci:' "$wtf" || true)" && "$(sha "$mainf")" == "$main_before" ]] || fail "$label: CI off must edit the worktree copy only, got $code"
+  code="$(post t-lv01/ci '{"ci":true}')"
+  [[ "$code" == 200 ]] && grep -q '^ci: true$' "$wtf" && [[ "$(sha "$mainf")" == "$main_before" ]] || fail "$label: CI on must edit the worktree copy only"
 
   # 3b. Tags (t-37e8): written to the worktree copy only; the board shows the worktree's; a refused list changes nothing; clearing
   #     puts the bytes back as they were.
@@ -110,7 +110,7 @@ run_checks() {
   code="$(post t-lv01/tags '{"tags":["Go","security"]}')"
   [[ "$code" == 200 ]] && grep -qx 'tags: go,security' "$wtf" && [[ "$(sha "$mainf")" == "$main_before" ]] || fail "$label: tags must edit the worktree copy only, got $code"
   [[ "$(tfield t-lv01 tags)" == '{"tags": "go,security"}' ]] || fail "$label: a bound ticket must show the worktree's tags, got $(tfield t-lv01 tags)"
-  grep -q '^demo: true$' "$wtf" && grep -q 'live description' "$wtf" || fail "$label: a tags write must keep every other field and the body"
+  grep -q '^ci: true$' "$wtf" && grep -q 'live description' "$wtf" || fail "$label: a tags write must keep every other field and the body"
   code="$(post t-lv01/tags '{"tags":["bad tag"]}')"
   [[ "$code" == 400 ]] && grep -qx 'tags: go,security' "$wtf" || fail "$label: an invalid tag must be 400 and change nothing, got $code"
   code="$(post t-lv01/tags '{"tags":[]}')"
@@ -193,8 +193,8 @@ PY
   code="$(post t-lv01/status '{"status":"open"}')"
   [[ "$code" == 200 ]] && cmp -s "$wtf" "$TMP/$kind/utf8.want" || fail "$label: bytes that are not valid UTF-8 must survive a status edit unchanged, got $code"
   printf -- '---\nid: t-lv01\nstatus: open\n---\n# T\n' > "$wtf"
-  code="$(post t-lv01/demo '{"demo":"false"}')"
-  [[ "$code" == 200 && -z "$(grep '^demo:' "$wtf" || true)" ]] || fail "$label: demo \"false\" must not turn Demo on"
+  code="$(post t-lv01/ci '{"ci":"false"}')"
+  [[ "$code" == 200 && -z "$(grep '^ci:' "$wtf" || true)" ]] || fail "$label: ci \"false\" must not turn CI on"
   # Lone surrogates are written as 3 bytes each, so they cannot slip a body past the 1 MiB cap.
   cp "$TMP/$kind/ticket.keep" "$wtf"; etag="$(sha "$wtf")"
   python3 -c 'import sys; sys.stdout.write("{\"body\":\"" + "\\ud800" * 1048576 + "\",\"base_hash\":\"" + sys.argv[1] + "\"}")' "$etag" > "$TMP/$kind/surr.json"
@@ -213,8 +213,8 @@ PY
   printf -- '---\nid: t-lv01\nstatus: closed\nclosed: 2020-01-01T00:00:00Z\n---\n# T\n' > "$wtf"
   post t-lv01/status '{"status":"in_progress"}' >/dev/null
   [[ -z "$(grep '^closed:' "$wtf" || true)" ]] || fail "$label: a stale closed: line must go when the ticket is reopened"
-  code="$(post t-lv01/demo '{"demo":true}')"
-  [[ "$code" == 200 && "$(pj body)" == "# T" ]] || fail "$label: a Demo write must return the Description too, got $(cat "$TMP/$kind/post.json")"
+  code="$(post t-lv01/ci '{"ci":true}')"
+  [[ "$code" == 200 && "$(pj body)" == "# T" ]] || fail "$label: a CI write must return the Description too, got $(cat "$TMP/$kind/post.json")"
   printf -- '---\xc2\xa0\nstatus: open\n---\n# T\n' > "$wtf"                    # a non-breaking space is not whitespace to either server
   code="$(post t-lv01/status '{"status":"in_progress"}')"
   [[ "$code" == 409 && "$(pj code)" == bad_ticket ]] || fail "$label: a fence followed by U+00A0 must be refused identically in both servers, got $code"
@@ -259,9 +259,9 @@ PY
   for i in $(seq 1 20); do
     printf -- '---\nid: t-lv01\nstatus: open\ntype: task\n---\n# T\n\nbody\n' > "$wtf"
     curl -s -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary '{"status":"in_progress"}' "$base/api/ticket/t-lv01/status" &
-    curl -s -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary '{"demo":true}' "$base/api/ticket/t-lv01/demo" &
+    curl -s -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary '{"ci":true}' "$base/api/ticket/t-lv01/ci" &
     wait
-    if ! grep -q '^status: in_progress$' "$wtf" || ! grep -q '^demo: true$' "$wtf"; then lost=$((lost + 1)); fi
+    if ! grep -q '^status: in_progress$' "$wtf" || ! grep -q '^ci: true$' "$wtf"; then lost=$((lost + 1)); fi
   done
   [[ "$lost" -eq 0 ]] || fail "$label: two simultaneous board writes lost a field in $lost of 20 rounds (the write lock is not held across read and rename)"
   rm -f "$wt/.tickets/ACTIVE"; cp "$TMP/$kind/ticket.keep" "$wtf"
@@ -284,7 +284,7 @@ PY
   local writer=$!
   for i in $(seq 1 20); do
     post t-lv01/status '{"status":"closed"}' >/dev/null; post t-lv01/status '{"status":"in_progress"}' >/dev/null
-    post t-lv01/demo '{"demo":true}' >/dev/null; post t-lv01/demo '{"demo":false}' >/dev/null
+    post t-lv01/ci '{"ci":true}' >/dev/null; post t-lv01/ci '{"ci":false}' >/dev/null
   done
   wait "$writer" 2>/dev/null || true
   python3 - "$wtf" <<'PY' || fail "$label: the worktree ticket.md is torn or lost a field after concurrent writes"
@@ -295,7 +295,7 @@ assert m, 'frontmatter lost'
 fm = m.group(1)
 assert len(re.findall(r'^id: t-lv01$', fm, re.M)) == 1, 'id'
 assert len(re.findall(r'^status: (open|in_progress|closed)$', fm, re.M)) == 1, 'status'
-assert len(re.findall(r'^demo:', fm, re.M)) <= 1, 'demo'
+assert len(re.findall(r'^ci:', fm, re.M)) <= 1, 'ci'
 assert len(re.findall(r'^eval_fail_count:', fm, re.M)) == 1, 'eval_fail_count'
 assert 'board edit' in t[m.end():], 'body'
 PY
