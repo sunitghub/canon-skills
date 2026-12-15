@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.104] - 2026-12-15
+
+- Added: `sprint start "<title>" --quick --criterion … --file … --test … --approach …`, the cheap path for easy two-way work (light check on): it seeds the ticket, acceptance.md and plan.md from the request, refuses (naming why, creating nothing) on a one-way planned file or a project that runs the spec check on every sprint, and asks one yes/no; approval stays a separate `sprint approve`. In a Cockpit session `sprint approve` on such a ticket no longer says to end the turn. `bench/vs-plain` gets a `canon-quick` arm and a `first_edit_turn` column (`turns to edit` in `report.sh`) (t-e6b7).
+
 ## [0.91.103] - 2026-12-14
 
 - Fixed: after the Mac desktop app exits while canon keeps running (Cmd+Q, an update relaunch, a crash), reopening it and choosing Attach takes the session back instead of showing "This session is open in another browser". The board now keeps a copy of each session's token, because the app does not save a framed page's storage; the daemon still never re-sends a live token. Only the board that started canon's daemon receives a token, so another local page that frames the Cockpit gets none. The refusal line prints once, and End it here drops the copy. Restart core after `canon update` (t-03bd).
