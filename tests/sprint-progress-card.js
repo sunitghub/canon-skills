@@ -420,21 +420,29 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('a running gate\'s model is on the card while it runs', progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), rows: r }).includes('title="haiku">Haiku</span>'));
   }
 
-  // t-e7f6 (4): the setup line under the rail's label: preset and template names, never a guess
+  // t-e7f6 (4): the setup line under the rail's label: preset and tier names, never a guess
   {
     const st = data => ({ kind: 'sprint.started', data });
     const presets = [{ id: 'economy', name: 'Economy' }, { id: 'balanced', name: 'Balanced' }];
-    const pipe = { digest: 'abcdef012345', template: 'trimmed-close', templates: [{ id: 'canon-default', name: "canon's default" }, { id: 'trimmed-close', name: 'Trimmed close' }] };
+    const pipe = { digest: 'abcdef012345', changed: false, tier: 'economy', tier_name: 'Economy' };   // t-84b1: the project file names a tier
     ok('preset and canon\'s default', setupLine(st({ run_preset: 'economy', run_pipeline: 'canon-default' }), presets, pipe) === "Economy · canon's default");
-    ok('a digest equal to the project\'s names its template', setupLine(st({ run_preset: 'balanced', run_pipeline: 'abcdef012345' }), presets, pipe) === 'Balanced · Trimmed close');
-    ok('a matching digest with no template: Custom pipeline', setupLine(st({ run_pipeline: 'abcdef012345' }), presets, { ...pipe, template: '' }) === 'Custom pipeline');
+    ok('a digest equal to the project\'s names its tier', setupLine(st({ run_preset: 'balanced', run_pipeline: 'abcdef012345' }), presets, pipe) === 'Balanced · Economy checks');
+    ok('a matching digest with changes of the project\'s own: Custom pipeline', setupLine(st({ run_pipeline: 'abcdef012345' }), presets, { ...pipe, changed: true }) === 'Custom pipeline');
     ok('a digest that differs (changed since start): Custom pipeline', setupLine(st({ run_pipeline: '999999999999' }), presets, pipe) === 'Custom pipeline');
     ok('a run_pipeline that is not exactly 12 hex names nothing', setupLine(st({ run_pipeline: 'xabcdef012345' }), presets, pipe) === '' && setupLine(st({ run_pipeline: 'abcdef0123456' }), presets, pipe) === '');
     ok('custom preset; an unknown preset id shown as its id', setupLine(st({ run_preset: 'custom' }), null, null) === 'Custom' && setupLine(st({ run_preset: 'mine-1' }), presets, null) === 'mine-1');
     ok('failed reads leave that half out', setupLine(st({ run_preset: 'economy', run_pipeline: 'abcdef012345' }), null, null) === '' && setupLine(st({ run_preset: 'economy', run_pipeline: 'canon-default' }), null, null) === "canon's default");
     ok('no sprint.started: no line', setupLine(undefined, presets, pipe) === '' && !progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: '' }).includes('spc-setup'));
     const h = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: "Economy · canon's <b>" });
-    ok('the line is first, escaped, with where each is set', /^<div class="spc-live"[^>]*><div class="spc-setup" title="Model tiers preset \(Admin › Model tiers\) · pipeline template \(Factory › Pipeline\)">Economy · canon&#39;s &lt;b&gt;<\/div><div class="spc-status">/.test(h), h.slice(0, 260));
+    ok('the line is first, escaped, with where each is set', /^<div class="spc-live"[^>]*><div class="spc-setup" title="Model tiers preset \(Admin › Model tiers\) · pipeline \(Factory › Pipeline\)">Economy · canon&#39;s &lt;b&gt;<\/div><div class="spc-status">/.test(h), h.slice(0, 260));
+  }
+
+  // t-84b1: a node a tier turned off is struck on the Pipeline preview with the tier's name; a project's own switch-off keeps its wording
+  {
+    const n2 = [{ id: 'start', kind: 'step', on: true, locked: true }, { id: 'code-simplifier', kind: 'agent', on: false, off_by: 'Economy', group: 'wrapup' }, { id: 'doc-audit', kind: 'agent', on: false, group: 'wrapup' }];
+    const h2 = progressCardHtml(n2, 'normal');
+    ok('a tier-off node reads "off in the Economy tier"', /data-spc-row="code-simplifier"[^]*?off in the Economy tier/.test(h2), h2);
+    ok('a project switch-off still reads "off in this project"', /data-spc-row="doc-audit"[^]*?off in this project/.test(h2), h2);
   }
 
   // t-40a9 (criteria 2-3, hand-computed): sprint complete logs close.confirmed and removed-node rows after sprint.completed, and a gate's

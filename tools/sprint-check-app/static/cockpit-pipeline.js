@@ -1,6 +1,7 @@
 // t-3a58: the Cockpit's Factory > Pipeline tab. It lists one project's sprint pipeline (GET /api/pipeline, which runs tools/pipeline.sh,
 // the one reader) and changes it (POST /api/pipeline): switch an optional node off, move a wrapup gate with its arrows, Reset. The
 // page never builds the file: it sends an op and the board writes canon-config/pipeline.yaml from the ids the reader listed.
+// t-84b1: the project file names a Model tier (extends: <tier>); the page follows it and says, per row, what the tier fixed.
 // Declarations only; initPipeline() is run by cockpit-main.js with the other modules' load-time code.
 import { esc, escAttr, toast, cockpitConfirm } from './cockpit-core.js';
 import { withBusy } from './busy.js';
@@ -11,7 +12,7 @@ import { TAG, MODES, CHEAP, label, progressCardHtml, skippedBy } from './sprint-
 
 const INLINE = new Set(['code-simplifier', 'code-reviewer', 'security-review', 'doc-audit']);   // run in your session, on its model
 const FILE = 'canon-config/pipeline.yaml';
-let pipePid = '', pipeData = null, pipeBusy = false, pipeGen = 0, focusAfter = '';
+let pipePid = '', pipeData = null, pipeBusy = false, pipeGen = 0, focusAfter = '', tierName = '';
 // t-51c6: "Preview a ticket": what a ticket's Lite or Manual option skips, read from each node's skip_on / only (pipeline.yaml, the one list).
 // Display only: nothing here is saved or sent, and a project-level switch-off keeps its own wording.
 let pipePrev = 'normal';
@@ -65,8 +66,7 @@ function renderEmpty() {
   $('fac-pipe-rows').innerHTML = '';
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: a card for a project that is gone must not stay
   $('fac-pipe-src').innerHTML = '';
-  $('fac-pipe-tpl').innerHTML = ''; $('fac-pipe-tpl-d').hidden = true;
-  $('fac-pipe-why-t').hidden = true; $('fac-pipe-why').hidden = true;
+  $('fac-pipe-follow').innerHTML = '';
   $('fac-pipe-reset').disabled = true;
   $('fac-pipe-yaml').textContent = '';
 }
@@ -78,16 +78,22 @@ function TIER_WHY(n) {
   return n.id === 'reviewer' ? base + ' ' + REVIEWER_BLURB : base;
 }
 
+// t-84b1: a node the tier fixes (Max and Checker ≠ builder lock the spec check and the reviewer on): the page offers no switch
+const TIER_SET_WHY = n => `The ${tierName} tier ${n.on ? 'runs' : 'skips'} this on every sprint, so it has no switch here. Change the tier in Admin > Model tiers, then Reset.`;
+
 function rowHtml(n, group) {
   const gi = group.indexOf(n.id);
   const tag = `<span class="pl-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`;
   const mv = n.group === 'wrapup'
     ? `<span class="pl-mvs"><button type="button" class="pl-mv" data-pl-mv="${escAttr(n.id)}:-1" aria-label="Move ${escAttr(label(n.id))} up"${gi === 0 ? ' disabled' : ''}>&uarr;</button> <button type="button" class="pl-mv" data-pl-mv="${escAttr(n.id)}:1" aria-label="Move ${escAttr(label(n.id))} down"${gi === group.length - 1 ? ' disabled' : ''}>&darr;</button></span>`
     : '<span></span>';
-  const sw = n.locked
+  const byTier = n.by === 'tier';
+  const sw = byTier
+    ? `<span class="pl-set" tabindex="0" title="${escAttr(TIER_SET_WHY(n))}" aria-label="${escAttr(label(n.id))} is set by the ${escAttr(tierName)} tier: ${n.on ? 'on' : 'off'}">set by ${esc(tierName)} &middot; ${n.on ? 'on' : 'off'}</span>`
+    : n.locked
     ? `<span class="pl-lock" tabindex="0" title="${escAttr(n.reason)}" aria-label="${escAttr(label(n.id))} is locked: ${escAttr(n.reason)}">locked &middot; why</span>`
     : `<button type="button" class="pl-sw" role="switch" data-pl-tg="${escAttr(n.id)}" aria-checked="${n.on}" aria-label="${escAttr(label(n.id))} runs"></button>`;
-  const why = n.locked ? n.reason : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
+  const why = n.locked ? n.reason : byTier ? TIER_SET_WHY(n) : n.tier_off ? `The ${tierName} tier turns this off by default. Switch on to run it.` : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
   const sb = skippedBy(n, pipePrev), idle = n.only === 'manual' && !prevManual(), ro = n.id === 'eval' && prevManual();
   const fold = pipePrev === 'cheap' && (n.id === 'plan' || n.id === 'approve-plan') ? '<span class="pl-sk mn">folded into Start &middot; cheap path</span>' : '';
   const chips = fold + (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
@@ -99,66 +105,30 @@ function rowHtml(n, group) {
   const model = n.model
     ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)};${n.id === 'eval' ? ' a Lite ticket runs it on the Lite evaluator pick, and' : ''} a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`
     : INLINE.has(n.id) ? '<span class="pl-w">runs in your session &middot; session model</span>' : '';
-  const swShown = sb && !n.locked ? `<button type="button" class="pl-sw" role="switch" aria-checked="false" disabled aria-label="${escAttr(label(n.id))} is skipped on this ticket"></button>` : sw;
+  const swShown = sb && !n.locked && !byTier ? `<button type="button" class="pl-sw" role="switch" aria-checked="false" disabled aria-label="${escAttr(label(n.id))} is skipped on this ticket"></button>` : sw;
   return `<div class="pl-row${n.on ? '' : ' off'}${n.group === 'wrapup' ? ' sub' : ''}${sb ? ' skp' : ''}${idle ? ' idle' : ''}" data-pl-row="${escAttr(n.id)}"><span>${tag}</span><div><span class="pl-n">${esc(label(n.id))}</span>${chips}${why ? `<span class="pl-w">${esc(why)}</span>` : ''}${skipNote}${cheapNote}${evalNote}${model}</div>${mv}${swShown}</div>`;
 }
 
-// t-2087: the templates are a row of choices under the heading, each with its blurb. The board owns the list and what each one
-// switches off; the page only names the pick. No choice is checked when the state matches no template (custom).
-// t-e7f6 (t-7a51 part 1): each card is one short line; each template's why (the figures) sits behind "Why these three?".
-let pipeWhy = false, lightWhy = false;   // t-6027: "How canon decides" open or shut
-function showLightWhy(open) {
-  lightWhy = open;
-  $('fac-pipe-light-why-t').setAttribute('aria-expanded', String(open));
-  $('fac-pipe-light-why').hidden = !open;
-}
-function tplWhy(d) {
-  return (d.templates || []).map(t => `<p><b>${esc(t.name)}.</b> ${esc(t.why || '')}</p>`).join('');
-}
-function showWhy(open) {
-  pipeWhy = open;
-  const b = $('fac-pipe-why-t');
-  b.setAttribute('aria-expanded', String(open)); b.textContent = open ? 'Hide why' : 'Why these three?';
-  $('fac-pipe-why').hidden = !open;
-}
-function tplPicker(d) {
-  return (d.templates || []).map(t => `<label class="pl-tpl-o"><input type="radio" name="fac-pipe-tpl" value="${escAttr(t.id)}"${t.id === d.template ? ' checked' : ''}>`
-    + `<span class="pl-tpl-n">${esc(t.name)}</span><span class="pl-tpl-b">${esc(t.blurb)}</span></label>`).join('');
-}
-
-async function pickTemplate(sel) {
-  if (!pipeData || !pipeData.ok) return;
-  if (pipeBusy) { render(pipeData); return; }   // a keyboard pick during a save is dropped: show the saved state again
-  const id = sel.value, t = (pipeData.templates || []).find(x => x.id === id);
-  if (!t || id === pipeData.template) return;
-  send({ op: 'template', id }, `${t.name}: saved in ${FILE}.`, '[name="fac-pipe-tpl"]:checked', t);
-}
-
-// t-2087: nothing is saved straight away when the change picks a template or would create the file: a confirm says what is
-// written and how to share it; Cancel sends nothing and redraws the project's state (the switch, arrow or choice goes back).
-// t-89b1: the write runs inside the confirm (its OK button spins until the board answers), or, when nothing is confirmed,
-// under withBusy on the control that started it.
-function confirmWrite(body, t, action, ctl) {
+// t-2087: nothing is saved straight away when the change would create the file: a confirm says what is written and how to share it;
+// Cancel sends nothing and redraws the project's state (the switch or arrow goes back). t-89b1: the write runs inside the confirm
+// (its OK button spins until the board answers), or, when nothing is confirmed, under withBusy on the control that started it.
+function confirmWrite(body, action, ctl) {
   const share = `It is saved in ${FILE}; commit it so teammates and cloud sessions use it.`;
-  if (t) return cockpitConfirm({ title: `Use ${t.name}?`, okLabel: `Use ${t.name}`, focusCancel: true, code: `git add ${FILE}`, action,
-    body: (pipeData.template === '' ? `This replaces the project's own pipeline changes with ${t.name}. ` : '') + share });
   if (pipeData.exists || body.op === 'reset') return (ctl ? withBusy(ctl, '', action) : action()).then(() => true);
-  return cockpitConfirm({ title: 'Save the pipeline?', okLabel: 'Save', code: `git add ${FILE}`, body: `This change creates ${FILE}. ${share}`, action });
+  return cockpitConfirm({ title: 'Save the pipeline?', okLabel: 'Save', code: `git add ${FILE}`, body: `This change creates ${FILE}, naming the ${tierName} tier. ${share}`, action });
 }
 
 function render(d) {
   if (pipePrev === 'cheap' && d.light !== 'on') pipePrev = 'normal';   // t-62a2: the cheap preview needs the light check
   $('fac-pipe-prev-seg').innerHTML = [...MODES, ...(d.ok && d.light === 'on' ? [CHEAP] : [])].map(prevBtn).join('');
-  $('fac-pipe-light-cheap').hidden = !(d.ok && d.light === 'on');
   const rows = $('fac-pipe-rows'), src = $('fac-pipe-src'), reset = $('fac-pipe-reset'), yaml = $('fac-pipe-yaml'), sum = $('fac-pipe-file-sum');
   reset.disabled = !(d.can_reset && (d.changed || !d.ok));
   if (d.exists && !d.ok) reset.disabled = !d.can_reset;
-  yaml.textContent = d.exists && d.text ? d.text : 'extends: canon-default\n# a change adds only what differs, for example:\n# off: [mutation-test]\n# wrapup-order: [doc-audit, code-reviewer, code-simplifier]\n';
+  tierName = d.tier_name || d.tier || '';
+  yaml.textContent = d.exists && d.text ? d.text : `extends: ${d.tier || 'balanced'}\n# a change adds only what differs, for example:\n# off: [mutation-test]\n# wrapup-order: [doc-audit, code-reviewer, code-simplifier]\n`;
   sum.textContent = d.exists ? 'The file in canon-config/' : 'The file a first change would write';
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: cleared first, so an unreadable file never leaves the last project's card
-  $('fac-pipe-tpl').innerHTML = ''; $('fac-pipe-tpl-d').hidden = true;   // t-2087: an unreadable file shows no choices
-  $('fac-pipe-why-t').hidden = true; $('fac-pipe-why').hidden = true; $('fac-pipe-why').innerHTML = '';
-  $('fac-pipe-light-box').hidden = true;   // t-6027: shown only for a readable project
+  $('fac-pipe-follow').innerHTML = '';   // an unreadable file says nothing of a tier
   $('fac-pipe-commit').hidden = true; $('fac-pipe-steps-n').textContent = 'Steps and gates'; $('fac-pipe-steps-sum').textContent = '';
   if (!d.ok) {
     stepsForced = !$('fac-pipe-steps').open; $('fac-pipe-steps').open = true;   // t-323f: the error sits where the rows go; not the person's choice
@@ -166,32 +136,30 @@ function render(d) {
     rows.innerHTML = `<div class="pl-row pl-err"><span></span><div><span class="pl-n">${esc(d.error || 'The pipeline could not be read.')}</span><span class="pl-w">Fix or remove ${FILE}, or press Reset to rewrite it as canon's default.</span></div><span></span><span></span></div>`;
     return;
   }
-  // t-e7f6: what the project uses, on the heading row (mockup): the file and its template, or canon's default with no file yet
-  const tn = ((d.templates || []).find(t => t.id === d.template) || {}).name;
-  // t-323f: the light check is a change too: never "no changes" beside a file that turns it on
-  const said = [tn || 'your changes', d.light === 'on' ? 'light check on' : d.changed ? '' : 'no changes'].filter(Boolean).join(d.light === 'on' ? ' \u00b7 ' : ', ');
-  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(said)})` : `Using: <b>canon&rsquo;s default</b> (no project file)`;
-  $('fac-pipe-tpl').innerHTML = tplPicker(d);
-  $('fac-pipe-why').innerHTML = tplWhy(d); $('fac-pipe-why-t').hidden = !(d.templates || []).length; showWhy(pipeWhy);
-  $('fac-pipe-tpl-d').hidden = d.template !== '';   // custom: no choice is checked, this line says why
-  $('fac-pipe-light-box').hidden = false; $('fac-pipe-light').checked = d.light === 'on'; showLightWhy(lightWhy);   // t-6027
+  // t-84b1: the heading row names the file or canon's default; the follow line says which Model tier the checks come from
+  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(tierName)} tier${d.changed ? ', your changes' : ''})` : `Using: <b>canon&rsquo;s default</b> (no project file)`;
+  const tierOf = d.follows ? `Follows your Model tier: <b>${esc(tierName)}</b>`
+    : d.exists ? `This project's file names the <b>${esc(tierName)}</b> tier; your Model tier is <b>${esc(d.user_tier_name || d.user_tier || '')}</b>.`
+    : `No project file yet: canon's default (<b>${esc(tierName)}</b>) applies. Your Model tier is <b>${esc(d.user_tier_name || d.user_tier || '')}</b>.`;
+  $('fac-pipe-follow').innerHTML = tierOf + `<span class="pl-fnote">The project file names the tier, so the same checks run on every machine and in CI. Switch a check below to change it for this project.</span>`;
+  reset.disabled = !(d.can_reset && (d.changed || !d.follows));
   $('fac-pipe-commit').hidden = !(d.exists && d.committed === false);   // t-323f
   const off = d.nodes.filter(n => n.on === false).length;
   $('fac-pipe-steps-n').textContent = `Steps and gates (${d.nodes.length})`;
-  $('fac-pipe-steps-sum').textContent = [d.exists ? tn || 'your changes' : "canon's default", `light check ${d.light === 'on' ? 'on' : 'off'}`,
+  $('fac-pipe-steps-sum').textContent = [`${tierName} tier`, `light check ${d.light === 'on' ? 'on' : 'off'}`,
     `${off} gate${off === 1 ? '' : 's'} off`].join(' \u00b7 ');
   const group = d.nodes.filter(n => n.group === 'wrapup').map(n => n.id);
   rows.innerHTML = d.nodes.map(n => rowHtml(n, group)).join('');
-  $('fac-pipe-cardprev').innerHTML = progressCardHtml(d.nodes, pipePrev);   // t-2755: the same nodes, drawn as a ticket's Sprint progress card
+  $('fac-pipe-cardprev').innerHTML = progressCardHtml(d.nodes.map(n => n.tier_off && !n.on ? { ...n, off_by: tierName } : n), pipePrev);   // t-84b1: a tier-off node is struck with the tier's name   // t-2755: the same nodes, drawn as a ticket's Sprint progress card
   if (focusAfter) {
-    const el = rows.querySelector(focusAfter) || $('fac-pipe-tpl').querySelector(focusAfter) || $('fac-pipe-light-box').querySelector(focusAfter);   // t-2087: the template choices; t-6027: the light check
+    const el = rows.querySelector(focusAfter);
     // an arrow that has reached the end is disabled now: keep focus in the row's other arrow, or the row itself
     (el && !el.disabled ? el : rows.querySelector('[data-pl-row] button:not(:disabled)'))?.focus();
     focusAfter = '';
   }
 }
 
-async function send(body, okMsg, focusSel, tpl, ctl) {
+async function send(body, okMsg, focusSel, ctl) {
   if (pipeBusy || !pipePid) return;
   const pid = pipePid;
   let res = null;
@@ -205,7 +173,7 @@ async function send(body, okMsg, focusSel, tpl, ctl) {
     } catch (e) { res = { ok: false, error: 'Could not reach the board: ' + String(e.message || e) }; }
     pipeBusy = false; $('fac-pipe-card').classList.remove('pl-busy');
   };
-  if (!(await confirmWrite(body, tpl, post, ctl))) { if (pipeData) render(pipeData); return; }   // null: another project is loading
+  if (!(await confirmWrite(body, post, ctl))) { if (pipeData) render(pipeData); return; }   // null: another project is loading
   if (!res || pid !== pipePid) return;   // nothing was sent, or the project changed meanwhile
   if (res.ok) {
     pipeData = res; render(res); toast(okMsg);
@@ -225,17 +193,7 @@ export function initPipeline() {
       if (stepsForced) { stepsForced = false; return; }
       try { localStorage.setItem(STEPS_KEY, $('fac-pipe-steps').open ? '1' : '0'); } catch {}
     });
-    $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, "Reset: canon-config/pipeline.yaml now holds canon's default.", '', null, $('fac-pipe-reset')));
-    $('fac-pipe-tpl').addEventListener('change', e => { if (e.target.name === 'fac-pipe-tpl') pickTemplate(e.target); });
-    $('fac-pipe-why-t').addEventListener('click', () => showWhy(!pipeWhy));
-    $('fac-pipe-light-why-t').addEventListener('click', () => showLightWhy(!lightWhy));
-    // t-6027: the project's light check; a tick that would create the file asks first (confirmWrite); Cancel or a refusal redraws the saved state
-    $('fac-pipe-light').addEventListener('change', e => {
-      const cb = e.target;
-      if (!pipeData || !pipeData.ok || pipeBusy) { if (pipeData) render(pipeData); return; }
-      const on = cb.checked;
-      send({ op: 'light', on }, `Light check: ${on ? 'on' : 'off'}, saved in ${FILE}.`, '#fac-pipe-light', null, cb);
-    });
+    $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, `Reset: ${FILE} now names your Model tier.`, '', $('fac-pipe-reset')));
     $('fac-pipe-prev').innerHTML = '<span class="pl-prev-k">Preview a ticket</span><span class="pl-prev-seg" id="fac-pipe-prev-seg">'
       + MODES.map(prevBtn).join('')
       + '</span><span class="pl-prev-h">Lite and Manual are set per ticket (New Ticket, Options). They only skip optional gates: a gate this project switched off stays off, and locked rows always run. Nothing here saves the preview.</span>';
@@ -250,7 +208,7 @@ export function initPipeline() {
       const tg = e.target.closest('[data-pl-tg]');
       if (tg && pipeData && pipeData.nodes) {
         const id = tg.dataset.plTg, n = pipeData.nodes.find(x => x.id === id);
-        if (n) send({ op: 'toggle', id, on: !n.on }, n.on ? `${label(id)} removed: saved in ${FILE}.` : `${label(id)} runs again: saved in ${FILE}.`, `[data-pl-tg="${CSS.escape(id)}"]`, null, tg);
+        if (n) send({ op: 'toggle', id, on: !n.on }, n.on ? `${label(id)} removed: saved in ${FILE}.` : `${label(id)} runs again: saved in ${FILE}.`, `[data-pl-tg="${CSS.escape(id)}"]`, tg);
         return;
       }
       const mv = e.target.closest('[data-pl-mv]');
@@ -258,7 +216,7 @@ export function initPipeline() {
         const [id, dir] = mv.dataset.plMv.split(':'), ids = pipeData.nodes.filter(n => n.group === 'wrapup').map(n => n.id), i = ids.indexOf(id), j = i + Number(dir);
         if (i < 0 || j < 0 || j >= ids.length) return;
         [ids[i], ids[j]] = [ids[j], ids[i]];
-        send({ op: 'order', wrapup: ids }, `Wrapup order saved in ${FILE}.`, `[data-pl-mv="${CSS.escape(id)}:${dir}"]`, null, mv);
+        send({ op: 'order', wrapup: ids }, `Wrapup order saved in ${FILE}.`, `[data-pl-mv="${CSS.escape(id)}:${dir}"]`, mv);
       }
     });
   });

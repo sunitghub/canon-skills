@@ -19,7 +19,7 @@
 #       with: <node id>         optional; a later node this one is dispatched beside (t-a4e8: skill-eval and break-it go out in the reviewer's batch),
 #                               so it is not one of that node's preconditions (sprint gate-prompt); it still is one of every node after
 # A project override lives at <project>/canon-config/pipeline.yaml and holds only what differs (see tools/pipeline.sh):
-#   extends: canon-default
+#   extends: economy        # t-84b1: a Model tier: economy | balanced | max | checker-not-builder (canon-default is the old name of balanced)
 #   off: [mutation-test]
 #   wrapup-order: [doc-audit, code-reviewer, code-simplifier]
 # Gate names here are the rows of acceptance.md's "## Wrapup Gates" table; tests/pipeline.sh fails when a doc names one this file lacks.

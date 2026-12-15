@@ -222,6 +222,8 @@ you saved. A preset names a level per step (top, mid, cheap), filled with the ne
 agent Admin lists; a confirm box shows every change and every adjustment (a missing family, the evaluators never on Haiku) before anything
 is saved. "Save current as preset" keeps your exact picks.
 
+**The Model tier also names the checks (t-84b1).** Economy is the default for a new project and a new install: Sonnet plans, builds and closes (Haiku for light work), the light check is on, code-simplifier is off, and the spec check and reviewer run on high-risk sprints only. Balanced is today's defaults, every optional check switchable. Max quality locks every check on (the spec check and reviewer on every sprint). Checker ≠ builder locks the spec check and reviewer on and leaves the rest switchable. The project's `canon-config/pipeline.yaml` names the tier (`extends: economy`), not each person's picks, so the same checks run on every machine and in CI; a project with the old `extends: canon-default`, or no file, stays Balanced until its next save. A high-risk sprint keeps the spec check and reviewer, and every tier keeps the binding evaluator. Factory > Pipeline shows which tier each row follows.
+
 **Second evaluator (t-864c, opt-in).** Admin > Model tiers has a Second eval step, Off until you pick a model (never the Evaluator's). With
 a pick, a high-risk close (or any ticket whose Sign-off says `| Second eval: on`; `off` skips it) runs `canon-evaluator` once more on that
 model after the binding one passes, writing `eval-report-2.md`; `sprint eval-compare <id>` lists each criterion the two graded differently.

@@ -26,7 +26,7 @@ export function skippedBy(n, mode) {
 // each row: what the ticket of this kind does at the node. A node only Manual tickets have is left out of the others.
 function note(n, mode) {
   if (n.tier_gated && n.on === false) return ['hr', 'high-risk only'];   // t-1a01: the plan's Tier decides it; the card has no Tier, so it does not claim a skip or a run
-  if (n.on === false) return ['off', 'off in this project'];
+  if (n.on === false) return ['off', n.off_by ? `off in the ${n.off_by} tier` : 'off in this project'];   // t-84b1: the Pipeline preview names the tier that turned it off
   const sb = skippedBy(n, mode);
   if (sb) return ['skip', 'skipped · ' + sb];
   if (n.id === 'your-test') return ['wait', 'waiting for your test'];
@@ -329,9 +329,10 @@ export function groupRows(shown) {
     ...(cl.length ? [{ group: 'close', label: GROUPS.close, kids: cl }] : []), ...shown.slice(c)];
 }
 
-// t-e7f6: the line under the rail's "Sprint progress" label: the run's Model tiers preset and pipeline template, from the ticket's
-// sprint.started (run_preset, run_pipeline). presets: /api/admin/model-tiers/options' presets (null when that read failed); pipe:
-// /api/pipeline's reply (null when it failed). A half that cannot be named from what was read is left out, never guessed.
+// t-e7f6: the line under the rail's "Sprint progress" label: the run's Model tier and its pipeline, from the ticket's sprint.started
+// (run_preset, run_pipeline). presets: /api/admin/model-tiers/options' presets (null when that read failed); pipe: /api/pipeline's reply
+// (null when it failed). A half that cannot be named from what was read is left out, never guessed. t-84b1: the project file names a tier,
+// so a run on today's file reads "<Tier> checks"; a project with changes of its own reads "Custom pipeline".
 export function setupLine(started, presets, pipe) {
   const d = (started && started.data) || {}, pr = String(d.run_preset || ''), pl = String(d.run_pipeline || '');
   let a = '', b = '';
@@ -339,10 +340,9 @@ export function setupLine(started, presets, pipe) {
   else if (pr && Array.isArray(presets)) { const p = presets.find(x => x && x.id === pr); a = p && p.name ? String(p.name) : pr; }
   if (pl === 'canon-default') b = "canon's default";
   else if (/^[0-9a-f]{12}$/.test(pl) && pipe && typeof pipe.digest === 'string') {
-    const t = pl === pipe.digest && pipe.template && Array.isArray(pipe.templates) ? pipe.templates.find(x => x && x.id === pipe.template) : null;
-    b = t && t.name ? String(t.name) : 'Custom pipeline';
+    b = pl === pipe.digest && !pipe.changed && pipe.tier_name ? `${pipe.tier_name} checks` : 'Custom pipeline';
   }
-  return [a, b].filter(Boolean).join(' · ');
+  return [a, b].filter(Boolean).join(' \u00b7 ');
 }
 
 // live (t-5ef8, the rail's card): { cur, reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
@@ -421,7 +421,7 @@ export function progressCardHtml(nodes, mode, live) {
   const rows = groupRows(shown).map(x => x.kids ? group(x) : row(x)).join('');
   if (!live) return `<div class="spc-head">Sprint progress &middot; a ${esc(title)} ticket</div><ol class="spc-rail">${rows}</ol>`;
   const curShown = shown.some(n => n.id === live.cur);
-  const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline template (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
+  const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
   return `<div class="spc-live" data-tone="${esc(live.tone)}">${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
     + (curShown ? '' : `<div class="spc-status">${esc(live.status)}</div>`)

@@ -147,6 +147,26 @@ function renderModalMeta(t) {
   optionSwitch('quick', QUICK_LABEL, QUICK_TIP);   // t-17be
 }
 
+// t-84b1: the ticket header's Model tier chip: the person's Model tier, and the project's checks tier when its file names another. One read of
+// /api/pipeline serves every open for a minute (the reader runs a script); a failed read leaves the chip out, never a guess.
+let tierRead = { at: 0, p: null };
+function tierChip(d) {
+  if (!d || d.ok !== true || !d.user_tier_name) return '';
+  return `Model tier: ${d.user_tier_name}` + (d.follows || !d.tier_name ? '' : ` \u00b7 checks ${d.tier_name}`);
+}
+function renderTierChip(id) {
+  const el = document.getElementById('m-tier');
+  if (!el) return;
+  el.hidden = true; el.textContent = '';
+  if (Date.now() - tierRead.at > 60000 || !tierRead.p) tierRead = { at: Date.now(), p: fetch('/api/pipeline').then(r => r.ok ? r.json() : null).catch(() => null) };
+  tierRead.p.then(d => {
+    if (state.selectedId !== id) return;   // another ticket opened while the read was out
+    const text = tierChip(d);
+    if (!text) { tierRead.at = 0; return; }   // not kept: retry on the next open
+    el.textContent = text; el.title = 'The Model tier decides the models and the checks (Admin > Model tiers, Factory > Pipeline).'; el.hidden = false;
+  });
+}
+
 export function openModal(id) {
   const t = findTicketById(id);
   if (!t) return;
@@ -167,6 +187,7 @@ export function openModal(id) {
   setText('m-id',    t.id);
   setText('m-title', t.title);
   document.getElementById('m-type').innerHTML = typeBadge(t.type);
+  renderTierChip(id);
 
   renderModalMeta(t);
 

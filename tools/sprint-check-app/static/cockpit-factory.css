@@ -64,38 +64,17 @@
   [id="fac-pipe-card"][aria-busy="true"] > :not(.pl-head){opacity:.45}   /* t-2e36: loading another project: the last one's card fades; the spinner line in .pl-head stays clear */
   .pl-src{font-size:12px;color:var(--text-muted)}
   .pl-src b{color:var(--text)}
-  /* t-2087: the template choices, one card each, the description under the name */
-  .pl-tpl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-top:10px}
   /* t-e7f6 (t-7a51 part 1, mockup): Reset under the heading, the question above the cards, the why behind a link under them */
+  .pl-follow{font-size:13px;color:var(--text);margin-top:2px}
+  .pl-follow b{font-weight:600}
+  .pl-follow .pl-fnote{display:block;margin-top:2px;font-size:12px;color:var(--text-muted)}
+  .pl-set{font-size:12px;color:var(--text-muted);white-space:nowrap}
   .pl-reset{align-self:flex-start;margin-top:2px}   /* the card is a flex column: the button keeps its own width, at the left */
-  .pl-tpl-q{margin-top:2px}
-  .pl-why-t{align-self:flex-start;margin-top:0;padding:0;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;text-decoration:underline;cursor:pointer}
-  .pl-why-t[hidden]{display:none}
-  .pl-why{margin-top:6px;font-size:12px;color:var(--text-muted);line-height:1.45}
-  .pl-why p{margin:0 0 6px}
-  .pl-why b{color:var(--text)}
-  .pl-tpl-o{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px;align-items:baseline;padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:12px}
-  .pl-tpl-o:has(input:checked){border-color:var(--accent)}
-  .pl-tpl-o:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
-  .pl-tpl-o input{margin:0}
-  .pl-tpl-n{font-weight:600;color:var(--text)}
-  .pl-tpl-b{grid-column:2;color:var(--text-muted);line-height:1.4}
-  .pl-tpl-d{margin-top:6px}
-  .pl-busy .pl-tpl{pointer-events:none;opacity:.6}
-  /* t-6027: the light check box under the template cards (t-7a51's mockup: a bordered row, the link under the label) */
-  .pl-light{display:flex;flex-direction:column;gap:4px;margin-top:10px;padding:8px 10px;border:1px solid var(--accent);border-radius:8px;font-size:12px}
-  .pl-light[hidden]{display:none}
   .pl-commit{margin-top:6px;color:var(--warn-ink)}   /* t-323f */
   .pl-commit[hidden]{display:none}
   .pl-steps{margin-top:12px}   /* t-323f: Steps and gates, collapsed by default */
   .pl-steps-s{cursor:pointer;padding:6px 0;font-size:13px}
   .pl-steps[open] > .pl-steps-s{margin-bottom:8px}
-  .pl-light-l{display:flex;gap:8px;align-items:center;font-weight:600;color:var(--text);cursor:pointer}
-  .pl-light-l input{margin:0}
-  .pl-light .pl-why-t{margin-left:22px}
-  .pl-light .pl-why{margin-left:22px}
-  .pl-light .pl-light-cheap{margin:4px 0 0 22px;color:var(--text-muted);font-size:12px}
-  .pl-busy .pl-light-l{pointer-events:none;opacity:.6}
   .pl-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:7px 0;border-top:1px solid var(--border-muted)}
   .pl-row:first-child{border-top:0}
   .pl-row.sub{padding-left:22px}

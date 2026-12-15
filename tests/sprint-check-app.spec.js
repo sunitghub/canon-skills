@@ -24485,21 +24485,24 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     { id: 'proj-b', path: '/tmp/proj-b', name: 'proj-b', description: '', added: '2026-09-26' },
   ];
   const wrapupIds = DEF.filter(n => n[3]).map(n => n[0]);
-  // t-2087: the board's templates (stub blurbs: the real text is pinned by the Go test); a state is a template when its off-set and order match
-  const TPL = [['canon-default', "canon's default", []], ['trimmed-close', 'Trimmed close', ['code-simplifier', 'skill-eval']]];   // t-1a01: Lean close left the picker
-  const tplOf = s => { if (s.wrapup.join() !== wrapupIds.join()) return ''; const off = DEF.map(n => n[0]).filter(x => s.off.has(x)).join(); const t = TPL.find(t => t[2].join() === off); return t ? t[0] : ''; };
+  // t-84b1: the project file names a tier; the board says which switches the tier fixes (by: 'tier') and which it turns off by default (tier_off)
+  const TIER_NAMES = { economy: 'Economy', balanced: 'Balanced', max: 'Max quality', 'checker-not-builder': 'Checker \u2260 builder' };
+  const tierFixed = (tier, id) => (tier === 'max' || tier === 'checker-not-builder') && (id === 'spec-check' || id === 'reviewer');
 
   // one project's state and the routes that serve it; `log` collects every call
   function board(page, per = {}) {
     const st = {}; const log = [];
-    const of = pid => (st[pid] = st[pid] || { off: new Set(), wrapup: [...wrapupIds], exists: false, bad: '', text: '', light: 'off' });   // t-6027: light
+    const of = pid => (st[pid] = st[pid] || { off: new Set(), wrapup: [...wrapupIds], exists: false, bad: '', text: '', light: per.light || 'off', tier: per.tier || 'balanced', on: new Set() });   // t-84b1: tier; on = a tier-off node the project switched back on
     const view = (pid, created = false) => {
       const s = of(pid);
       if (s.bad) return { ok: false, error: s.bad, exists: true, can_reset: true, text: '' };
       const slots = DEF.filter(n => n[3]).map(n => n[2]); let k = 0;
       const nodes = DEF.map(([id, kind, order, group]) => {
         const nid = group ? s.wrapup[k++] : id, d = DEF.find(x => x[0] === nid);
-        const n = { id: nid, kind: d[1], order: group ? slots[k - 1] : order, on: !s.off.has(nid), locked: !!RSN[nid], group: group || '', when: '', prompt: '', reason: RSN[nid] || '' };
+        const tierOff = s.tier === 'economy' && nid === 'code-simplifier';
+        const n = { id: nid, kind: d[1], order: group ? slots[k - 1] : order, on: tierOff ? s.on.has(nid) : tierFixed(s.tier, nid) ? true : !s.off.has(nid), locked: !!RSN[nid], group: group || '', when: '', prompt: '', reason: RSN[nid] || '' };
+        n.by = RSN[nid] ? 'locked' : tierFixed(s.tier, nid) ? 'tier' : 'open';
+        if (tierOff) n.tier_off = true;
         if (SK[nid]) n.skip_on = SK[nid];
         if (nid === 'your-test') { n.only = 'manual'; n.when = 'Manual tickets only'; }
         if (nid === 'skill-eval') n.when = 'a skill or gate agent changed (tools/skill-eval-scope.sh)';
@@ -24508,12 +24511,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
         if ((nid === 'reviewer' || nid === 'eval') && per.agents) n.model.agents = per.agents[nid];
         return n;
       });
-      const changed = s.off.size > 0 || s.wrapup.join() !== wrapupIds.join();
+      const changed = s.off.size > 0 || s.on.size > 0 || s.wrapup.join() !== wrapupIds.join();
+      const utier = per.userTier || 'balanced';
       return { ok: true, file: 'canon-config/pipeline.yaml', exists: s.exists, text: s.text, can_reset: s.exists, changed, nodes, created,
-        templates: TPL.map(([id, name]) => ({ id, name, blurb: 'blurb of ' + name, why: 'why of ' + name })), template: tplOf(s), light: s.light,
+        tier: s.tier, tier_name: TIER_NAMES[s.tier], user_tier: utier, user_tier_name: TIER_NAMES[utier], follows: s.tier === utier, light: s.light,
         committed: !s.exists || s.committed !== false };   // t-323f: a write leaves the file uncommitted until the test commits it
     };
-    const render = s => { s.text = 'extends: canon-default\n' + (s.light === 'on' ? 'light-check: on\n' : '') + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
+    const render = s => { s.text = 'extends: ' + s.tier + '\n' + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
     return page.route('**/api/pipeline**', async r => {
       const u = new URL(r.request().url()), pid = u.searchParams.get('project'), s = of(pid);
       if (r.request().method() === 'GET') { log.push(['GET', pid]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
@@ -24521,11 +24525,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       if (per.conflict) return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: per.conflict }) });   // t-6027
       if (per.refuse) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: per.refuse }) });
       const had = s.exists;
-      if (body.op === 'toggle') { if (body.on) s.off.delete(body.id); else s.off.add(body.id); }
+      if (body.op === 'toggle') {
+        if (tierFixed(s.tier, body.id)) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ ok: false, error: `${body.id} is set by the ${TIER_NAMES[s.tier]} tier and cannot be switched` }) });
+        if (s.tier === 'economy' && body.id === 'code-simplifier') { if (body.on) s.on.add(body.id); else s.on.delete(body.id); }
+        else if (body.on) s.off.delete(body.id); else s.off.add(body.id);
+      }
       else if (body.op === 'order') s.wrapup = body.wrapup;
-      else if (body.op === 'light') { s.light = body.on ? 'on' : 'off'; if (!had && !body.on) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }   // t-6027
-      else if (body.op === 'reset' || (body.op === 'template' && body.id === 'canon-default')) { s.off = new Set(); s.wrapup = [...wrapupIds]; s.bad = ''; if (!had) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
-      else if (body.op === 'template') { s.off = new Set(TPL.find(t => t[0] === body.id)[2]); s.wrapup = [...wrapupIds]; }
+      else if (body.op === 'reset') { s.off = new Set(); s.on = new Set(); s.wrapup = [...wrapupIds]; s.bad = ''; s.tier = per.userTier || 'balanced'; if (!had) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       s.exists = true; s.committed = false; render(s);
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid, !had)) });
     }).then(() => ({ st, log, of }));
@@ -24577,32 +24583,28 @@ test.describe('Factory Pipeline (t-3a58)', () => {
 
   // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Lite and Manual skip for a ticket; the page
   // reads skip_on / only from GET /api/pipeline and never writes (a skipped row's switch is shown off and disabled, nothing is posted).
-  // t-6027 (t-7a51's mockup): the project's light check box under the template cards. Protects Factory > Pipeline's
-  // POST /api/pipeline {op: "light"}: the box shows the view, a tick that would create the file asks first, a refusal puts it back.
-  // t-323f (the VM's ToDo-Demo): the heading names the light check (never "no changes" beside it); an uncommitted file asks for a commit;
-  // the box stays after a save and after switching project or tab and back. Protects Factory > Pipeline on a light-check project.
-  test('the heading names the light check, an uncommitted file asks for a commit, and the box survives a switch (t-323f)', async ({ page }) => {
+  // t-323f (the VM's ToDo-Demo): the heading names the tier and says changes; an uncommitted file asks for a commit, and the line survives a
+  // switch of project or tab (t-84b1: the file names the tier, the old light-check box is gone). Protects Factory > Pipeline's heading.
+  test('the heading names the tier, an uncommitted file asks for a commit, and survives a switch (t-323f)', async ({ page }) => {
     const { of } = await board(page);
     await open(page);
-    const box = page.locator('#fac-pipe-light-box'), cb = page.locator('#fac-pipe-light'), commit = page.locator('#fac-pipe-commit');
+    const commit = page.locator('#fac-pipe-commit');
     await expect(commit).toBeHidden();
-    await cb.check(); await page.locator('#cc-ok').click();
-    await expect(page.locator('#toast')).toHaveText('Light check: on, saved in canon-config/pipeline.yaml.');
-    await expect(page.locator('#fac-pipe-src')).toHaveText("Using: canon-config/pipeline.yaml (canon's default \u00b7 light check on)");
+    await page.locator('[data-pl-tg="mutation-test"]').click(); await page.locator('#cc-ok').click();
+    await expect(page.locator('#fac-pipe-src')).toHaveText('Using: canon-config/pipeline.yaml (Balanced tier, your changes)');
     await expect(commit).toBeVisible(); await expect(commit).toHaveText('Commit canon-config/pipeline.yaml so the next close uses it.');
     await page.locator('#fac-pipe-project').selectOption('proj-b');
-    await expect(box).toBeVisible(); await expect(cb).not.toBeChecked();
+    await expect(page.locator('#fac-pipe-src')).toContainText('canon\u2019s default');
     await page.locator('#fac-pipe-project').selectOption('proj-a');
-    await expect(box).toBeVisible(); await expect(cb).toBeChecked();
     await page.locator('#fac-tab-gh').click(); await page.locator('#fac-tab-pipe').click();
-    await expect(box).toBeVisible(); await expect(cb).toBeChecked();
+    await expect(commit).toBeVisible();
     of('proj-a').committed = true;   // the person commits the file
     await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
     await expect(commit).toBeHidden();
   });
 
   // t-323f (user): Steps and gates is collapsed by default, so the choices, the light box and the file show without scrolling; its summary
-  // names the template, the light check and the gates off; opening it is remembered per browser. Protects Factory > Pipeline's layout.
+  // names the tier, the light check and the gates off; opening it is remembered per browser. Protects Factory > Pipeline's layout.
   test('Steps and gates is collapsed by default, summarizes, and remembers being opened (t-323f)', async ({ page }) => {
     const { of } = await board(page);
     of('proj-b').bad = 'canon-config/pipeline.yaml line 2: unknown key';
@@ -24617,53 +24619,14 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     const steps = page.locator('#fac-pipe-steps');
     await expect(steps).not.toHaveAttribute('open', '');
     await expect(page.locator('#fac-pipe-rows')).toBeHidden();
-    await expect(page.locator('#fac-pipe-light-box')).toBeVisible();
     await expect(page.locator('#fac-pipe-steps-n')).toHaveText(`Steps and gates (${DEF.length})`);
-    await expect(page.locator('#fac-pipe-steps-sum')).toHaveText("canon's default \u00b7 light check off \u00b7 0 gates off");
+    await expect(page.locator('#fac-pipe-steps-sum')).toHaveText('Balanced tier \u00b7 light check off \u00b7 0 gates off');
     await page.locator('#fac-pipe-steps-n').click();
     await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();
     await expect.poll(() => page.evaluate(() => localStorage.getItem('canon-pipeline-steps-open'))).toBe('1');
     await page.reload(); await page.waitForLoadState('networkidle');
     await page.locator('#nav-factory').click(); await page.locator('#fac-tab-pipe').click();
     await expect(page.locator('#fac-pipe-rows .pl-row').first()).toBeVisible();   // remembered
-  });
-
-  test('Fewer checks for small changes: the box shows the view, saves op light, asks before creating the file, and How canon decides (t-6027)', async ({ page }) => {
-    const { log } = await board(page);
-    await open(page);
-    const cb = page.locator('#fac-pipe-light');
-    await expect(page.locator('.pl-light-l')).toHaveText('Fewer checks for small changes that are easy to undo');
-    await expect(cb).not.toBeChecked();
-    // no file yet: the create confirm; Cancel writes nothing and unticks the box
-    await cb.check();
-    await expect(page.locator('#cc-title')).toHaveText('Save the pipeline?');
-    await page.locator('#cc-cancel').click();
-    await expect(cb).not.toBeChecked();
-    expect(log.filter(l => l[0] === 'POST')).toHaveLength(0);
-    // Save writes op light on and the toast says so
-    await cb.check(); await page.locator('#cc-ok').click();
-    await expect(page.locator('#toast')).toHaveText('Light check: on, saved in canon-config/pipeline.yaml.');
-    expect(log.filter(l => l[0] === 'POST').pop()[2]).toEqual({ op: 'light', on: true });
-    await expect(cb).toBeChecked();
-    // the file exists now: unticking saves at once, no confirm
-    await cb.uncheck();
-    await expect(page.locator('#toast')).toHaveText('Light check: off, saved in canon-config/pipeline.yaml.');
-    expect(log.filter(l => l[0] === 'POST').pop()[2]).toEqual({ op: 'light', on: false });
-    // How canon decides: the exact paragraph; the page's own words never say two-way, one-way or slice
-    const why = page.locator('#fac-pipe-light-why');
-    await expect(why).toBeHidden();
-    await page.locator('#fac-pipe-light-why-t').click();
-    await expect(why).toHaveText(LIGHT_WHY);
-    await expect(page.locator('#fac-pipe-light-why-t')).toHaveAttribute('aria-expanded', 'true');
-    expect(await page.locator('#fac-pipe-light-box').innerText()).not.toMatch(/two-way|one-way|slice/i);
-  });
-  test('the light check box: a refused save puts it back and says why (t-6027)', async ({ page }) => {
-    await board(page, { conflict: 'the file changed on disk' });
-    await open(page);
-    const cb = page.locator('#fac-pipe-light');
-    await cb.check(); await page.locator('#cc-ok').click();
-    await expect(page.locator('#toast')).toContainText('the file changed on disk');
-    await expect(cb).not.toBeChecked();
   });
 
   test('Preview a ticket shows what Lite and Manual skip, dims those rows with the switch off, and writes nothing (t-51c6)', async ({ page }) => {
@@ -24754,15 +24717,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
 
   // t-62a2: the cheap path preview. Prod path: Factory > Pipeline (GET /api/pipeline's light + nodes): with the light check on a person previews the
   // two-way cheap path (Start, Plan and Approve plan as one row); with it off the button is absent. Display only: nothing is posted.
-  test('the cheap path preview folds Start, Plan and Approve plan into one row, only with the light check on (t-62a2)', async ({ page }) => {
+  test('the cheap path preview folds Start, Plan and Approve plan into one row, only when the tier light check is on (t-62a2)', async ({ page }) => {
     const b = await board(page);
     (await b.of('proj-a')).light = 'on';
     await open(page);
     const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`), btn = page.locator('#fac-pipe-prev [data-pl-prev="cheap"]');
     await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(5);
     await expect(btn).toHaveText('Two-way \u00b7 cheap path');
-    await expect(page.locator('#fac-pipe-light-cheap')).toBeVisible();
-    await expect(page.locator('#fac-pipe-light-cheap')).toContainText('Also fewer steps before the build');
     await btn.click();
     await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Two-way \u00b7 cheap path ticket');
     await expect(row('cheap-start').locator('.spc-n')).toHaveText('Start \u00b7 Agree on done');
@@ -24784,15 +24745,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(row('cheap-start')).toHaveCount(0);
     await expect(row('plan')).toHaveCount(1);
     await expect(rows.locator('[data-pl-cheap]')).toHaveCount(0);
-    // light check off: the button and the box line go, and a preview left on cheap falls back to Normal
+    // a project whose tier has the light check off (t-84b1: the tier decides it): the button goes, and a preview left on cheap falls back to Normal
     await btn.click();
-    await page.locator('#fac-pipe-light').uncheck();
-    await page.locator('#cc-ok').click();   // a tick on a project with no file asks first (t-2087)
+    await page.locator('#fac-pipe-project').selectOption('proj-b');
     await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(4);
-    await expect(page.locator('#fac-pipe-light-cheap')).toBeHidden();
     await expect(page.locator('#fac-pipe-prev [data-pl-prev="normal"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(row('cheap-start')).toHaveCount(0);
-    expect(b.log.filter(c => c[0] === 'POST' && c[2].op !== 'light')).toHaveLength(0);
+    expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
   });
 
   test('the card shows a node this project switched off, in every kind, and escapes a node id (t-2755)', async ({ page }) => {
@@ -24850,7 +24809,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     const b = await board(page);
     await open(page);
     await expect(page.locator('#fac-pipe-rows .pl-row')).toHaveCount(18);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('canon-default');
+    await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Balanced');   // t-84b1: no file yet, the tiers agree
     await expect(page.locator('#fac-pipe-src')).toContainText('no project file');
     await expect(page.locator('#fac-pipe-reset')).toBeDisabled();
     // tags
@@ -24915,8 +24874,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect.poll(() => b.log.filter(c => c[0] === 'POST').length).toBe(1);
     expect(b.log.find(c => c[0] === 'POST')).toEqual(['POST', 'proj-a', { op: 'toggle', id: 'mutation-test', on: false }]);
     await expect(page.locator('[data-pl-row="mutation-test"]')).toHaveClass(/off/);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveCount(0);   // t-2087: a state no template matches reads Custom
-    await expect(page.locator('#fac-pipe-tpl-d')).toContainText('Custom (your changes)');
+    await expect(page.locator('#fac-pipe-src')).toContainText('your changes');   // t-84b1: the heading says the tier carries changes
     await expect(page.locator('#fac-pipe-reset')).toBeEnabled();
     // a second change saves at once: the file exists now
     await page.locator('[data-pl-row="break-it"] .pl-sw').click();
@@ -24925,7 +24883,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(dlg).not.toHaveClass(/show/);
     // the file preview shows what was written
     await page.locator('details.pl-file summary').click();
-    await expect(page.locator('#fac-pipe-yaml')).toHaveText('extends: canon-default\noff: [break-it, mutation-test]\n'.replace('break-it, mutation-test', [...b.of('proj-a').off].join(', ')));
+    await expect(page.locator('#fac-pipe-yaml')).toHaveText('extends: balanced\noff: [break-it, mutation-test]\n'.replace('break-it, mutation-test', [...b.of('proj-a').off].join(', ')));
     // switching it back on is a toggle with on: true
     await page.locator('[data-pl-row="break-it"] .pl-sw').click();
     await expect.poll(() => b.log.filter(c => c[0] === 'POST').length).toBe(3);
@@ -24974,11 +24932,10 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect.poll(() => b.log[b.log.length - 1][2]).toEqual({ op: 'reset' });
     await expect(page.locator('[data-pl-row="skill-eval"]')).not.toHaveClass(/off/);
     await expect(page.locator('#fac-pipe-src')).toContainText('canon-config/pipeline.yaml');
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('canon-default');
     await expect(page.locator('#fac-pipe-reset')).toBeDisabled();
     await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);   // Reset never asks
     await page.locator('details.pl-file summary').click();
-    await expect(page.locator('#fac-pipe-yaml')).toHaveText('extends: canon-default\n');
+    await expect(page.locator('#fac-pipe-yaml')).toHaveText('extends: balanced\n');   // t-84b1: Reset writes the person's tier by name
   });
 
   test('a file the reader refuses shows its message instead of a list, and Reset repairs it', async ({ page }) => {
@@ -24989,130 +24946,92 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await page.locator('#nav-factory').click(); await page.locator('#fac-tab-pipe').click();
     await expect(page.locator('#fac-pipe-rows .pl-err')).toContainText('line 2: unsupported line');
     await expect(page.locator('#fac-pipe-rows .pl-sw')).toHaveCount(0);
-    await expect(page.locator('#fac-pipe-tpl input')).toHaveCount(0);   // t-2087: no choices and no Custom line over a file the reader refuses
-    await expect(page.locator('#fac-pipe-tpl-d')).toBeHidden();
+    await expect(page.locator('#fac-pipe-follow')).toHaveText('');   // t-84b1: an unreadable file says nothing of a tier
     await expect(page.locator('#fac-pipe-reset')).toBeEnabled();
     await page.locator('#fac-pipe-reset').click();
     await expect(page.locator('#fac-pipe-rows .pl-row')).toHaveCount(18);
     await expect(page.locator('#fac-pipe-rows .pl-err')).toHaveCount(0);
   });
 
-  // t-e7f6 (t-7a51 part 1, mockup .tickets/t-7a51/visuals/pasted-1.png): the question above one short line per card, each template's why
-  // behind "Why these three?", the file in use on the heading row's right and Reset under it on the left. Protects Factory > Pipeline.
-  test('the template cards are one line each, the why behind a link, Using right and Reset below (t-e7f6) @webkit', async ({ page }) => {
-    await board(page);
+  // t-84b1 (mockup tab 5): the project file names the Model tier. Prod path: Factory > Pipeline's heading reads GET /api/pipeline's tier,
+  // user_tier, follows and changed; Reset posts {op:'reset'} (the board writes the person's tier). Protects the follow line and Reset.
+  test('t-84b1: the follow line names the Model tier, and Reset is enabled only when the file differs from it', async ({ page }) => {
+    const b = await board(page, { userTier: 'economy', tier: 'economy' });
     await open(page);
-    await expect(page.locator('.pl-tpl-q')).toHaveText('How thorough should the checks be when a ticket closes? You can change this any time.');
-    await expect(page.locator('#fac-pipe-src')).toContainText("Using: canon’s default");
-    const why = page.locator('#fac-pipe-why'), link = page.locator('#fac-pipe-why-t');
-    await expect(why).toBeHidden();
-    await expect(link).toHaveText('Why these three?');
-    await expect(link).toHaveAttribute('aria-expanded', 'false');
-    await link.click();
-    await expect(why).toBeVisible();
-    await expect(why.locator('p')).toHaveText(["canon's default. why of canon's default", 'Trimmed close. why of Trimmed close']);
-    await expect(link).toHaveText('Hide why');
-    await expect(link).toHaveAttribute('aria-expanded', 'true');
-    await link.click();
-    await expect(why).toBeHidden();
-    const r = async sel => page.locator(sel).evaluate(e => { const b = e.getBoundingClientRect(); return { t: b.top, b: b.bottom, l: b.left, r: b.right }; });
-    const head = await r('.pl-head .setting-k'), src = await r('#fac-pipe-src'), reset = await r('#fac-pipe-reset'), q = await r('.pl-tpl-q'), cards = await r('#fac-pipe-tpl'), card0 = await r('#fac-pipe-card');
-    expect(Math.abs(src.t - head.t)).toBeLessThan(12);   // Using: on the heading row
-    expect(src.l).toBeGreaterThan(head.l + 100);          // ... at its right
-    expect(reset.t).toBeGreaterThanOrEqual(head.b);       // Reset on the next row
-    expect(Math.abs(reset.l - head.l)).toBeLessThan(2);   // ... at the left
-    expect(q.t).toBeGreaterThanOrEqual(reset.b);          // the question, then the cards
-    expect(cards.t).toBeGreaterThanOrEqual(q.b);
-    for (const o of await page.locator('#fac-pipe-tpl .pl-tpl-o').evaluateAll(els => els.map(e => ({ s: e.scrollHeight, c: e.clientHeight, r: e.getBoundingClientRect().right })))) {
-      expect(o.s).toBeLessThanOrEqual(o.c + 1);   // no card text clipped
-      expect(o.r).toBeLessThanOrEqual(card0.r + 0.5);
-    }
-  });
-
-  // t-2087: the template choices under the heading. The board owns the templates; the page sends op "template" and confirms before replacing custom changes.
-  test('the template choices list the board\'s templates in one row, each with its blurb @webkit', async ({ page }) => {
-    const b = await board(page);
-    await open(page);
-    await expect(page.locator('#fac-pipe-tpl .pl-tpl-n')).toHaveText(["canon's default", 'Trimmed close']);
-    await expect(page.locator('#fac-pipe-tpl .pl-tpl-b')).toHaveText(["blurb of canon's default", 'blurb of Trimmed close']);
-    await expect(page.locator('#fac-pipe-tpl-d')).toBeHidden();   // no Custom line on a default state
-    const tops = await page.locator('#fac-pipe-tpl .pl-tpl-o').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().top)));
-    expect(new Set(tops).size).toBe(1);   // the two cards share a row under the heading
-    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
-    await expect(page.locator('#cconfirm')).toHaveClass(/show/);   // a template is never saved straight away
-    await expect(page.locator('#cc-title')).toHaveText('Use Trimmed close?');
-    await expect(page.locator('#cc-body')).not.toContainText('replaces');   // nothing custom to replace
-    await expect(page.locator('#cc-code')).toHaveValue('git add canon-config/pipeline.yaml');
-    expect(b.log.filter(c => c[0] === 'POST')).toEqual([]);
-    await page.locator('#cc-ok').click();
-    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'trimmed-close' }]);
-    await expect(page.locator('[data-pl-row="code-simplifier"]')).toHaveClass(/off/);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('trimmed-close');
-    // the ticket preview still draws its card over the chosen template's rows
-    await page.locator('[data-pl-prev="lite"]').click();
-    await expect(page.locator('#fac-pipe-cardprev')).not.toBeEmpty();
-    await expect(page.locator('[data-pl-row="code-simplifier"]')).toHaveClass(/off/);
-    // back to canon's default: asks too, then op template canon-default
-    await page.locator('#fac-pipe-tpl input[value="canon-default"]').click();
-    await expect(page.locator('#cc-title')).toHaveText("Use canon's default?");
-    await page.locator('#cc-ok').click();
-    await expect.poll(() => b.log.filter(c => c[0] === 'POST').length).toBe(2);
-    expect(b.log.filter(c => c[0] === 'POST')[1][2]).toEqual({ op: 'template', id: 'canon-default' });
-    await expect(page.locator('[data-pl-row="code-simplifier"]')).not.toHaveClass(/off/);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('canon-default');
-  });
-
-  // t-89b1: a confirmed template saved with no sign it was working. Protects Factory > Pipeline's template pick under a slow board: the
-  // confirm stays open, its OK spins (withBusy) and Cancel waits until POST /api/pipeline answers; then it closes on the saved state.
-  test('busy state: a confirmed template keeps the confirm open with OK spinning until the save answers (t-89b1)', async ({ page }) => {
-    const b = await board(page);
-    let release; const held = new Promise(r => { release = r; });
-    await page.route('**/api/pipeline**', async r => { if (r.request().method() === 'POST') await held; return r.fallback(); });
-    await open(page);
-    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
-    await expect(page.locator('#cc-ok')).toHaveText('Use Trimmed close');
-    await page.locator('#cc-ok').click();
-    await expect(page.locator('#cc-ok')).toHaveAttribute('aria-busy', 'true');
-    await expect(page.locator('#cc-ok')).toHaveText('Saving…');
-    await expect(page.locator('#cc-ok')).toBeDisabled();
-    await expect(page.locator('#cc-cancel')).toBeDisabled();
-    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
-    release();
-    await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);
-    await expect(page.locator('#cc-ok')).not.toHaveAttribute('aria-busy', 'true');
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('trimmed-close');
-    expect(b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'trimmed-close' }]);
-  });
-
-  test('picking a template over custom changes asks first; Cancel sends nothing and puts the choices back', async ({ page }) => {
-    const b = await board(page);
-    const s = b.of('proj-a'); s.off.add('mutation-test'); s.exists = true; s.text = 'extends: canon-default\noff: [mutation-test]\n';
-    await open(page);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveCount(0);
-    await expect(page.locator('#fac-pipe-tpl-d')).toBeVisible();
-    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
-    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
-    await expect(page.locator('#cc-body')).toContainText("replaces the project's own pipeline changes");
-    await page.locator('#cc-cancel').click();
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveCount(0);
-    expect(b.log.filter(c => c[0] === 'POST')).toEqual([]);
-    // OK sends the template, and the rows redraw from the board's answer
-    await page.locator('#fac-pipe-tpl input[value="trimmed-close"]').click();
-    await page.locator('#cc-ok').click();
-    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'template', id: 'trimmed-close' }]);
-    await expect(page.locator('[data-pl-row="code-simplifier"]')).toHaveClass(/off/);
-    await expect(page.locator('[data-pl-row="skill-eval"]')).toHaveClass(/off/);
-    await expect(page.locator('[data-pl-row="mutation-test"]')).not.toHaveClass(/off/);
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveValue('trimmed-close');
-    // from custom, canon's default asks too
-    s.off = new Set(['break-it']);
+    await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
+    await expect(page.locator('#fac-pipe-reset')).toBeDisabled();   // follows, nothing changed
+    await expect(page.locator('#fac-pipe-reset')).toHaveText('Reset to default');
+    // the file names Balanced while the person's tier is Economy: the line says so and Reset is on
+    const st = b.of('proj-a'); st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\n';
     await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
-    await expect(page.locator('#fac-pipe-tpl input:checked')).toHaveCount(0);
-    await page.locator('#fac-pipe-tpl input[value="canon-default"]').click();
-    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
-    await page.locator('#cc-ok').click();
-    await expect.poll(() => b.log.filter(c => c[0] === 'POST').length).toBe(2);
-    expect(b.log.filter(c => c[0] === 'POST')[1][2]).toEqual({ op: 'template', id: 'canon-default' });
+    await expect(page.locator('#fac-pipe-follow')).toContainText("This project's file names the Balanced tier; your Model tier is Economy.");
+    await expect(page.locator('#fac-pipe-reset')).toBeEnabled();
+    await page.locator('#fac-pipe-reset').click();
+    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'reset' }]);
+    await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
+    await expect(page.locator('#fac-pipe-reset')).toBeDisabled();
+    await expect(page.locator('#fac-pipe-rows .pl-row')).toHaveCount(18);
+  });
+
+  // t-84b1: a row the tier fixes has no switch. Prod path: the rows of Factory > Pipeline under Max quality (spec check and reviewer locked on).
+  test('t-84b1: a row the tier fixes reads "set by <tier> · on" with no switch, an open row keeps its switch', async ({ page }) => {
+    const b = await board(page, { userTier: 'max', tier: 'max' });
+    await open(page);
+    for (const id of ['spec-check', 'reviewer']) {
+      const row = page.locator(`[data-pl-row="${id}"]`);
+      await expect(row.locator('.pl-set')).toHaveText('set by Max quality · on');
+      await expect(row.locator('[data-pl-tg]')).toHaveCount(0);
+      await expect(row.locator('.pl-sw')).toHaveCount(0);
+    }
+    await expect(page.locator('[data-pl-row="doc-audit"] [data-pl-tg]')).toHaveCount(1);
+    await expect(page.locator('[data-pl-row="build"] .pl-lock')).toContainText('locked');   // a locked node keeps its own label
+    expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
+  });
+
+  // t-84b1: a node the tier turns off by default (Economy's code-simplifier). Prod path: the row and the Sprint progress side card
+  // (progressCardHtml's off_by) of Factory > Pipeline; a project's own switch-off keeps "off in this project".
+  test('t-84b1: a node the tier turns off keeps its switch, and the card says "off in the Economy tier"', async ({ page }) => {
+    const b = await board(page, { userTier: 'economy', tier: 'economy' });
+    b.of('proj-a').off.add('doc-audit');
+    await open(page);
+    const row = page.locator('[data-pl-row="code-simplifier"]'), card = page.locator('#fac-pipe-cardprev');
+    await expect(row).toContainText('The Economy tier turns this off by default. Switch on to run it.');
+    await expect(row.locator('[data-pl-tg]')).toHaveCount(1);
+    await expect(row.locator('[data-pl-tg]')).toHaveAttribute('aria-checked', 'false');
+    await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveText('off in the Economy tier');
+    await expect(card.locator('[data-spc-row="doc-audit"] .spc-note')).toHaveText('off in this project');
+    await row.locator('[data-pl-tg]').click(); await page.locator('#cc-ok').click();
+    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'toggle', id: 'code-simplifier', on: true }]);
+    await expect(row.locator('[data-pl-tg]')).toHaveAttribute('aria-checked', 'true');
+    await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveCount(0);
+  });
+
+  // t-84b1: the ticket header's Model tier chip. Prod path: openModal reads GET /api/pipeline (user_tier_name, follows, tier_name).
+  test('t-84b1: the ticket header chip names the Model tier, adds the project tier when it differs, and is absent when the read fails', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT, 'tierchip');
+    let mode = 'follows';
+    const reply = () => mode === 'fail' ? { status: 500, contentType: 'application/json', body: '{}' }
+      : { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, user_tier_name: 'Economy', tier_name: mode === 'follows' ? 'Economy' : 'Balanced', follows: mode === 'follows', nodes: [] }) };
+    try {
+      const dir = path.join(PROJECT_ROOT, '.tickets', id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: in_progress', 'type: task', 'priority: 2', 'created: 2026-06-28T00:00:00Z', '---', '', `# Chip ${id}`, ''].join('\n'));
+      await page.route('**/api/pipeline**', r => r.fulfill(reply()));
+      await page.goto(`${BASE}?standalone=1`); await page.waitForLoadState('networkidle');
+      const chip = page.locator('#m-tier'), open1 = async () => { await page.locator('#board-search').fill(id); await page.locator(`.card[data-id="${id}"]`).click(); await expect(page.locator('#m-id')).toHaveText(id); };
+      await open1();
+      await expect(chip).toHaveText('Model tier: Economy');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#modal-overlay')).not.toHaveClass(/open/);
+      // the read is kept for a minute: a changed answer shows on a later open only after the cache is dropped (page reload here)
+      mode = 'differs'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
+      await expect(chip).toHaveText('Model tier: Economy · checks Balanced');
+      mode = 'fail'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
+      await expect(chip).toBeHidden();
+      await expect(chip).toHaveText('');
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+    }
   });
 
   test('a refused change shows the board\'s message and redraws from the file', async ({ page }) => {

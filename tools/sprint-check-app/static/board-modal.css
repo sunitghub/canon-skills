@@ -57,6 +57,11 @@
       padding: 2px 7px; border: 1px solid var(--border-muted);
       border-radius: 999px; background: var(--surface-raised);
     }
+    .modal-tier {
+      font-size: 11px; color: var(--text-muted); flex-shrink: 0; padding: 2px 7px;
+      border: 1px solid var(--border-muted); border-radius: 999px; background: var(--surface-raised);
+    }
+    .modal-tier[hidden] { display: none; }
     .modal-title {
       flex: 1; font-size: 18px; font-weight: 700; color: var(--text);
       line-height: 1.25; letter-spacing: 0;
