@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.105] - 2026-12-15
+
+- Added: Factory > Pipeline previews the cheap path (a fifth "Two-way · cheap path" button while the light check is on: Start, Plan and Approve plan as one "Start · Agree on done" row, approval still locked and yours), and Admin > Model tiers notes on the Plan card that two-way cheap-path tickets fold that step into Start (t-62a2).
+
 ## [0.91.104] - 2026-12-15
 
 - Added: `sprint start "<title>" --quick --criterion … --file … --test … --approach …`, the cheap path for easy two-way work (light check on): it seeds the ticket, acceptance.md and plan.md from the request, refuses (naming why, creating nothing) on a one-way planned file or a project that runs the spec check on every sprint, and asks one yes/no; approval stays a separate `sprint approve`. In a Cockpit session `sprint approve` on such a ticket no longer says to end the turn. `bench/vs-plain` gets a `canon-quick` arm and a `first_edit_turn` column (`turns to edit` in `report.sh`) (t-e6b7).
