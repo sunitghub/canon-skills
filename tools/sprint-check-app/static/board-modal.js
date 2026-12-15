@@ -147,21 +147,28 @@ function renderModalMeta(t) {
   optionSwitch('quick', QUICK_LABEL, QUICK_TIP);   // t-17be
 }
 
-// t-84b1: the ticket header's Model tier chip: the person's Model tier, and the project's checks tier when its file names another. One read of
-// /api/pipeline serves every open for a minute (the reader runs a script); a failed read leaves the chip out, never a guess.
+// t-84b1: the ticket header's Model tier chip: the ticket's run_preset (sprint.started; "Custom" for custom), else the person's Model tier;
+// ` \u00b7 checks <tier>` is added when the project's pipeline names another. One read of /api/pipeline and of the preset names serves
+// every open for a minute (the reader runs a script); a failed read leaves the chip out, never a guess.
 let tierRead = { at: 0, p: null };
-function tierChip(d) {
+const jsonOrNull = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+export function tierChip(d, presets, runPreset) {
   if (!d || d.ok !== true || !d.user_tier_name) return '';
-  return `Model tier: ${d.user_tier_name}` + (d.follows || !d.tier_name ? '' : ` \u00b7 checks ${d.tier_name}`);
+  let id = d.user_tier, name = d.user_tier_name;
+  if (runPreset === 'custom') { id = 'custom'; name = 'Custom'; }
+  else if (runPreset) { id = runPreset; const p = Array.isArray(presets) && presets.find(x => x && x.id === runPreset); name = p && p.name ? String(p.name) : runPreset; }
+  return `Model tier: ${name}` + (!d.tier_name || d.tier === id ? '' : ` \u00b7 checks ${d.tier_name}`);
 }
 function renderTierChip(id) {
   const el = document.getElementById('m-tier');
   if (!el) return;
   el.hidden = true; el.textContent = '';
-  if (Date.now() - tierRead.at > 60000 || !tierRead.p) tierRead = { at: Date.now(), p: fetch('/api/pipeline').then(r => r.ok ? r.json() : null).catch(() => null) };
-  tierRead.p.then(d => {
-    if (state.selectedId !== id) return;   // another ticket opened while the read was out
-    const text = tierChip(d);
+  if (Date.now() - tierRead.at > 60000 || !tierRead.p) tierRead = { at: Date.now(), p: Promise.all([jsonOrNull('/api/pipeline'), jsonOrNull('/api/admin/model-tiers/options')]) };
+  const ticket = jsonOrNull(`/api/v1/sprint/${encodeURIComponent(id)}`);
+  Promise.all([tierRead.p, ticket]).then(([[d, o], sp]) => {
+    if (state.selectedId !== id) return;   // another ticket opened while the reads were out
+    const started = ((sp && sp.events) || []).filter(e => e && e.kind === 'sprint.started').pop();
+    const text = tierChip(d, o && o.presets, started && started.data && started.data.run_preset);
     if (!text) { tierRead.at = 0; return; }   // not kept: retry on the next open
     el.textContent = text; el.title = 'The Model tier decides the models and the checks (Admin > Model tiers, Factory > Pipeline).'; el.hidden = false;
   });

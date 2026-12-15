@@ -25006,17 +25006,19 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveCount(0);
   });
 
-  // t-84b1: the ticket header's Model tier chip. Prod path: openModal reads GET /api/pipeline (user_tier_name, follows, tier_name).
+  // t-84b1: the ticket header's Model tier chip. Prod path: openModal reads GET /api/pipeline (user_tier, tier), the ticket's sprint.started run_preset (GET /api/v1/sprint/<id>) and the preset names (GET /api/admin/model-tiers/options).
   test('t-84b1: the ticket header chip names the Model tier, adds the project tier when it differs, and is absent when the read fails', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'tierchip');
-    let mode = 'follows';
+    let mode = 'follows', preset = '';
     const reply = () => mode === 'fail' ? { status: 500, contentType: 'application/json', body: '{}' }
-      : { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, user_tier_name: 'Economy', tier_name: mode === 'follows' ? 'Economy' : 'Balanced', follows: mode === 'follows', nodes: [] }) };
+      : { status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, user_tier: 'economy', user_tier_name: 'Economy', tier: mode === 'follows' ? 'economy' : 'balanced', tier_name: mode === 'follows' ? 'Economy' : 'Balanced', follows: mode === 'follows', nodes: [] }) };
     try {
       const dir = path.join(PROJECT_ROOT, '.tickets', id);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, 'ticket.md'), ['---', `id: ${id}`, 'status: in_progress', 'type: task', 'priority: 2', 'created: 2026-06-28T00:00:00Z', '---', '', `# Chip ${id}`, ''].join('\n'));
       await page.route('**/api/pipeline**', r => r.fulfill(reply()));
+      await page.route('**/api/admin/model-tiers/options**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ presets: [{ id: 'economy', name: 'Economy' }, { id: 'balanced', name: 'Balanced' }] }) }));
+      await page.route(`**/api/v1/sprint/${id}**`, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: id, events: preset ? [{ kind: 'sprint.started', data: { ticket: id, run_preset: preset } }] : [] }) }));
       await page.goto(`${BASE}?standalone=1`); await page.waitForLoadState('networkidle');
       const chip = page.locator('#m-tier'), open1 = async () => { await page.locator('#board-search').fill(id); await page.locator(`.card[data-id="${id}"]`).click(); await expect(page.locator('#m-id')).toHaveText(id); };
       await open1();
@@ -25026,7 +25028,12 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       // the read is kept for a minute: a changed answer shows on a later open only after the cache is dropped (page reload here)
       mode = 'differs'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
       await expect(chip).toHaveText('Model tier: Economy · checks Balanced');
-      mode = 'fail'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
+      // the ticket's own run_preset names the chip (a run on Balanced reads Balanced, checks agreeing), and custom reads Custom
+      preset = 'balanced'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
+      await expect(chip).toHaveText('Model tier: Balanced');
+      preset = 'custom'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
+      await expect(chip).toHaveText('Model tier: Custom · checks Balanced');
+      preset = ''; mode = 'fail'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
       await expect(chip).toBeHidden();
       await expect(chip).toHaveText('');
     } finally {
