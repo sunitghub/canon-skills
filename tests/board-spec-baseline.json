@@ -196,6 +196,22 @@
       ],
       "ticket": "t-84b1",
       "reason": "timed out (30 s) in run 2 of 3 (webkit) in the t-84b1 full run (2026-12-15); passed runs 1 and 3 and passed alone; the switch colour it asserts is not in code t-84b1 changes (the header chip is a separate span)"
+    },
+    {
+      "title": "GitHub workflow on the board (t-718b) > Check & merge: the switch checked and no test command: merges without the ask (t-7329)",
+      "browsers": [
+        "chromium"
+      ],
+      "ticket": "t-84b1",
+      "reason": "failed in 1 of 3 chromium runs of the t-84b1 full run (2026-12-15) while scripts/test.sh and sprint fast-evidence loaded the machine; passed 3 of 3 alone; the code it covers is not changed by t-84b1"
+    },
+    {
+      "title": "desktop shell (t-ac13) > desktop shell gaps (t-4bbd) > t-df0a: a strip tab opens canon's own menu (Open, Close, Copy id; the Board has no Close), by mouse and by Shift+F10; Close asks the board; Copy id copies",
+      "browsers": [
+        "chromium"
+      ],
+      "ticket": "t-84b1",
+      "reason": "failed in 1 of 3 chromium runs of the t-84b1 full run (2026-12-15) while scripts/test.sh and sprint fast-evidence loaded the machine; passed 3 of 3 alone; the code it covers is not changed by t-84b1"
     }
   ],
   "skipped": []
