@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.106] - 2026-12-15
+
+- Added: a ticket marked Cheap path (New task pick, or the switch in the ticket modal) starts its Cockpit session on the Build model, so the cheap path makes no model switch at Build; if `sprint start --quick` refuses it, the session switches to the Plan model and the normal start runs. Needs `canon update` and a core restart (t-17be).
+
 ## [0.91.105] - 2026-12-15
 
 - Added: Factory > Pipeline previews the cheap path (a fifth "Two-way · cheap path" button while the light check is on: Start, Plan and Approve plan as one "Start · Agree on done" row, approval still locked and yours), and Admin > Model tiers notes on the Plan card that two-way cheap-path tickets fold that step into Start (t-62a2).

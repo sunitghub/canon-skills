@@ -1,1 +1,0 @@
-- Added: a ticket marked Cheap path (New task pick, or the switch in the ticket modal) starts its Cockpit session on the Build model, so the cheap path makes no model switch at Build; if `sprint start --quick` refuses it, the session switches to the Plan model and the normal start runs. Needs `canon update` and a core restart (t-17be).
