@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.107] - 2026-12-15
+
+- Changed: the Model tier now names a project's pipeline. `canon-config/pipeline.yaml` takes `extends: economy | balanced | max | checker-not-builder` (the old `canon-default` stays Balanced); Economy is the default tier, plans and builds on Sonnet, turns code-simplifier off and the light check on, and a ticket made under it starts on the cheap path; Max and Checker ≠ builder lock the spec check and reviewer on. Factory > Pipeline follows the tier, and the ticket header shows a Model tier chip Needs `canon update` and a core restart (t-84b1).
+
 ## [0.91.106] - 2026-12-15
 
 - Added: a ticket marked Cheap path (New task pick, or the switch in the ticket modal) starts its Cockpit session on the Build model, so the cheap path makes no model switch at Build; if `sprint start --quick` refuses it, the session switches to the Plan model and the normal start runs. Needs `canon update` and a core restart (t-17be).
