@@ -94,6 +94,7 @@
   .pl-light-l input{margin:0}
   .pl-light .pl-why-t{margin-left:22px}
   .pl-light .pl-why{margin-left:22px}
+  .pl-light .pl-light-cheap{margin:4px 0 0 22px;color:var(--text-muted);font-size:12px}
   .pl-busy .pl-light-l{pointer-events:none;opacity:.6}
   .pl-row{display:grid;grid-template-columns:54px minmax(0,1fr) auto auto;gap:4px 10px;align-items:center;padding:7px 0;border-top:1px solid var(--border-muted)}
   .pl-row:first-child{border-top:0}

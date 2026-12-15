@@ -3,12 +3,15 @@
 // string from the nodes it is given, escapes every value, and sends nothing.
 import { esc } from './html-escape.js';
 
-const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Close' };
+const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'cheap-start': 'Start · Agree on done', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Close' };
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['lite', 'Lite'], ['manual', 'Manual'], ['both', 'Manual + Lite']];
+// t-62a2: the Pipeline preview's fifth kind, drawn only when the project's light check is on; a live ticket's mode is never 'cheap'
+export const CHEAP = ['cheap', 'Two-way · cheap path'];
+const CHEAP_FOLDED = ['start', 'plan', 'spec-check', 'approve-plan'];
 export const label = id => LABEL[id] || id;
 // t-7a51: a light-check ticket's mode carries '+light' (sprint confirm-close marks a two-way change `light: true`); the preview tabs never do
-const isLight = m => String(m).endsWith('+light');
+const isLight = m => String(m).endsWith('+light') || m === 'cheap';
 const base = m => String(m).replace(/\+light$/, '');
 const isLite = m => base(m) === 'lite' || base(m) === 'both';
 const isManual = m => base(m) === 'manual' || base(m) === 'both';
@@ -345,8 +348,15 @@ export function setupLine(started, presets, pipe) {
 // live (t-5ef8, the rail's card): { cur, reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
 // Pipeline tab's preview, unchanged.
 export function progressCardHtml(nodes, mode, live) {
-  const title = (MODES.find(m => m[0] === mode) || MODES[0])[1];
-  const shown = (nodes || []).filter(n => !(n.only === 'manual' && !isManual(mode)));
+  const title = ([...MODES, CHEAP].find(m => m[0] === mode) || MODES[0])[1];
+  let list = nodes || [];
+  // t-62a2: the cheap path: Start, Plan and Approve plan are one row (the person's one yes is the plan approval); Spec check is high-risk only
+  if (mode === 'cheap') {
+    const at = list.findIndex(n => n.id === 'start');
+    list = list.filter(n => !CHEAP_FOLDED.includes(n.id));
+    list.splice(Math.max(at, 0), 0, { id: 'cheap-start', kind: 'you', locked: true, on: true });
+  }
+  const shown = list.filter(n => !(n.only === 'manual' && !isManual(mode)));
   const times = (live && live.times) || {}, now = (live && live.now) || Date.now();
   const at = t => Number.isFinite(t) ? when(t, now, times.start) : '';
   const timeSpan = (text, tip) => text ? `<span class="spc-t" title="${esc(tip)}">${esc(text)}</span>` : '';

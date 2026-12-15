@@ -15690,6 +15690,13 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     }
   });
 
+  // t-62a2: the Plan card says the cheap path folds it into Start. Prod path: Admin > Model tiers. Only the Plan card carries the note.
+  test('Model tiers: only the Plan card carries the cheap path note (t-62a2)', async ({ page }) => {
+    await openModelTiers(page);
+    await expect(page.locator('#mt-step-plan .mt-cheap')).toHaveText('Two-way tickets on the cheap path (sprint start --quick) fold this step into Start. Close keeps its own pick.');
+    await expect(page.locator('.mt-cheap')).toHaveCount(1);
+  });
+
   // t-cd14: the Lite evaluator has its own card (numbered 8, binding), Simple / Light work offers every model with a note pointing at it, and
   // the Evaluator card says where a Lite ticket's evaluator is picked. Prod path: Admin > Model tiers.
   test('Model tiers: Lite evaluator card and Light work offers every model (t-cd14)', async ({ page }) => {
@@ -24710,6 +24717,49 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     // display only: choosing a kind sent no request
     expect(b.log.length).toBe(gets);
     expect(b.log.filter(c => c[0] === 'POST')).toHaveLength(0);
+  });
+
+  // t-62a2: the cheap path preview. Prod path: Factory > Pipeline (GET /api/pipeline's light + nodes): with the light check on a person previews the
+  // two-way cheap path (Start, Plan and Approve plan as one row); with it off the button is absent. Display only: nothing is posted.
+  test('the cheap path preview folds Start, Plan and Approve plan into one row, only with the light check on (t-62a2)', async ({ page }) => {
+    const b = await board(page);
+    (await b.of('proj-a')).light = 'on';
+    await open(page);
+    const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`), btn = page.locator('#fac-pipe-prev [data-pl-prev="cheap"]');
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(5);
+    await expect(btn).toHaveText('Two-way \u00b7 cheap path');
+    await expect(page.locator('#fac-pipe-light-cheap')).toBeVisible();
+    await expect(page.locator('#fac-pipe-light-cheap')).toContainText('Also fewer steps before the build');
+    await btn.click();
+    await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Two-way \u00b7 cheap path ticket');
+    await expect(row('cheap-start').locator('.spc-n')).toHaveText('Start \u00b7 Agree on done');
+    for (const id of ['start', 'plan', 'approve-plan', 'spec-check']) await expect(row(id)).toHaveCount(0);
+    for (const id of ['code-simplifier', 'code-reviewer', 'doc-audit', 'reviewer']) await expect(row(id).locator('.spc-note')).toHaveText('skipped \u00b7 light check');
+    for (const id of ['build', 'security-review', 'eval']) await expect(row(id)).toHaveCount(1);
+    await expect(row('build').locator('.spc-note')).toHaveCount(0);
+    await expect(row('security-review').locator('.spc-note')).toHaveCount(0);
+    // the step rows keep every node: Plan and Approve plan say they are folded, Start says why, Approve plan stays locked
+    const rows = page.locator('#fac-pipe-rows');
+    await expect(rows.locator('[data-pl-row="plan"] .pl-sk')).toHaveText('folded into Start \u00b7 cheap path');
+    await expect(rows.locator('[data-pl-row="approve-plan"] .pl-sk')).toHaveText('folded into Start \u00b7 cheap path');
+    await expect(rows.locator('[data-pl-row="approve-plan"] .pl-lock')).toHaveCount(1);
+    await expect(rows.locator('[data-pl-row="approve-plan"] [data-pl-tg]')).toHaveCount(0);
+    await expect(rows.locator('[data-pl-row="start"] [data-pl-cheap]')).toContainText('your one yes is the plan approval, still yours and still required');
+    await expect(rows.locator('[data-pl-cheap]')).toHaveCount(1);
+    // Normal shows none of it
+    await page.locator('#fac-pipe-prev [data-pl-prev="normal"]').click();
+    await expect(row('cheap-start')).toHaveCount(0);
+    await expect(row('plan')).toHaveCount(1);
+    await expect(rows.locator('[data-pl-cheap]')).toHaveCount(0);
+    // light check off: the button and the box line go, and a preview left on cheap falls back to Normal
+    await btn.click();
+    await page.locator('#fac-pipe-light').uncheck();
+    await page.locator('#cc-ok').click();   // a tick on a project with no file asks first (t-2087)
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev]')).toHaveCount(4);
+    await expect(page.locator('#fac-pipe-light-cheap')).toBeHidden();
+    await expect(page.locator('#fac-pipe-prev [data-pl-prev="normal"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(row('cheap-start')).toHaveCount(0);
+    expect(b.log.filter(c => c[0] === 'POST' && c[2].op !== 'light')).toHaveLength(0);
   });
 
   test('the card shows a node this project switched off, in every kind, and escapes a node id (t-2755)', async ({ page }) => {

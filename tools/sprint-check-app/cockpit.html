@@ -250,6 +250,7 @@
                 <!-- t-6027 (t-7a51's mockup): the project's light check; the board writes light-check in canon-config/pipeline.yaml -->
                 <div class="pl-light" id="fac-pipe-light-box" hidden>
                   <label class="pl-light-l"><input type="checkbox" id="fac-pipe-light"><span>Fewer checks for small changes that are easy to undo</span></label>
+                  <p class="pl-light-cheap" id="fac-pipe-light-cheap" hidden>Also fewer steps before the build: on a two-way ticket started with <code>sprint start --quick</code>, Start, Plan and Approve plan are one step. No new setting.</p>
                   <button type="button" class="pl-why-t" id="fac-pipe-light-why-t" aria-expanded="false" aria-controls="fac-pipe-light-why">How canon decides</button>
                   <div class="pl-why" id="fac-pipe-light-why" hidden><p>When you confirm a ticket&#39;s close, canon reads its change. A change that touches no data, outside service or security file skips the tidy-up checks, the second reviewer and the mutation test. The security review, the full test run and the evaluator always run. Any other change gets every check, and Full check on a ticket always runs them all.</p></div>
                 </div>
