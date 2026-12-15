@@ -88,8 +88,8 @@ refuse "listed twice in off" 'extends: canon-default\noff: [break-it, break-it]\
 refuse "listed twice in on" 'extends: canon-default\non: [reviewer, reviewer]\n'   # t-1a01: a duplicate on: entry
 refuse "is not tier-gated" 'extends: canon-default\non: [eval]\n'   # t-1a01: on: only switches a tier-gated node
 refuse "is in both on and off" 'extends: canon-default\non: [spec-check]\noff: [spec-check]\n'   # t-1a01: one switch, one side
-refuse "missing 'extends: canon-default'" 'off: [break-it]\n'
-refuse "extends must be canon-default" 'extends: something-else\n'
+refuse "missing 'extends: <tier>'" 'off: [break-it]\n'
+refuse "extends must be balanced, economy, max or checker-not-builder" 'extends: something-else\n'
 refuse "extends twice" 'extends: canon-default\nextends: canon-default\n'
 refuse "off twice" 'extends: canon-default\noff: []\noff: []\n'
 refuse "bad node id" 'extends: canon-default\noff: [Break_It]\n'
@@ -98,7 +98,7 @@ refuse "unsupported line" '\textends: canon-default\n'
 refuse "must be [id, id]" 'extends: canon-default\noff: {a: 1}\n'
 refuse "must be [id, id]" 'extends: canon-default\noff: 5\n'
 refuse "must be [id, id]" 'extends: canon-default\nwrapup-order: "x"\n'
-refuse "missing 'extends: canon-default'" ''
+refuse "missing 'extends: <tier>'" ''
 refuse "line over 400 characters" "extends: canon-default\\n# $(printf 'x%.0s' $(seq 1 450))\\n"
 d="$(mkproj 'extends: canon-default\n')"
 mkdir -p "$T/linkproj/canon-config"; ln -s "$d/canon-config/pipeline.yaml" "$T/linkproj/canon-config/pipeline.yaml"
@@ -359,4 +359,50 @@ assert_eq "95 fast-evidence step off open|105 test-stamp step off open" "$("$P" 
 d="$(mkproj 'extends: canon-default\noff: [fast-evidence]\n')"
 assert_eq "95 fast-evidence step off open|105 test-stamp step on open" "$("$P" resolve --project "$d" | grep -E 'fast-evidence|test-stamp' | paste -sd'|' -)"
 d="$(mkproj 'extends: canon-default\noff: [test-stamp, fast-evidence]\n')"; "$P" resolve --project "$d" >/dev/null || fail "pipeline: listing both off was refused"
+# ── t-84b1: the tier in `extends:`. The project's file names the tier; the tier table lives in the reader only ──
+# legacy: `canon-default`, `balanced` and no file are one tier and one gate set (protects every existing project's approve pin and close)
+legacy="$("$P" resolve --full --project "$T")"
+for v in canon-default balanced; do
+  d="$(mkproj "extends: $v\n")"
+  assert_eq "$legacy" "$("$P" resolve --full --project "$d")"
+  assert_eq "$expect" "$("$P" resolve --project "$d")"
+  assert_eq "balanced" "$("$P" tier --project "$d")"
+  assert_eq "off" "$("$P" light --project "$d")"
+done
+assert_eq "balanced" "$("$P" tier --project "$T")"
+assert_eq "balanced" "$("$P" tier)"
+tierrow() { "$P" resolve --full --project "$1" | awk -F'\t' -v id="$2" '$2 == id { print $4 "/" $10 }'; }
+# economy: code-simplifier off, the light check on; every other node as canon's default
+d="$(mkproj 'extends: economy\n')"
+assert_eq "economy" "$("$P" tier --project "$d")"; assert_eq "on" "$("$P" light --project "$d")"
+assert_eq "off/lite,light" "$(tierrow "$d" code-simplifier)"
+assert_eq "on/lite,normal" "$(tierrow "$d" spec-check)"; assert_eq "on/lite,light,manual,normal" "$(tierrow "$d" reviewer)"
+assert_eq "$(printf '%s\n' "$legacy" | grep -v "	code-simplifier	" | cut -f2,4 | paste -sd, -)" "$("$P" resolve --full --project "$d" | grep -v "	code-simplifier	" | cut -f2,4 | paste -sd, -)"
+d="$(mkproj 'extends: economy\non: [code-simplifier, spec-check]\nlight-check: off\noff: [mutation-test]\n')"   # the user's switches on top
+assert_eq "on/lite,light" "$(tierrow "$d" code-simplifier)"; assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "off/lite,light,manual" "$(tierrow "$d" mutation-test)"
+assert_eq "off" "$("$P" light --project "$d")"
+# max: spec check and reviewer on every tier, light off, nothing switchable
+d="$(mkproj 'extends: max\n')"
+assert_eq "max" "$("$P" tier --project "$d")"; assert_eq "off" "$("$P" light --project "$d")"
+assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "all/lite,light,manual" "$(tierrow "$d" reviewer)"; assert_eq "on/lite,light" "$(tierrow "$d" code-simplifier)"
+refuse "max: every check is locked" 'extends: max\noff: [mutation-test]\n'
+refuse "line 2: max: every check is locked" 'extends: max\nlight-check: on\n'
+refuse "max: every check is locked" 'extends: max\non: [reviewer]\n'
+# checker-not-builder: the spec check and the reviewer on every tier and not switchable; the rest is the user's
+d="$(mkproj 'extends: checker-not-builder\noff: [mutation-test]\n')"
+assert_eq "all/lite" "$(tierrow "$d" spec-check)"; assert_eq "all/lite,light,manual" "$(tierrow "$d" reviewer)"
+refuse "node 'reviewer' is set by the checker-not-builder tier and cannot be switched off" 'extends: checker-not-builder\noff: [reviewer]\n'
+refuse "node 'spec-check' is set by the checker-not-builder tier" 'extends: checker-not-builder\noff: [mutation-test, spec-check]\n'
+# the evaluator and the other locked nodes are never switchable, on any tier
+for t in balanced economy checker-not-builder; do refuse "node 'eval' is locked" "extends: $t\\noff: [eval]\\n"; done
+# on: switches a tier-gated node; code-simplifier only where the tier turned it off (economy)
+refuse "node 'code-simplifier' is not tier-gated" 'extends: balanced\non: [code-simplifier]\n'
+refuse "node 'code-simplifier' is not tier-gated" 'extends: checker-not-builder\non: [code-simplifier]\n'
+# who fixes each node, for the board's Pipeline page: <id> <locked|tier|open> <on|off>
+assert_eq "eval locked on" "$("$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "eval" { print $1, $2, $3 }')"
+assert_eq "code-simplifier open off" "$("$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "code-simplifier" { print $1, $2, $3 }')"
+assert_eq "spec-check tier on" "$("$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "spec-check" { print $1, $2, $3 }')"
+assert_eq "mutation-test tier on" "$("$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
+assert_eq "reviewer tier on" "$("$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "reviewer" { print $1, $2, $3 }')"
+assert_eq "mutation-test open on" "$("$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
 echo "PASS: pipeline ($CASES fuzz cases)"

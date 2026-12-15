@@ -7,8 +7,10 @@
 #                                                    so it cannot change after it; t-9b13) is left out of the plain list, so the approve-time pin is unchanged)
 #   pipeline.sh ids                                  the default's node ids, one per line
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
-#   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off)
-# The project file: `extends: canon-default` (required), `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
+#   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off; economy: on unless the file says off; max: off)
+#   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
+# The project file: `extends: <tier>` (required; t-84b1): balanced (also the legacy `canon-default`, and no file), economy (code-simplifier off by default, light check on),
+# max (spec check and reviewer on every tier, light check off, no `on:`, `off:` or `light-check:` line), checker-not-builder (spec check and reviewer on every tier, `off:` cannot name them). `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
 # list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
 # by awk as plain text, every line must match a shape listed here and in the default's header, and an id must be [a-z][a-z0-9-]*.
 # A refusal exits 2 with one line naming the file, the line and the problem (a locked node, an unknown node, a bad shape). A project with
@@ -27,7 +29,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 DEFAULT_FILE="$SCRIPT_DIR/../skills/sprint/pipeline.yaml"
 MAX_BYTES=65536
 
-usage() { sed -n '2,12p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,15p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
 die() { echo "pipeline: $*" >&2; exit 2; }
 
 # read -d '' (not $(cat <<…)): bash 3.2 mis-parses a quote inside a heredoc in a command substitution; read returns 1 at EOF, hence || true
@@ -103,11 +105,13 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
     if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) continue
     if (line ~ /^extends:/) {
       if (EXT) fail(f, ln, "extends twice")
-      sub(/^extends:[ \t]*/, "", line)
-      if (trim(line) != "canon-default") fail(f, ln, "extends must be canon-default")
+      sub(/^extends:[ \t]*/, "", line); line = trim(line)
+      if (line !~ /^(canon-default|balanced|economy|max|checker-not-builder)$/) fail(f, ln, "extends must be balanced, economy, max or checker-not-builder (or the legacy canon-default)")
+      TIERID = (line == "canon-default") ? "balanced" : line   # t-84b1: the legacy value is the Balanced tier
       EXT = 1; cur = ""; continue
     }
     if (line ~ /^light-check:/) {   # t-7a51: the project's light check for two-way changes
+      if (!LOCKLN) LOCKLN = ln
       if (LIGHT != "") fail(f, ln, "light-check twice")
       body = line; sub(/^light-check:[ \t]*/, "", body); body = trim(body)
       if (body != "on" && body != "off") fail(f, ln, "light-check must be on or off")
@@ -115,6 +119,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
     }
     if (line ~ /^(on|off|wrapup-order):/) {
       key = line; sub(/:.*$/, "", key); body = line; sub(/^[a-z-]+:[ \t]*/, "", body); body = trim(body)
+      if (key != "wrapup-order" && !LOCKLN) LOCKLN = ln
       if (key == "off") { if (SAWOFF) fail(f, ln, "off twice"); SAWOFF = 1 } else if (key == "on") { if (SAWON) fail(f, ln, "on twice"); SAWON = 1 } else { if (SAWWO) fail(f, ln, "wrapup-order twice"); SAWWO = 1 }
       cur = ""
       if (body == "") { cur = key; continue }
@@ -131,21 +136,38 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
       if (!okid(t)) fail(f, ln, "bad node id '" t "'")
       push(f, ln, cur, t); continue
     }
-    fail(f, ln, "unsupported line (extends: canon-default, on: [..], off: [..], wrapup-order: [..], light-check: on|off)")
+    fail(f, ln, "unsupported line (extends: <tier>, on: [..], off: [..], wrapup-order: [..], light-check: on|off)")
   }
   close(f)
-  if (!EXT) fail(f, 0, "missing 'extends: canon-default'")
+  if (!EXT) fail(f, 0, "missing 'extends: <tier>' (balanced, economy, max, checker-not-builder, or the legacy canon-default)")
+  apply_tier(f)
+}
+# t-84b1: the tier table, the one owner of what a tier fixes. The floor (a high-risk walk runs the spec check and the reviewer, canon-go walk)
+# and the locked nodes (eval among them) are outside it.
+function tier_runs_all(id) { return (TIERID == "max" || TIERID == "checker-not-builder") && (id == "spec-check" || id == "reviewer") }
+function tier_default_off(id) { return TIERID == "economy" && id == "code-simplifier" }
+function apply_tier(f,   id) {
+  if (TIERID == "max" && LOCKLN) fail(f, LOCKLN, "max: every check is locked, so off:, on: and light-check: are not allowed")
+  for (id in ONSET) if (F[SEEN[id], "skip_on"] !~ /(^|,)normal(,|$)/) {
+    if (tier_default_off(id)) { delete ONSET[id]; REON[id] = 1 }   # on: switches a tier-off node back on
+    else fail(f, ONLN[id], "node '" id "' is not tier-gated: on: switches only the spec check and the reviewer (skip_on: normal)")
+  }
+  for (id in OFFSET) if (tier_runs_all(id)) fail(f, OFFLN[id], "node '" id "' is set by the " TIERID " tier and cannot be switched off")
+  for (id in SEEN) {
+    if (tier_runs_all(id) && !(id in ONSET)) { ONSET[id] = 1; ONLN[id] = 0 }
+    if (tier_default_off(id) && !(id in REON) && !(id in OFFSET)) { OFFSET[id] = 1; NO++ }
+  }
+  if (TIERID == "economy" && LIGHT == "") LIGHT = "on"   # max refused a light-check line above, so its light check stays off
 }
 function push(f, ln, key, id) {
   if (!(id in SEEN)) fail(f, ln, "unknown node '" id "'")
   if (key == "off") {
     if (id in OFFSET) fail(f, ln, "node '" id "' listed twice in off")
     if (F[SEEN[id], "locked"] == "true") fail(f, ln, "node '" id "' is locked: " F[SEEN[id], "reason"])
-    OFFSET[id] = 1; NO++
+    OFFSET[id] = 1; OFFLN[id] = ln; NO++
   } else if (key == "on") {   # t-1a01: switches a tier-gated node (skip_on: normal) on for every tier
     if (id in ONSET) fail(f, ln, "node '" id "' listed twice in on")
-    if (F[SEEN[id], "skip_on"] !~ /(^|,)normal(,|$)/) fail(f, ln, "node '" id "' is not tier-gated: on: switches only the spec check and the reviewer (skip_on: normal)")
-    ONSET[id] = 1; ONLN[id] = ln
+    ONSET[id] = 1; ONLN[id] = ln   # tier-gated or not is checked in apply_tier, once the tier is known
   } else {
     if (id in WOSET) fail(f, ln, "node '" id "' listed twice in wrapup-order")
     WOSET[id] = 1; NW++; WO[NW] = id
@@ -153,6 +175,7 @@ function push(f, ln, key, id) {
 }
 BEGIN {
   dflt = ENVIRON["PIPE_DEFAULT"]; proj = ENVIRON["PIPE_PROJECT"]; full = ENVIRON["PIPE_FULL"]
+  TIERID = "balanced"
   parse_default(dflt)
   if (proj != "") {
     parse_override(proj)
@@ -162,6 +185,15 @@ BEGIN {
   # command) has none either, so fast-evidence goes off with it and shows as off (its Wrapup Gates row and summary line, like any off node)
   if (("test-stamp" in OFFSET) && ("fast-evidence" in SEEN) && !("fast-evidence" in OFFSET)) { OFFSET["fast-evidence"] = 1; NO++ }
   if (ENVIRON["PIPE_LIGHT"] != "") { print (LIGHT == "" ? "off" : LIGHT); exit 0 }
+  if (ENVIRON["PIPE_TIER"] == "id") { print TIERID; exit 0 }
+  if (ENVIRON["PIPE_TIER"] == "nodes") {
+    for (i = 1; i <= N; i++) {
+      id = ID[i]
+      by = (F[i, "locked"] == "true") ? "locked" : ((TIERID == "max" || tier_runs_all(id)) ? "tier" : "open")
+      printf "%s\t%s\t%s\n", id, by, (tier_default_off(id) ? "off" : "on")
+    }
+    exit 0
+  }
   # sort node indexes by order
   for (i = 1; i <= N; i++) S[i] = i
   for (i = 1; i < N; i++) for (j = i + 1; j <= N; j++) if (F[S[j], "order"] + 0 < F[S[i], "order"] + 0) { t = S[i]; S[i] = S[j]; S[j] = t }
@@ -214,11 +246,11 @@ project_file() {
   printf '%s\n' "$f"
 }
 
-run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light]: [light] prints the light check (on|off) instead
+run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light] [id|nodes]: [light] prints the light check (on|off) instead; the fourth prints the tier (t-84b1)
   local proj="" out rc=0
   [[ -f "$DEFAULT_FILE" ]] || die "canon's default pipeline is missing: $DEFAULT_FILE"
   if [[ -n "$1" ]]; then proj="$(project_file "$1")" || exit $?; fi
-  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" awk "$PROG" </dev/null)" || rc=$?
+  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" PIPE_TIER="${4:-}" awk "$PROG" </dev/null)" || rc=$?
   (( rc == 0 )) || exit "$rc"
   printf '%s\n' "$out"
 }
@@ -244,6 +276,16 @@ case "$cmd" in
       esac
     done
     run_resolve "$project" "" light ;;
+  tier)   # t-84b1: the project's tier id; --nodes: <id> <locked|tier|open> <on|off> per node
+    nodes=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --project) [[ $# -ge 2 ]] || die "--project needs a folder"; project="$2"; shift 2 ;;
+        --nodes) nodes=1; shift ;;
+        *) die "unknown option $1" ;;
+      esac
+    done
+    run_resolve "$project" "" "" "$([[ -n "$nodes" ]] && echo nodes || echo id)" ;;
   ids)
     [[ $# -eq 0 ]] || die "ids takes no arguments"
     out="$(run_resolve "" "")" || exit $?

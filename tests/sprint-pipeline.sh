@@ -89,11 +89,14 @@ assert_contains "$ev" '"gate":"break-it"'; assert_contains "$ev" '"gate":"mutati
 
 # ── t-1a01: a project that switches the reviewer off: on a normal plan it is the default (no row, summary line or event, and no
 #    reviewer demand); on a high-risk plan the floor still runs it, so a close with no review-notes.md refuses, naming the dispatch ──
-for tier in normal high-risk; do
-  new_project; override 'extends: canon-default\noff: [reviewer]\n'; new_sprint
+for tier in normal high-risk economy-normal economy-high-risk; do   # t-84b1: the economy tier keeps the same floor
+  ext=canon-default; light=''
+  if [[ "$tier" == economy-* ]]; then ext=economy; light='light-check: off\n'; tier="${tier#economy-}"; fi   # economy's light check is not the floor: off here, so the close reaches the reviewer demand
+  new_project; override "extends: $ext\n${light}off: [reviewer]\n"; new_sprint
   sed -i.bak "s/^Tier: normal | Risk: low$/Tier: $tier | Risk: low/" ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
   "$SPRINT" approve "$ID" >/dev/null
-  close_docs '' ''
+  if [[ "$ext" == economy ]]; then close_docs '| code-simplifier | skipped | removed in this project'"'"'s pipeline |\n' 'Pipeline: removed code-simplifier (canon-config/pipeline.yaml)\n'   # the tier turns it off, and the close shows that like any removed node
+  else close_docs '' ''; fi
   rc=0; out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
   [[ "$out" != *"needs the row: | reviewer |"* ]] || fail "$tier plan: a switched-off reviewer demanded a removal row: $out"
   [[ "$out" != *"naming reviewer"* ]] || fail "$tier plan: a switched-off reviewer demanded a summary line: $out"
@@ -201,7 +204,7 @@ close_docs '' ''
 override 'off: [break-it]\n'   # no `extends: canon-default`
 before="$(fingerprint)"
 out="$(confirm_active; run_fail "$SPRINT" complete)"
-assert_contains "$out" "missing 'extends: canon-default'"
+assert_contains "$out" "missing 'extends: <tier>'"
 assert_eq "$before" "$(fingerprint)"
 
 # ── survivors of the mutation sweep and the reviewer's CRLF finding ──
