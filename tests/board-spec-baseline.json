@@ -188,6 +188,14 @@
       ],
       "ticket": "t-8aa6",
       "reason": "timed out (30 s) in run 1 of 3 (chromium) in the t-749b full run at 11c6d5d4 (2026-12-01, load 1.8-2.0 on 10 CPUs); passed runs 2 and 3; not in the code t-749b changes (pipeline order, Sprint progress card)"
+    },
+    {
+      "title": "ticket modal polish (t-612f) > Lite is a green switch and the Codex note is gone @webkit",
+      "browsers": [
+        "webkit"
+      ],
+      "ticket": "t-84b1",
+      "reason": "timed out (30 s) in run 2 of 3 (webkit) in the t-84b1 full run (2026-12-15); passed runs 1 and 3 and passed alone; the switch colour it asserts is not in code t-84b1 changes (the header chip is a separate span)"
     }
   ],
   "skipped": []

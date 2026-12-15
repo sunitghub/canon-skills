@@ -9145,7 +9145,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-e7f6: the card's setup line (the run's preset and pipeline template, named from sprint.started), the two gate groups with their
+    // t-e7f6: the card's setup line (the run's preset and the project's tier, named from sprint.started; t-84b1), the two gate groups with their
     // children indented under them, a running gate's model from its gate.started, and a date on a row from an earlier day. Protects the
     // Cockpit rail's Sprint progress card.
     test('the setup line, the Wrapup and Close gates groups, a running gate\'s model and an earlier day\'s date (t-e7f6) @webkit', async ({ page }) => {
@@ -9153,13 +9153,13 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
         await page.route('**/api/admin/model-tiers/options', json({ presets: [{ id: 'economy', name: 'Economy' }] }));
-        await page.route('**/api/pipeline**', json({ ok: true, digest: 'abcdef012345', template: 'trimmed-close', templates: [{ id: 'canon-default', name: "canon's default" }, { id: 'trimmed-close', name: 'Trimmed close' }] }));
+        await page.route('**/api/pipeline**', json({ ok: true, digest: 'abcdef012345', changed: false, tier: 'economy', tier_name: 'Economy' }));
         await openRail(page, id, { sprint: [
           ev('sprint.started', { run_preset: 'economy', run_pipeline: 'abcdef012345' }, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
           ev('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, at('22'), id), ev('gate.started', { role: 'reviewer', attempt: '1', model: 'sonnet' }, at('30'), id),
         ] });
         const live = card(page).locator('.spc-live');
-        await expect(live.locator('> .spc-setup')).toHaveText('Economy · Trimmed close');
+        await expect(live.locator('> .spc-setup')).toHaveText('Economy · Economy checks');
         await expect(live.locator('> :first-child')).toHaveClass('spc-setup');   // the card's first line, under the rail's label
         await expect(live.locator('> .spc-setup')).toHaveAttribute('title', /Admin › Model tiers.*Factory › Pipeline/);
         await expect(page.locator('#ck-progress-section .ck-section-label')).toHaveText('Sprint progress');   // the label itself is unchanged
