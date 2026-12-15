@@ -184,7 +184,7 @@ assert_eq "canon@x+y|light" "$(last_arm_close)" "--label is the row's arm; light
 for st in 1 3; do   # step 1 and step 3 each start a new project: both get the file, in their start commit
   pp="$(cat "$T/host$n/proj-$st.path")"
   assert_eq "$(cat "$T/pipe.yaml")" "$(git -C "$pp" show HEAD~0:canon-config/pipeline.yaml 2>&1 || true)" "--pipeline is the project's pipeline.yaml (step $st)"
-  assert_eq "$(cat "$T/pipe.yaml")" "$(git -C "$pp" show "$(git -C "$pp" rev-list --max-parents=0 HEAD)":canon-config/pipeline.yaml 2>&1 || true)" "--pipeline is in the start commit (step $st)"
+  assert_eq "$(cat "$T/pipe.yaml")" "$(git -C "$pp" show "$(git -C "$pp" log -1 --format=%H --grep='^chore: start$')":canon-config/pipeline.yaml 2>&1 || true)" "--pipeline is in the start commit (step $st)"   # skills.sh add may commit its own registration first, so the start commit is no longer the root
 done
 bench closed canon 1 >/dev/null
 assert_eq "canon|full" "$(last_arm_close)" "no light: field on the closed ticket reads full; no --label keeps the arm"
