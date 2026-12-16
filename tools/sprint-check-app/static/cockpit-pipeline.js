@@ -94,16 +94,17 @@ function rowHtml(n, group) {
     : `<button type="button" class="pl-sw" role="switch" data-pl-tg="${escAttr(n.id)}" aria-checked="${n.on}" aria-label="${escAttr(label(n.id))} runs"></button>`;
   const why = n.locked ? n.reason : byTier ? TIER_SET_WHY(n) : n.tier_off ? `The ${tierName} tier turns this off by default. Switch on to run it.` : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
   const sb = skippedBy(n, pipePrev), idle = n.only === 'manual' && !prevManual(), ro = n.id === 'eval' && prevManual();
-  const chips = (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
+  const gated = n.tier_gated && !n.on && !byTier;   // t-4cf5: off here, yet it runs on high-risk sprints: not struck, as the Sprint progress card shows it
+  const chips = (gated ? '<span class="pl-sk hr">high-risk only</span>' : '') + (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
     + (idle ? '<span class="pl-sk mn">Manual tickets only</span>' : '')
     + (ro ? '<span class="pl-sk mn">read-only audit &middot; Manual</span>' : '');
   const skipNote = n.skip_on && !sb ? `<span class="pl-w">Skipped on ${n.skip_on.split(',').map(o => o === 'light' ? 'Light check' : o === 'normal' ? 'normal-tier' : 'Manual').join(', ').replace(/, ([^,]*)$/, ' and $1')} tickets</span>` : '';
   const evalNote = n.id === 'eval' ? `<span class="pl-w">${ro ? 'On a Manual ticket it runs nothing and writes no tests: it checks your record is fresh, has no failing step, and matches the diff and the acceptance.' : 'On a Manual ticket it becomes a read-only audit of your record.'}</span>` : '';
   const model = n.model
-    ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)} &middot; ${esc(a.name)}`).join('&ensp;') : esc(n.model.name))}</span> ${esc(n.model.source)}; a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`
+    ? `<span class="pl-w"><span class="pl-md" title="${escAttr(n.model.source)}" tabindex="0">model &middot; ${(n.model.agents && n.model.agents.length ? n.model.agents.map(a => `${esc(a.agent)}: ${esc(a.name)}`).join(' &middot; ') : esc(n.model.name))}</span> ${esc(n.model.source)}; a ticket's <code>Gate model:</code> wins &middot; <button type="button" class="pl-link" data-pl-admin>change in Admin</button></span>`
     : INLINE.has(n.id) ? '<span class="pl-w">runs in your session &middot; session model</span>' : '';
   const swShown = sb && !n.locked && !byTier ? `<button type="button" class="pl-sw" role="switch" aria-checked="false" disabled aria-label="${escAttr(label(n.id))} is skipped on this ticket"></button>` : sw;
-  return `<div class="pl-row${n.on ? '' : ' off'}${n.group === 'wrapup' ? ' sub' : ''}${sb ? ' skp' : ''}${idle ? ' idle' : ''}" data-pl-row="${escAttr(n.id)}"><span>${tag}</span><div><span class="pl-n">${esc(label(n.id))}</span>${chips}${why ? `<span class="pl-w">${esc(why)}</span>` : ''}${skipNote}${evalNote}${model}</div>${mv}${swShown}</div>`;
+  return `<div class="pl-row${n.on || gated ? '' : ' off'}${n.group === 'wrapup' ? ' sub' : ''}${sb ? ' skp' : ''}${idle ? ' idle' : ''}" data-pl-row="${escAttr(n.id)}"><span>${tag}</span><div><span class="pl-n">${esc(label(n.id))}</span>${chips}${why ? `<span class="pl-w">${esc(why)}</span>` : ''}${skipNote}${evalNote}${model}</div>${mv}${swShown}</div>`;
 }
 
 // t-2087: nothing is saved straight away when the change would create the file: a confirm says what is written and how to share it;

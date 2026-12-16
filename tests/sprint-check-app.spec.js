@@ -24462,6 +24462,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
         if (tierOff) n.tier_off = true;
         if (SK[nid]) n.skip_on = SK[nid];
         if (nid === 'your-test') { n.only = 'manual'; n.when = 'Manual tickets only'; }
+        if (nid === 'reviewer' && !tierFixed(s.tier, nid)) n.tier_gated = true;   // t-1a01: the plan's Tier decides it
         if (nid === 'skill-eval') n.when = 'a skill or gate agent changed (tools/skill-eval-scope.sh)';
         if (nid === 'mutation-test') n.when = 'shell, JS, Python or Go logic files changed; needs python3 (skipped with a reason when it is missing)';
         if (nid === 'reviewer' || nid === 'eval') n.model = { id: 'claude-sonnet-5', name: (per.model && per.model.name) || 'Claude Sonnet 5', source: nid === 'eval' ? 'Admin > Model tiers > Evaluator default' : 'Admin > Model tiers > Reviewer default' };
@@ -24533,10 +24534,24 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       eval: [{ agent: 'Claude Code', id: 'claude-sonnet-5', name: 'Claude Sonnet 5' }, { agent: 'Copilot CLI', id: 'claude-sonnet-5', name: 'Claude Sonnet 5' }] } };
     await board(page, per);
     await open(page);
-    await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Opus 5.5\u2002Copilot CLI \u00b7 GPT-6 Luna');
-    await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code \u00b7 Claude Sonnet 5\u2002Copilot CLI \u00b7 Claude Sonnet 5');
+    await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveText('model \u00b7 Claude Code: Claude Opus 5.5 \u00b7 Copilot CLI: GPT-6 Luna');
+    await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code: Claude Sonnet 5 \u00b7 Copilot CLI: Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
     await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).not.toContainText('Lite');   // t-f38f: the Lite evaluator pick is gone
+  });
+
+  // t-4cf5: a tier-gated node switched off still runs on high-risk sprints, so its row is not struck (the Sprint progress card says the same);
+  // a plain switched-off node keeps the strike. Protects the Factory > Pipeline list's rows.
+  test('a switched-off tier-gated row says high-risk only and is not struck (t-4cf5)', async ({ page }) => {
+    const b = await board(page);
+    b.of('proj-a').off.add('reviewer'); b.of('proj-a').off.add('mutation-test');
+    await open(page);
+    const rv = page.locator('[data-pl-row="reviewer"]');
+    await expect(rv).not.toHaveClass(/off/);
+    await expect(rv).toContainText('high-risk only');
+    await expect(rv.locator('.pl-sw')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('[data-pl-row="mutation-test"]')).toHaveClass(/off/);
+    await expect(page.locator('[data-pl-row="mutation-test"]')).not.toContainText('high-risk only');
   });
 
   // t-51c6: the "Preview a ticket" bar. Prod path: a person opens Factory > Pipeline and sees what Manual skips for a ticket (t-f38f: Lite is gone); the page
