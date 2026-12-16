@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.108] - 2026-12-16
+
+- Removed: the per-ticket close options Lite (`demo: true`, `sprint start --lite`, `tkt demo`, the Lite evaluator row in Model tiers), Full check and the Cheap path switch. A ticket's close options are now Project's pipeline, Manual and CI (the ticket modal gets a CI switch); Economy still marks new tickets for the cheap path. A leftover `demo:` or `full_check:` line on an old ticket is ignored, and an old model-tiers file with a Lite evaluator pick still loads and saves. Factory > Pipeline's Preview a ticket shows Normal and Manual (t-f38f). After `canon update`, restart the daemon (Admin's **Restart Daemon**): the board and daemon changed.
+
 ## [0.91.107] - 2026-12-15
 
 - Changed: the Model tier now names a project's pipeline. `canon-config/pipeline.yaml` takes `extends: economy | balanced | max | checker-not-builder` (the old `canon-default` stays Balanced); Economy is the default tier, plans and builds on Sonnet, turns code-simplifier off and the light check on, and a ticket made under it starts on the cheap path; Max and Checker ≠ builder lock the spec check and reviewer on. Factory > Pipeline follows the tier, and the ticket header shows a Model tier chip Needs `canon update` and a core restart (t-84b1).
