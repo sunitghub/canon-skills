@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.115] - 2026-12-16
+
+- Fixed: Factory > Pipeline's follow line says "Follows your Model tier" and "nothing is written until your first change" only for a project with no switch of its own. A file with its own switches that names your Model tier now reads "This project's file names X, the same as your Model tier." (t-114e).
+
 ## [0.91.114] - 2026-12-16
 
 - Fixed: Factory > Pipeline now separates each agent's model with a clear `Claude Code: <model> · Copilot CLI: <model>` line, and a Spec check or Reviewer row that is switched off is no longer struck through but marked "high-risk only" (t-4cf5).
