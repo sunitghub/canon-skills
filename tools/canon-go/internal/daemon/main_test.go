@@ -1231,8 +1231,8 @@ func loadGateModelFixtures(t *testing.T) []gateModelCase {
 // divergence in either port fails one of the two suites.
 func TestParseGateModelFixtures(t *testing.T) {
 	for _, c := range loadGateModelFixtures(t) {
-		if got := parseSignoffModel(c.Plan, c.label()); got != c.Parse {
-			t.Errorf("%s: parseSignoffModel(%s) = %q, want %q", c.Name, c.label(), got, c.Parse)
+		if got := common.ParseSignoffModel(c.Plan, c.label()); got != c.Parse {
+			t.Errorf("%s: common.ParseSignoffModel(%s) = %q, want %q", c.Name, c.label(), got, c.Parse)
 		}
 	}
 }
