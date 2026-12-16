@@ -13577,6 +13577,80 @@ test.describe('session sub-tabs (t-8a2a)', () => {
     }
   });
 
+  test('each tab keeps its own rail sections and width; a new tab starts open at the last width (t-ba90) @webkit', async ({ page }) => {
+    const ids = [newTicketId(PROJECT_ROOT, 'ba90a'), newTicketId(PROJECT_ROOT, 'ba90b'), newTicketId(PROJECT_ROOT, 'ba90c')];
+    try {
+      for (const id of ids) writeTicket(id, 'in_progress');
+      await stubCockpitTabs(page);
+      await page.route('**/cockpit?**', route => route.fulfill({ status: 200, contentType: 'text/html', body: fakeCockpitPageWithKill('shared') }));
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      const startTab = async id => {
+        if (await page.locator('#cockpit-overlay').evaluate(el => el.classList.contains('open'))) await page.locator('#ck-back').click();
+        await page.locator('#board-search').fill('');
+        await page.locator('#board-search').fill(id);
+        await page.locator(`.card[data-id="${id}"] .card-start`).click();
+        await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
+        await expect(page.locator('#ck-id')).toHaveText(id);
+      };
+      const switchTo = async id => {
+        await page.locator(`#ck-tab-strip-topbar .ck-tab-pill[data-tab-id="${id}"]`).click();
+        await expect(page.locator('#ck-id')).toHaveText(id);
+      };
+      const rail = page.locator('.ck-rail');
+      const drag = async dx => {
+        const hb = await page.locator('#ck-rail-resize').boundingBox();
+        await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(hb.x + hb.width / 2 + dx, hb.y + hb.height / 2);
+        await page.mouse.up();
+      };
+      const width = async () => Math.round((await rail.boundingBox()).width);
+      const progress = page.locator('#ck-progress-section');
+
+      // Tab A: collapse Sprint progress and drag the rail wider.
+      await startTab(ids[0]);
+      const base = await width();
+      await progress.locator('.ck-accordion-header').click();
+      await expect(progress).toHaveClass(/collapsed/);
+      await drag(-40);
+      const wA = await width();
+      expect(wA).toBeLessThan(base - 30);
+
+      // Tab B opens at the last width set, sections open (C2, C4); then it is expanded and widened.
+      await startTab(ids[1]);
+      await expect(progress).not.toHaveClass(/collapsed/);
+      await expect.poll(width).toBe(wA);
+      await drag(110);
+      const wB = await width();
+      expect(wB).toBeGreaterThan(wA + 60);
+
+      // Back to A: its own state, not B's (C1, C3).
+      await switchTo(ids[0]);
+      await expect(progress).toHaveClass(/collapsed/);
+      await expect.poll(width).toBe(wA);
+      await switchTo(ids[1]);
+      await expect(progress).not.toHaveClass(/collapsed/);
+      await expect.poll(width).toBe(wB);
+
+      // The fold still reaches 44px after a switch applied a width, a switch while folded keeps it, and unfolding restores the tab's own width (C5).
+      await page.locator('#ck-rail-toggle').click();
+      await expect(rail).toHaveCSS('width', '44px');
+      await switchTo(ids[0]);
+      await expect(rail).toHaveCSS('width', '44px');
+      await page.locator('#ck-rail-toggle').click();
+      await expect.poll(width).toBe(wA);
+      await expect(progress).toHaveClass(/collapsed/);
+
+      // A third tab opened from A starts at A's width with every section open (C2, C4).
+      await startTab(ids[2]);
+      for (const sec of ['ck-worktree-section', 'ck-progress-section', 'ck-changes-section']) await expect(page.locator('#' + sec)).not.toHaveClass(/collapsed/);
+      await expect.poll(width).toBe(wA);
+    } finally {
+      for (const id of ids) removeTestTicket(PROJECT_ROOT, id);
+    }
+  });
+
   test('"End Session" opens Save & End for the active tab only; a second open tab is unaffected', async ({ page }) => {
     const id1 = newTicketId(PROJECT_ROOT, '8a2aend1');
     const id2 = newTicketId(PROJECT_ROOT, '8a2aend2');

@@ -392,6 +392,9 @@ export async function openCockpit(id) {
   iframe.dataset.tabId = id;
   document.getElementById('ck-term').appendChild(iframe);
   cockpitTabs[id] = newCockpitTabState(id, iframe);
+  // t-ba90: a new tab starts at the width the rail shows now (the last width set); sections start at the markup defaults.
+  const railNow = document.querySelector('#cockpit .ck-rail');
+  if (railNow) cockpitTabs[id].railWidth = railNow.style.width || railNow.dataset.customWidth || '';
   setActiveTab(id);
   announceScratchTabs();
   // t-cd06: resuming an in_progress ticket reuses its persisted worktree

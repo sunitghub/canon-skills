@@ -1,0 +1,1 @@
+- Fixed: each Cockpit session tab now keeps its own open/closed rail sections and its own rail width; a new tab opens with every section open at the width the rail has when it opens (t-ba90).

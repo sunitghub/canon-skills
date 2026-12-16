@@ -788,7 +788,8 @@ export function initWorktree() {
   // Accordion: each Acceptance/Test Plan section collapses independently.
   document.querySelectorAll('.ck-accordion-header[data-accordion]').forEach(header => {
     header.addEventListener('click', () => {
-      document.getElementById(header.dataset.accordion).classList.toggle('collapsed');
+      const collapsed = document.getElementById(header.dataset.accordion).classList.toggle('collapsed');
+      if (cockpitState) cockpitState.railSections[header.dataset.accordion] = collapsed;   // t-ba90: per tab
     });
   });
 
@@ -835,6 +836,7 @@ export function initWorktree() {
       if (!resizing) return;
       resizing = false;
       rail.style.transition = '';
+      if (cockpitState) cockpitState.railWidth = rail.style.width;   // t-ba90: per tab
       resizeEl.classList.remove('resizing');
       document.body.style.userSelect = '';
       try { resizeEl.releasePointerCapture(e.pointerId); } catch {}

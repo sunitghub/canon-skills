@@ -31,7 +31,7 @@ export let cockpitState = null;
 export function newCockpitTabState(id, iframeEl) {
   // t-82f4: previewEl/previewCollapsed mirror iframeEl's per-tab persistence —
   // the preview pane used to be one global singleton, reset on every reopen.
-  return { id, addr: null, status: null, worktreeCwd: null, actualCwd: null, worktreeDocs: null, docSeen: {}, docSeenSrc: '', fresh: {}, _ending: false, iframeEl, pendingMessage: '', previewEl: null, previewCollapsed: true };
+  return { id, addr: null, status: null, worktreeCwd: null, actualCwd: null, worktreeDocs: null, docSeen: {}, docSeenSrc: '', fresh: {}, _ending: false, iframeEl, pendingMessage: '', previewEl: null, previewCollapsed: true, railSections: {}, railWidth: '' };
 }
 
 // Sets the terminal status message AND remembers it on the active tab, so
@@ -82,6 +82,26 @@ export function announceActiveSession() {
 // pre-t-8a2a call site (and Playwright test) that looked up #ck-iframe still
 // resolves correctly with zero changes: there's still exactly one #ck-iframe
 // in the DOM, it just now migrates between tabs on switch.
+// t-ba90: the rail's accordion sections and width are one shared DOM; each tab remembers its own and this puts the active tab's back.
+// Empty resets to the markup defaults (never skips), or a tab would inherit the last tab's state.
+function applyRailState(tab) {
+  const sections = (tab && tab.railSections) || {};
+  document.querySelectorAll('.ck-accordion-header[data-accordion]').forEach(h => {
+    document.getElementById(h.dataset.accordion).classList.toggle('collapsed', !!sections[h.dataset.accordion]);
+  });
+  const rail = document.querySelector('#cockpit .ck-rail');
+  if (!rail) return;
+  const width = (tab && tab.railWidth) || '';
+  // A folded rail keeps its inline width empty (inline beats the 44px rule): the width waits in customWidth for the unfold.
+  if (document.getElementById('cockpit').classList.contains('rail-collapsed')) {
+    rail.style.width = '';
+    if (width) rail.dataset.customWidth = width; else delete rail.dataset.customWidth;
+  } else {
+    rail.style.width = width;
+    delete rail.dataset.customWidth;
+  }
+}
+
 export function setActiveTab(id) {
   activeTabId = id;
   cockpitState = cockpitTabs[id] || null;
@@ -102,6 +122,7 @@ export function setActiveTab(id) {
   applyPane(id, overlayOpen, cockpitTabs);
   announceActiveSession();
   document.getElementById('ck-preview').classList.toggle('collapsed', !cockpitState || cockpitState.previewCollapsed);
+  applyRailState(cockpitState);
   const msgEl = document.getElementById('ck-term-msg');
   if (msgEl) msgEl.textContent = (cockpitState && cockpitState.pendingMessage) || '';
   // t-f553: the "Continue as <id>" choice belongs to the tab whose agent created the ticket.
