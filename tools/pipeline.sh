@@ -9,7 +9,9 @@
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
 #   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off; economy: on unless the file says off; max: off)
 #   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: `tier <id>`, then one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
-# The project file: `extends: <tier>` (required; t-84b1): balanced (also the legacy `canon-default`, and no file), economy (code-simplifier off by default, light check on),
+#   pipeline.sh tier --as <tier> [--nodes]           that tier's table with no project (t-90c6; the board's Use <tier> keeps the switches the tier allows)
+# A project with no file, or a file of `extends: <tier>` alone (t-90c6: no switch of its own), runs the person's Model tier: CANON_USER_TIER, else the board's `user-tier`, else economy; a file with any other line keeps its own tier. No --project is canon's default: balanced.
+# The project file: `extends: <tier>` (required; t-84b1): balanced (also the legacy `canon-default`), economy (code-simplifier off by default, light check on),
 # max (spec check and reviewer on every tier, light check off, no `on:`, `off:` or `light-check:` line), checker-not-builder (spec check and reviewer on every tier, `off:` cannot name them). `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
 # list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
 # by awk as plain text, every line must match a shape listed here and in the default's header, and an id must be [a-z][a-z0-9-]*.
@@ -140,6 +142,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
   }
   close(f)
   if (!EXT) fail(f, 0, "missing 'extends: <tier>' (balanced, economy, max, checker-not-builder, or the legacy canon-default)")
+  if (ENVIRON["PIPE_USER_TIER"] != "") TIERID = ENVIRON["PIPE_USER_TIER"]   # t-90c6: the shell sets it only for an untouched file (extends: alone)
   apply_tier(f)
 }
 # t-84b1: the tier table, the one owner of what a tier fixes. The floor (a high-risk walk runs the spec check and the reviewer, canon-go walk)
@@ -180,6 +183,8 @@ BEGIN {
   if (proj != "") {
     parse_override(proj)
     for (id in ONSET) if (id in OFFSET) fail(proj, ONLN[id], "node '" id "' is in both on and off")
+  } else if (ENVIRON["PIPE_USER_TIER"] != "") {   # t-90c6: no file, or tier --as: the tier alone, as an `extends:`-only file
+    TIERID = ENVIRON["PIPE_USER_TIER"]; apply_tier("")
   }
   # t-749b: the evaluator's fast evidence is the project's own test command, narrowed: a project that switches test-stamp off (no test
   # command) has none either, so fast-evidence goes off with it and shows as off (its Wrapup Gates row and summary line, like any off node)
@@ -247,11 +252,29 @@ project_file() {
   printf '%s\n' "$f"
 }
 
-run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light] [id|nodes]: [light] prints the light check (on|off) instead; the fourth prints the tier (t-84b1)
-  local proj="" out rc=0
+# user_tier — t-90c6: the person's Model tier as a pipeline tier, for a project the person has not changed: CANON_USER_TIER when it names
+# a tier (the board and `sprint` set it, so a read starts no program), else the board binary's `user-tier` (only when its --help lists it),
+# else economy (the tier a new install and a new project start on).
+user_tier() {
+  local t="${CANON_USER_TIER:-}" b h
+  case "$t" in balanced|economy|max|checker-not-builder) echo "$t"; return ;; esac
+  # shellcheck source=platform-lib.sh
+  source "$SCRIPT_DIR/platform-lib.sh"
+  b="$(board_bin)"; h="$("$b" --help 2>/dev/null </dev/null)" || h=""
+  case "$h" in *"user-tier"*) t="$("$b" user-tier "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null)" || t="" ;; *) t="" ;; esac
+  t="${t%%$'\n'*}"
+  case "$t" in balanced|economy|max|checker-not-builder) echo "$t" ;; *) echo economy ;; esac
+}
+
+run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light] [id|nodes] [as-tier]: [light] prints the light check (on|off) instead; the fourth prints the tier (t-84b1); as-tier: the tier table of that tier, no project (t-90c6)
+  local proj="" out rc=0 ut="${5:-}"
   [[ -f "$DEFAULT_FILE" ]] || die "canon's default pipeline is missing: $DEFAULT_FILE"
-  if [[ -n "$1" ]]; then proj="$(project_file "$1")" || exit $?; fi
-  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" PIPE_TIER="${4:-}" awk "$PROG" </dev/null)" || rc=$?
+  if [[ -n "$1" ]]; then
+    proj="$(project_file "$1")" || exit $?
+    # t-90c6: a project with no file, or a file of `extends:` alone, has no switch of its own: it runs the person's Model tier
+    if [[ -z "$proj" ]] || ! grep -Eqv '^[[:space:]]*(#.*)?$|^extends:' "$proj"; then ut="$(user_tier)"; fi
+  fi
+  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" PIPE_TIER="${4:-}" PIPE_USER_TIER="$ut" awk "$PROG" </dev/null)" || rc=$?
   (( rc == 0 )) || exit "$rc"
   printf '%s\n' "$out"
 }
@@ -278,15 +301,18 @@ case "$cmd" in
     done
     run_resolve "$project" "" light ;;
   tier)   # t-84b1: the project's tier id; --nodes: <id> <locked|tier|open> <on|off> per node
-    nodes=""
+    nodes=""; astier=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --project) [[ $# -ge 2 ]] || die "--project needs a folder"; project="$2"; shift 2 ;;
+        --as) [[ $# -ge 2 ]] || die "--as needs a tier"; astier="$2"; shift 2 ;;   # t-90c6: that tier's table, no project (the board's use-tier)
         --nodes) nodes=1; shift ;;
         *) die "unknown option $1" ;;
       esac
     done
-    run_resolve "$project" "" "" "$([[ -n "$nodes" ]] && echo nodes || echo id)" ;;
+    case "$astier" in ""|balanced|economy|max|checker-not-builder) ;; *) die "--as: not a tier: $astier" ;; esac
+    [[ -z "$astier" || -z "$project" ]] || die "--as takes no --project"
+    run_resolve "$project" "" "" "$([[ -n "$nodes" ]] && echo nodes || echo id)" "$astier" ;;
   ids)
     [[ $# -eq 0 ]] || die "ids takes no arguments"
     out="$(run_resolve "" "")" || exit $?

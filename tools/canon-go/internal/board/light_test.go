@@ -12,7 +12,7 @@ import (
 func TestPipelineLightLineIsKeptNotSet(t *testing.T) {
 	id, root := pipelineEnv(t)
 	// t-84b1: the tier sets the light check (Economy on, Balanced off) and the page has no switch for it: the op is gone
-	if code, m := post(id, `{"op":"light","on":true}`); code != 400 || !strings.Contains(fmt.Sprint(m["error"]), "op must be toggle, order or reset") {
+	if code, m := post(id, `{"op":"light","on":true}`); code != 400 || !strings.Contains(fmt.Sprint(m["error"]), "op must be toggle, order, reset or use-tier") {
 		t.Fatalf("op light = %d %v, want 400", code, m)
 	}
 	if got := pipelineFileText(root); got != "<none>" {
@@ -30,10 +30,12 @@ func TestPipelineLightLineIsKeptNotSet(t *testing.T) {
 		t.Fatalf("pipeline.sh light = %q %v, want off", out, err)
 	}
 	// no light line: the tier's default
+	pinModelTier(t, "economy") // t-90c6: a file of extends: alone runs the Model tier
 	pipelineWriteFile(t, root, "extends: economy\n")
 	if out, _ := runPipeline("light", "--project", root); strings.TrimSpace(out) != "on" {
 		t.Fatalf("economy with no light line reads %q, want on", out)
 	}
+	pinModelTier(t, "balanced")
 	pipelineWriteFile(t, root, "extends: canon-default\n")
 	if out, _ := runPipeline("light", "--project", root); strings.TrimSpace(out) != "off" {
 		t.Fatalf("legacy with no light line reads %q, want off", out)
@@ -47,7 +49,7 @@ func TestPipelineCommitted(t *testing.T) {
 	if _, g := pipelineGetReq(id); g["committed"] != true {
 		t.Fatalf("no file: committed = %v, want true", g["committed"])
 	}
-	post(id, `{"op":"reset"}`) // writes extends: economy
+	post(id, `{"op":"toggle","id":"break-it","on":false}`) // the first switch writes the file
 	if _, g := pipelineGetReq(id); insideWorkTree(root) && g["committed"] != false {
 		t.Fatalf("untracked file: committed = %v, want false", g["committed"])
 	}

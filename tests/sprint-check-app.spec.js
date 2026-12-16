@@ -15650,6 +15650,8 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
   test('Model tiers step cards preview a pending preset (t-b809)', async ({ page }) => {
     await openModelTiers(page);
     await expect(page.locator('.mt-pend')).toHaveCount(0);
+    // t-90c6: Admin says that a project not changed on Factory > Pipeline runs a canon tier's checks (Preset line of Model tiers)
+    await expect(page.locator('#mt-preset-checks')).toHaveText("A project you have not changed on Factory > Pipeline also runs this tier's checks.");
     await page.locator('#mt-preset-sel').selectOption('eco');
     await expect(page.locator('#mt-step-build')).toHaveClass(/mt-will/);
     await expect(page.locator('#mt-step-build .mt-pend-to')).toHaveText('\u2192 Haiku Test on Apply');
@@ -24410,9 +24412,10 @@ test.describe('Factory Pipeline (t-3a58)', () => {
         else if (body.on) s.off.delete(body.id); else s.off.add(body.id);
       }
       else if (body.op === 'order') s.wrapup = body.wrapup;
+      else if (body.op === 'use-tier') { s.tier = per.userTier || 'balanced'; s.off = new Set(); s.on = new Set(); }   // t-90c6: the real board keeps the switches the tier allows (Go tests)
       else if (body.op === 'reset') { s.off = new Set(); s.on = new Set(); s.wrapup = [...wrapupIds]; s.bad = ''; s.tier = per.userTier || 'balanced'; if (!had) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       s.exists = true; s.committed = false; render(s);
-      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid, !had)) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...view(pid, !had), ...(body.op === 'use-tier' && per.dropped ? { dropped: per.dropped } : {}) }) });
     }).then(() => ({ st, log, of }));
   }
   // t-323f: Steps and gates is collapsed by default; the row tests open it the way a person's earlier choice would (localStorage)
@@ -24473,7 +24476,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-src')).toHaveText('Using: canon-config/pipeline.yaml (Balanced tier, your changes)');
     await expect(commit).toBeVisible(); await expect(commit).toHaveText('Commit canon-config/pipeline.yaml so the next close uses it.');
     await page.locator('#fac-pipe-project').selectOption('proj-b');
-    await expect(page.locator('#fac-pipe-src')).toContainText('canon\u2019s default');
+    await expect(page.locator('#fac-pipe-src')).toContainText('your Model tier');   // t-90c6: no file runs the Model tier
     await page.locator('#fac-pipe-project').selectOption('proj-a');
     await page.locator('#fac-tab-gh').click(); await page.locator('#fac-tab-pipe').click();
     await expect(commit).toBeVisible();
@@ -24789,16 +24792,27 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   // t-84b1 (mockup tab 5): the project file names the Model tier. Prod path: Factory > Pipeline's heading reads GET /api/pipeline's tier,
   // user_tier, follows and changed; Reset posts {op:'reset'} (the board writes the person's tier). Protects the follow line and Reset.
   test('t-84b1: the follow line names the Model tier, and Reset is enabled only when the file differs from it', async ({ page }) => {
-    const b = await board(page, { userTier: 'economy', tier: 'economy' });
+    const b = await board(page, { userTier: 'economy', tier: 'economy', dropped: ['mutation-test'] });
     await open(page);
     await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
     await expect(page.locator('#fac-pipe-reset')).toBeDisabled();   // follows, nothing changed
+    await expect(page.locator('#fac-pipe-use')).toBeHidden();
     await expect(page.locator('#fac-pipe-reset')).toHaveText('Reset to default');
     // the file names Balanced while the person's tier is Economy: the line says so and Reset is on
     const st = b.of('proj-a'); st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\n';
     await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
-    await expect(page.locator('#fac-pipe-follow')).toContainText("This project's file names the Balanced tier; your Model tier is Economy.");
+    // t-90c6: the banner says which one decides the checks and which picks the models, and offers the one-click move beside Reset
+    await expect(page.locator('#fac-pipe-follow')).toContainText("This project's file decides its checks: Balanced (you changed it here). Your Model tier, Economy, picks the models.");
+    await expect(page.locator('#fac-pipe-use')).toBeVisible(); await expect(page.locator('#fac-pipe-use')).toHaveText('Use Economy for this project');
     await expect(page.locator('#fac-pipe-reset')).toBeEnabled();
+    await page.locator('#fac-pipe-use').click();
+    await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'use-tier' }]);
+    await expect(page.locator('#toast')).toContainText('Dropped, the tier fixes it: mutation-test.');   // the toast names a switch the new tier fixed
+    await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
+    await expect(page.locator('#fac-pipe-use')).toBeHidden();   // the tiers agree: nothing to move
+    st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\n'; b.log.length = 0;
+    await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
+    await expect(page.locator('#fac-pipe-use')).toBeVisible();
     await page.locator('#fac-pipe-reset').click();
     await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'reset' }]);
     await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
@@ -24860,12 +24874,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       await expect(page.locator('#modal-overlay')).not.toHaveClass(/open/);
       // the read is kept for a minute: a changed answer shows on a later open only after the cache is dropped (page reload here)
       mode = 'differs'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
-      await expect(chip).toHaveText('Model tier: Economy · checks Balanced');
+      await expect(chip).toHaveText('Model tier: Economy · project checks: Balanced');
+      await expect(chip).toHaveAttribute('title', "The Model tier picks the models (Admin > Model tiers). This project's pipeline file picks the checks once you change it (Factory > Pipeline).");
       // the ticket's own run_preset names the chip (a run on Balanced reads Balanced, checks agreeing), and custom reads Custom
       preset = 'balanced'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
       await expect(chip).toHaveText('Model tier: Balanced');
       preset = 'custom'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
-      await expect(chip).toHaveText('Model tier: Custom · checks Balanced');
+      await expect(chip).toHaveText('Model tier: Custom · project checks: Balanced');
       preset = ''; mode = 'fail'; await page.reload(); await page.waitForLoadState('networkidle'); await open1();
       await expect(chip).toBeHidden();
       await expect(chip).toHaveText('');

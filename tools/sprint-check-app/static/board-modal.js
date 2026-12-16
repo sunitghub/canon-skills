@@ -155,7 +155,7 @@ export function tierChip(d, presets, runPreset) {
   let id = d.user_tier, name = d.user_tier_name;
   if (runPreset === 'custom') { id = 'custom'; name = 'Custom'; }
   else if (runPreset) { id = runPreset; const p = Array.isArray(presets) && presets.find(x => x && x.id === runPreset); name = p && p.name ? String(p.name) : runPreset; }
-  return `Model tier: ${name}` + (!d.tier_name || d.tier === id ? '' : ` \u00b7 checks ${d.tier_name}`);
+  return `Model tier: ${name}` + (!d.tier_name || d.tier === id ? '' : ` \u00b7 project checks: ${d.tier_name}`);
 }
 function renderTierChip(id) {
   const el = document.getElementById('m-tier');
@@ -168,7 +168,7 @@ function renderTierChip(id) {
     const started = ((sp && sp.events) || []).filter(e => e && e.kind === 'sprint.started').pop();
     const text = tierChip(d, o && o.presets, started && started.data && started.data.run_preset);
     if (!text) { tierRead.at = 0; return; }   // not kept: retry on the next open
-    el.textContent = text; el.title = 'The Model tier decides the models and the checks (Admin > Model tiers, Factory > Pipeline).'; el.hidden = false;
+    el.textContent = text; el.title = 'The Model tier picks the models (Admin > Model tiers). This project\'s pipeline file picks the checks once you change it (Factory > Pipeline).'; el.hidden = false;
   });
 }
 

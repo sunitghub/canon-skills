@@ -10,6 +10,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/../tools/platform-lib.sh"
 # doesn't traverse a symlinked path component (t-2a71: sweep_stale_stub_processes
 # below compares against this as its default root).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# t-90c6: a project with no file, or a file of `extends:` alone, runs the person's Model tier. A suite is written for Balanced's gates (the
+# suites that test the tier set or unset their own), so no machine's Admin pick moves a result.
+export CANON_USER_TIER=balanced
 # t-f182: tkt, sprint and the board append events to $CANON_HOME/events; a test never writes into the user's own log
 # (scripts/test.sh pins one for the run; a test run on its own gets its own).
 if [[ -z "${CANON_HOME:-}" ]]; then CANON_HOME="$(mktemp -d)"; export CANON_HOME; fi

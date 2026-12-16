@@ -11,6 +11,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 use_fresh_board "$work/bin"
+export CANON_USER_TIER=balanced   # t-90c6: a project with no switch of its own runs the person's Model tier; pinned here, the tier cases below set their own
 CANON_HOME="$work/home"; mkdir -p "$CANON_HOME"; export CANON_HOME   # the events count below must not move with another suite's run
 TKT="$ROOT/tools/tkt"
 
@@ -136,26 +137,27 @@ run start "$tid"; assert_eq 0 "$rc" "normal start outside Cockpit: $out"
 # 9. t-84b1: the tier in `extends:` decides it. Economy is on the cheap path with no light-check line (its default is on); Max has the light
 # check off; Checker != builder runs the spec check on every sprint, so even with the light check on it is refused. Protects `sprint start
 # --quick` for every project the board marks quick at create (internal/board cheapPathByTier uses the same two tests).
-tier_project() {   # <pipeline.yaml text, printf %b>
+tier_project() {   # <pipeline.yaml text, printf %b> <the person's Model tier: t-90c6, a file of extends: alone runs it>
+  export CANON_USER_TIER="$2"
   local p; p="$(make_project)"; cd "$p"
   git config user.email t@t; git config user.name t
   printf '.tickets/\n.claude/\n' > .git/info/exclude
   mkdir canon-config; printf '%b' "$1" > canon-config/pipeline.yaml
   echo base > README; git add -A; git commit -qm base
 }
-tier_project 'extends: economy\n'
+tier_project 'extends: economy\n' economy
 run start "Economy cheap" --quick "${OK[@]}"
 assert_eq 0 "$rc" "economy with no light-check line: $out"
 assert_grep '^quick: true$' ".tickets/$(awk '/Sprint started:/ { print $3 }' <<< "$out")/ticket.md"
-tier_project 'extends: economy\nlight-check: off\n'
+tier_project 'extends: economy\nlight-check: off\n' balanced
 refused "the project's light check is off" "Economy light off" --quick "${OK[@]}"
-tier_project 'extends: economy\non: [spec-check]\n'
+tier_project 'extends: economy\non: [spec-check]\n' balanced
 refused "runs the spec check on every sprint" "Economy spec" --quick "${OK[@]}"
-tier_project 'extends: max\n'
+tier_project 'extends: max\n' max
 refused "the project's light check is off" "Max" --quick "${OK[@]}"
-tier_project 'extends: checker-not-builder\nlight-check: on\n'
+tier_project 'extends: checker-not-builder\nlight-check: on\n' balanced
 refused "runs the spec check on every sprint" "Checker" --quick "${OK[@]}"
-tier_project 'extends: balanced\n'
+tier_project 'extends: balanced\n' balanced
 refused "the project's light check is off" "Balanced" --quick "${OK[@]}"
 
 # 7. C6: without --quick the normal usage line names no option (t-f38f: --lite is gone), and --lite is refused

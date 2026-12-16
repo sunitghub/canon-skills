@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -91,6 +92,7 @@ func runPipeline(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), pipelineWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, pipelineTool(), args...)
+	cmd.Env = append(os.Environ(), "CANON_USER_TIER="+pipelineUserTier()) // t-90c6: a project with no switch of its own runs the person's Model tier; the reader starts no program for it
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -408,8 +410,9 @@ func pipelineView(root string) map[string]any {
 	utier := pipelineUserTier()
 	out["tier"], out["tier_name"] = tier, pipelineTierName(tier)
 	out["user_tier"], out["user_tier_name"], out["follows"] = utier, pipelineTierName(utier), tier == utier
-	out["light"] = light         // t-84b1: the tier's light check (the page no longer sets it; t-f38f: the preview strip has no cheap-path button)
-	out["committed"] = committed // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
+	out["untouched"] = pipelineUntouched(text) // t-90c6: no switch of its own: the project runs the Model tier
+	out["light"] = light                       // t-84b1: the tier's light check (the page no longer sets it; t-f38f: the preview strip has no cheap-path button)
+	out["committed"] = committed               // t-323f: an uncommitted file makes the close's tree dirty: the tab says so
 	if gerr == nil {
 		out["digest"] = dg // t-e7f6: names a ticket's run_pipeline on the rail's card; left out when the reader fails (never a guess)
 	}
@@ -579,6 +582,28 @@ func pipelineLightOf(text string) string {
 	return ""
 }
 
+// pipelineUntouched is true for no file or a file of `extends:` alone: the reader (tools/pipeline.sh) gives such a project the person's
+// Model tier (t-90c6), so a line other than a blank, a comment or `extends:` is what makes the file the project's own.
+func pipelineUntouched(text string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") && !strings.HasPrefix(l, "extends:") {
+			return false
+		}
+	}
+	return true
+}
+
+// pipelineUserTierCLI is `canon-go user-tier <seed>`: the person's Model tier as a pipeline tier, one line (t-90c6; tools/pipeline.sh asks it).
+func pipelineUserTierCLI(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "usage: canon-go user-tier <seed model-tiers.json>")
+		return 2
+	}
+	modelTiersPath = args[0]
+	fmt.Fprintln(stdout, pipelineUserTier())
+	return 0
+}
+
 // pipelineTierIDs are the tiers a project's `extends:` names: the seed's canon presets (tools/pipeline.sh holds what each fixes).
 func pipelineTierIDs() []string { return canonPresetIDs() }
 
@@ -639,8 +664,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	bad := func(status int, msg string) (map[string]any, int) {
 		return map[string]any{"ok": false, "error": pipelineClean(msg)}, status
 	}
-	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" {
-		return bad(http.StatusBadRequest, "op must be toggle, order or reset")
+	if req.Op != "toggle" && req.Op != "order" && req.Op != "reset" && req.Op != "use-tier" {
+		return bad(http.StatusBadRequest, "op must be toggle, order, reset or use-tier")
 	}
 	exists, text, problem := pipelineFileState(root)
 	if problem != "" {
@@ -655,7 +680,7 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if rerr != nil && req.Op != "reset" {
 		return bad(http.StatusBadRequest, rerr.Error()) // a file the reader refuses is only repaired by Reset
 	}
-	var off, on, wrapup []string
+	var off, on, wrapup, dropped []string
 	if nodes != nil {
 		on = pipelineOn(nodes) // t-1a01: every save keeps the project's on: line, except Reset
 	}
@@ -664,9 +689,24 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	case "reset": // t-84b1: back to the person's Model tier alone, with none of the project's switches
 		tier = pipelineUserTier()
 		off, on, wrapup, light = []string{}, []string{}, defWrapup, ""
-		if !exists && tier == "balanced" {
-			return pipelineViewReply(root, false), http.StatusOK // no file is already Balanced: nothing to write
+		if !exists {
+			return pipelineViewReply(root, false), http.StatusOK // no file already follows the Model tier: nothing to write
 		}
+	case "use-tier": // t-90c6: the file's tier becomes the person's Model tier; each switch the new tier still allows stays, the others are named
+		utier := pipelineUserTier()
+		if !exists || tier == utier || nodes == nil {
+			return pipelineViewReply(root, false), http.StatusOK
+		}
+		by, offDef, terr := pipelineTierTable(utier)
+		if terr != nil {
+			return bad(http.StatusInternalServerError, terr.Error())
+		}
+		off, on, dropped = pipelineKeepSwitches(nodes, by, offDef)
+		wrapup = pipelineWrapup(nodes)
+		if utier == "max" && light != "" {
+			dropped, light = append(dropped, "light-check"), ""
+		}
+		tier = utier
 	case "toggle":
 		if !pipelineIDRe.MatchString(req.ID) {
 			return bad(http.StatusBadRequest, "bad node id")
@@ -728,8 +768,8 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 	if exists && content == text {
 		return pipelineViewReply(root, false), http.StatusOK
 	}
-	if !exists && tier == "balanced" && len(off) == 0 && len(on) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
-		return pipelineViewReply(root, false), http.StatusOK // a change back to the legacy default with no file: no file
+	if !exists && len(off) == 0 && len(on) == 0 && pipelineSame(wrapup, defWrapup) && light == "" {
+		return pipelineViewReply(root, false), http.StatusOK // a change back to the Model tier's own checks with no file: no file
 	}
 	if msg := pipelineProve(content); msg != "" {
 		return bad(http.StatusInternalServerError, "the generated file was refused, nothing written: "+msg)
@@ -743,7 +783,52 @@ func pipelineApply(r *http.Request, root string, req pipelineRequest) (map[strin
 		oldOff = pipelineOff(nodes)
 	}
 	emitSetting(r, "pipeline."+req.Op, pipelineSummary(oldOff), pipelineSummary(off))
-	return pipelineViewReply(root, created), http.StatusOK
+	v := pipelineViewReply(root, created)
+	if len(dropped) > 0 {
+		v["dropped"] = dropped
+	}
+	return v, http.StatusOK
+}
+
+// pipelineTierTable is `pipeline.sh tier --as <tier> --nodes`: who fixes each node under that tier and whether the tier's default for it is off.
+func pipelineTierTable(tier string) (by map[string]string, off map[string]bool, err error) {
+	out, err := runPipeline("tier", "--as", tier, "--nodes")
+	if err != nil {
+		return nil, nil, err
+	}
+	by, off = map[string]string{}, map[string]bool{}
+	for _, line := range strings.Split(strings.TrimRight(out, "\r\n"), "\n") {
+		f := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
+		if len(f) == 3 && pipelineIDRe.MatchString(f[0]) && (f[1] == "locked" || f[1] == "tier" || f[1] == "open") && (f[2] == "on" || f[2] == "off") {
+			by[f[0]], off[f[0]] = f[1], f[2] == "off"
+		}
+	}
+	if len(by) == 0 {
+		return nil, nil, errors.New("pipeline: the reader printed no tier table")
+	}
+	return by, off, nil
+}
+
+// pipelineKeepSwitches carries a project's switches (nodes resolved under its old tier) to a new tier's table: an off: the new tier already
+// has, or an on: it already runs, is left out; one the new tier fixes (an off: of a node it runs, any off: under Max) is named in dropped.
+func pipelineKeepSwitches(nodes []pipelineNode, by map[string]string, offDef map[string]bool) (off, on, dropped []string) {
+	off, on, dropped = []string{}, []string{}, []string{}
+	for _, n := range nodes {
+		if !n.On && !n.Tier && !n.TierOff && n.By != "tier" { // the project switched it off
+			switch {
+			case by[n.ID] == "tier" || by[n.ID] == "locked":
+				dropped = append(dropped, n.ID)
+			case !offDef[n.ID]:
+				off = append(off, n.ID)
+			}
+		}
+		if (n.All || (n.TierOff && n.On)) && n.By != "tier" && by[n.ID] == "open" { // the project switched it on
+			if n.All || offDef[n.ID] {
+				on = append(on, n.ID)
+			}
+		}
+	}
+	return off, on, dropped
 }
 
 func pipelineSummary(off []string) string {

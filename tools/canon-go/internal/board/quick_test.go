@@ -13,7 +13,8 @@ import (
 // written, and the removed Lite, Full check and Cheap path routes (t-f38f) change nothing. Protects the board's POST /api/ticket/<id>/ci and the
 // worktree overlay a bound ticket's options come from.
 func TestCIRouteWritesAndRemovedRoutesDoNothing(t *testing.T) {
-	setupTestProject(t)
+	root := setupTestProject(t)
+	writeFile(t, filepath.Join(root, "canon-config", "pipeline.yaml"), "extends: balanced\noff: [mutation-test]\n") // t-90c6: a project with no file runs the Model tier (economy here, which marks quick): this one is Balanced
 	tk := createTicket("ci switch", "task", "open", 2, "", false, "full", false, "", nil, "")
 	id := tk["id"].(string)
 	path := filepath.Join(ticketsDir, id, "ticket.md")
@@ -46,7 +47,7 @@ func TestCIRouteWritesAndRemovedRoutesDoNothing(t *testing.T) {
 			t.Errorf("%s is gone but still an overlay field", f)
 		}
 	}
-	// a create payload's quick/demo/full_check asks for nothing: a project with no pipeline file marks no ticket quick // t-f38f
+	// a create payload's quick/demo/full_check asks for nothing: a Balanced project marks no ticket quick // t-f38f
 	if w := postAgentRoute("/api/tickets", "http://127.0.0.1:8423", `{"title":"New plain","type":"task","quick":true,"demo":true,"full_check":true}`); w.Code != http.StatusOK { // t-f38f
 		t.Fatalf("create = %d: %s", w.Code, w.Body.String())
 	}
@@ -64,19 +65,20 @@ func TestCIRouteWritesAndRemovedRoutesDoNothing(t *testing.T) {
 // /api/tickets, which the daemon reads (cheapLaunch) to start the session on the Build model.
 func TestCheapPathMarkFollowsTheProjectTier(t *testing.T) {
 	id, root := pipelineEnv(t)
+	pinModelTier(t, "economy") // t-90c6: no file, or a file of extends: alone, runs the person's Model tier
 	for _, c := range []struct {
 		name, file string
 		want       bool
 	}{
-		{"no file is the legacy Balanced tier", "", false},
-		{"canon-default", "extends: canon-default\n", false},
-		{"balanced", "extends: balanced\n", false},
+		{"no file follows the Model tier", "", true},
+		{"canon-default alone follows it", "extends: canon-default\n", true},
+		{"balanced with a switch of the user's", "extends: balanced\noff: [mutation-test]\n", false},
 		{"economy", "extends: economy\n", true},
 		{"economy with a switch of the user's", "extends: economy\noff: [mutation-test]\n", true},
 		{"economy with the light check off", "extends: economy\nlight-check: off\n", false},
 		{"economy with the spec check on every sprint", "extends: economy\non: [spec-check]\n", false},
-		{"max", "extends: max\n", false},
-		{"checker-not-builder", "extends: checker-not-builder\n", false},
+		{"max", "extends: max\nwrapup-order: [doc-audit, code-simplifier, code-reviewer]\n", false},
+		{"checker-not-builder", "extends: checker-not-builder\noff: [mutation-test]\n", false},
 		{"a file the reader refuses", "extends: economy\nthis is not a pipeline\n", false},
 	} {
 		os.RemoveAll(filepath.Join(root, "canon-config"))
@@ -107,7 +109,7 @@ func TestCheapPathMarkFollowsTheProjectTier(t *testing.T) {
 	if tk := made("Economy ticket"); strings.Count(tk, "\nquick: true\n") != 1 {
 		t.Errorf("an Economy project's ticket has no quick mark:\n%s", tk)
 	}
-	pipelineWriteFile(t, root, "extends: balanced\n")
+	pipelineWriteFile(t, root, "extends: balanced\noff: [mutation-test]\n")
 	if tk := made("Balanced ticket"); strings.Contains(tk, "quick:") {
 		t.Errorf("a Balanced project's ticket was marked quick:\n%s", tk)
 	}

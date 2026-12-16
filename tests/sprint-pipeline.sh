@@ -8,6 +8,7 @@
 #   - a refused close leaves plan.md, acceptance.md, summary.md and the ticket byte-identical, and a hostile pin or file is never executed.
 # Protects `sprint approve` and `sprint complete`, the two commands every sprint runs.
 set -euo pipefail
+export CANON_USER_TIER=balanced   # t-90c6: a project with no file, or a file of extends: alone, runs the person's Model tier: pinned to the tier these cases were written for
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 use_fresh_board "$(mktemp -d)"   # sprint complete's events go through the board binary

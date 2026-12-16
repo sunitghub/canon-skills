@@ -45,11 +45,11 @@ assert_eq "$("$ROOT/tools/pipeline.sh" resolve --full | wc -l | tr -d ' ')" "$(p
 # ── the first change creates the file and says so once ──
 assert_eq "200" "$(post '{"op":"toggle","id":"mutation-test","on":false}')"
 assert_eq "True" "$(jget created < "$T/body")"
-assert_eq "extends: balanced
-off: [mutation-test]" "$(cat "$FILE")"   # t-84b1: a project with no file is the legacy Balanced tier, and the tab writes it by name
+assert_eq "extends: economy
+off: [mutation-test]" "$(cat "$FILE")"   # t-90c6: a project with no file runs the person's Model tier (no registry under this CANON_HOME: economy), and the tab writes it by name
 assert_eq "200" "$(post '{"op":"order","wrapup":["doc-audit","code-reviewer","code-simplifier"]}')"
 assert_eq "False" "$(jget created < "$T/body")"
-assert_eq "extends: balanced
+assert_eq "extends: economy
 off: [mutation-test]
 wrapup-order: [doc-audit, code-reviewer, code-simplifier]" "$(cat "$FILE")"
 
@@ -62,9 +62,9 @@ assert_eq "pipeline: ok (16 nodes)" "$out"
   id="$(printf '%s\n' "$start_out" | awk '/Sprint started:/ { print $3 }')"
   printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$id/plan.md"
   spec_verdict ".tickets/$id"
-  SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$BIN" "$SPRINT" approve "$id" >/dev/null
+  env -u CANON_USER_TIER CANON_HOME="$T/home" SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$BIN" "$SPRINT" approve "$id" >/dev/null   # sprint asks the board for the tier (no registry: economy)
   pin="$(sed -n 's/^Pipeline: sha256:[0-9a-f]* //p' ".tickets/$id/plan.md")"
-  [[ "$pin" == "off=mutation-test wrapup=doc-audit,code-reviewer,code-simplifier nodes="* ]] || { echo "FAIL: pipeline-api: sprint approve pinned: $pin" >&2; exit 1; }
+  [[ "$pin" == "off=code-simplifier,mutation-test wrapup=doc-audit,code-reviewer,code-simplifier nodes="* ]] || { echo "FAIL: pipeline-api: sprint approve pinned: $pin" >&2; exit 1; }
 ) || fail "pipeline-api: sprint approve did not pin what the tab wrote"
 
 # ── refusals leave the file byte for byte ──
@@ -98,5 +98,26 @@ assert_eq "False" "$(jget changed < "$T/body")"
 assert_eq "economy" "$(jget tier < "$T/body")"
 assert_eq "True" "$(jget follows < "$T/body")"
 assert_eq "tier" "$("$ROOT/tools/pipeline.sh" tier --project "$PROJECT" --nodes | awk -F'\t' 'NR == 1 { print $1 }')"
+
+# ── t-90c6: a project with no file runs the person's Model tier; the first switch names it; use-tier and Reset ──
+rm -r "$PROJECT/canon-config"
+got="$(curl -s -H "$O" "$B/api/pipeline")"
+assert_eq "True" "$(printf '%s' "$got" | jget untouched)"; assert_eq "economy" "$(printf '%s' "$got" | jget tier)"; assert_eq "True" "$(printf '%s' "$got" | jget follows)"
+assert_eq "200" "$(post '{"op":"toggle","id":"code-simplifier","on":false}')"   # the tier's own state: nothing to write
+assert_eq "False" "$(jget created < "$T/body")"; [[ ! -e "$PROJECT/canon-config" ]] || fail "pipeline-api: a switch to the tier's own state created a file"
+assert_eq "200" "$(post '{"op":"reset"}')"; [[ ! -e "$PROJECT/canon-config" ]] || fail "pipeline-api: Reset with no file created one"
+assert_eq "200" "$(post '{"op":"toggle","id":"code-simplifier","on":true}')"
+assert_eq "extends: economy
+on: [code-simplifier]" "$(cat "$FILE")"
+assert_eq "False" "$(curl -s -H "$O" "$B/api/pipeline" | jget untouched)"
+# use-tier on a project already on the person's tier writes nothing
+want="$(cat "$FILE")"; assert_eq "200" "$(post '{"op":"use-tier"}')"; assert_eq "$want" "$(cat "$FILE")"
+# a file of another tier with switches: the page says it does not follow, use-tier moves it and keeps the switch the tier allows
+printf 'extends: balanced\noff: [mutation-test]\n' > "$FILE"
+got="$(curl -s -H "$O" "$B/api/pipeline")"
+assert_eq "balanced" "$(printf '%s' "$got" | jget tier)"; assert_eq "False" "$(printf '%s' "$got" | jget follows)"
+assert_eq "200" "$(post '{"op":"use-tier"}')"
+assert_eq "extends: economy
+off: [mutation-test]" "$(cat "$FILE")"; assert_eq "True" "$(jget follows < "$T/body")"
 
 echo "PASS: pipeline-api"

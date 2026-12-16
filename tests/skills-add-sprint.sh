@@ -27,8 +27,10 @@ assert_dir_exists "$project/.tickets"
 # t-84b1: a new project (no .tickets/, no pipeline file before this add) is on the Economy tier, said once; skills.sh add sprint
 assert_contains "$out" "  [sprint]  created canon-config/pipeline.yaml (Economy tier: the cheap path and the light check for small, easy-to-undo changes)"
 assert_eq "extends: economy" "$(cat "$project/canon-config/pipeline.yaml")"
-assert_eq "economy" "$("$TOOLS_DIR/pipeline.sh" tier --project "$project")"
-assert_eq "on" "$("$TOOLS_DIR/pipeline.sh" light --project "$project")"
+# t-90c6: that file names no switch of its own, so it runs the person's Model tier (the reader's CANON_USER_TIER): economy here, balanced for a Balanced person
+assert_eq "economy" "$(CANON_USER_TIER=economy "$TOOLS_DIR/pipeline.sh" tier --project "$project")"
+assert_eq "on" "$(CANON_USER_TIER=economy "$TOOLS_DIR/pipeline.sh" light --project "$project")"
+assert_eq "balanced" "$(CANON_USER_TIER=balanced "$TOOLS_DIR/pipeline.sh" tier --project "$project")"
 assert_file_exists "$project/CLAUDE.md"
 assert_file_exists "$project/AGENTS.md"
 

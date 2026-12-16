@@ -125,6 +125,7 @@ function render(d) {
   sum.textContent = d.exists ? 'The file in canon-config/' : 'The file a first change would write';
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: cleared first, so an unreadable file never leaves the last project's card
   $('fac-pipe-follow').innerHTML = '';   // an unreadable file says nothing of a tier
+  $('fac-pipe-use').hidden = true;
   $('fac-pipe-commit').hidden = true; $('fac-pipe-steps-n').textContent = 'Steps and gates'; $('fac-pipe-steps-sum').textContent = '';
   if (!d.ok) {
     stepsForced = !$('fac-pipe-steps').open; $('fac-pipe-steps').open = true;   // t-323f: the error sits where the rows go; not the person's choice
@@ -133,11 +134,16 @@ function render(d) {
     return;
   }
   // t-84b1: the heading row names the file or canon's default; the follow line says which Model tier the checks come from
-  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(tierName)} tier${d.changed ? ', your changes' : ''})` : `Using: <b>canon&rsquo;s default</b> (no project file)`;
+  src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(tierName)} tier${d.changed ? ', your changes' : ''})` : `Using: <b>your Model tier</b> (no project file)`;
+  // t-90c6: a project with no switch of its own runs the Model tier; its file decides the checks once a check is switched here
+  const utier = esc(d.user_tier_name || d.user_tier || '');
   const tierOf = d.follows ? `Follows your Model tier: <b>${esc(tierName)}</b>`
-    : d.exists ? `This project's file names the <b>${esc(tierName)}</b> tier; your Model tier is <b>${esc(d.user_tier_name || d.user_tier || '')}</b>.`
-    : `No project file yet: canon's default (<b>${esc(tierName)}</b>) applies. Your Model tier is <b>${esc(d.user_tier_name || d.user_tier || '')}</b>.`;
-  $('fac-pipe-follow').innerHTML = tierOf + `<span class="pl-fnote">The project file names the tier, so the same checks run on every machine and in CI. Switch a check below to change it for this project.</span>`;
+    : `This project's file decides its checks: <b>${esc(tierName)}</b> (you changed it here). Your Model tier, <b>${utier}</b>, picks the models.`;
+  $('fac-pipe-follow').innerHTML = tierOf + `<span class="pl-fnote">${d.follows
+    ? 'Switch a check below and this project&rsquo;s file is written, naming this tier and your change, so the same checks run on every machine and in CI.'
+    : 'The project file names the tier, so the same checks run on every machine and in CI.'}</span>`;
+  const use = $('fac-pipe-use');
+  use.hidden = d.follows; use.textContent = `Use ${d.user_tier_name || d.user_tier || ''} for this project`;
   reset.disabled = !(d.can_reset && (d.changed || !d.follows));
   $('fac-pipe-commit').hidden = !(d.exists && d.committed === false);   // t-323f
   const off = d.nodes.filter(n => n.on === false).length;
@@ -172,7 +178,8 @@ async function send(body, okMsg, focusSel, ctl) {
   if (!(await confirmWrite(body, post, ctl))) { if (pipeData) render(pipeData); return; }   // null: another project is loading
   if (!res || pid !== pipePid) return;   // nothing was sent, or the project changed meanwhile
   if (res.ok) {
-    pipeData = res; render(res); toast(okMsg);
+    pipeData = res; render(res);
+    toast(Array.isArray(res.dropped) && res.dropped.length ? `${okMsg} Dropped, the tier fixes ${res.dropped.length === 1 ? 'it' : 'them'}: ${res.dropped.join(', ')}.` : okMsg);
   } else {
     toast(res.error || 'The change was refused.');
     focusAfter = ''; loadPipeline(true);   // show what is really on disk
@@ -190,6 +197,7 @@ export function initPipeline() {
       try { localStorage.setItem(STEPS_KEY, $('fac-pipe-steps').open ? '1' : '0'); } catch {}
     });
     $('fac-pipe-reset').addEventListener('click', () => send({ op: 'reset' }, `Reset: ${FILE} now names your Model tier.`, '', $('fac-pipe-reset')));
+    $('fac-pipe-use').addEventListener('click', () => send({ op: 'use-tier' }, `${FILE} now names your Model tier.`, '', $('fac-pipe-use')));
     $('fac-pipe-prev').innerHTML = '<span class="pl-prev-k">Preview a ticket</span><span class="pl-prev-seg" id="fac-pipe-prev-seg">'
       + MODES.map(prevBtn).join('')
       + '</span><span class="pl-prev-h">Manual is set per ticket (New Ticket, Options). It only skips optional gates: a gate this project switched off stays off, and locked rows always run. Nothing here saves the preview.</span>';

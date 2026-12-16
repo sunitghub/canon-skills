@@ -744,6 +744,19 @@ _approach_digest() {
     | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1
 }
 
+# _export_user_tier — t-90c6: a project with no switch of its own runs the person's Model tier (tools/pipeline.sh), which only canon-go can read;
+# asked once here and exported, the reads below start no program for it. An older board, or none, is economy (the reader's own fallback).
+_export_user_tier() {
+  case "${CANON_USER_TIER:-}" in balanced|economy|max|checker-not-builder) return 0 ;; esac
+  local b t=""
+  if b="$(board_has 'user-tier <seed>' 2>/dev/null)"; then
+    t="$("$b" user-tier "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null)" || t=""
+    t="${t%%$'\n'*}"
+  fi
+  case "$t" in balanced|economy|max|checker-not-builder) ;; *) t=economy ;; esac
+  export CANON_USER_TIER="$t"
+}
+
 # _pipeline_state <project root> — t-7e76: this project's resolved pipeline (canon's default plus canon-config/pipeline.yaml) in the one
 # line the approve-time pin and the close compare: "<12 hex of the resolved order> off=<comma ids, or -> wrapup=<comma ids in run order>".
 # Exit 0 and the line; exit 2 and the resolver's own one-line message (a locked node, a bad file); exit 3 and nothing when this install
@@ -3698,6 +3711,7 @@ main() {
   # t-96f1: the close's .sh tools skip the project check: each script resolves its own folder, so the output stays the script's.
   case "$cmd" in help|--help|-h|gate-snapshot|evidence|subagent-log|skills|pipeline|pre-gate-check|base-ref) ;; *) require_project_folder sprint ;; esac   # t-b2ff
 
+  case "$cmd" in start|continue|approve|next|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _export_user_tier ;; esac   # t-90c6: the commands that read the pipeline
   case "$cmd" in
     start) cmd_start "$@" ;;
     import-issue) cmd_import_issue "$@" ;;

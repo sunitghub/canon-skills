@@ -16,6 +16,7 @@ import (
 // add a frontmatter line; the shared POST parser stops reading at postBodyMax.
 func TestPostFieldChecks(t *testing.T) {
 	root := setupTestProject(t)
+	writeFile(t, filepath.Join(root, "canon-config", "pipeline.yaml"), "extends: balanced\noff: [mutation-test]\n") // t-90c6: no file would run the Model tier (economy here), which marks a new ticket quick
 	_, out := tagsPost(t, "/api/tickets", `{"title":"victim"}`)
 	id, _ := out["id"].(string)
 	if id == "" {

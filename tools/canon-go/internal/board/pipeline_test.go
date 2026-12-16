@@ -4,6 +4,7 @@ package board
 // project's canon-config/pipeline.yaml through these routes, with the real tools/pipeline.sh as the one reader.
 
 import (
+	"canon/internal/common"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -53,12 +54,51 @@ func pipelineEnv(t *testing.T) (id, root string) {
 	if err := os.MkdirAll(registryDir(), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	pinModelTier(t, "balanced") // t-90c6: most cases here were written for a project on Balanced; a case about the Model tier pins its own
 	id = "abc123def456"
 	reg, _ := json.Marshal([]registryProject{{ID: id, Path: root, Name: "p"}})
 	if err := os.WriteFile(registryFile(), reg, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return id, root
+}
+
+// pinModelTier writes the person's registry (CANON_HOME) with a canon preset's own picks, so pipelineUserTier answers that tier; "custom"
+// is the shipped picks with one step changed (matches no preset: economy). It asserts the answer, so a preset table change fails here.
+func pinModelTier(t *testing.T, tier string) {
+	t.Helper()
+	doc := loadModelTiers()
+	agents := []map[string]string{{"id": "claude", "label": common.TierAgentLabel["claude"]}}
+	defaults, _ := doc["defaults"].(map[string]any)
+	want := tier
+	if tier == "custom" {
+		want = "economy"
+		per, _ := defaults["build"].(map[string]any)
+		per["claude"] = "claude-haiku-5-5"
+	} else {
+		for _, p := range presetsView(doc, agents) {
+			if p["id"] != tier {
+				continue
+			}
+			picks, _ := p["picks"].(map[string]map[string]string)
+			for step, byAgent := range picks {
+				per, _ := defaults[step].(map[string]any)
+				for ag, id := range byAgent {
+					per[ag] = id
+				}
+			}
+		}
+	}
+	out, _ := json.Marshal(doc)
+	if err := os.MkdirAll(filepath.Dir(modelTiersUserFile()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(modelTiersUserFile(), out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pipelineUserTier(); got != want {
+		t.Fatalf("pinModelTier(%s): pipelineUserTier = %s, want %s", tier, got, want)
+	}
 }
 
 func pipelineGetReq(project string) (int, map[string]any) {
@@ -210,11 +250,11 @@ func TestPipelineOrder(t *testing.T) {
 
 func TestPipelineReset(t *testing.T) {
 	id, root := pipelineEnv(t)
-	// t-84b1: no file is the legacy Balanced tier; Reset follows the person's Model tier (economy: no registry to read), so it writes the file
-	if code, m := post(id, `{"op":"reset"}`); code != 200 || m["created"] != true || m["tier"] != "economy" || m["follows"] != true {
+	// t-90c6: a project with no file already runs the person's Model tier, so Reset has nothing to write
+	if code, m := post(id, `{"op":"reset"}`); code != 200 || m["created"] != false || m["tier"] != "balanced" || m["follows"] != true {
 		t.Fatalf("reset with no file = %d %v", code, m)
 	}
-	if got := pipelineFileText(root); got != "extends: economy\n" {
+	if got := pipelineFileText(root); got != "<none>" {
 		t.Fatalf("file after the first Reset = %q", got)
 	}
 	post(id, `{"op":"toggle","id":"skill-eval","on":false}`)
@@ -222,7 +262,7 @@ func TestPipelineReset(t *testing.T) {
 	if code, m := post(id, `{"op":"reset"}`); code != 200 || m["changed"] != false {
 		t.Fatalf("reset = %d %v", code, m)
 	}
-	if got := pipelineFileText(root); got != "extends: economy\n" {
+	if got := pipelineFileText(root); got != "extends: balanced\n" {
 		t.Fatalf("file after Reset = %q", got)
 	}
 }
@@ -364,7 +404,7 @@ func TestPipelineMalformedFileIsOnlyRepairedByReset(t *testing.T) {
 	if code, m := post(id, `{"op":"reset"}`); code != 200 || m["ok"] != true {
 		t.Fatalf("Reset on a malformed file = %d %v", code, m)
 	}
-	if got := pipelineFileText(root); got != "extends: economy\n" { // t-84b1: Reset writes the person's Model tier
+	if got := pipelineFileText(root); got != "extends: balanced\n" { // t-84b1: Reset writes the person's Model tier
 		t.Fatalf("file after Reset = %q", got)
 	}
 }
@@ -517,7 +557,7 @@ func TestPipelineOversizeFileIsRepairedByReset(t *testing.T) {
 	if code, m := post(id, `{"op":"reset"}`); code != 200 || m["ok"] != true {
 		t.Fatalf("Reset on an oversize file = %d %v", code, m)
 	}
-	if got := pipelineFileText(root); got != "extends: economy\n" {
+	if got := pipelineFileText(root); got != "extends: balanced\n" {
 		t.Fatalf("file after Reset = %q", got)
 	}
 }
@@ -557,6 +597,7 @@ func TestPipelineReplyCarriesEveryField(t *testing.T) {
 	old := modelTiersPath
 	modelTiersPath = tiers
 	defer func() { modelTiersPath = old }()
+	os.Remove(modelTiersUserFile()) // t-90c6: the pinned registry would win over this old-shape seed
 	_, g := pipelineGetReq(id)
 	nodes := g["nodes"].([]any)
 	by := map[string]map[string]any{}
@@ -919,8 +960,10 @@ func TestPipelineDigestIsRunPipeline(t *testing.T) {
 			os.MkdirAll(filepath.Join(root, "canon-config"), 0o755)
 			os.WriteFile(filepath.Join(root, "canon-config", "pipeline.yaml"), []byte(file), 0o644)
 		}
-		out, err := exec.Command("bash", "-c", `printf '%s\n' "$("$0" resolve --project "$1")" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12`,
-			os.Getenv("PIPELINE_BIN"), root).Output()
+		cmd := exec.Command("bash", "-c", `printf '%s\n' "$("$0" resolve --project "$1")" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12`,
+			os.Getenv("PIPELINE_BIN"), root)
+		cmd.Env = append(os.Environ(), "CANON_USER_TIER=balanced") // what sprint exports (t-90c6): the pinned Model tier
+		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1062,6 +1105,7 @@ func TestPipelineTierDecidesTheSwitches(t *testing.T) {
 		return nil
 	}
 	// max: every optional node is the tier's, so a toggle is refused with the file untouched
+	pinModelTier(t, "max") // t-90c6: a file of extends: alone runs the person's Model tier
 	pipelineWriteFile(t, root, "extends: max\n")
 	_, g := pipelineGetReq(id)
 	if g["tier"] != "max" || g["tier_name"] != "Max quality" || node(g, "mutation-test")["by"] != "tier" || node(g, "start")["by"] != "locked" || node(g, "spec-check")["on"] != true {
@@ -1075,6 +1119,7 @@ func TestPipelineTierDecidesTheSwitches(t *testing.T) {
 		t.Fatal("a refused toggle changed the tree")
 	}
 	// checker-not-builder: the spec check and the reviewer are the tier's; the rest is the user's
+	pinModelTier(t, "checker-not-builder")
 	pipelineWriteFile(t, root, "extends: checker-not-builder\n")
 	_, g = pipelineGetReq(id)
 	if node(g, "reviewer")["by"] != "tier" || node(g, "mutation-test")["by"] != "open" {
@@ -1090,6 +1135,7 @@ func TestPipelineTierDecidesTheSwitches(t *testing.T) {
 		t.Fatalf("file = %q", got)
 	}
 	// economy: code-simplifier is off by the tier and switched back on by on:, which is the whole of the user's switch
+	pinModelTier(t, "economy")
 	pipelineWriteFile(t, root, "extends: economy\n")
 	_, g = pipelineGetReq(id)
 	if cs := node(g, "code-simplifier"); cs["on"] != false || cs["tier_off"] != true || cs["by"] != "open" || g["tier"] != "economy" || g["follows"] != true {
@@ -1109,6 +1155,7 @@ func TestPipelineTierDecidesTheSwitches(t *testing.T) {
 		t.Fatalf("file = %q", got)
 	}
 	// an economy file with no switch of the user's is unchanged, and reordering keeps the user's switches and writes nothing of the tier's
+	pinModelTier(t, "economy")
 	pipelineWriteFile(t, root, "extends: economy\n")
 	if _, g = pipelineGetReq(id); g["changed"] != false {
 		t.Fatalf("a plain economy file reads changed: %v", g["changed"])
@@ -1133,6 +1180,7 @@ func TestPipelineTierDecidesTheSwitches(t *testing.T) {
 // whether the project follows that tier. Protects Factory > Pipeline's Reset button and its "Follows your Model tier" header.
 func TestPipelineResetFollowsTheModelTier(t *testing.T) {
 	id, root := pipelineEnv(t)
+	pinModelTier(t, "economy")
 	pipelineWriteFile(t, root, "extends: balanced\noff: [mutation-test]\n")
 	if _, g := pipelineGetReq(id); g["tier"] != "balanced" || g["user_tier"] != "economy" || g["follows"] != false {
 		t.Fatalf("a Balanced project under the seed's Economy: %v %v %v", g["tier"], g["user_tier"], g["follows"])
@@ -1164,5 +1212,131 @@ func TestPipelineResetFollowsTheModelTier(t *testing.T) {
 	post(id, `{"op":"reset"}`)
 	if got := pipelineFileText(root); got != "extends: economy\n" {
 		t.Fatalf("file after Reset under Custom picks = %q", got)
+	}
+}
+
+// t-90c6: `canon-go user-tier` is the one answer pipelineUserTier gives the page, the reader and `sprint`: the canon preset Admin's picks
+// match, else economy. Protects tools/pipeline.sh's (and sprint's) tier for a project with no switch of its own.
+func TestUserTierCLIAnswersTheMatchedPreset(t *testing.T) {
+	pipelineEnv(t)
+	for _, tier := range []string{"economy", "balanced", "max", "checker-not-builder", "custom"} {
+		pinModelTier(t, tier)
+		want := tier
+		if tier == "custom" {
+			want = "economy"
+		}
+		var out, errb strings.Builder
+		if rc := pipelineUserTierCLI([]string{modelTiersPath}, &out, &errb); rc != 0 || strings.TrimSpace(out.String()) != want {
+			t.Fatalf("user-tier under %s = %d %q %q, want %s", tier, rc, out.String(), errb.String(), want)
+		}
+	}
+	var out, errb strings.Builder
+	if rc := pipelineUserTierCLI(nil, &out, &errb); rc != 2 {
+		t.Fatalf("user-tier with no seed = %d, want 2", rc)
+	}
+}
+
+// t-90c6: the first switch on a project with no file writes `extends: <the Model tier>` plus that switch (a switch that returns to the
+// tier's own checks writes no file); an untouched project follows the Model tier, a project with a switch keeps its own tier.
+// Protects POST/GET /api/pipeline, which Factory > Pipeline's switches and header read.
+func TestPipelineUntouchedFollowsTheModelTier(t *testing.T) {
+	id, root := pipelineEnv(t)
+	pinModelTier(t, "economy")
+	_, g := pipelineGetReq(id)
+	if g["tier"] != "economy" || g["follows"] != true || g["untouched"] != true || g["light"] != "on" {
+		t.Fatalf("no file under economy = tier %v follows %v untouched %v light %v", g["tier"], g["follows"], g["untouched"], g["light"])
+	}
+	before := treeDigest(t, root)
+	if code, m := post(id, `{"op":"toggle","id":"code-simplifier","on":false}`); code != 200 || m["created"] != false || treeDigest(t, root) != before {
+		t.Fatalf("a switch to the tier's own state wrote: %d %v", code, m)
+	}
+	if code, m := post(id, `{"op":"toggle","id":"code-simplifier","on":true}`); code != 200 || m["created"] != true {
+		t.Fatalf("toggle code-simplifier on = %d %v", code, m)
+	}
+	if got := pipelineFileText(root); got != "extends: economy\non: [code-simplifier]\n" {
+		t.Fatalf("economy + code-simplifier on wrote %q", got)
+	}
+	_, g = pipelineGetReq(id)
+	if g["untouched"] != false || g["tier"] != "economy" {
+		t.Fatalf("a project with a switch: untouched %v tier %v", g["untouched"], g["tier"])
+	}
+	// the person moves to Balanced: a project with a switch keeps Economy and says so; the one-click use-tier moves it
+	pinModelTier(t, "balanced")
+	_, g = pipelineGetReq(id)
+	if g["tier"] != "economy" || g["follows"] != false || g["user_tier"] != "balanced" {
+		t.Fatalf("a switched economy project under Balanced = %v %v %v", g["tier"], g["follows"], g["user_tier"])
+	}
+	code, m := post(id, `{"op":"use-tier"}`)
+	if code != 200 || m["tier"] != "balanced" || m["follows"] != true {
+		t.Fatalf("use-tier = %d %v", code, m)
+	}
+	if got := pipelineFileText(root); got != "extends: balanced\n" { // code-simplifier is on under Balanced already: the switch is redundant, left out silently
+		t.Fatalf("use-tier left %q", got)
+	}
+	if _, has := m["dropped"]; has {
+		t.Fatalf("a redundant switch was named as dropped: %v", m["dropped"])
+	}
+	// Balanced: the first switch off writes extends: balanced + off:
+	os.Remove(filepath.Join(root, "canon-config", "pipeline.yaml"))
+	if code, m := post(id, `{"op":"toggle","id":"code-simplifier","on":false}`); code != 200 || m["created"] != true {
+		t.Fatalf("toggle code-simplifier off under balanced = %d %v", code, m)
+	}
+	if got := pipelineFileText(root); got != "extends: balanced\noff: [code-simplifier]\n" {
+		t.Fatalf("balanced + code-simplifier off wrote %q", got)
+	}
+}
+
+// t-90c6: use-tier keeps the switches the new tier allows, leaves out those it already has, names those it fixes, and writes nothing when the
+// tiers agree or no file exists. Protects the "Use <tier> for this project" button.
+func TestPipelineUseTierKeepsWhatTheTierAllows(t *testing.T) {
+	id, root := pipelineEnv(t)
+	pinModelTier(t, "economy")
+	before := treeDigest(t, root)
+	if code, m := post(id, `{"op":"use-tier"}`); code != 200 || m["created"] != false || treeDigest(t, root) != before {
+		t.Fatalf("use-tier with no file = %d %v", code, m)
+	}
+	pipelineWriteFile(t, root, "extends: balanced\noff: [code-simplifier, mutation-test]\nwrapup-order: [doc-audit, code-simplifier, code-reviewer]\n")
+	code, m := post(id, `{"op":"use-tier"}`)
+	if code != 200 {
+		t.Fatalf("use-tier = %d %v", code, m)
+	}
+	// code-simplifier is off under Economy already (left out); mutation-test and the order stay; nothing is fixed by the tier: no dropped
+	if got := pipelineFileText(root); got != "extends: economy\noff: [mutation-test]\nwrapup-order: [doc-audit, code-simplifier, code-reviewer]\n" {
+		t.Fatalf("use-tier wrote %q", got)
+	}
+	if _, has := m["dropped"]; has {
+		t.Fatalf("dropped = %v", m["dropped"])
+	}
+	before = treeDigest(t, root)
+	if code, m := post(id, `{"op":"use-tier"}`); code != 200 || treeDigest(t, root) != before {
+		t.Fatalf("use-tier on a project already on the tier = %d %v", code, m)
+	}
+	// Max fixes every optional node: each off: is named, light-check goes, the order stays
+	pinModelTier(t, "max")
+	pipelineWriteFile(t, root, "extends: balanced\nlight-check: on\noff: [mutation-test, skill-eval]\n")
+	code, m = post(id, `{"op":"use-tier"}`)
+	if got := pipelineFileText(root); code != 200 || got != "extends: max\n" {
+		t.Fatalf("use-tier to max = %d %q %v", code, got, m)
+	}
+	if d := fmt.Sprint(m["dropped"]); d != "[skill-eval mutation-test light-check]" {
+		t.Fatalf("dropped = %s", d)
+	}
+}
+
+// t-90c6: use-tier carries a project's switches to the new tier's table, one filter. Protects the button's result.
+func TestPipelineKeepSwitchesFilter(t *testing.T) {
+	nodes := []pipelineNode{
+		{ID: "mutation-test", On: false}, // switched off by the project
+		{ID: "code-simplifier", On: false, TierOff: true}, // off by the tier: not a switch
+		{ID: "reviewer", Tier: true, All: true, On: true}, // switched on for every tier
+		{ID: "skill-eval", On: false, By: "tier"}, // fixed by the old tier: not the project's
+		{ID: "break-it", On: false}, // switched off, but the new tier runs it
+		{ID: "doc-audit", On: true}, // untouched
+	}
+	by := map[string]string{"mutation-test": "open", "reviewer": "open", "break-it": "tier", "code-simplifier": "open"}
+	off := map[string]bool{"code-simplifier": true}
+	gotOff, gotOn, dropped := pipelineKeepSwitches(nodes, by, off)
+	if fmt.Sprint(gotOff) != "[mutation-test]" || fmt.Sprint(gotOn) != "[reviewer]" || fmt.Sprint(dropped) != "[break-it]" {
+		t.Fatalf("off %v on %v dropped %v", gotOff, gotOn, dropped)
 	}
 }

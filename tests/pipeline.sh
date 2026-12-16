@@ -6,6 +6,8 @@
 #   - it refuses, exit 2 with one message naming the node or line, a locked node, an unknown node, a reorder outside the wrapup group, a
 #     bad shape, a symlink, a binary file and an oversized one, and nothing in either file is ever executed;
 #   - a malformed-input loop (fixed cases plus random mutations; `--fuzz` runs many more) never ends in a shell error, a hang or a write;
+#   - t-90c6: a project with no file, or a file of `extends:` alone, runs the person's Model tier (CANON_USER_TIER, else the board's user-tier,
+#     else economy); a file with any other line keeps its own tier; `tier --as <tier>` prints a tier's table with no project;
 #   - drift: every gate name that complete.md's Wrapup Gates example, wrapup/SKILL.md, docs/wrapup-gates.md and docs/plugins.md list is a
 #     node id of the file, so those lists cannot name a gate the pipeline lacks (repo-check was removed in t-0a7c).
 # Protects the shipped command `tools/pipeline.sh resolve` that t-7e76 (sprint complete) and t-3a58 (Factory tab) read, and the gate lists
@@ -17,6 +19,9 @@ source "$ROOT/tests/helpers.sh"
 P="$ROOT/tools/pipeline.sh"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 CASES=60; [[ "${1:-}" == "--fuzz" ]] && CASES=600
+# t-90c6: a project with no file, or a file of `extends:` alone, runs the person's Model tier: every case below that reads one pins it, so a
+# board binary on this machine never decides them (the cases that test the tier itself set their own, at the end)
+export CANON_USER_TIER=balanced
 
 # ── the default ──
 expect="10 start step on locked
@@ -374,6 +379,7 @@ assert_eq "balanced" "$("$P" tier --project "$T")"
 assert_eq "balanced" "$("$P" tier)"
 tierrow() { "$P" resolve --full --project "$1" | awk -F'\t' -v id="$2" '$2 == id { print $4 "/" $10 }'; }
 # economy: code-simplifier off, the light check on; every other node as canon's default
+export CANON_USER_TIER=economy
 d="$(mkproj 'extends: economy\n')"
 assert_eq "economy" "$("$P" tier --project "$d")"; assert_eq "on" "$("$P" light --project "$d")"
 assert_eq "off/light" "$(tierrow "$d" code-simplifier)"
@@ -383,9 +389,11 @@ d="$(mkproj 'extends: economy\non: [code-simplifier, spec-check]\nlight-check: o
 assert_eq "on/light" "$(tierrow "$d" code-simplifier)"; assert_eq "all/-" "$(tierrow "$d" spec-check)"; assert_eq "off/light,manual" "$(tierrow "$d" mutation-test)"
 assert_eq "off" "$("$P" light --project "$d")"
 # max: spec check and reviewer on every tier, light off, nothing switchable
+export CANON_USER_TIER=max
 d="$(mkproj 'extends: max\n')"
 assert_eq "max" "$("$P" tier --project "$d")"; assert_eq "off" "$("$P" light --project "$d")"
 assert_eq "all/-" "$(tierrow "$d" spec-check)"; assert_eq "all/light,manual" "$(tierrow "$d" reviewer)"; assert_eq "on/light" "$(tierrow "$d" code-simplifier)"
+export CANON_USER_TIER=balanced
 refuse "max: every check is locked" 'extends: max\noff: [mutation-test]\n'
 refuse "line 2: max: every check is locked" 'extends: max\nlight-check: on\n'
 refuse "max: every check is locked" 'extends: max\non: [reviewer]\n'
@@ -400,10 +408,44 @@ for t in balanced economy checker-not-builder; do refuse "node 'eval' is locked"
 refuse "node 'code-simplifier' is not tier-gated" 'extends: balanced\non: [code-simplifier]\n'
 refuse "node 'code-simplifier' is not tier-gated" 'extends: checker-not-builder\non: [code-simplifier]\n'
 # who fixes each node, for the board's Pipeline page: <id> <locked|tier|open> <on|off>
-assert_eq "eval locked on" "$("$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "eval" { print $1, $2, $3 }')"
-assert_eq "code-simplifier open off" "$("$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "code-simplifier" { print $1, $2, $3 }')"
-assert_eq "spec-check tier on" "$("$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "spec-check" { print $1, $2, $3 }')"
-assert_eq "mutation-test tier on" "$("$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
-assert_eq "reviewer tier on" "$("$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "reviewer" { print $1, $2, $3 }')"
-assert_eq "mutation-test open on" "$("$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
+assert_eq "eval locked on" "$(CANON_USER_TIER=economy "$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "eval" { print $1, $2, $3 }')"
+assert_eq "code-simplifier open off" "$(CANON_USER_TIER=economy "$P" tier --project "$(mkproj 'extends: economy\n')" --nodes | awk -F'\t' '$1 == "code-simplifier" { print $1, $2, $3 }')"
+assert_eq "spec-check tier on" "$(CANON_USER_TIER=max "$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "spec-check" { print $1, $2, $3 }')"
+assert_eq "mutation-test tier on" "$(CANON_USER_TIER=max "$P" tier --project "$(mkproj 'extends: max\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
+assert_eq "reviewer tier on" "$(CANON_USER_TIER=checker-not-builder "$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "reviewer" { print $1, $2, $3 }')"
+assert_eq "mutation-test open on" "$(CANON_USER_TIER=checker-not-builder "$P" tier --project "$(mkproj 'extends: checker-not-builder\n')" --nodes | awk -F'\t' '$1 == "mutation-test" { print $1, $2, $3 }')"
+# ── t-90c6: an untouched project runs the person's Model tier; a project with a switch keeps its own ──
+ut() { local t="$1"; shift; CANON_USER_TIER="$t" "$P" "$@"; }
+for v in none canon-default economy max; do   # no file, and a file of extends: alone (blank lines and comments do not count)
+  if [[ "$v" == none ]]; then d="$(mktemp -d "$T/proj.XXXXXX")"; else d="$(mkproj "# team\n\nextends: $v\n")"; fi
+  assert_eq "economy" "$(ut economy tier --project "$d")"; assert_eq "on" "$(ut economy light --project "$d")"
+  assert_eq "off/light" "$(CANON_USER_TIER=economy tierrow "$d" code-simplifier)"
+  assert_eq "max" "$(ut max tier --project "$d")"; assert_eq "off" "$(ut max light --project "$d")"
+  assert_eq "balanced" "$(ut balanced tier --project "$d")"
+done
+for sw in 'off: [mutation-test]' 'on: [reviewer]' 'light-check: on' 'wrapup-order: [doc-audit, code-simplifier, code-reviewer]'; do   # any other line: the file's own tier
+  d="$(mkproj "extends: balanced\n$sw\n")"
+  for u in economy max checker-not-builder; do assert_eq "balanced" "$(ut "$u" tier --project "$d")"; done
+  assert_eq "$("$P" resolve --full --project "$d")" "$(ut economy resolve --full --project "$d")"
+done
+# the same without CANON_USER_TIER: a board that has user-tier answers; one that lacks it, one that prints nothing and one that prints junk are economy
+stub() { printf '#!/usr/bin/env bash\nif [[ "${1:-}" == --help ]]; then echo "%s"; elif [[ "${1:-}" == user-tier ]]; then echo "%s"; echo user-tier >> "%s"; fi\n' "$1" "$2" "$T/stub-calls" > "$T/stub"; chmod +x "$T/stub"; : > "$T/stub-calls"; }
+d="$(mkproj 'extends: balanced\n')"
+stub "  user-tier <seed>   x" max;   assert_eq "max" "$(env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d")"
+stub "  user-tier <seed>   x" "";    assert_eq "economy" "$(env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d")"
+stub "  user-tier <seed>   x" nope;  assert_eq "economy" "$(env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d")"
+stub "  model-summary <agent>" max;  assert_eq "economy" "$(env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d")"
+assert_eq "economy" "$(CANON_USER_TIER=bogus SPRINT_CHECK_BIN="$T/none" "$P" tier --project "$d")"   # a value that is no tier is ignored, never read as one
+# the binary is asked only for a project with no switch of its own (and never without --project)
+stub "  user-tier <seed>   x" max
+d2="$(mkproj 'extends: balanced\noff: [mutation-test]\n')"
+env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d2" >/dev/null; env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" resolve >/dev/null
+assert_eq "0" "$(wc -l < "$T/stub-calls" | tr -d ' ')"
+env -u CANON_USER_TIER SPRINT_CHECK_BIN="$T/stub" "$P" tier --project "$d" >/dev/null
+assert_eq "1" "$(wc -l < "$T/stub-calls" | tr -d ' ')"
+# tier --as: that tier's table, no project; --as with --project is refused
+assert_eq "code-simplifier open off" "$("$P" tier --as economy --nodes | awk -F'\t' '$1 == "code-simplifier" { print $1, $2, $3 }')"
+assert_eq "reviewer tier on" "$("$P" tier --as max --nodes | awk -F'\t' '$1 == "reviewer" { print $1, $2, $3 }')"
+"$P" tier --as bogus --nodes >/dev/null 2>&1 && fail "pipeline: tier --as bogus was accepted"
+"$P" tier --as economy --project "$T" >/dev/null 2>&1 && fail "pipeline: tier --as with --project was accepted"
 echo "PASS: pipeline ($CASES fuzz cases)"

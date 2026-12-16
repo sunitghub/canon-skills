@@ -53,6 +53,7 @@ tests=(
   "$ROOT/tests/gate-cases.sh"
   "$ROOT/tests/pipeline.sh"
   "$ROOT/tests/sprint-pipeline.sh"
+  "$ROOT/tests/sprint-pipeline-tier.sh"
   "$ROOT/tests/pipeline-api.sh"
   "$ROOT/tests/sprint-decisions.sh"
   "$ROOT/tests/tkt-send-issue.sh"

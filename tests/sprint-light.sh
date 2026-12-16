@@ -7,6 +7,7 @@
 # the evaluator's model is Admin's; only confirm-close writes `light`.
 # Protects `sprint confirm-close`, `sprint complete` and `sprint gate-model` for every project with the light check on.
 set -euo pipefail
+export CANON_USER_TIER=balanced   # t-90c6: a project with no file, or a file of extends: alone, runs the person's Model tier: pinned to the tier these cases were written for
 
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 export SPRINT_CHECK_NO_BROWSER=1
