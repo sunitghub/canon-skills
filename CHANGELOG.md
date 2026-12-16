@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.114] - 2026-12-16
+
+- Fixed: Factory > Pipeline now separates each agent's model with a clear `Claude Code: <model> · Copilot CLI: <model>` line, and a Spec check or Reviewer row that is switched off is no longer struck through but marked "high-risk only" (t-4cf5).
+
 ## [0.91.113] - 2026-12-16
 
 - Changed: 54 lessons from past tickets are now written into the standards and skill docs they apply to (shell, tests, security checks, Go, Windows and the board spec), and the learnings queue is empty (t-spka).
