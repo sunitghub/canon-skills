@@ -1,0 +1,1 @@
+- Fixed: Factory > Pipeline now separates each agent's model with a clear `Claude Code: <model> · Copilot CLI: <model>` line, and a Spec check or Reviewer row that is switched off is no longer struck through but marked "high-risk only" (t-4cf5).
