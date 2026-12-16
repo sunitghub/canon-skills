@@ -21,7 +21,7 @@ When running multiple Claude Code instances in parallel worktrees:
 
 ## Running tests and commits from a Cockpit session
 
-A Cockpit or desktop session exports `CANON_BOARD_WAIT_SECS`, `CANON_NO_BROWSER` and `COCKPIT_*` (`STATE_DIR`, `PROJECT_ROOT`, `TICKET`, `AGENT`, `SESSION`). They leak into `scripts/test.sh` and the pre-commit hook's covering suites: `work-beat`, `canon` (board browser-open) and `sprint-check-delegate` fail with no real regression (t-d889: the release commit and a full-suite stamp both failed). Run `sprint evidence stamp ... -- scripts/test.sh` and any commit that touches `VERSION` or `CHANGELOG.md` as `env -u CANON_BOARD_WAIT_SECS -u CANON_NO_BROWSER -u COCKPIT_STATE_DIR -u COCKPIT_PROJECT_ROOT -u COCKPIT_TICKET -u COCKPIT_AGENT -u COCKPIT_SESSION <command>`.
+A Cockpit or desktop session exports `CANON_BOARD_WAIT_SECS`, `CANON_NO_BROWSER` and `COCKPIT_*` (`STATE_DIR`, `PROJECT_ROOT`, `TICKET`, `AGENT`, `SESSION`). They leak into `scripts/test.sh` and the pre-commit hook's covering suites: `work-beat`, `canon` (board browser-open) and `sprint-check-delegate` fail with no real regression (t-d889: the release commit and a full-suite stamp both failed). Run `sprint evidence stamp ... -- scripts/test.sh` and any commit that touches `VERSION` or `CHANGELOG.md` as `env -u CANON_BOARD_WAIT_SECS -u CANON_NO_BROWSER -u COCKPIT_STATE_DIR -u COCKPIT_PROJECT_ROOT -u COCKPIT_TICKET -u COCKPIT_AGENT -u COCKPIT_SESSION -u COCKPIT_BOARD_PORT <command>`. Unset every `COCKPIT_*` variable the session exports (`env | grep '^COCKPIT_'`), not only this list (t-84b1; class: env-unset-list-incomplete; id: P-149).
 
 ## Releases
 

@@ -62,6 +62,7 @@ The agent is instructed, not sandboxed: keep secrets out of reach and never poin
    (typically 30-50k). Write the outcome in the Wrapup Gates table: `break-it | ran | N of M claims reproduced, K
    fixed (advisory)`.
 4. Fixes made because of this gate need the same untrusted-input fuzz step as any other change (`start.md`).
+5. Before keeping a fix for a reproduced claim, run the whole test package of the changed code, not only the new test: a break-it fix can contradict a decision an older test pins (t-f172; class: breakit-fix-breaks-pinned-decision; id: P-194).
 
 ## Evidence behind this gate
 

@@ -407,6 +407,8 @@ built, tested, graded by a fresh evaluator and stamped in the cloud. The Mac run
 change that needs a release (the daemon, the Go board, the headless helper), a high-risk ticket, or a PR head that differs from the graded head.
 `tkt import-results` prints which apply. The gates are unchanged; the evaluator stays binding.
 
+**A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage, since a final notice that arrives after waiting on the person ages the run-id past 300 s (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
+
 2. **Reviewer gate (normal+ tier).** Skip only if `plan.md`'s `## Sign-off` section's `Tier:`
    field value itself is `trivial` **or** `bugfix` (anchored to that field, so the word appearing
    elsewhere in Sign-off's free text — e.g. a `Risk:` one-liner discussing the decision — never

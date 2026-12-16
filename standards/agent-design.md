@@ -5,8 +5,8 @@ category: agent-ops
 tags: [agents, llm, prompts, context, control-flow, state]
 inject: true
 hidden: true
-version: 1.2.0
-updated: 2026-08-16
+version: 1.2.1
+updated: 2026-12-16
 ---
 
 # Agent Design Principles
@@ -54,6 +54,7 @@ Write the loop yourself. Framework magic that decides when to pause, retry, or c
 - Build control structures that match your use case: some tool calls warrant a direct loop-continue; others warrant breaking out and waiting for a webhook.
 - Pause between tool *selection* and tool *invocation* for high-stakes calls — this is the gate where human review is possible. Most frameworks don't expose this seam.
 - Incorporate context compaction, rate limiting, tracing, and durable sleep as explicit steps in your control flow, not afterthoughts.
+- A skip or refusal lives in the command the checklist tells the agent to run, not only in the walker that decides the order; test that the neighbouring gate is still allowed (t-667d; class: skip-only-walker-honours; id: P-173).
 
 ## Pattern Vocabulary (recognize, don't prescribe)
 

@@ -4,8 +4,8 @@ description: On-demand domain rules moved out of the always-loaded efficiency st
 category: agent-ops
 tags: [coding, testing, security, shell, windows]
 hidden: true
-version: 1.0.10
-updated: 2026-11-26
+version: 1.0.11
+updated: 2026-12-16
 ---
 
 # Agent Standards: domain notes
@@ -28,6 +28,7 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - An edit script that replaces text between markers asserts afterwards that every landmark of the file (function names, section headers) still appears exactly once: `bash -n` accepts a file with a whole block missing (t-29ee; class: marker-replace-deletes-block; id: P-084).
 - A scripted edit (`str.replace`, `sed`) asserts its target matched exactly once and says so when it did not, and no edit is chained after a count: `grep -c` exits 1 on zero and short-circuits the `&&` (t-e9aa, t-9831; class: scripted-edit-silent-miss; id: P-098).
 - After a scripted edit, re-read each changed line whole: on a dense one-liner every statement after the insertion point is still code (a trailing `//` swallowed the call after it, and every spec stayed green), and an insert into wrapped prose kept the wrap (t-9bc6, t-a18d; class: scripted-edit-damages-hit; id: P-137).
+- A tool that rewrites a JSON or generated file is checked against the base diff for rows it did not mean to touch (`ensure_ascii` re-encoding `—`); compare the plan's Files list with `git diff --name-only` before the close (t-6d32; class: json-rewrite-reencodes-untouched; id: P-179).
 
 ## Shell strict mode and traps
 
@@ -52,6 +53,12 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - A shell client of a loopback service passes `curl --noproxy '*'` (an `http_proxy` in the environment otherwise routes it away) and pattern-checks any environment value before it enters a URL or arithmetic (digits, no leading zero, bounded length), both owned by one wrapper (t-ad6f; class: loopback-client-trusts-env; id: P-083).
 - `$(…)` drops NUL bytes, so `[ -n "$(tail -c1 f)" ]` calls a NUL-ended file newline-ended: count with `tail -c1 f | wc -l`. macOS grep reads a NUL file as binary (no match) while Git Bash's GNU grep matches: plant a NUL byte in the fixture (t-d8af; class: nul-dropped-by-subst; id: P-095).
 - A shell function named like a command makes `command -v name` print the bare word (a self-link when it builds a PATH dir): resolve the file with `type -P name` (t-fff4; class: function-shadows-command-v; id: P-096).
+- Assert only git's `fatal:` prefix or its exit code, never its wording: it differs by version (Apple git, Linux, CI); check a wording claim on every git the suite runs on (t-591b; class: git-error-wording-differs-by-version; id: P-157).
+- Never open a comment with a tool's name (`# shellcheck ...`): shellcheck parses it as a directive (SC1072) and stops (t-f3d6; class: comment-parsed-as-directive; id: P-178).
+- `type -aP cmd` lists only the hashed path for a command already run: `hash -r` first when looking past a wrapper; a `#!` skip also passes over a legitimate first-on-PATH shim (pyenv `python3`) (t-a1e2; class: type-aP-hashed-path; id: P-180).
+- A read-modify-write that prints success reads its own write back and fails loudly on a miss; a lock fixes the race, the read-back catches the next one (t-dd77; class: rmw-success-unverified; id: P-181).
+- `{ cmd; } > file` under `set -e` keeps going when the redirect itself fails: add `|| exit` (or `|| return`) to the group and test it by forcing the write to fail (an unwritable path) (t-bb74; class: group-redirect-ignores-set-e; id: P-184).
+- A `fail`/`exit` inside `$(...)` ends only the subshell, and a trailing `|| true` swallows it: a timeout or guard run that way cannot fail. Return a status from the helper and call it `|| fail` at the call site; test the 30 s path by forcing the timeout (t-da4c; class: fail-in-subshell-swallowed; id: P-195).
 
 ## Tests, guards and hermetic runs
 
@@ -89,6 +96,18 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - A seen-set or cycle guard is tested with a cycle that does not pass through the start (lead-in X → Y → Z → Y), and its test runs under a short `-timeout` so a broken guard fails instead of hanging (t-f094; class: cycle-guard-lead-in-untested; id: P-139).
 - A parity pin between two lists states its direction and checks both (A ⊆ B and B ⊆ A, or equal sets): asserting only that every `--list` label is parsed let an invented label pass (t-ef9c; class: one-way-parity-pin; id: P-143).
 - A selector that maps paths to rules (the suite map) fails safe per path, not per run (a path whose row selects nothing forces the full run), and is asserted against the project's real map, not only a fixture map (t-2912, t-0fe6; class: selector-drops-path; id: P-147).
+- A test that a filter skips work uses an input that passes every earlier check (an existing, uncapped file, not an absent one); where the guard cannot change the output, assert from the stub's argv log (t-54c9; class: skip-test-fails-earlier-check; id: P-151).
+- A list-membership test uses fewer items than the display cap, or an extra row falls off the end and the case stays green (t-e7b9; class: fixture-fills-the-cap; id: P-158).
+- Before taking a manual check of an env-dependent fix as proof, read the running process's own environment (`ps -E`) and its build version; prove the fix with a fix-versus-base pair under `env -i` (t-b0e8; class: manual-check-wrong-process-env; id: P-167).
+- Re-run each revert-proof at the final commit: a later change (a pin check rejecting the fixture) can leave the guard untested; pin time comparisons below one second (a same-second mtime race passes half the time) (t-4e09; class: revert-proof-gone-vacuous; id: P-174).
+- A new mode of a shared script (an id-less `emit-run`) is added to every list that names its siblings (the exemptions, the usage line) and run once from a scratch project with no `.tickets/` and no `VERSION`: canon's own tree hides the missing exemption (t-fe6e; class: new-mode-missing-exemption; id: P-182).
+- A 'within noise' claim lists the spread per step and checks every gap against its own step's spread; a gap wider than the spread is a difference, whatever the overall verdict (t-e9df; class: noise-claim-by-eye; id: P-183).
+- A clean copy or scratch run gets the same environment as the stamp it replaces (`CANON_TICKETS_DIR`, pinned HOME/TMPDIR); time the new path against the old on one suite before trusting it (t-e398; class: env-parity; id: P-187).
+- A function with several user-visible branches (one agent, both, none) or several triggers (an OR'd list of 'began' signals) gets one assertion, one case and one revert-proof per branch or trigger: the branch the fixture happens to hit proves nothing about the others (t-3a9c, t-37c7; class: branch-untested; id: P-189).
+- A suite that needs the board binary calls `use_fresh_board` (or builds it): it passes in a dev tree that has one and fails only in the clean-copy stamp, so run a changed suite once from a clean clone (t-7d5a; class: needs-binary-in-clean-copy; id: P-190).
+- A tool that runs git in a copy unsets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and kin after reading the caller's repo, and its test runs with them exported (t-0fd8; class: exported-git-env-redirects-copy; id: P-191).
+- An "exactly once" or "one emitter" check counts occurrences (`grep -c`, `== 1`), never lists files with `grep -l`: a second copy in the same file passes. Revert-prove it with a duplicate planted in a scratch copy (t-e371; class: guard-lists-files-not-occurrences; id: P-193).
+- Isolation by one env pin is trusted only with a post-run check: read the real log (the caller's and `$HOME/.canon/events`) for events naming the run folder and fail on any. Revert-prove it on a second platform path (the Mac `/var` vs `/private/var` form) (t-e042; class: single-pin-isolation-unchecked; id: P-196).
 
 ## Security checks and gates
 
@@ -123,6 +142,11 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - A security check that runs only on a schedule lets a release ship a known-vulnerable pin between runs: run the same check as a release refusal, so the release path owns the freshness (t-d600; class: scheduled-only-check; id: P-101).
 - `git hash-object --stdin-paths` (and any `--stdin` path list) reads a line starting with `"` as a C-quoted name: refuse such names as you refuse tab and newline, and probe `"a"` and `"b` (t-eeb5; class: stdin-path-c-quoted; id: P-102).
 - A "never X" rule (never exclude G112) gets a check that refuses X, proven by planting X: a rule stated only in the file, the doc and the criteria is not a guard, and the plant that proves the guarded check goes green once X is allowed (t-9a2b; class: doc-only-rule; id: P-146).
+- A page that posts a secret to its parent takes the parent from what spawned it (the board's port in the daemon's env), never from `Referer`/`Origin` of the request: any loopback page can frame it. Test with a framing page on another port (t-03bd; class: secret-post-target-from-referer; id: P-150).
+- Validate a field where it is stored, in one function every writer of that field calls: a check in one write path leaves the other writing `<nil>` or an injected frontmatter line. Grep every writer of the field and test each with a wrong-typed value (t-5fd2; class: validation-in-one-write-path; id: P-198).
+- A whole-value match on untrusted text anchors with `\A...\z` (jq, Oniguruma), never `^...$`: `$` also matches before a final newline. Fuzz the real expression with `"X\n"`, not a stub (t-fe22; class: regex-dollar-accepts-trailing-newline; id: P-199).
+- Before calling a credential route closed, run the real tool with the reset env and probe each fallback (gh Keychain, git `core.askPass`, ssh key, config files): an emptied config dir or a stripped env var is not a cut-off until a live call fails (t-393e; class: env-reset-not-probed; id: P-200).
+- A confinement sweep finds routes by grep (`os.WriteFile`, `os.Create`, `os.OpenFile` as well as reads), never by a hand list; the swap-after-check seam fires once per call, so each route gets a test that pins which call it hits (t-2800; class: route-sweep-by-hand; id: P-201).
 
 ## Destructive commands and user files
 
@@ -137,6 +161,7 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - Mutants and any destructive cleanup (`git checkout .`, `rm`) run from a script file that `cd`s into the scratch clone and refuses any other directory, never from a chained one-liner: under zsh the chain broke before the `cd` and `git checkout .` reverted the real tree (t-2a21; class: destructive-command-wrong-cwd; id: P-106).
 - A multi-step command that writes before its last refusable step either writes last or restores on every abort, and its "nothing changed" message is true on each path (t-6555; class: partial-write-on-abort; id: P-107).
 - A preview (`--check`, a dry run) that a later run acts on pins what it showed (origin's tip, the file list), and the run acts on that pin or refuses if it moved; both share one skip rule and one tree read, or `--check` says ready while `--yes` refuses after its own side effect (t-420c, t-a01e; class: preview-run-diverge; id: P-108).
+- A command that copies into a user folder gets a break-it test on what already sits at the target and temp names (a link, a folder, a foreign app): write to a fresh temp name, never delete what canon did not place, re-hash on every placement (t-e37c; class: place-into-user-folder-untried-targets; id: P-156).
 
 ## Renames and doc sweeps
 
@@ -145,6 +170,7 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - A command's printed line is a contract: before rewording it, `git grep` `tools/` for readers that match it (a `/^Local [^:]+: /` regex, a `tkt finish` substring), and feed each reader the real output in a test, not a stub (t-e7fb, t-607a; class: printed-text-has-readers; id: P-053).
 - The same holds when a value gets longer: grep every writer's length limit (an event field's cap) and every reader's cut and allowed-character filter (`safe()`, the 80-character display) (t-0317; class: grown-value-truncated; id: P-080).
 - Adding a member to an enumerated set (a gate role, an event kind, a Sign-off field) → grep every reader of the whole stream, not only the set's literal: a new role broke a reader that took the first `gate.started` as the start of the gates phase (t-9b13, t-864c; class: new-member-old-reader; id: P-113).
+- After a rename, a negative assertion on the old wording (`!= *"skills.sh refresh"*`) cannot fail once the text changed: assert absence on the stable part (`skills refresh`) and revert-prove with a mutant that keeps the positive checks green (t-a844; class: rename-negative-assert-vacuous; id: P-166).
 
 ## Cross-backend parity
 
@@ -169,6 +195,10 @@ canon runs on four: every session's AGENTS.md carries a one-line pointer here (t
 - A size cap measures content bytes (`wc -c`, `find -type f` sizes), never `du`: its block counts differ by filesystem, so a cap that passes on APFS fails on the cloud's Linux (t-0d96).
 - **macOS bash 3.2:** it cannot parse a quote inside a heredoc inside `$( )`; read the text with `read -r -d '' v <<'EOF'` instead (t-00e0; class: bash32-heredoc-in-subst; id: P-062).
 - **macOS awk:** in a UTF-8 locale it exits 2 on a non-UTF-8 byte or an unreadable file. Run awk over agent-written files with `LC_ALL=C … 2>/dev/null` and a one-line `|| fallback`, most of all in a print-only helper on a close or start path (t-b360; class: macos-awk-multibyte-exit; id: P-067).
+- A program start costs about 0.08 s in Git Bash and a `$(...)` of a shell function forks too: read each file once in one awk, not per section, and gate a hot path with a PATH-shim start-count test (`spawns.log`), since the diff cannot show it (t-f1fc; class: per-item-process-spawn; id: P-152).
+- Windows env names are case-insensitive: a filter or lookup of env names upper-cases the name before matching, and its test plants a lower-case spelling (`git_dir`); removing the `ToUpper` must fail it (t-9c10; class: windows-env-name-case; id: P-153).
+- PowerShell 5.1 strips double quotes from a native-command argument: hand Git Bash a script file and plain path arguments, never an inline `bash -c "..."` script (t-1773; class: ps51-native-arg-quotes; id: P-155).
+- macOS `open -a <app> --env K=V` only focuses an app that is already running and drops the env: pass per-launch settings through the app's own single-instance handoff, never `--env` alone (t-af26; class: open-env-ignored-when-running; id: P-186).
 
 ## Go
 
@@ -184,6 +214,10 @@ canon runs on four: every session's AGENTS.md carries a one-line pointer here (t
 - A folder name from a path the user typed takes `filepath.Abs` first: `filepath.Base(filepath.Clean("."))` is `.` (t-c2de; class: base-of-relative-path; id: P-144).
 - A daemon that types into an agent session waits for output-quiet, never a hook-set status alone (`awaiting-input` stays set while the agent works), and a message telling the agent to end its turn matches every branch of what the daemon does next (t-3425; class: typed-into-working-session; id: P-112).
 - `strconv.ParseFloat` accepts `Inf`, `NaN` and `1e308` within a short field: a number read from an untrusted log is checked with `math.IsInf`/`IsNaN` and bounded to a finite range before it is summed (t-9113; class: untrusted-float-unbounded; id: P-068).
+- A cache with two write paths (first check, refresh) carries the same stale-write guard on both: a result that lands after the entry was dropped meanwhile must not restore it; test the first-check path with a drop in flight (t-4481; class: cache-write-path-unguarded; id: P-165).
+- Check a merged Go change with a binary built from the merged source, never the installed canon-go: an old binary prints a plausible table and no warning (t-8b11; class: stale-binary-clean-result; id: P-169).
+- A copy that promises to keep a name and mode is tested with a leading-space name and a 0664 file: a shared helper that `TrimSpace`s the whole `-z` output cuts the first entry, and `WriteFile` applies the umask, so `Chmod` after the write (t-fe8d; class: copy-loses-name-or-mode; id: P-197).
+- Code that runs a user program on a pty restores the terminal's modes (termios: ICRNL, ECHO, ICANON), not only the foreground group, after the child is killed; test with a program that sets raw mode (`stty raw -echo`) killed at the limit (t-57ab; class: tty-modes-unrestored; id: P-202).
 
 ## Commit messages for prompt changes
 
@@ -209,3 +243,4 @@ The always-on line keeps the rule; this is its full text.
 - Commits: imperative mood, 50-char target / 72 hard limit, no trailing period; type prefix (`feat`, `fix`, `refactor`, `perf`, `docs`, `test`, `chore`, `build`, `ci`, `style`, `revert`); explain WHY, no "This commit…".
 - Sprint-backed change: `Closes: t-xxxx` in the body. Add a body for breaking changes, non-obvious reasoning or migrations.
 - Branches `feat/…`, `fix/…`; never force-push main. PRs: one concern, title under 70 chars, body = summary + test plan.
+- A commit refused by a hook leaves its files staged: run `git diff --cached` before the next `git commit`, or it sweeps them in (t-199c; class: refused-commit-leaves-staged; id: P-176).

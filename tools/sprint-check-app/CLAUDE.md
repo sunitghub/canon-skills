@@ -29,6 +29,7 @@ Any change to `app.html` or `static/` requires Playwright verification — not j
 - Stamp the full board spec on a quiet machine, never beside `scripts/test.sh` or another spec run: WebKit under CPU contention went from 2-3 baselined failures to 8 and ran 21 % slower (t-5989). Running the passes at once is the same contention: 2 at once took 29.6 min with 7 new failures, 4 at once 22.8 min with 39, serial 55 min clean (`--runs 2`, t-2992, 2026-10-18), so the runner has no parallel mode. `tests/run-board-spec.sh` records the load in `$OUT/machine-load.txt` and prints a WARNING when the machine is busy; rerun before trusting failures from a warned run. The runner now waits up to 15 minutes for a quiet machine before it starts and exits 2 if it never calms (`--allow-busy` overrides; t-8627).
 - Before moving board code out of a file, `git grep` every reader of that file repo-wide; Go tests in `tools/canon-go/internal/daemon/` read board files too (`t-c58e`).
 - **The `@webkit` tag (t-23f6).** Chromium runs every spec test; WebKit runs only tests whose title ends in ` @webkit` (`tests/run-board-spec.sh` adds `--grep @webkit` for it, and a `--grep` of yours must match as well). A test earns the tag when its result depends on the engine: scrolling and scroll position, focus and Tab order, layout geometry (bounding boxes), drag and drop (`dragTo`, pointer drag), the clipboard and paste, menus that close on `focusout`, iframes and `postMessage` / `event.source` (Safari reports the shell as `event.source`, t-67ab), animations. A new test of that kind must carry the tag, or WebKit never sees it. A logic or DOM-state test needs no tag. Put it inside the title string (inside the literal for a template title). The guard rejects a baseline `flaky` / `failing` / `skipped` entry for webkit whose title lacks `@webkit`, and `min_tests` in the baseline is per browser: chromium = every test, webkit = the tagged count (619 and 179 at t-23f6); raise them with the spec (`npx playwright test tests/sprint-check-app.spec.js --browser=webkit --grep @webkit --list`). Stub a daemon on a normal port (`FAKE_DAEMON_ADDR`): WebKit refuses restricted ports like 1 before a route can fulfil them (t-df8e).
+- Date and number formatting is engine-dependent too: `Intl` and `toLocaleString` with `dateStyle`/`timeStyle` join date and time with 'at' in WebKit and a comma in Chromium, so build the text from `toLocaleDateString` + `toLocaleTimeString` and tag a test that pins it `@webkit` (t-e7f6; class: engine-intl-format; id: P-192).
 
 ## Writing board tests that hold under load
 
@@ -57,6 +58,12 @@ Any change to `app.html` or `static/` requires Playwright verification — not j
 - Covering a view with an overlay is not hiding it: the covered iframe keeps focus and tab order. Mark it `inert`, make focus code skip it, and grep the in-page help sheet when a UI rule is retired (`t-bcce`).
 - A WebKit run on a Mac whose display is asleep stalls: after about 64 pages in one browser Playwright's WebKit never navigates again, so a stall hit every ~64th test (a plain `webkit.launch()` loop stalls at page 64 with the display off, never with it on). The spec's WebKit `beforeAll` runs `caffeinate -d -u -w <worker pid>`. A retry and a looser guard had hidden it, so measure the cause before adding either (`t-8627`).
 - A new permanent spec writes its screenshots to a folder it owns, not `.tickets/<id>/visuals/`: that ties shared test output to whichever ticket last edited the spec (`t-67ab`, then `t-0e8b`).
+- A default stub added to a shared helper (`openDesktop`) shadows stubs a test registered earlier (the last route registered runs first): run every spec that calls the helper, not only the new ones, before adding it (t-65ed; class: default-stub-shadows-spec-stubs; id: P-162).
+- A stub carries only the fields the real route serves: read the route's response builder (`v1TicketOf`) before writing the fixture, and pin the served keys in a Go test, or a spec for a field the route drops passes while the feature is dead (t-89a5; class: stub-fields-real-route-drops; id: P-163).
+- A 'never shown' assertion leaves the panel by a takeover from a later call (the t-8627 Sent-panel pattern) and watches with a MutationObserver; a path that detaches the DOM cannot fail the assertion. Revert-prove each such guard (efficiency-notes.md:65) (t-7b14; class: hidden-assert-detached-dom; id: P-164).
+- A status chip or line that re-renders is tested good-then-bad (running, then stopped), not first load only: a markup default hides a missing reset, and a mutant that drops the reset survives (t-aa60; class: default-hides-missing-reset; id: P-171).
+- A change that gives a state or form a new affordance (or removes one), or adds a control to an existing form, also runs the existing cases that pin its old behaviour: grep the spec for the state's negative assertions (`toHaveCount(0)` near the status) and run that form's spec group (pinned option lists, counts, order) during the build, before the gates (t-f477, t-6027; class: old-negative-assertion-unchecked; id: P-185).
+- While a full board spec runs, do not touch canon's tree (no `tkt create`, no `.tickets` edit, no commit): a change fails the run with exit 2, which no guard stamp covers. File tickets after the run (t-749b; class: tree-edit-during-heavy-run; id: P-188).
 
 ## Shared values in a page (t-6276, t-7872)
 
@@ -67,6 +74,9 @@ A value more than one module shows (the Factory project, and later the slices in
 3. **Subscribers register in `init<File>()`** and refresh only their own views; a panel reloads only when it is rendered (`offsetParent !== null`, since a moved panel keeps `hidden=false` inside a hidden page).
 
 A document the server owns (`model-tiers`) is written by re-reading it, changing it and posting it in one owner function (`saveTierPicks` in `static/cockpit-admin.js`), never from a copy read when a page opened.
+- A variable kept for one view (`selected`) never outranks the app's real state (the open project tab): derive the on-screen project from the owner, and test a switch that does not go through the click that set the variable (t-6f1d; class: view-var-outranks-app-state; id: P-161).
+- A change in a module `/cockpit` shares is gated on `DESKTOP` (or `html.desktop` in CSS), and a spec loads the page without `?desktop` and asserts the new element is absent (t-4bbd; class: desktop-change-leaks-to-cockpit; id: P-168).
+- A region a poll redraws skips the write when its markup is unchanged (`setHTML` compares first), or focus, a selection and a screen-reader position are lost every poll; spec: focus a control, wait one poll, assert it is still focused (t-ac13; class: poll-redraw-wipes-focus; id: P-170).
 
 ## Board root redirect (t-5716)
 
@@ -125,6 +135,8 @@ Its script is native ES modules, with the same rules as the board (t-565f). `coc
 In the shell, ask a pane's `contentDocument.hasFocus()`, not `document.activeElement`: after the shell focuses an iframe by script, a later click into a sibling iframe leaves `activeElement` pointing at the old one (t-416c).
 
 Heading slugs for a child row and for the rendered heading must derive from the same text the reader sees (`textContent`): a heading containing a link or image gives two slugs and the row scrolls nowhere. Test a heading with markup (`t-612f`).
+- The desktop app's build stamp lags the install (a release reuses the binary when `desktop/` is unchanged): show the installed version from core (`/api/version`), and prove tray text by running a rebuilt app (t-29e6; class: version-from-build-stamp; id: P-154).
+- Name a new CSS token inside its scale (`--fs-*`) and below the palette: the theme test reads `:root`'s first variable (`--bg`). A cloud ticket's fix after the grade goes through `tkt land --fix` and a fresh evaluator (t-d1e0; class: css-token-breaks-theme-test; id: P-159).
 
 ## Gate model dropdown and the Model Tiers registry (moved from AGENTS.md, t-8837)
 
