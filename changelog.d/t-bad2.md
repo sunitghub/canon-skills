@@ -1,1 +1,0 @@
-- Fixed: Open on a Settings › Core process session row now leaves Settings and shows the session (it stayed hidden behind Settings when its project was already on screen); the desktop sidebar's Terminal row shows the `su · m:ss` line like the web Agents list, and the line is red on both, bold with a blinking dot in the last 30 s (t-bad2).
