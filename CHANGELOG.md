@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.110] - 2026-12-16
+
+- Fixed: each Cockpit session tab now keeps its own open/closed rail sections and its own rail width; a new tab opens with every section open at the width the rail has when it opens (t-ba90).
+
 ## [0.91.109] - 2026-12-16
 
 - Changed: a project you have not changed on Factory > Pipeline (no file, or a file of `extends:` alone) now runs the checks of your Admin Model tier (Economy when none is known), so an old project no longer stays Balanced while Admin says Economy. The first switch you make writes `extends: <your tier>` plus that switch; a file with switches keeps its own tier, and Pipeline offers "Use <tier> for this project" (keeps the switches the tier allows). The Pipeline banner, the ticket header chip ("project checks: …") and Admin's Economy text now say which one decides. A team pins a tier for everyone by switching at least one check, not by `extends:` alone (t-90c6).
