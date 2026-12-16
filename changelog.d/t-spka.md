@@ -1,0 +1,1 @@
+- Changed: 54 lessons from past tickets are now written into the standards and skill docs they apply to (shell, tests, security checks, Go, Windows and the board spec), and the learnings queue is empty (t-spka).
