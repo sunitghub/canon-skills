@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.109] - 2026-12-16
+
+- Changed: a project you have not changed on Factory > Pipeline (no file, or a file of `extends:` alone) now runs the checks of your Admin Model tier (Economy when none is known), so an old project no longer stays Balanced while Admin says Economy. The first switch you make writes `extends: <your tier>` plus that switch; a file with switches keeps its own tier, and Pipeline offers "Use <tier> for this project" (keeps the switches the tier allows). The Pipeline banner, the ticket header chip ("project checks: …") and Admin's Economy text now say which one decides. A team pins a tier for everyone by switching at least one check, not by `extends:` alone (t-90c6).
+
 ## [0.91.108] - 2026-12-16
 
 - Removed: the per-ticket close options Lite (`demo: true`, `sprint start --lite`, `tkt demo`, the Lite evaluator row in Model tiers), Full check and the Cheap path switch. A ticket's close options are now Project's pipeline, Manual and CI (the ticket modal gets a CI switch); Economy still marks new tickets for the cheap path. A leftover `demo:` or `full_check:` line on an old ticket is ignored, and an old model-tiers file with a Lite evaluator pick still loads and saves. Factory > Pipeline's Preview a ticket shows Normal and Manual (t-f38f). After `canon update`, restart the daemon (Admin's **Restart Daemon**): the board and daemon changed.
