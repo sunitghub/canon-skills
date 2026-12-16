@@ -1,1 +1,0 @@
-- Fixed: `sprint approve` and the close no longer tell the agent to end its turn when the next stage runs the same model (Economy: plan, build and close are one model; Balanced: build and close), so those turns are not spent on a switch that does nothing. One rule, `canon-go stage-switch`, decides for the CLI and the daemon: Restart core after `canon update` (t-d48e).

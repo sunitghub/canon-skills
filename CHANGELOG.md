@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.112] - 2026-12-16
+
+- Fixed: `sprint approve` and the close no longer tell the agent to end its turn when the next stage runs the same model (Economy: plan, build and close are one model; Balanced: build and close), so those turns are not spent on a switch that does nothing. One rule, `canon-go stage-switch`, decides for the CLI and the daemon: Restart core after `canon update` (t-d48e).
+
 ## [0.91.111] - 2026-12-16
 
 - Fixed: Open on a Settings › Core process session row now leaves Settings and shows the session (it stayed hidden behind Settings when its project was already on screen); the desktop sidebar's Terminal row shows the `su · m:ss` line like the web Agents list, and the line is red on both, bold with a blinking dot in the last 30 s (t-bad2).
