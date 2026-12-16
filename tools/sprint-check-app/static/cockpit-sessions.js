@@ -59,9 +59,14 @@ export function suLine(untilMs, nowMs){
   if(!(left>0)) return '';
   return 'su \u00b7 '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
 }
-// Only the line's text and class change each second; the list is not rendered again.
+// The su line's span for a session view ('' when su is off or over): the Agents row and the desktop sidebar's Terminal row both draw it (t-bad2).
+export function suSpan(v){
+  const su=v.suUntilMs!==null ? suLine(v.suUntilMs,Date.now()) : '';
+  return su ? `<span class="ag-su${v.suUntilMs-Date.now()<=30000?' warn':''}" data-su="${v.suUntilMs}">${esc(su)}</span>` : '';
+}
+// Only the line's text and class change each second; the lists are not rendered again.
 export function tickSu(){
-  document.querySelectorAll('#ag-list .ag-su').forEach(el=>{
+  document.querySelectorAll('.ag-su').forEach(el=>{
     const until=+el.dataset.su, txt=suLine(until,Date.now());
     if(!txt){ el.remove(); return; }
     el.textContent=txt; el.classList.toggle('warn',until-Date.now()<=30000);
@@ -354,7 +359,7 @@ export function renderSessionSurfaces(){
       // t-d0ed: one line (icon, name, agent type, age, state glyph). The tooltip is the title alone (the glyph, type and age are on the row);
       // the detail the old three lines carried is the accessible name, so a screen reader still gets state, time, meter and signal.
       const tip=title||v.scrTitle||(v.scratch?'Scratch session':v.ticket);
-      const su=v.suUntilMs!==null ? suLine(v.suUntilMs,Date.now()) : '';
+      const su=suSpan(v);
       const aria=[(title||v.scrTitle||v.ticket||'Scratch session')+': '+agentLine(v), time.tip, su?'full shell on':'', v.meter, v.signal?'state from: '+v.signal:''].filter(Boolean).join(' \u00b7 ');
       const name=v.ticket?`<span class="ag-id">${esc(v.ticket)}</span><span class="ag-d">${esc(title)}</span>`:(v.scratch?esc(v.scrTitle||'Scratch session'):'<span class="ag-none">no ticket</span>');
       const icon=v.scratch?scratchIcon(v.agent):agentMark(v.agent);
@@ -364,7 +369,7 @@ export function renderSessionSurfaces(){
       `<span class="ag-at">${esc(agentName(v.agent))}</span>`+
       `<span class="ag-age">${esc(v.elapsed===null?'\u2013':ageShort(v.elapsed))}</span>`+
       `<span class="ag-g">${stateGlyph(v.state)}</span>`+
-      (su?`<span class="ag-su${v.suUntilMs-Date.now()<=30000?' warn':''}" data-su="${v.suUntilMs}">${esc(su)}</span>`:'')+`</button>`;
+      su+`</button>`;
     }).join('')+cloudHtml(cloud)
   ).join('');
   syncSharedWarnings(views);

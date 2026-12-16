@@ -173,8 +173,13 @@
   .ag-row .ag-none{color:var(--text-muted)}
   .ag-row .ag-at,.ag-row .ag-age{font-size:11px;color:var(--text-muted);white-space:nowrap}
   .ag-row .ag-g{display:grid;justify-items:end;min-width:12px}
-  .ag-row .ag-su{grid-column:2 / -1;font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums;white-space:nowrap}   /* t-a4f8: su is on; the last 30 s are amber, as the Terminal's own warning */
-  .ag-row .ag-su.warn{color:var(--th-warn-ink,var(--amber))}
+  /* t-a4f8: su is on. t-bad2: red so a full-shell Terminal stands out (Canon Dark 5.0:1, Light 4.8:1 at rest); the last 30 s are bold with a blinking dot, as amber no longer sets them apart. Shared by the Agents row and the desktop sidebar's row. */
+  .ag-su{font-size:11px;color:var(--th-bad-ink,var(--col-discarded));font-variant-numeric:tabular-nums;white-space:nowrap}
+  .ag-row .ag-su{grid-column:2 / -1}
+  .ag-su.warn{font-weight:700}
+  .ag-su.warn::before{content:'\25CF';margin-right:4px;animation:ag-su-blink 1s steps(2,start) infinite}
+  @keyframes ag-su-blink{to{visibility:hidden}}
+  @media (prefers-reduced-motion:reduce){.ag-su.warn::before{animation:none}}
   .ag-row .sdot{width:8px;height:8px}
   .ag-ring{--spin-size:10px;--spin-gap:0;--spin-head:var(--st);--spin-track:color-mix(in srgb,var(--st) 28%,transparent);width:10px!important;height:10px!important;background:transparent!important}   /* t-ae96: the .spin ring, in the state's colour */
   .ag-pill{font-size:10px;font-weight:700;letter-spacing:.02em;color:var(--st-ink);background:var(--amber);border-radius:6px;padding:1px 7px;white-space:nowrap}   /* Herdr's orange "Needs you" pill, from the theme's own amber */

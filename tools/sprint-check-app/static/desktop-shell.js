@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { activateTab, closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, suSpan, _projKey } from './cockpit-sessions.js';
 import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -247,7 +247,7 @@ function renderSidebar() {
       const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
       scratchHTML += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
         + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
-        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span></button>`;
+        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
     }
     const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
     // t-73da (user 12-09): everything running sits at the top: live ticket sessions, then live scratch sessions and Terminals, then the
@@ -486,6 +486,10 @@ function build() {
   initSettings(settings, {
     core: () => ({ hello: coreInfo.hello || {}, cockpit: coreInfo.cockpit || {}, sessions, windows: onWindows(), state: coreState() }),
     setHTML, addProject: showAddProject,
+    openSession: v => {
+      const proj = getProjects().find(p => _projKey(p.path) === _projKey(v.proot)); if (!proj) { toast('Project not registered: ' + v.proot); return; }
+      if (v.ticket) openTicket(proj.id, v.ticket); else if (v.scratch) openScratchRow(proj.id, v.scratch);
+    },
   });
   // the shell's footer buttons move into the icon grid: Theme ◐, Keyboard, Help (the shell modules find them by id)
   const grid = $('dk-fbtns');

@@ -7,7 +7,6 @@ import { getProjects, refreshSkills, dereg, registerSkill } from './cockpit-proj
 import { showAdminPanel, loadAdmin, fmtUptime } from './cockpit-admin.js';
 import { facTab, ghPickProject, factoryProject, setFactoryProject } from './cockpit-factory.js';
 import { agentMark, agentName, _projKey, scratchIcon, sessionTime, sessionView, ticketTitle } from './cockpit-sessions.js';
-import { openSessionInTab } from './cockpit-tabs.js';
 import { canKill, confirmEnd } from './cockpit-end.js';
 
 const ic = d => `<span class="st-ic"><svg viewBox="0 0 16 16"><path d="${d}"/></svg></span>`;
@@ -39,7 +38,7 @@ const PAGES = [
 ];
 const TAB_ICON = { canon: 'M8 2l5.5 3v6L8 14l-5.5-3V5z', project: 'M2 4.5h4l1.5 1.5H14v6.5H2z' };
 
-let ctx = null;               // from desktop-shell.js: {core(), setHTML(el, html), addProject()}
+let ctx = null;               // from desktop-shell.js: {core(), setHTML(el, html), addProject(), openSession(view)}
 let tab = 'canon', page = { canon: 'core', project: 'github' };
 const $ = id => document.getElementById(id);
 const pagesOf = t => PAGES.filter(p => p.tab === t);
@@ -146,7 +145,7 @@ export function renderCore() {
       const v = views[+b.dataset.sopen], key = (v.sid || '') + '|' + (v.ticket || v.scratch || ''), now = Date.now();
       if (key === lastOpen.key && now - lastOpen.at < OPEN_REPEAT_MS) return;
       lastOpen = { key, at: now };
-      openSessionInTab(v);
+      ctx.openSession(v);   // the sidebar's own open: it leaves Settings, which a tab change alone does not when the project is already on screen (t-bad2)
     }
     else confirmEnd(views[+b.dataset.skill], 'kill');
   };

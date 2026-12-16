@@ -7896,9 +7896,9 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
-    // Protects t-a4f8: the Terminal row shows `su · m:ss` while the daemon sends su_until, ticks it without a re-render, turns it amber in the last
+    // Protects t-a4f8: the Terminal row shows `su · m:ss` while the daemon sends su_until, ticks it without a re-render, turns it bold (t-bad2: red, no longer amber) in the last
     // 30 s and drops it at the end or when the row loses the field; a session that is not a Terminal never shows one.
-    test('Terminal row (t-a4f8): su · m:ss under the row ticks, turns amber in the last 30 s, and goes when su ends @webkit', async ({ page }) => {
+    test('Terminal row (t-a4f8): su · m:ss under the row ticks, turns bold in the last 30 s, and goes when su ends @webkit', async ({ page }) => {
       await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: fakeLivePage }));
       const until = ms => new Date(Date.now() + ms).toISOString();
       const rows = [{ ...scratchRow('s-q7s1', 'c:/users/me/proj-x/'), agent: 'term', su_until: until(95000) },
@@ -7916,8 +7916,10 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await line.evaluate(el => { el.textContent = 'stale'; });                              // and the 1 s interval does it alone, well before the 5 s poll re-renders
       await expect(line).toHaveText(/^su · 1:\d\d$/, { timeout: 1600 });
       await expect(line).not.toHaveClass(/warn/);
+      await expect.poll(() => line.evaluate(el => getComputedStyle(el).color)).toBe('rgb(248, 113, 113)');   // t-bad2: red on the Agents row too (Canon Dark)
       await page.evaluate(() => { document.querySelector('#ag-list .ag-su').dataset.su = String(Date.now() + 20000); });   // 20 s left
       await expect(line).toHaveClass(/warn/);
+      await expect.poll(() => line.evaluate(el => getComputedStyle(el).fontWeight)).toBe('700');   // t-bad2: bold, not amber
       await page.evaluate(() => { document.querySelector('#ag-list .ag-su').dataset.su = String(Date.now() - 1000); });     // the time is up
       await expect(line).toHaveCount(0);
       rows[0].su_until = until(60000);
@@ -25377,6 +25379,64 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect.poll(() => page.evaluate(() => window.__boardPosts.includes('open-ticket'))).toBe(true);
     await page.waitForTimeout(800);
     expect(await page.evaluate(() => window.__boardPosts.filter(t => t === 'open-ticket').length)).toBe(1);
+  });
+
+  // t-bad2, prod path: Settings › Core process Open (desktop-settings.js → the shell's openSession). The session's project is already the tab on
+  // screen, so no tab change closes Settings: Open must leave it itself, post the open to the board and mark the sidebar row.
+  test('Settings › Core process: Open on a session of the project already on screen leaves Settings, opens it and selects its row (t-bad2)', async ({ page }) => {
+    const TERM_A = { session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30 };
+    await openDesktop(page, { sessions: [...SESS, TERM_A], realBoardTickets: false });
+    await page.locator('.dk-pname[data-board="proj-a"]').click();   // proj-a's board is the tab on screen
+    await expect.poll(() => page.evaluate(() => { const d = document.querySelector('#view-proj-a iframe').contentDocument; return d && d.readyState === 'complete' && d.location.href !== 'about:blank'; })).toBe(true);
+    await page.evaluate(() => {
+      const w = document.querySelector('#view-proj-a iframe').contentWindow, send = w.postMessage.bind(w);
+      window.__boardPosts = []; w.postMessage = (...a) => { window.__boardPosts.push(a[0] && (a[0].type + ':' + (a[0].ticket || a[0].id || ''))); return send(...a); };
+    });
+    for (const [which, msg, row] of [['t-wk01', 'open-ticket:t-wk01', '.dk-tk[data-id="t-wk01"]'], ['Terminal', 'open-scratch:s-tm01', '.dk-scr[data-scr="s-tm01"]']]) {
+      await page.locator('#dk-gear').click();
+      await expect(page.locator('html')).toHaveClass(/\bdk-settings-on\b/);
+      const open = page.locator('#dk-settings .cv-srow').filter({ hasText: which === 'Terminal' ? 'Terminal' : which }).locator('button[data-sopen]');
+      await open.click();
+      await expect(page.locator('html')).not.toHaveClass(/\bdk-settings-on\b/);
+      await expect(page.locator('#dk-settings')).toBeHidden();
+      await expect(page.locator(row)).toHaveClass(/\bon\b/);
+      await expect.poll(() => page.evaluate(() => window.__boardPosts)).toContain(msg);
+      await page.waitForTimeout(700);   // past the repeat guard before the next row's Open
+    }
+  });
+
+  // t-bad2, prod path: the desktop sidebar's Terminal row (desktop-shell.js, the same suSpan the Agents row draws). The line is red, readable on
+  // the panel in both themes, ticks without a redraw, is bold in the last 30 s, and is absent for a non-Terminal or an ended su.
+  test('sidebar Terminal row shows su · m:ss in red, readable in both themes, bold in the last 30 s, gone when su ends (t-bad2) @webkit', async ({ page }) => {
+    const until = ms => new Date(Date.now() + ms).toISOString();
+    const rows = [{ session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30, su_until: until(95000) },
+      { session: 's9', ticket: 's-ab12', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 120, su_until: until(95000) }];
+    await openDesktop(page, { sessions: rows, realBoardTickets: false });
+    const line = page.locator('.dk-scr .ag-su');
+    await expect(line).toHaveCount(1);   // the Terminal's only: a claude scratch row never shows one
+    await expect(page.locator('.dk-scr[data-scr="s-tm01"] .ag-su')).toHaveText(/^su · 1:\d\d$/);
+    const read = () => line.evaluate(el => {
+      const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      let bg = el; while (bg && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement;
+      const a = lum(getComputedStyle(el).color), b = lum(getComputedStyle(bg).backgroundColor);
+      return { color: getComputedStyle(el).color, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+    });
+    for (const [theme, red] of [['dark', 'rgb(248, 113, 113)'], ['light', 'rgb(220, 38, 38)']]) {
+      await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+      const m = await read();
+      expect(m.color, theme + ' is the theme red').toBe(red);
+      expect(m.ratio, theme + ' contrast on the sidebar').toBeGreaterThanOrEqual(4.5);
+    }
+    await line.evaluate(el => { el.textContent = 'stale'; });   // the 1 s tick rewrites it from data-su, well before the 5 s poll redraws
+    await expect(line).toHaveText(/^su · 1:\d\d$/, { timeout: 2500 });
+    await expect(line).not.toHaveClass(/warn/);
+    expect(await line.evaluate(el => getComputedStyle(el).fontWeight)).not.toBe('700');
+    await line.evaluate(el => { el.dataset.su = String(Date.now() + 20000); });   // 20 s left
+    await expect(line).toHaveClass(/warn/);
+    await expect.poll(() => line.evaluate(el => getComputedStyle(el).fontWeight)).toBe('700');
+    await expect.poll(() => line.evaluate(el => getComputedStyle(el, '::before').content)).toContain('●');
+    await line.evaluate(el => { el.dataset.su = String(Date.now() - 1000); });   // the time is up
+    await expect(line).toHaveCount(0);
   });
 
   test('Settings › Core process: the card, tiles, sessions, Restart core and Copy diagnostics; the gear is on', async ({ page, context }) => {
