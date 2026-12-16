@@ -1286,6 +1286,36 @@ func TestPipelineUntouchedFollowsTheModelTier(t *testing.T) {
 	}
 }
 
+// t-114e: the follow line's wording keys on untouched, so the view must tell "no switch of its own" from "own switches that name the Model
+// tier" (Certificates: extends: economy + light-check + off: [skill-eval] under Economy). Protects GET /api/pipeline, which Factory >
+// Pipeline's follow line and Use button read.
+func TestPipelineViewFollowStates(t *testing.T) {
+	id, root := pipelineEnv(t)
+	pinModelTier(t, "economy")
+	file := filepath.Join(root, "canon-config", "pipeline.yaml")
+	for _, c := range []struct {
+		name, text, tier   string
+		untouched, follows bool
+	}{
+		{"no file", "", "economy", true, true},
+		{"extends alone", "extends: balanced\n", "economy", true, true},
+		{"own switches, same tier", "extends: economy\nlight-check: on\noff: [skill-eval]\n", "economy", false, true},
+		{"own switches, other tier", "extends: balanced\noff: [doc-audit]\n", "balanced", false, false},
+	} {
+		os.Remove(file)
+		if c.text != "" {
+			os.MkdirAll(filepath.Dir(file), 0o755)
+			if err := os.WriteFile(file, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, g := pipelineGetReq(id)
+		if g["untouched"] != c.untouched || g["tier"] != c.tier || g["follows"] != c.follows {
+			t.Errorf("%s: untouched %v tier %v follows %v, want %v %v %v", c.name, g["untouched"], g["tier"], g["follows"], c.untouched, c.tier, c.follows)
+		}
+	}
+}
+
 // t-90c6: use-tier keeps the switches the new tier allows, leaves out those it already has, names those it fixes, and writes nothing when the
 // tiers agree or no file exists. Protects the "Use <tier> for this project" button.
 func TestPipelineUseTierKeepsWhatTheTierAllows(t *testing.T) {

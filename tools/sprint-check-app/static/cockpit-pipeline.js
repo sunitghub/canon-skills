@@ -138,9 +138,11 @@ function render(d) {
   src.innerHTML = d.exists ? `Using: <b>${FILE}</b> (${esc(tierName)} tier${d.changed ? ', your changes' : ''})` : `Using: <b>your Model tier</b> (no project file)`;
   // t-90c6: a project with no switch of its own runs the Model tier; its file decides the checks once a check is switched here
   const utier = esc(d.user_tier_name || d.user_tier || '');
-  const tierOf = d.follows ? `Follows your Model tier: <b>${esc(tierName)}</b>`
+  // t-114e: the wording keys on untouched (no switch of its own), not on the two tiers agreeing: a file with switches that names the Model tier is not "nothing written"
+  const tierOf = d.untouched ? `Follows your Model tier: <b>${esc(tierName)}</b>`
+    : d.follows ? `This project's file names <b>${esc(tierName)}</b>, the same as your Model tier.`
     : `This project's file decides its checks: <b>${esc(tierName)}</b> (you changed it here). Your Model tier, <b>${utier}</b>, picks the models.`;
-  $('fac-pipe-follow').innerHTML = tierOf + `<span class="pl-fnote">${d.follows
+  $('fac-pipe-follow').innerHTML = tierOf + `<span class="pl-fnote">${d.untouched
     ? 'Switch a check below and this project&rsquo;s file is written, naming this tier and your change, so the same checks run on every machine and in CI.'
     : 'The project file names the tier, so the same checks run on every machine and in CI.'}</span>`;
   const use = $('fac-pipe-use');

@@ -24473,6 +24473,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       const utier = per.userTier || 'balanced';
       return { ok: true, file: 'canon-config/pipeline.yaml', exists: s.exists, text: s.text, can_reset: s.exists, changed, nodes, created,
         tier: s.tier, tier_name: TIER_NAMES[s.tier], user_tier: utier, user_tier_name: TIER_NAMES[utier], follows: s.tier === utier, light: s.light,
+        untouched: !s.text.split('\n').some(l => l.trim() && !l.trim().startsWith('#') && !l.startsWith('extends:')),   // t-114e: as the board's pipelineUntouched
         committed: !s.exists || s.committed !== false };   // t-323f: a write leaves the file uncommitted until the test commits it
     };
     const render = s => { s.text = 'extends: ' + s.tier + '\n' + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
@@ -24890,7 +24891,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-use')).toBeHidden();
     await expect(page.locator('#fac-pipe-reset')).toHaveText('Reset to default');
     // the file names Balanced while the person's tier is Economy: the line says so and Reset is on
-    const st = b.of('proj-a'); st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\n';
+    // t-114e: the file holds a switch of its own, else the board calls it untouched
+    const st = b.of('proj-a'); st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\noff: [doc-audit]\n';
     await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
     // t-90c6: the banner says which one decides the checks and which picks the models, and offers the one-click move beside Reset
     await expect(page.locator('#fac-pipe-follow')).toContainText("This project's file decides its checks: Balanced (you changed it here). Your Model tier, Economy, picks the models.");
@@ -24901,7 +24903,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#toast')).toContainText('Dropped, the tier fixes it: mutation-test.');   // the toast names a switch the new tier fixed
     await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
     await expect(page.locator('#fac-pipe-use')).toBeHidden();   // the tiers agree: nothing to move
-    st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\n'; b.log.length = 0;
+    st.tier = 'balanced'; st.exists = true; st.text = 'extends: balanced\noff: [doc-audit]\n'; b.log.length = 0;
     await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a');
     await expect(page.locator('#fac-pipe-use')).toBeVisible();
     await page.locator('#fac-pipe-reset').click();
@@ -24909,6 +24911,31 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('#fac-pipe-follow')).toContainText('Follows your Model tier: Economy');
     await expect(page.locator('#fac-pipe-reset')).toBeDisabled();
     await expect(page.locator('#fac-pipe-rows .pl-row')).toHaveCount(18);
+  });
+
+  // t-114e: the follow line keys on the view's untouched, not on the two tiers agreeing. Prod path: Factory > Pipeline's heading reads GET /api/pipeline's
+  // untouched and follows. States: no switch of its own; own switches naming the Model tier (Certificates); own switches naming another tier.
+  test('t-114e: the follow line says the file is written only for an untouched project', async ({ page }) => {
+    const b = await board(page, { userTier: 'economy', tier: 'economy' });
+    await open(page);
+    const follow = page.locator('#fac-pipe-follow'), use = page.locator('#fac-pipe-use');
+    await expect(follow).toContainText('Follows your Model tier: Economy');
+    await expect(follow).toContainText('is written');
+    await expect(use).toBeHidden();
+    const st = b.of('proj-a'), again = async () => { await page.locator('#fac-pipe-project').selectOption('proj-b'); await page.locator('#fac-pipe-project').selectOption('proj-a'); };
+    st.exists = true; st.tier = 'economy'; st.text = 'extends: economy\nlight-check: on\noff: [skill-eval]\n';
+    await again();
+    await expect(follow).toContainText("This project's file names Economy, the same as your Model tier.");
+    await expect(follow).not.toContainText('is written');
+    await expect(use).toBeHidden();
+    st.tier = 'balanced'; st.text = 'extends: balanced\noff: [doc-audit]\n';
+    await again();
+    await expect(follow).toContainText("This project's file decides its checks: Balanced (you changed it here).");
+    await expect(use).toHaveText('Use Economy for this project');
+    st.tier = 'economy'; st.text = 'extends: economy\n';
+    await again();
+    await expect(follow).toContainText('Follows your Model tier: Economy');   // extends alone is untouched again: the state follows the file, not the last render
+    await expect(use).toBeHidden();
   });
 
   // t-84b1: a row the tier fixes has no switch. Prod path: the rows of Factory > Pipeline under Max quality (spec check and reviewer locked on).
