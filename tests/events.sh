@@ -417,7 +417,13 @@ newsprint; pgc COCKPIT_TICKET= COCKPIT_AGENT=pi
 [[ "$out" != *"Close model"* ]] || fail "pre-gate-check named a Close model outside the Cockpit under pi: $out"
 printf '# Plan\n\n## Sign-off\nTier: normal\n\n## Approach\nx\n' > "$C/.tickets/$cid/plan.md"
 newsprint; pgc COCKPIT_TICKET="$cid" COCKPIT_AGENT=claude
-assert_contains "$out" "This session switches to the Close model (sonnet, from Admin > Model tiers)"
+# t-d48e: the seed's Build and Close are both Sonnet, so the close starts with no stop; a different Build model (ticket line) still stops
+assert_contains "$out" "Close model: sonnet (from Admin > Model tiers), the same as the Build model: keep going, do not end your turn."
+[[ "$out" != *"end your turn now"* ]] || fail "build = close still says end your turn now: $out"
+printf '# Plan\n\n## Sign-off\nTier: normal | Build model: haiku\n\n## Approach\nx\n' > "$C/.tickets/$cid/plan.md"
+newsprint; pgc COCKPIT_TICKET="$cid" COCKPIT_AGENT=claude
+assert_contains "$out" "This session switches to the Close model (sonnet, from Admin > Model tiers) when this turn ends: end your turn now."
+printf '# Plan\n\n## Sign-off\nTier: normal\n\n## Approach\nx\n' > "$C/.tickets/$cid/plan.md"
 mkdir -p "$CANON_HOME/cockpit"; python3 - "$ROOT/tools/sprint-check-app/model-tiers.json" "$CANON_HOME/cockpit/model-tiers.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1])); doc["defaults"]["close"] = {}

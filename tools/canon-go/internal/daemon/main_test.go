@@ -9347,6 +9347,13 @@ func fakeTakeAgent(t *testing.T, body string) (bin, argvFile, recvFile string) {
 	return
 }
 
+// onModel puts a session on a model the way a hand-typed /model does, so a switch whose Plan and Build models differ types only the continue line.
+func onModel(se *session, m string) {
+	se.mu.Lock()
+	se.model = m
+	se.mu.Unlock()
+}
+
 func countLines(t *testing.T, file, want string) int {
 	t.Helper()
 	b, _ := os.ReadFile(file)
@@ -9381,7 +9388,8 @@ func TestSwitchToBuildRetriesADroppedLine(t *testing.T) {
 	// drops the first line it reads, answers every later one
 	bin, argv, recv := fakeTakeAgent(t, `  [ "$n" = 1 ] && continue
   printf 'took: %s\n' "$l"`)
-	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+	onModel(se, "sonnet")
 	se.setStatus("awaiting-input")
 	s.switchStage(se)
 	line := "Plan approved: continue the build (t-ab12) on sonnet."
@@ -9405,7 +9413,8 @@ func TestSwitchToBuildGivesUpWhenNeverTaken(t *testing.T) {
 	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
 	confirmWaitFor(t, 500*time.Millisecond)
 	bin, argv, recv := fakeTakeAgent(t, `  :`)
-	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+	onModel(se, "sonnet")
 	se.setStatus("awaiting-input")
 	s.switchStage(se)
 	if got := countLines(t, recv, "Plan approved: continue the build (t-ab12) on sonnet."); got != 2 {
@@ -9456,7 +9465,8 @@ func TestSwitchToBuildSlowButTaken(t *testing.T) {
 	confirmWaitFor(t, 2*time.Second)
 	bin, argv, recv := fakeTakeAgent(t, `  sleep 0.6
   printf 'took: %s\n' "$l"`)
-	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+	onModel(se, "sonnet")
 	se.setStatus("awaiting-input")
 	s.switchStage(se)
 	if got := countLines(t, recv, "Plan approved: continue the build (t-ab12) on sonnet."); got != 1 || countLines(t, recv, "") != 0 {
@@ -9501,8 +9511,8 @@ func TestSwitchToBuildRecordsEachOutcome(t *testing.T) {
 	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
 	confirmWaitFor(t, 400*time.Millisecond)
 	cases := []struct{ name, tier, body, want string }{
-		{"started", "Tier: normal | Plan model: sonnet | Build model: sonnet", `  printf 'took: %s\n' "$l"`, "continue started"},
-		{"not taken", "Tier: normal | Plan model: sonnet | Build model: sonnet", `  :`, "continue not_taken attempts=3"},
+		{"started", "Tier: normal | Plan model: haiku | Build model: sonnet", `  printf 'took: %s\n' "$l"`, "continue started"},
+		{"not taken", "Tier: normal | Plan model: haiku | Build model: sonnet", `  :`, "continue not_taken attempts=3"},
 		{"model not taken", "Tier: normal | Plan model: haiku | Build model: sonnet", `  :`, "model not_taken attempts=3"},
 	}
 	for _, c := range cases {
@@ -9511,6 +9521,9 @@ func TestSwitchToBuildRecordsEachOutcome(t *testing.T) {
 			t.Setenv("CANON_HOME", home)
 			bin, argv, _ := fakeTakeAgent(t, c.body)
 			s, se, _, _ := buildSwitchSessionBin(t, c.tier, "", bin, argv)
+			if c.name != "model not taken" {
+				onModel(se, "sonnet") // the session already runs the Build model: only the continue line is typed
+			}
 			se.setStatus("awaiting-input")
 			s.switchStage(se)
 			if got := buildSwitchEvents(home); len(got) != 1 || got[0] != c.want {
@@ -9599,7 +9612,8 @@ func TestSwitchToBuildPromptHookIsTheTakenSignal(t *testing.T) {
 		home := t.TempDir()
 		t.Setenv("CANON_HOME", home)
 		bin, argv, recv := fakeTakeAgent(t, `  printf 'took: %s\n' "$l"`) // output for every line: the old rule would call it taken
-		s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+		s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+		onModel(se, "sonnet")
 		se.mu.Lock()
 		se.promptHook = true
 		se.mu.Unlock()
@@ -9642,7 +9656,8 @@ func TestSwitchToBuildPromptHookIsTheTakenSignal(t *testing.T) {
 	t.Run("the prompt ping never changes the status", func(t *testing.T) {
 		t.Setenv("CANON_HOME", t.TempDir())
 		pbin, pargv, _ := fakeTakeAgent(t, `  :`)
-		_, se, _, base := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", pbin, pargv)
+		_, se, _, base := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", pbin, pargv)
+		onModel(se, "sonnet")
 		se.setStatus("awaiting-input")
 		req, _ := http.NewRequest(http.MethodPost, base+"/session/"+se.sid+"/status", strings.NewReader("prompt"))
 		req.Header.Set("Authorization", "Bearer "+se.statusToken)
@@ -9667,7 +9682,8 @@ func TestSwitchToBuildHumanInputCountsAsTaken(t *testing.T) {
 	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
 	confirmWaitFor(t, 1500*time.Millisecond)
 	bin, argv, recv := fakeTakeAgent(t, `  :`)
-	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+	onModel(se, "sonnet")
 	se.setStatus("awaiting-input")
 	go func() {
 		for i := 0; i < 100; i++ { // once the line has been typed, the person types (handleInput sets lastActivity)
@@ -9712,7 +9728,8 @@ func TestSwitchToBuildEchoAloneDoesNotConfirm(t *testing.T) {
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: sonnet | Build model: sonnet", "", bin, argv)
+	s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+	onModel(se, "sonnet")
 	se.setStatus("awaiting-input")
 	s.switchStage(se)
 	se.mu.Lock()
@@ -9723,22 +9740,6 @@ func TestSwitchToBuildEchoAloneDoesNotConfirm(t *testing.T) {
 	}
 	if got := countLines(t, recv, "ENTER"); got != 3 || st != "needs-you" || implementStartedCount(home) != 0 {
 		t.Fatalf("Enters %d status %q implement.started %d: want 3 (two typings, one lone), needs-you, 0", got, st, implementStartedCount(home))
-	}
-}
-
-// t-3425 (reviewer Act On 1): when the Build model is the one the session already runs on, sprint approve still told the agent to end
-// its turn, so the continue line is typed (without /model); otherwise the session would stall. Protects live sessions at approval.
-func TestSwitchToBuildSameModelStillContinues(t *testing.T) {
-	t.Setenv("CANON_HOME", t.TempDir())
-	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
-	s, se, _ := buildSwitchSession(t, "Tier: normal | Plan model: sonnet | Build model: sonnet")
-	se.setStatus("awaiting-input")
-	s.switchStage(se)
-	se.mu.Lock()
-	out, stage := string(se.buf), se.stage
-	se.mu.Unlock()
-	if strings.Contains(out, "/model") || !strings.Contains(out, "Plan approved: continue the build (t-ab12) on sonnet.") || stage != "build" {
-		t.Fatalf("stage %q, typed %q: want the continue line and no /model", stage, out)
 	}
 }
 
@@ -9911,10 +9912,16 @@ func TestSwitchToBuildTypesNothing(t *testing.T) {
 	s.switchStage(se)
 	check("pi", se, "plan")
 
+	s, se, _ = buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet")
+	onModel(se, "sonnet")
+	se.setStatus("running")
+	s.switchStage(se)
+	check("agent working", se, "plan")
+
 	s, se, _ = buildSwitchSession(t, "Tier: normal | Plan model: sonnet | Build model: sonnet")
 	se.setStatus("running")
 	s.switchStage(se)
-	check("same model, agent working", se, "plan")
+	check("same model (no stop), agent working", se, "plan")
 }
 
 // writeSignoffPlan writes a ticket's plan.md with this Sign-off line, approved (sprint approve's record) or not.
@@ -9962,7 +9969,7 @@ func TestSwitchToBuildReadsTheBoundWorktreesPlan(t *testing.T) {
 			s.mu.Unlock()
 			want := func(m string) string {
 				if agent == "copilot" {
-					return copilotModel(m)
+					return common.CopilotModelID(m)
 				}
 				return m
 			}

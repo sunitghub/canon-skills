@@ -11,6 +11,7 @@
 //	sprint-check event <kind> --project <dir> --source <name> key=value...   (sources: internal/events)
 //	                                               one event line (t-f182); always exits 0, prints nothing
 //	sprint-check stage-model <step> <agent> <seed>   Admin's pick for one step and agent, as --model takes it (t-3425); prints nothing for none
+//	sprint-check stage-switch <stage> <agent> <seed> <plan.md>   `same` when the stage runs the model of the stage before it (no switch, no stop), else `switch` (t-d48e)
 //	sprint-check user-tier <seed>   the person's Model tier as a pipeline tier (t-90c6)
 //	sprint-check model-summary <agent> <seed>   the preset and the models the agent's run uses (t-2a21); prints nothing when no registry reads
 //	sprint-check finding-classes [--last N] [--json] [--start] [--table <file>]   finding classes that repeat across tickets (t-70f2)
@@ -119,6 +120,24 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 		}
 		if m != "" {
 			fmt.Fprintln(stdout, m)
+		}
+		return 0, true
+	case "stage-switch": // t-d48e: whether reaching a stage changes the session's model; sprint approve and the close's start print their stop line only for `switch`
+		if len(args) != 5 {
+			fmt.Fprintln(stderr, "usage: canon-go stage-switch <plan|build|close> <agent> <seed model-tiers.json> <plan.md>")
+			return 2, true
+		}
+		doc := common.LoadModelTiers(common.ModelTiersUserFile(), args[3])
+		plan, _ := os.ReadFile(args[4]) // an unreadable plan.md reads as no ticket line: Admin's picks decide
+		same := false
+		switch args[1] {
+		case "plan", "build", "close":
+			same = common.SameAsPrevious(doc, string(plan), args[1], args[2], false, common.CopilotAccountIDs())
+		}
+		if same {
+			fmt.Fprintln(stdout, "same")
+		} else {
+			fmt.Fprintln(stdout, "switch")
 		}
 		return 0, true
 	case "model-summary": // t-2a21: the preset and models of a run, for sprint start's Models line and the ticket's run_preset

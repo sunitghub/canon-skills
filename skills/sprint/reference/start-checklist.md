@@ -49,7 +49,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;
    criteria, Test Plan verbatim; questions answered; blockers.
 11. **Wait for explicit approval.** No code before it; an approval given before the verdict does not count. Fill `## Sign-off` (`Tier: <tier> | Risk: …`)
-    then `sprint approve <id>` (ticks the box, pins `## Approach`); read its echo against the brief: a gap goes in the file, re-approved before building. User model picks: `| Gate model:` (gates), `| Build model:`; Cockpit: end the turn after.
+    then `sprint approve <id>` (ticks the box, pins `## Approach`); read its echo against the brief: a gap goes in the file, re-approved before building. User model picks: `| Gate model:` (gates), `| Build model:`; Cockpit: end the turn only when approve prints `end your turn now`.
 
 ## While building
 

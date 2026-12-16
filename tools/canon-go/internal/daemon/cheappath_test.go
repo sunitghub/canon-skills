@@ -160,3 +160,18 @@ func TestCheapRefusedSwitchesToPlanOnce(t *testing.T) {
 		t.Fatalf("a session never cheap got a Plan switch: %q", out)
 	}
 }
+
+// t-d48e (C9): the refused quick mark with a Plan model equal to the Build model the session launched on is no switch and no stop
+// (sprint start prints the keep-going line), so nothing is typed and the stage settles on plan. Protects the Economy refusal path.
+func TestCheapRefusedSameModelTypesNothing(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+	s, se, dir, _ := cheapSession(t, cheapTicket, "Tier: normal | Plan model: haiku | Build model: haiku | Close model: opus")
+	if err := os.WriteFile(filepath.Join(dir, "ticket.md"), []byte("---\nid: t-ab12\nstatus: in_progress\n---\n# T\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	atPrompt(s, se)
+	if out := typedAfter(se); strings.Contains(out, "/model") || strings.Contains(out, "Plan model on:") || se.stage != "plan" || se.cheap {
+		t.Fatalf("same-model refusal typed or stalled (stage %q cheap %v): %q", se.stage, se.cheap, out)
+	}
+}

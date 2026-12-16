@@ -154,6 +154,28 @@ signoff "Tier: normal"
 assert_eq "This session switches to the Build model (sonnet, from Admin > Model tiers) when this turn ends: end your turn now." "$(buildline "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")")"
 signoff "Tier: normal"
 assert_eq "This session switches to the Build model (gpt-6, from Admin > Model tiers) when this turn ends: end your turn now." "$(buildline "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=copilot "$SPRINT" approve "$id")")"
+# t-d48e: a Build model equal to the Plan model needs no switch and no stop (Economy picks one model for both); a different Plan model
+# (Balanced: opus plans, sonnet builds) or no Plan pick still stops. Protects sprint approve's model line (canon-go stage-switch).
+reg() { printf '{"defaults":{"plan":{"claude":"%s"},"build":{"claude":"claude-sonnet-5-5"}},"models":{"anthropic":[{"id":"claude-sonnet-5-5","alias":"sonnet"},{"id":"claude-opus-5-5","alias":"opus"}]}}' "$1" > "$CANON_HOME/cockpit/model-tiers.json"; }
+signoff "Tier: normal"
+reg claude-sonnet-5-5
+out="$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")"
+assert_eq "Build model: sonnet (from Admin > Model tiers), the same as the Plan model: keep building, do not end your turn." "$(buildline "$out")"
+[[ "$out" != *"end your turn now"* ]] || fail "plan = build still says end your turn now: $out"
+reg claude-opus-5-5
+assert_eq "This session switches to the Build model (sonnet, from Admin > Model tiers) when this turn ends: end your turn now." "$(buildline "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")")"
+signoff "Tier: normal | Plan model: haiku | Build model: haiku"
+assert_eq "Build model: haiku (from the ticket's Build model line), the same as the Plan model: keep building, do not end your turn." "$(buildline "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")")"
+signoff "Tier: normal | Plan model: claude-sonnet-5-5 | Build model: sonnet"   # an id and its alias are one model
+assert_contains "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")" "keep building, do not end your turn."
+reg claude-sonnet-5-5
+signoff "Tier: normal"
+assert_eq "Build model (Admin > Model tiers): sonnet: switch with /model sonnet" "$(buildline "$(COCKPIT_TICKET='' "$SPRINT" approve "$id")")"   # outside the Cockpit nothing applied the Plan model
+stub="$(mktemp -d)"   # an older canon-go without stage-switch: the stop line, as before
+printf '#!/bin/sh\ncase "$1" in --help) "%s" --help | grep -v stage-switch;; *) exec "%s" "$@";; esac\n' "$SPRINT_CHECK_BIN" "$SPRINT_CHECK_BIN" > "$stub/board"; chmod +x "$stub/board"
+signoff "Tier: normal"
+assert_eq "This session switches to the Build model (sonnet, from Admin > Model tiers) when this turn ends: end your turn now." "$(buildline "$(SPRINT_CHECK_BIN="$stub/board" COCKPIT_TICKET="$id" COCKPIT_AGENT=claude "$SPRINT" approve "$id")")"
+rm -rf "$stub"
 signoff "Tier: normal | Build model: haiku"
 assert_eq "Build model: Pi has no /model, so this session keeps its model." "$(buildline "$(COCKPIT_TICKET="$id" COCKPIT_AGENT=pi "$SPRINT" approve "$id")")"
 # outside the Cockpit a pi run gets no line, and approve still succeeds

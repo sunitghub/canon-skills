@@ -162,23 +162,67 @@ func TestCloseSwitchTypesNothing(t *testing.T) {
 	})
 }
 
-// t-3e06 (criterion 3b): a Close pick equal to the session's model types no /model, but the continue line still goes (pre-gate-check
-// told the agent to end its turn), as the Build switch does. Protects the close from a session left waiting at its prompt.
-func TestCloseSwitchSameModelTypesContinueOnly(t *testing.T) {
+// t-d48e (replaces t-3e06's criterion 3b, which typed the continue line for a same-model close): a Close pick equal to the Build model is no
+// switch and no stop (pre-gate-check prints the keep-going line, canon-go stage-switch says `same`), so the daemon types nothing, records
+// nothing, and the stage still moves. Protects a close session from a stray continue line the agent was never told to wait for.
+func TestCloseSwitchSameModelTypesNothing(t *testing.T) {
 	t.Setenv("CANON_HOME", t.TempDir())
 	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
 	s, se, _ := buildSwitchSession(t, "Tier: normal | Build model: sonnet | Close model: sonnet")
 	logSprintEvent(t, "sprint.started", se.projectRoot, "t-ab12")
 	atPrompt(s, se)
 	waitTyped(se, "continue the build")
+	before := strings.Count(todaysEvents(t), `"kind":"build.switch"`)
 	logSprintEvent(t, "close.started", se.projectRoot, "t-ab12")
 	atPrompt(s, se)
-	out := waitTyped(se, "continue the close")
-	if !strings.Contains(out, "Close model on: continue the close (t-ab12) on sonnet.") || strings.Count(out, "/model sonnet") != 2 {
-		t.Fatalf("typed = %q, want the continue line and no second /model", out)
+	out := typedAfter(se)
+	if strings.Contains(out, "continue the close") || strings.Count(out, "/model sonnet") != 2 { // 2 = the build switch's one /model, echoed twice
+		t.Fatalf("typed for a same-model close: %q", out)
 	}
 	if se.stage != "close" {
 		t.Errorf("stage = %q, want close", se.stage)
+	}
+	if n := strings.Count(todaysEvents(t), `"kind":"build.switch"`); n != before {
+		t.Errorf("a same-model close recorded build.switch (%d, was %d)", n, before)
+	}
+}
+
+// t-d48e (C6/C7): at approval a Build model equal to the Plan model types nothing and records no implement.started (the card starts Build at
+// plan.approved); a session whose model was moved by hand still gets the one /model, never a continue line; a different Build model
+// switches as before (TestSwitchToBuildAtApproval). Protects the Economy approval from its wasted stop.
+func TestBuildSwitchSameModelTypesNothing(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+	tier := "Tier: normal | Plan model: sonnet | Build model: sonnet | Close model: opus"
+	s, se, _ := buildSwitchSession(t, tier)
+	if se.stage != "plan" || se.model != "sonnet" {
+		t.Fatalf("session = stage %q on %q, want plan on sonnet", se.stage, se.model)
+	}
+	atPrompt(s, se)
+	if out := typedAfter(se); strings.Contains(out, "/model") || strings.Contains(out, "continue the build") {
+		t.Fatalf("typed for a same-model approval: %q", out)
+	}
+	if se.stage != "build" || se.model != "sonnet" {
+		t.Errorf("session after the approval = stage %q model %q, want build on sonnet", se.stage, se.model)
+	}
+	if strings.Contains(todaysEvents(t), `"kind":"implement.started"`) {
+		t.Error("a no-stop approval recorded implement.started")
+	}
+	atPrompt(s, se)
+	if out := typedAfter(se); strings.Contains(out, "/model") {
+		t.Fatalf("a second turn end typed: %q", out)
+	}
+
+	// moved by hand to another model: the one /model, no continue line
+	t.Setenv("CANON_HOME", t.TempDir())
+	s2, se2, _ := buildSwitchSession(t, tier)
+	se2.mu.Lock()
+	se2.model = "opus"
+	se2.mu.Unlock()
+	atPrompt(s2, se2)
+	out := waitTyped(se2, "/model sonnet")
+	if strings.Count(out, "/model sonnet") != 2 || strings.Contains(out, "continue the build") || se2.stage != "build" {
+		t.Fatalf("hand-moved session (stage %q): %q, want /model sonnet only", se2.stage, out)
 	}
 }
 

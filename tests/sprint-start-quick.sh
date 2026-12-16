@@ -64,10 +64,10 @@ cockpit_approve "$id"; assert_eq 0 "$rc" "cockpit approve: $out"
 [[ "$out" != *"end your turn now"* ]] || fail "a quick ticket's Cockpit approve says end your turn now: $out"
 assert_contains "$out" "keep building"
 
-# 3. the same flag on a non-quick ticket keeps today's line (approve prints it from the Cockpit env)
+# 3. the same flag on a non-quick ticket whose Plan model differs (t-d48e: same-model stages stop for nothing) keeps today's line (approve prints it from the Cockpit env)
 project on
 run start "Plain ticket"; pid="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"
-printf '# Plan\n## Sign-off\nTier: normal | Risk: low | Build model: sonnet\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$pid/plan.md"
+printf '# Plan\n## Sign-off\nTier: normal | Risk: low | Plan model: opus | Build model: sonnet\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$pid/plan.md"
 cockpit_approve "$pid"; assert_eq 0 "$rc" "cockpit approve: $out"
 assert_contains "$out" "end your turn now"
 
@@ -127,6 +127,14 @@ mkdir -p ".tickets/$tid"; printf '# Plan\n## Sign-off\nTier: normal | Risk: low 
 rc=0; out="$(COCKPIT_TICKET="$tid" "$SPRINT" start "$tid" 2>&1)" || rc=$?; assert_eq 0 "$rc" "normal start of a marked ticket: $out"
 ! grep -q '^quick:' ".tickets/$tid/ticket.md" || fail "the normal start left quick: on the ticket"
 assert_contains "$out" "This session switches to the Plan model (haiku, from the ticket's Plan model line) when this turn ends: end your turn now."
+# t-d48e: the same refusal when the ticket's Plan and Build models are one model: nothing to switch, so no stop line
+project on
+tid="$("$TKT" create "Marked same" -t task -p 2)"
+sed -i.bak 's/^status: open$/status: open\nquick: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"
+mkdir -p ".tickets/$tid"; printf '# Plan\n## Sign-off\nTier: normal | Risk: low | Plan model: haiku | Build model: haiku\n- [ ] Plan approved\n## Approach\nx\n' > ".tickets/$tid/plan.md"
+rc=0; out="$(COCKPIT_TICKET="$tid" "$SPRINT" start "$tid" 2>&1)" || rc=$?; assert_eq 0 "$rc" "normal start of a marked same-model ticket: $out"
+assert_contains "$out" "Plan model: haiku (from the ticket's Plan model line), the same as the Build model: keep going, do not end your turn."
+[[ "$out" != *"end your turn now"* ]] || fail "plan = build still says end your turn now: $out"
 project on
 tid="$("$TKT" create "Marked outside" -t task -p 2)"
 sed -i.bak 's/^status: open$/status: open\nquick: true/' ".tickets/$tid/ticket.md"; rm -f ".tickets/$tid/ticket.md.bak"

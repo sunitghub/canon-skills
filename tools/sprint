@@ -916,6 +916,15 @@ _admin_stage_model() {
   "$b" stage-model "$1" "$2" "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null || true
 }
 
+# _stage_switch <stage> <agent> <plan.md> — t-d48e: `same` when the stage runs the model of the stage before it (canon-go stage-switch, the
+# one rule the daemon's switchStage also asks); anything else, including an older canon-go without the command, prints nothing: the caller stops.
+_stage_switch() {
+  local b out
+  b="$(board_has 'stage-switch <stage>' 2>/dev/null)" || return 0
+  out="$("$b" stage-switch "$1" "$2" "$SCRIPT_DIR/sprint-check-app/model-tiers.json" "$3" 2>/dev/null </dev/null)" || return 0
+  echo "$out"
+}
+
 # _admin_stage_note <step> <agent> — t-ae76: what stage-model substituted for a Copilot pick its account's list lacks (its stderr line), or nothing
 _admin_stage_note() {
   local b out
@@ -986,6 +995,12 @@ _stage_model_line() {
   if [[ -n "${COCKPIT_TICKET:-}" && "$stage" == build && "$(get_field "$(dirname "$plan")/ticket.md" quick 2>/dev/null)" == true ]]; then
     echo "Cheap path (t-e6b7, sprint start --quick): keep building, do not end your turn. A session not already on the $Stage model ($m, from $src) takes it when a turn ends."   # the 4-turn budget has no turn to spend on a stop; t-17be: a Cheap path session already launched on it
   elif [[ -n "${COCKPIT_TICKET:-}" ]]; then
+    if [[ "$(_stage_switch "$stage" "$agent" "$plan")" == same ]]; then   # t-d48e: the stage's model is the previous stage's: nothing to switch, no stop
+      local was=Build go=building
+      case "$stage" in build) was=Plan ;; close|plan) go=going ;; esac
+      echo "$Stage model: $m (from $src), the same as the $was model: keep $go, do not end your turn."
+      return 0
+    fi
     echo "This session switches to the $Stage model ($m, from $src) when this turn ends: end your turn now."
   else
     echo "$Stage model ($src): $m: switch with /model $m"

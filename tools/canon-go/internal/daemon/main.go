@@ -1010,7 +1010,7 @@ func agentSpawnArgs(kind, ticket string, resuming, continuing, cheap bool, sessi
 	// the fresh-start prompt (positional vs. copilot's --interactive) differ.
 	var args []string
 	if kind == "copilot" {
-		model = copilotModel(model)
+		model = common.CopilotModelID(model)
 	}
 	if model != "" {
 		args = append(args, "--model", model)
@@ -1044,30 +1044,6 @@ func agentSpawnArgs(kind, ticket string, resuming, continuing, cheap bool, sessi
 // approach (tools/sprint _quick_parse), so the prompt tells the agent to give them.
 func cheapStartPrompt(ticket string) string {
 	return "sprint start " + ticket + " --quick (cheap path: give --criterion, --file, --test and --approach from the ticket)"
-}
-
-// copilotModelIDs maps the Claude Code aliases a ticket's Sign-off model line can carry
-// onto Copilot's own model ids (t-d8b0): Copilot's --model rejects the aliases
-// ("Model \"haiku\" from --model flag is not available."), and its haiku id
-// differs from the Anthropic API id. Only ids verified in Copilot's model list
-// (t-bdce) are mapped; the same pairs back complete.md's Copilot gate-dispatch
-// note. An alias with no verified id maps to "" — no --model, so the session
-// starts on Copilot's default instead of failing.
-var copilotModelIDs = map[string]string{
-	"sonnet": "claude-sonnet-5.5",
-	"haiku":  "claude-haiku-5.5",
-	"opus":   "",
-	"fable":  "",
-}
-
-// copilotModel returns the --model value for a copilot spawn: the mapped id for a
-// Claude alias (case-insensitive), "" for an alias Copilot has no verified id
-// for, and any other value (a full id such as gpt-5.4) unchanged.
-func copilotModel(model string) string {
-	if id, ok := copilotModelIDs[strings.ToLower(model)]; ok {
-		return id
-	}
-	return model
 }
 
 // agentDisplayModel sanitizes a model string for injection into cockpit.html's
@@ -1233,7 +1209,7 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	// never a token: the status token rides in the settings FILE) so a wrong flag is
 	// visible at once (t-d8b0's `copilot --model haiku` would have been).
 	se.debugf("spawn agent=%s ticket=%s cwd=%s resuming=%v bin=%q argv=%q", kind, ticket, cwd, copilotResuming, bin, args)
-	if copilotPick != "" && copilotModel(copilotPick) == "" {
+	if copilotPick != "" && common.CopilotModelID(copilotPick) == "" {
 		se.debugf("spawn model=%s omitted for copilot (no verified Copilot id)", copilotPick)
 	}
 	if ga != nil { // t-393e: before readLoop starts, so the line is the scrollback's first; the state only, never the token
@@ -4889,7 +4865,7 @@ func (s *server) switchStage(se *session) {
 		return
 	}
 	if agent == "copilot" {
-		model = copilotModel(model)
+		model = common.CopilotModelID(model)
 	}
 	if model == "" { // no model for the stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
 		done = true
@@ -4927,6 +4903,39 @@ func (s *server) switchStage(se *session) {
 		se.debugf("%s switch: %s line: not at rest (%s, %d ms since activity)", stage, line, why, ms)
 		report(line, "not_at_rest", map[string]string{"reason": why, "quiet_ms": strconv.FormatInt(ms, 10)})
 		return true
+	}
+	// t-d48e: a stage whose model is the previous stage's needs no stop: sprint approve / pre-gate-check (canon-go stage-switch, the same
+	// common.SameAsPrevious) told the agent to keep going, so no continue line is typed and no implement.started is recorded (it would date
+	// Build's start to the end of the build). A session launched on another model (switched by hand) still gets the one /model. The Cheap
+	// path's own Build branch below keeps its event.
+	if !(cheap && stage == "build") && s.sameAsPrevious(se, agent, stage) {
+		if why, _ := waitAtRestWhy(se); why != "" { // only at rest, as every switch: the next awaiting-input tries again
+			return
+		}
+		if model != from {
+			if notAtRest("model") {
+				return
+			}
+			taken, attempts, err := typeConfirmed(se, "/model line", "/model "+model, false)
+			if err != nil {
+				report("model", "write_error", nil)
+				return
+			}
+			if !taken {
+				report("model", "not_taken", map[string]string{"attempts": strconv.Itoa(attempts)})
+				giveUp("model", from)
+				return
+			}
+		}
+		done = true
+		se.mu.Lock()
+		se.stage, se.model = stage, model
+		if stage != "plan" || backToPlan {
+			se.cheap = false
+		}
+		se.mu.Unlock()
+		se.debugf("%s switch: no stop, %s -> %s (%s)", stage, from, model, source)
+		return
 	}
 	typed := false // /model went through: from here a failure is giveUp, never a silent return
 	if model != from {
@@ -5003,6 +5012,18 @@ func (s *server) switchStage(se *session) {
 	}
 	report("continue", "started", nil)
 	se.emit("implement.started", map[string]string{"model": model, "tier": stage, "source": source})
+}
+
+// sameAsPrevious (t-d48e) is common.SameAsPrevious over the session's ticket: its plan.md's Sign-off lines and Admin's registry, as the CLI's
+// `canon-go stage-switch` reads them. An unreadable plan.md reads as no ticket line.
+func (s *server) sameAsPrevious(se *session, agent, stage string) bool {
+	plan, _ := os.ReadFile(s.ticketFileIn(se.projectRoot, se.ticket, "plan.md"))
+	doc := common.LoadModelTiers(common.ModelTiersUserFile(), seedModelTiers())
+	var ids []string
+	if agent == "copilot" {
+		ids = common.CopilotAccountIDs()
+	}
+	return common.SameAsPrevious(doc, string(plan), stage, agent, false, ids)
 }
 
 // confirmWait (t-9831): how long a typed line's Enter may go with no output from the session (or input from the person) before the
