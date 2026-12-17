@@ -88,7 +88,9 @@ take; scr="$(mktemp -d)/scr"; git worktree add -q -b scratch/1 "$scr"
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree created during a gate must not trip the snapshot"
 git worktree remove --force "$scr"; git branch -q -D scratch/1
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree removed during a gate must not trip the snapshot"
-take; git branch scratchy-but-not; differs "refs changed"; git branch -q -D scratchy-but-not   # only the scratch/ prefix is exempt
+take; git branch scratchy-but-not; differs "refs changed"; git branch -q -D scratchy-but-not
+take; git branch scratch/7; differs "refs changed"; git branch -q -D scratch/7   # a scratch/<n> a gate makes with no worktree still shows (security review)
+take; w2="$(mktemp -d)/w"; git worktree add -q -b scratch/x "$w2"; differs "refs changed"; git worktree remove --force "$w2"; git branch -q -D scratch/x   # non-numeric is not a Scratch session's
 
 # run from a linked worktree the audit log is the project's (the main checkout's, where subagent-log.sh writes it; .tickets/ is not tracked there)
 wp="$(make_project)"; wt="$(mktemp -d)/wt"
