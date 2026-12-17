@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.120] - 2026-12-17
+
 - Fixed: after the Cockpit's Build or Close model switch the session now shows as working (the sidebar read "done" for the whole turn), nothing is typed into a session whose sprint already completed, and the Sprint progress card says "Switching to <model> for Build…" (pulsing) from the turn's end until the switch starts (t-15e9).
 - Changed: the Cockpit's `/model` switch no longer leaves Claude Code's saved default on the Build model: it puts your previous `model` back in `settings.json` right after, only when the file holds the model it typed, and records a `model.default` event (t-15e9).
 - After updating, restart the daemon (Admin's Restart Daemon button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old one.
