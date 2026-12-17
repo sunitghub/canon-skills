@@ -82,6 +82,14 @@ take; ( cd "$sib"; echo c > sib.txt; git add sib.txt; git commit -qm "sibling wo
 take; git branch gate-made; differs "refs changed"; git branch -q -D gate-made
 git worktree remove --force "$sib"; git branch -q -D sibling
 
+# t-525d (user): a Cockpit Scratch session adds a worktree on scratch/<n> (and removes it) while a gate runs: not a gate's doing. Protects the
+# snapshot every reviewer, evaluator and spec-check dispatch passes through (the live t-525d evaluator close was refused for one); any other new branch still shows.
+take; scr="$(mktemp -d)/scr"; git worktree add -q -b scratch/1 "$scr"
+"$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree created during a gate must not trip the snapshot"
+git worktree remove --force "$scr"; git branch -q -D scratch/1
+"$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree removed during a gate must not trip the snapshot"
+take; git branch scratchy-but-not; differs "refs changed"; git branch -q -D scratchy-but-not   # only the scratch/ prefix is exempt
+
 # run from a linked worktree the audit log is the project's (the main checkout's, where subagent-log.sh writes it; .tickets/ is not tracked there)
 wp="$(make_project)"; wt="$(mktemp -d)/wt"
 ( cd "$wp"; git config user.email t@example.com; git config user.name test
