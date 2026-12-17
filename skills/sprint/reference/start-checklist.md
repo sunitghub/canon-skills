@@ -44,7 +44,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
 9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on. `sprint gate-prompt <id> speccheck` (records start);
    dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
-   `sprint gate-done <id> speccheck` + cost flags; once.
+   `sprint gate-done <id> speccheck`; once.
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;
    criteria, Test Plan verbatim; questions answered; blockers.

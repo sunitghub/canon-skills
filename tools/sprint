@@ -2577,15 +2577,33 @@ cmd_gate_usage() {
   printf '%s\n' "$out"
 }
 
+# _gate_transcripts <id> <role> — t-2f0b: the subagent transcripts of the last 3 hours that could be <role>'s run for <id>, newest first, one
+# path per line: its agentType is the role's canon agent or Plan, it names the role's protocol file and the ticket id, and the second
+# evaluator is told apart by naming .tickets/<id>/eval-report-2.md (t-864c; eval.md names the file without a path). The one matcher of
+# relay-report and gate-done's usage reader. Claude Code only; nothing when the role is unknown.
+_gate_transcripts() {
+  local id="$1" role="$2" marker proto agents dest cagent f meta second cfg
+  local -a cextra=()
+  _relay_role "$role" || return 1
+  cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    meta="${f%.jsonl}.meta.json"
+    [[ -f "$meta" ]] && grep -qE "\"agentType\"[[:space:]]*:[[:space:]]*\"($agents)\"" "$meta" || continue
+    grep -qF -e "$proto" "$f" && grep -qF -e "$id" "$f" || continue
+    second=no; grep -qF -e ".tickets/$id/eval-report-2.md" "$f" && second=yes
+    case "$role" in evaluator) [[ $second == no ]] || continue ;; evaluator2) [[ $second == yes ]] || continue ;; esac   # never one in place of the other
+    printf '%s\n' "$f"
+  done < <(find "$cfg/projects/" -path '*/subagents/agent-*.jsonl' -type f -mmin -180 -exec ls -t {} + 2>/dev/null)
+}
+
 cmd_relay_report() {
-  local id="${1:-}" role="${2:-evaluator}" tdir cfg marker proto agents dest f meta report found=""
+  local id="${1:-}" role="${2:-evaluator}" tdir marker proto agents dest f report found=""
   [[ -n "$id" ]] || { echo "Usage: sprint relay-report <id> [evaluator|evaluator2|reviewer|speccheck]" >&2; exit 1; }
-  local second=""   # t-864c: only the second evaluator's dispatch names .tickets/<id>/eval-report-2.md (eval.md names the file without a path)
   _relay_role "$role" || { echo "Usage: sprint relay-report <id> [evaluator|evaluator2|reviewer|speccheck]" >&2; exit 1; }
   tdir="$(ticket_dir_for "$id")"
   [[ -d "$tdir" ]] || { echo "relay-report: no ticket folder for $id" >&2; exit 1; }
   if [[ "$(_report_harness)" == copilot ]]; then _relay_report_copilot "$id" "$role" "$tdir"; return; fi
-  cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
   # An older board binary takes an unknown first word for a port and would start serving: ask --help first (board_helper_bin).
   local board; board="$(board_bin)"
   case "$("$board" --help 2>/dev/null || true)" in
@@ -2594,15 +2612,9 @@ cmd_relay_report() {
   esac
   # newest first, within the last 3 hours: the dispatch just finished
   while IFS= read -r f; do
-    [[ -n "$f" ]] || continue
-    meta="${f%.jsonl}.meta.json"
-    [[ -f "$meta" ]] && grep -qE "\"agentType\"[[:space:]]*:[[:space:]]*\"($agents)\"" "$meta" || continue
-    grep -qF -e "$proto" "$f" && grep -qF -e "$id" "$f" || continue
-    second=no; grep -qF -e ".tickets/$id/eval-report-2.md" "$f" && second=yes
-    case "$role" in evaluator) [[ $second == no ]] || continue ;; evaluator2) [[ $second == yes ]] || continue ;; esac   # never one in place of the other
     report="$("$board" transcript-report "$f" "$marker" 2>/dev/null)" || continue
     found="$f"; break
-  done < <(find "$cfg/projects/" -path '*/subagents/agent-*.jsonl' -type f -mmin -180 -exec ls -t {} + 2>/dev/null)
+  done < <(_gate_transcripts "$id" "$role")
   if [[ -z "$found" ]]; then
     echo "relay-report: no $role transcript for $id (a Plan or canon-$role dispatch in the last 3 hours that read $proto and returned a report starting '$marker'). Dispatch the $role again." >&2
     exit 1
@@ -2806,13 +2818,38 @@ _sprint_started_ts() {
   awk -v t="\"ticket\":\"$1\"" 'index($0, t) && index($0, "\"kind\":\"sprint.started\"") && match($0, /"ts":"[0-9T:-]+/) { s = substr($0, RSTART + 6, 19) } END { if (s != "") print s }' "${files[@]}"
 }
 
-# sprint gate-done <id> <speccheck|reviewer|evaluator> --tokens N --tool-uses K --minutes M — t-2756: everything after a gate returns, in
-# one call: gate-snapshot post; for the evaluator the run-id skew check before anything is logged (complete.md step 3); subagent-log;
-# check-review-notes or eval-verdict; the Wrapup Gates row from the report's Model and Verdict lines. Each step is the existing command,
-# so it keeps its own refusal; the first failure stops the rest. The second evaluator keeps its own steps.
+# _gate_usage <id> <role> <report> — t-2f0b: the notice's figures for the gate that just returned, read from the gate's own transcript (not
+# from the notice, which lands only after the turn idles, t-515d): "<tokens>\t<tool uses>\t<minutes, one decimal>\t<transcript>" on stdout,
+# or exit 1 with the reason on stderr. Claude Code only (Copilot's figures come from `sprint gate-usage` in subagent-log.sh). The evaluator's
+# transcript is the one holding its run-id; the others' the newest match (_gate_transcripts). Never a guess: no record, no number.
+_gate_usage() {
+  local id="$1" role="$2" report="$3" f rid="" b out ms
+  [[ "$(_report_harness)" == claude ]] || { echo "not running under Claude Code" >&2; return 1; }
+  b="$(board_has 'transcript-usage')" || { echo "the installed board binary predates transcript-usage (run 'canon update')" >&2; return 1; }
+  [[ "$role" != evaluator ]] || rid="$(sed -n '1s/^evaluator-run-id: *//p' "$report")"
+  while IFS= read -r f; do
+    [[ -z "$rid" ]] || grep -qF -e "$rid" "$f" || continue
+    out="$("$b" transcript-usage "$f" 2>&1)" || { echo "${out#transcript-usage: }" >&2; return 1; }
+    ms="${out##*$'\t'}"
+    printf '%s\t%s\t%s\t%s\n' "${out%%$'\t'*}" "$(cut -f2 <<<"$out")" "$(awk -v ms="$ms" 'BEGIN { printf "%.1f", ms / 60000 }')" "$f"
+    return 0
+  done < <(_gate_transcripts "$id" "$role")
+  echo "no $role transcript for $id in the last 3 hours under ${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}/projects" >&2
+  return 1
+}
+
+# sprint gate-done <id> <speccheck|reviewer|evaluator> [--tokens N] [--tool-uses K] [--minutes M] — t-2756: everything after a gate returns, in
+# one call: gate-snapshot post; for the evaluator the run-id skew check and the graded-head check (t-2f0b, the close's own
+# _gate_eval_report_fresh) before anything is logged (complete.md step 3); subagent-log; check-review-notes or eval-verdict; the Wrapup Gates
+# row from the report's Model and Verdict lines. Each step is the existing command, so it keeps its own refusal; the first failure stops the
+# rest. The second evaluator keeps its own steps. t-2f0b: the usage figures are read from the gate's transcript (_gate_usage); a flag overrides
+# its figure (logged `typed`, with a warning where it differs); with neither, the row carries no figures and the reason is said. A second
+# call for the same gate skips the snapshot comparison once the first passed it (`<snapshot>.checked`, removed by every `pre`): the first
+# call's own log write would otherwise make a correction impossible.
 cmd_gate_done() {
-  local usage='Usage: sprint gate-done <id> <speccheck|reviewer|evaluator> --tokens N --tool-uses K --minutes M'
+  local usage='Usage: sprint gate-done <id> <speccheck|reviewer|evaluator> [--tokens N] [--tool-uses K] [--minutes M]'
   local id="${1:-}" role="${2:-}" tokens="" uses="" mins="" tdir report snap rid age aid mline model src v l notes key
+  local d d_tok="" d_uses="" d_min="" d_file="" why="" source="" ut="" uu="" um=""
   [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator)$ ]] || { echo "$usage" >&2; exit 1; }
   shift 2
   while (( $# )); do
@@ -2823,11 +2860,18 @@ cmd_gate_done() {
       *) echo "$usage" >&2; exit 1 ;;
     esac
   done
-  [[ "$tokens" =~ ^[0-9]+$ && "$uses" =~ ^[0-9]+$ && "$mins" =~ ^[0-9]+$ ]] \
-    || { echo "gate-done: --tokens, --tool-uses and --minutes are whole numbers from the gate's final usage notice (never guessed)" >&2; echo "$usage" >&2; exit 1; }
+  local f
+  for f in "$tokens" "$uses" "$mins"; do
+    [[ -z "$f" || "$f" =~ ^[0-9]+$ ]] || { echo "gate-done: --tokens, --tool-uses and --minutes take whole numbers (the gate's own figures; leave them out and they are read from its transcript)" >&2; echo "$usage" >&2; exit 1; }
+  done
   tdir="$(ticket_dir_for "$id")"; report="$tdir/$(gate_report "$role")"; snap="$tdir/gate-snapshot.txt"
   [[ -f "$report" ]] || { echo "gate-done: no $(basename "$report") for $id" >&2; exit 1; }
-  bash "$SCRIPT_DIR/gate-snapshot.sh" post "$snap" || exit $?
+  if [[ -f "$snap.checked" && "$(cat "$snap.checked")" == "$(cksum < "$snap" 2>/dev/null)" ]]; then
+    echo "gate-done: snapshot post already passed for this gate: not compared again (a new gate-prompt records a new snapshot)"
+  else
+    bash "$SCRIPT_DIR/gate-snapshot.sh" post "$snap" || exit $?
+    wt_write_ok "$snap.checked" && cksum < "$snap" > "$snap.checked" 2>/dev/null || true
+  fi
   aid="$role-$id"
   if [[ "$role" == evaluator ]]; then
     rid="$(sed -n '1s/^evaluator-run-id: *//p' "$report")"
@@ -2835,13 +2879,36 @@ cmd_gate_done() {
     age=$(( $(date +%s) - BASH_REMATCH[1] ))
     (( age <= 300 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 300 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
     aid="$rid"
+    # t-2f0b (c): the close's own graded-head check, so a short or ambiguous graded-head is refused now, not at the close
+    _gate_eval_report_fresh "$id" "$tdir" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; exit 1; }
+  fi
+  if d="$(_gate_usage "$id" "$role" "$report" 2>&1)"; then   # stdout is empty on a failure, so $d is then its reason
+    IFS=$'\t' read -r d_tok d_uses d_min d_file <<<"$d"
+  else
+    why="$d"
+  fi
+  ut="${tokens:-$d_tok}" uu="${uses:-$d_uses}" um="${mins:-$d_min}"
+  if [[ -n "$tokens$uses$mins" ]]; then
+    source=typed
+    if [[ -n "$d_file" ]]; then
+      [[ -z "$tokens" || "$tokens" == "$d_tok" ]] || echo "gate-done: warning: --tokens $tokens differs from the transcript's $d_tok; logged as typed"
+      [[ -z "$uses" || "$uses" == "$d_uses" ]] || echo "gate-done: warning: --tool-uses $uses differs from the transcript's $d_uses; logged as typed"
+      if [[ -n "$mins" ]] && awk -v a="$mins" -v b="$d_min" 'BEGIN { d = a - b; exit !(d > 1 || d < -1) }'; then
+        echo "gate-done: warning: --minutes $mins differs from the transcript's $d_min; logged as typed"
+      fi
+    fi
+  elif [[ -n "$d_file" ]]; then
+    source=transcript
+    echo "gate-done: usage from $d_file: $d_tok tokens, $d_uses tool uses, $d_min min"
+  elif [[ "$(_report_harness)" != copilot ]]; then
+    echo "gate-done: no usage logged for the $role: $why (pass --tokens, --tool-uses and --minutes from the gate's usage notice only if you have it; never a guess)"
   fi
   mline="$(sed -n '/^Model: */{s///p;q;}' "$report")"; model="${mline%% *}"
   src=""; [[ "$mline" != *"("*")"* ]] || { src="${mline#*(}"; src="${src%)*}"; }
   v="$(gate_verdict "$role" "$report")"; local oc=()   # complete.md rule 5: reviewer YES / evaluator pass -> pass, else fail
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
   bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
-    --tokens "$tokens" --minutes "$mins" --tool-uses "$uses" --ticket "$id" || exit $?
+    ${ut:+--tokens "$ut"} ${um:+--minutes "$um"} ${uu:+--tool-uses "$uu"} ${source:+--source "$source"} --ticket "$id" || exit $?
   # each step its own sprint process: `( cmd ) || exit` would turn errexit off inside it, hiding a failed write (t-4e09 reviewer)
   case "$role" in
     reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;
@@ -2851,7 +2918,8 @@ cmd_gate_done() {
     # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
     l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
     notes="verdict: ${v:-?} — ${l:-see the report} (model: ${model:-?}${src:+ — $src}"
-    if [[ "$role" == evaluator ]]; then key=eval notes+="; ${mins}m)"; else key=reviewer notes+=")"; fi
+    if [[ "$role" == evaluator ]]; then key=eval notes+="${um:+; ${um}m}"; else key=reviewer; fi
+    notes+=")"
     bash "$SCRIPT_DIR/sprint" wrapup-row "$id" "$key" ran "$notes" || exit $?
   fi
   echo "gate-done: $role ${v:-?}"
@@ -3421,7 +3489,7 @@ cmd_gate_cost() {
     { tok = field("tokens"); if (tok == "") next
       id = field("agent_id")   # t-7c89: one run per agent id; a later measured row replaces the earlier one in place
       if (id != "" && (id in at)) k = at[id]; else { k = ++n; if (id != "") at[id] = k }
-      T[k] = tok; M[k] = field("minutes"); O[k] = field("outcome")
+      T[k] = tok; M[k] = field("minutes"); O[k] = field("outcome"); S[k] = field("source")
       ty = field("agent_type"); ti = field("tier"); mo = field("model")
       if (ti ~ /^high/) ti = "high-risk"   # t-63a7: rows logged before the tier was named high-risk
       G[k] = (ty == "" ? "-" : ty) "\t" (ti == "" ? "-" : ti) "\t" (mo == "" ? "-" : mo) }
@@ -3433,13 +3501,14 @@ cmd_gate_cost() {
         C[g]++; TL[g] = TL[g] " " T[i]; if (T[i] + 0 > TW[g]) TW[g] = T[i] + 0
         if (M[i] != "") { MC[g]++; ML[g] = ML[g] " " M[i]; if (M[i] + 0 > MW[g]) MW[g] = M[i] + 0 }
         if (O[i] == "fail" || O[i] == "budget") F[g]++
+        if (S[i] == "typed") R[g]++   # t-2f0b: figures typed by hand, not read from the transcript
       }
       printf "Close-gate cost, last %d measured run(s):\n", n - start + 1
-      printf "%-10s %-9s %-18s %4s %10s %10s %8s %9s %11s\n", "gate", "tier", "model", "runs", "tok-med", "tok-worst", "min-med", "min-worst", "fail/budget"
+      printf "%-10s %-9s %-18s %4s %10s %10s %8s %9s %11s %8s\n", "gate", "tier", "model", "runs", "tok-med", "tok-worst", "min-med", "min-worst", "fail/budget", "reported"
       for (k = 1; k <= ng; k++) {
         g = order[k]; split(g, p, "\t")
         mm = MC[g] ? sprintf("%.1f", median(ML[g])) : "-"; mw = MC[g] ? sprintf("%.1f", MW[g]) : "-"
-        printf "%-10s %-9s %-18s %4d %10d %10d %8s %9s %10d%%\n", p[1], p[2], p[3], C[g], median(TL[g]), TW[g], mm, mw, int(100 * F[g] / C[g] + 0.5)
+        printf "%-10s %-9s %-18s %4d %10d %10d %8s %9s %10d%% %8d\n", p[1], p[2], p[3], C[g], median(TL[g]), TW[g], mm, mw, int(100 * F[g] / C[g] + 0.5), R[g]
       }
     }' "$jsonl"
 }

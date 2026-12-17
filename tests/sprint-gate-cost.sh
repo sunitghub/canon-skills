@@ -27,22 +27,22 @@ assert_contains "$out" "No measured gate runs yet"
 out="$("$SPRINT" gate-cost)"
 assert_contains "$out" "last 5 measured run(s)"
 row() { printf '%s\n' "$out" | awk -v g="$1" -v t="$2" -v m="${3:--}" '$1 == g && $2 == t && $3 == m'; }
-# gate tier model runs tok-med tok-worst min-med min-worst fail/budget
-assert_eq "reviewer normal - 3 50000 60000 5.0 9.0 33%" "$(row reviewer normal | tr -s ' ')"
-assert_eq "evaluator normal - 1 99000 99000 26.0 26.0 100%" "$(row evaluator normal | tr -s ' ')"
-assert_eq "evaluator bugfix - 1 45000 45000 - - 0%" "$(row evaluator bugfix | tr -s ' ')"
+# gate tier model runs tok-med tok-worst min-med min-worst fail/budget reported
+assert_eq "reviewer normal - 3 50000 60000 5.0 9.0 33% 0" "$(row reviewer normal | tr -s ' ')"
+assert_eq "evaluator normal - 1 99000 99000 26.0 26.0 100% 0" "$(row evaluator normal | tr -s ' ')"
+assert_eq "evaluator bugfix - 1 45000 45000 - - 0% 0" "$(row evaluator bugfix | tr -s ' ')"
 
 # --last keeps only the newest N measured runs; an even count takes the mean of the middle two.
 out="$("$SPRINT" gate-cost --last 4)"
 assert_contains "$out" "last 4 measured run(s)"
-assert_eq "reviewer normal - 2 55000 60000 7.0 9.0 50%" "$(row reviewer normal | tr -s ' ')"
+assert_eq "reviewer normal - 2 55000 60000 7.0 9.0 50% 0" "$(row reviewer normal | tr -s ' ')"
 
-assert_contains "$out" "gate       tier      model              runs    tok-med  tok-worst  min-med min-worst fail/budget"
+assert_contains "$out" "gate       tier      model              runs    tok-med  tok-worst  min-med min-worst fail/budget reported"
 
 # A row without a type or tier groups under "-".
 "$SUBAGENT_LOG" --agent-id x1 --tokens 1000
 out="$("$SPRINT" gate-cost --last 1)"
-assert_eq "- - - 1 1000 1000 - - 0%" "$(row - - | tr -s ' ')"
+assert_eq "- - - 1 1000 1000 - - 0% 0" "$(row - - | tr -s ' ')"
 
 # t-3a14: the model splits a gate x tier group; a row without one shows "-", never a guess; token-less rows still skip.
 "$SUBAGENT_LOG" --agent-id m1 --agent-type evaluator --tokens 30000 --tier normal --model claude-sonnet-5
@@ -52,14 +52,14 @@ assert_eq "- - - 1 1000 1000 - - 0%" "$(row - - | tr -s ' ')"
 "$SUBAGENT_LOG" --agent-id m5 --agent-type evaluator --tier normal --model claude-sonnet-5
 out="$("$SPRINT" gate-cost --last 4)"
 assert_contains "$out" "last 4 measured run(s)"
-assert_eq "evaluator normal claude-sonnet-5 2 40000 50000 - - 50%" "$(row evaluator normal claude-sonnet-5 | tr -s ' ')"
-assert_eq "evaluator normal claude-opus-5 1 70000 70000 - - 0%" "$(row evaluator normal claude-opus-5 | tr -s ' ')"
-assert_eq "evaluator normal - 1 20000 20000 - - 0%" "$(row evaluator normal | tr -s ' ')"
+assert_eq "evaluator normal claude-sonnet-5 2 40000 50000 - - 50% 0" "$(row evaluator normal claude-sonnet-5 | tr -s ' ')"
+assert_eq "evaluator normal claude-opus-5 1 70000 70000 - - 0% 0" "$(row evaluator normal claude-opus-5 | tr -s ' ')"
+assert_eq "evaluator normal - 1 20000 20000 - - 0% 0" "$(row evaluator normal | tr -s ' ')"
 
 # t-63a7: rows logged under the old spellings group as high-risk.
 printf '%s\n' '{"agent_type":"reviewer","tier":"high","tokens":8000}' '{"agent_type":"reviewer","tier":"highrisk","tokens":6000}' >> .claude/subagent-runs.jsonl
 out="$("$SPRINT" gate-cost --last 2)"
-assert_eq "reviewer high-risk - 2 7000 8000 - - 0%" "$(row reviewer high-risk | tr -s ' ')"
+assert_eq "reviewer high-risk - 2 7000 8000 - - 0% 0" "$(row reviewer high-risk | tr -s ' ')"
 
 for bad in "--last 0" "--last x" "--last" "--bogus"; do
   set +e
@@ -74,6 +74,13 @@ assert_eq "Usage: sprint gate-cost [--last N]" "$("$SPRINT" gate-cost --help)"
 "$SUBAGENT_LOG" --agent-id dupe --agent-type reviewer --tier dupetier
 printf '{"ts":"2026-10-29T10:00:00Z","agent_id":"dupe","agent_type":"reviewer","tokens":1000,"tier":"dupetier"}\n{"ts":"2026-10-29T10:01:00Z","agent_id":"dupe","agent_type":"reviewer","tokens":3000,"tier":"dupetier"}\n{"ts":"2026-10-29T10:02:00Z","agent_id":"dupe","agent_type":"reviewer","tier":"dupetier"}\n' >> .claude/subagent-runs.jsonl
 out="$("$SPRINT" gate-cost --last 50)"
-assert_eq "reviewer dupetier - 1 3000 3000 - - 0%" "$(printf '%s\n' "$out" | awk '$1 == "reviewer" && $2 == "dupetier"' | tr -s ' ')"
+assert_eq "reviewer dupetier - 1 3000 3000 - - 0% 0" "$(printf '%s\n' "$out" | awk '$1 == "reviewer" && $2 == "dupetier"' | tr -s ' ')"
+
+# t-2f0b: `reported` counts the group's rows whose figures were typed; a row read from the transcript, and an older row with no source, do not count.
+"$SUBAGENT_LOG" --agent-id srcA --agent-type reviewer --tokens 1000 --tier srctier --source typed
+"$SUBAGENT_LOG" --agent-id srcB --agent-type reviewer --tokens 3000 --tier srctier --source transcript
+printf '{"agent_id":"srcC","agent_type":"reviewer","tier":"srctier","tokens":5000}\n' >> .claude/subagent-runs.jsonl
+out="$("$SPRINT" gate-cost --last 50)"
+assert_eq "reviewer srctier - 3 3000 5000 - - 0% 1" "$(printf '%s\n' "$out" | awk '$1 == "reviewer" && $2 == "srctier"' | tr -s ' ')"
 
 printf 'sprint-gate-cost: ok\n'

@@ -395,3 +395,23 @@ func TestHelperLinkWorktreeUsage(t *testing.T) {
 		t.Fatalf("link-worktree with one argument: code %d handled %v stderr %q", code, handled, errb.String())
 	}
 }
+
+// Protects: `sprint gate-done`'s derived usage (t-2f0b): the transcript-usage helper prints one tab line, and a file with no usage
+// exits 1 with the reason and prints nothing, so the shell logs no number.
+func TestTranscriptUsageHelper(t *testing.T) {
+	dir := t.TempDir()
+	ok := filepath.Join(dir, "ok.jsonl")
+	os.WriteFile(ok, []byte(`{"type":"user","timestamp":"2026-12-16T10:00:00.000Z"}`+"\n"+
+		`{"type":"assistant","timestamp":"2026-12-16T10:01:00.000Z","message":{"id":"m","content":[{"type":"tool_use","id":"t1","name":"Bash"}],"usage":{"input_tokens":1,"cache_creation_input_tokens":2,"cache_read_input_tokens":3,"output_tokens":4}}}`+"\n"), 0o600)
+	var out, errb bytes.Buffer
+	if code, handled := runHelper([]string{"transcript-usage", ok}, nil, &out, &errb); !handled || code != 0 || out.String() != "10\t1\t60000\n" {
+		t.Fatalf("code %d out %q err %q", code, out.String(), errb.String())
+	}
+	bad := filepath.Join(dir, "bad.jsonl")
+	os.WriteFile(bad, []byte(`{"type":"user","timestamp":"2026-12-16T10:00:00.000Z"}`+"\n"), 0o600)
+	out.Reset()
+	errb.Reset()
+	if code, _ := runHelper([]string{"transcript-usage", bad}, nil, &out, &errb); code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), "no assistant line with usage") {
+		t.Fatalf("code %d out %q err %q", code, out.String(), errb.String())
+	}
+}

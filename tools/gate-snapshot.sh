@@ -169,7 +169,8 @@ if [[ "$mode" == pre ]]; then
   if [[ -n "$stash" ]] && ! git -C "$root" rev-parse --verify -q "${stash}^{commit}" >/dev/null 2>&1; then stash=""; stash_note="not available (unmerged paths or a stash error): resolve or commit first"; fi
   # t-9b13: the spec check grades acceptance.md and plan.md, which live under .tickets/ (left out above, where reports are written): their
   # digest is recorded so post can say if the gate changed what it grades
-  wt_write_ok "$file" "$file.scope" || exit 1   # t-f7e6
+  wt_write_ok "$file" "$file.scope" "$file.checked" || exit 1   # t-f7e6
+  rm -f "$file.checked"   # t-2f0b: a new snapshot ends the last gate-done's "post already passed" (sprint gate-done)
   # t-bb74: set -e does not stop on a failed redirect of a { } group: without the check pre said "recorded" and logged gate.started
   { snapshot; echo "stash=${stash:-none}"; [[ -z "$role" ]] || echo "role=$role"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$file" \
     || { echo "gate-snapshot: pre could not write $file (nothing recorded)" >&2; exit 1; }

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"time"
 )
 
 // MaxLine bounds one session-file line (a line holds whole tool results). A var: the tests lower it.
@@ -192,4 +193,52 @@ func ParseUser(raw []byte) (User, bool) {
 	}
 	u.Prompt = text
 	return u, true
+}
+
+// SubagentUsage is what a Claude Code usage notice reports for one subagent run, read from the run's own transcript (t-2f0b): the last
+// usage-bearing assistant line's context plus output (the notice is the final call's figure, not a sum), the distinct tool_use ids
+// excluding the hand-back call, and the time from the first user line (line 1 can be an attachment stamped hours earlier) to the last
+// timestamp. An error when no assistant line carries usage: no figure is better than a guessed one.
+func SubagentUsage(path string) (tokens int64, toolUses int, durationMS int64, err error) {
+	var first, last string
+	seen := map[string]bool{}
+	found := false
+	EachLine(path, func(line []byte) {
+		var t struct {
+			Type      string `json:"type"`
+			Timestamp string `json:"timestamp"`
+		}
+		if json.Unmarshal(line, &t) != nil {
+			return
+		}
+		if t.Timestamp != "" {
+			last = t.Timestamp
+		}
+		if t.Type == "user" && first == "" {
+			first = t.Timestamp
+		}
+		a, ok := ParseAssistant(line)
+		if !ok {
+			return
+		}
+		if a.HasUsage {
+			tokens, found = a.Context()+a.Out, true
+		}
+		for i, id := range a.ToolUses {
+			if i < len(a.ToolNames) && a.ToolNames[i] == "SubagentHandback" {
+				continue
+			}
+			seen[id] = true
+		}
+	})
+	if !found {
+		return 0, 0, 0, errors.New("no assistant line with usage in " + path)
+	}
+	toolUses = len(seen)
+	if f, e1 := time.Parse(time.RFC3339Nano, first); e1 == nil {
+		if l, e2 := time.Parse(time.RFC3339Nano, last); e2 == nil && l.After(f) {
+			durationMS = l.Sub(f).Milliseconds()
+		}
+	}
+	return tokens, toolUses, durationMS, nil
 }

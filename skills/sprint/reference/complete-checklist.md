@@ -26,7 +26,7 @@ A broad "continue"/"finish" is not approval.
    - Do not push `origin/main` until reviewer and evaluator both report.
 2. **Reviewer** (advisory; high-risk always, normal if switched on). `sprint gate-prompt <id> reviewer`;
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit):
-   `sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M` (usage from the final notice): post, subagent-log,
+   `sprint gate-done <id> reviewer` (it reads tokens, tool uses and minutes from the gate's own transcript; never type them, t-2f0b): post, subagent-log,
    check-review-notes, the row. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
@@ -36,8 +36,8 @@ A broad "continue"/"finish" is not approval.
    - **Fast evidence**: `sprint fast-evidence <id>`.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
    `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
-   `sprint gate-done <id> evaluator --tokens N --tool-uses K --minutes M`: post, the run-id skew check (over 300 s: discard,
-   re-dispatch; nothing logged), subagent-log, eval-verdict, the row.
+   `sprint gate-done <id> evaluator`: post, the run-id skew check (over 300 s: discard,
+   re-dispatch; nothing logged), the graded-head check (a short or ambiguous one is refused), subagent-log, eval-verdict, the row.
    - `fail`, `partial` or `not-run`: surface it, stop. A tracked change after grading needs a fresh
      evaluator (`graded-head:`), except the late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF).
    - `sprint second-eval <id>` names a model: complete.md "Second evaluator".

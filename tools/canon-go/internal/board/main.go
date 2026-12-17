@@ -249,6 +249,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   log verify | seal        the activity log's day seals (canon log)
   github on | off | status [<dir>]   restricted GitHub access for the project's Cockpit claude sessions (canon github)
   transcript-report <agent-transcript.jsonl> <first-line-prefix>
+  transcript-usage <agent-transcript.jsonl>   a gate's tokens, tool uses and duration_ms, tab-separated (t-2f0b)
   copilot-report [--second] [--record] [--from N] [--to N] <copilot-home> <agent> <ticket> <protocol-file> <first-line-prefix>
   token-spend --project <root> [--worktree <path>]... [--last N] [--ticket <id> [--record]]   per-phase and per-gate token cost (t-0829)
   rule-audit --project <root> [--worktree <path>]... (--ticket <id> | --last N) [--record] [--skill <file>]   in-session rule misses (t-8bf0)

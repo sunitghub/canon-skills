@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"bufio"
+	"os"
 	"strings"
 	"testing"
 )
@@ -123,4 +124,34 @@ func FuzzParseAssistant(f *testing.F) {
 			t.Fatalf("a refused line left data: %+v", a)
 		}
 	})
+}
+
+// Protects: sprint gate-done's derived usage row (t-2f0b): the notice's figures from a gate's own transcript. The fixture has the
+// real shapes: an attachment line stamped hours before the first user line, one API message written as two lines under one id, a
+// SubagentHandback call that the notice does not count.
+func TestSubagentUsage(t *testing.T) {
+	path := t.TempDir() + "/agent-x.jsonl"
+	lines := []string{
+		`{"type":"attachment","timestamp":"2026-12-16T21:19:52.757Z"}`,
+		`{"type":"user","timestamp":"2026-12-16T23:19:19.205Z","message":{"role":"user","content":"go"}}`,
+		`{"type":"assistant","timestamp":"2026-12-16T23:19:25.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":5}}}`,
+		`{"type":"assistant","timestamp":"2026-12-16T23:19:40.000Z","message":{"id":"m2","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":20}}}`,
+		`{"type":"assistant","timestamp":"2026-12-16T23:19:40.000Z","message":{"id":"m2","content":[{"type":"tool_use","id":"t2","name":"Bash"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":20}}}`,
+		`{"type":"assistant","timestamp":"2026-12-16T23:19:49.393Z","message":{"id":"m2","content":[{"type":"tool_use","id":"t3","name":"SubagentHandback"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":10,"cache_read_input_tokens":100,"output_tokens":20}}}`,
+		`{"type":"user","timestamp":"2026-12-16T23:19:49.717Z","message":{"role":"user","content":[]}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tok, uses, ms, err := SubagentUsage(path)
+	if err != nil || tok != 2+10+100+20 || uses != 2 || ms != 30512 {
+		t.Fatalf("tokens %d uses %d ms %d err %v", tok, uses, ms, err)
+	}
+	empty := t.TempDir() + "/agent-y.jsonl"
+	if err := os.WriteFile(empty, []byte(`{"type":"user","timestamp":"2026-12-16T23:19:19.205Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := SubagentUsage(empty); err == nil {
+		t.Fatal("a transcript with no usage must be an error, never a zero figure")
+	}
 }

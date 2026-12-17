@@ -5,10 +5,12 @@
 # Primary usage — explicit CLI call, made by the orchestrating agent right after
 # a reviewer/evaluator subagent completes (see skills/sprint/reference/complete.md):
 #   tools/subagent-log.sh --agent-id <id> [--agent-type <a gate role: platform-lib.sh GATE_ROLES, or break-it (a cost row, no gate event)>]
-#     [--tokens N --minutes M --tool-uses K] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget] [--model <id>]
+#     [--tokens N --minutes M --tool-uses K] [--source transcript|typed] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget] [--model <id>]
 # The cost fields (t-5ef3) come from the harness's hand-back for that run; each is written only when given,
 # so a row without them keeps the old shape. `sprint gate-cost` summarizes the rows that carry them.
 # A second call with the same --agent-id replaces that run's row (t-7c89): one row and one gate.finished per agent id.
+# --source (t-2f0b) says where the figures came from: `transcript` (read from the gate's own record by `sprint gate-done`) or `typed`
+# (given by hand; `sprint gate-cost` counts these as "reported"). A row with none is an older one and counts as not typed.
 # --model (t-3a14) records the model the orchestrator resolved and dispatched, not one verified from the transcript;
 # leave it out when the model is unknown.
 
@@ -35,12 +37,13 @@ TICKET=""
 TIER=""
 OUTCOME=""
 MODEL=""
+SOURCE=""
 MODEL_SET=0
 
 usage() {
   cat >&2 <<'EOF'
 Usage: subagent-log.sh --agent-id <id> [--agent-type <a gate role: platform-lib.sh GATE_ROLES, or break-it (a cost row, no gate event)>]
-                       [--tokens N] [--minutes M] [--tool-uses K] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget]
+                       [--tokens N] [--minutes M] [--tool-uses K] [--source transcript|typed] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget]
                        [--model <id>]
 EOF
 }
@@ -62,6 +65,7 @@ while [[ $# -gt 0 ]]; do
     --tier) _need $# "$1"; TIER="$2"; shift 2 ;;
     --outcome) _need $# "$1"; OUTCOME="$2"; shift 2 ;;
     --model) _need $# "$1"; MODEL="$2"; MODEL_SET=1; shift 2 ;;
+    --source) _need $# "$1"; SOURCE="$2"; shift 2 ;;
     *) echo "subagent-log.sh: unrecognized argument: $1" >&2; usage; exit 1 ;;
   esac
 done
@@ -77,11 +81,12 @@ _bad() { echo "subagent-log.sh: $1" >&2; usage; exit 1; }
 [[ -z "$OUTCOME" || "$OUTCOME" =~ ^(pass|fail|budget)$ ]] || _bad "--outcome must be pass, fail or budget, got '$OUTCOME'"
 [[ -z "$TICKET" || "$TICKET" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || _bad "--ticket takes a ticket id, got '$TICKET'"
 [[ -z "$TIER" || "$TIER" =~ ^[A-Za-z]+$ ]] || _bad "--tier takes one word, got '$TIER'"
+[[ -z "$SOURCE" || "$SOURCE" =~ ^(transcript|typed)$ ]] || _bad "--source must be transcript or typed, got '$SOURCE'"
 # Given means non-empty: the id goes into the JSON line, so it must not carry a quote, space or brace.
 [[ $MODEL_SET -eq 0 || ( "$MODEL" =~ ^[A-Za-z0-9._:/-]+$ && ${#MODEL} -le 80 ) ]] || _bad "--model takes a model id ([A-Za-z0-9._:/-], at most 80 chars), got '$MODEL'"
 # t-0b61: a gate row logged before Claude Code's <usage> notice arrives has no tokens. Warn, never refuse.
 if [[ -z "$TOKENS" && -n "${CLAUDECODE:-}" ]] && gate_role_ok "$AGENT_TYPE"; then
-  echo "subagent-log.sh: no --tokens: in Claude Code the totals come in the background task's <usage> notice; wait for it, then log (never guess a number)" >&2
+  echo "subagent-log.sh: no --tokens: 'sprint gate-done' reads a gate's totals from its transcript; a direct call takes them from the background task's <usage> notice (never guess a number)" >&2
 fi
 # t-46df: under Copilot CLI the session cannot see a gate's tokens or minutes; take the missing ones from Copilot's session record (the
 # relay's own task, `sprint gate-usage`). A flag given always wins; a record that cannot be read leaves them empty and says why.
@@ -110,6 +115,11 @@ wt_write_ok "$LOG" "${LOG}.tmp" || exit 1   # t-f7e6: a planted .claude or log l
 mkdir -p "$(dirname "$LOG")"
 
 TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# t-2f0b: a correction (a second call for the run) keeps the first row's outcome and model unless the call gives them
+if [[ -f "$LOG" ]] && _old="$(grep -F -e "\"agent_id\":\"$AGENT_ID\"" "$LOG" | tail -1)" && [[ -n "$_old" ]]; then
+  [[ -n "$OUTCOME" ]] || OUTCOME="$(sed -nE 's/.*"outcome":"([a-z]+)".*/\1/p' <<<"$_old")"
+  [[ -n "$MODEL" ]] || MODEL="$(sed -nE 's/.*"model":"([A-Za-z0-9._:\/-]+)".*/\1/p' <<<"$_old")"
+fi
 EXTRA=""
 [[ -n "$TOKENS" ]] && EXTRA+=",\"tokens\":$((10#$TOKENS))"
 [[ -n "$MINUTES" ]] && EXTRA+=",\"minutes\":$MINUTES"
@@ -118,6 +128,7 @@ EXTRA=""
 [[ -n "$TIER" ]] && EXTRA+=",\"tier\":\"$TIER\""
 [[ -n "$OUTCOME" ]] && EXTRA+=",\"outcome\":\"$OUTCOME\""
 [[ -n "$MODEL" ]] && EXTRA+=",\"model\":\"$MODEL\""
+[[ -n "$SOURCE" ]] && EXTRA+=",\"source\":\"$SOURCE\""
 # t-7c89: one row per agent id. A second call for the same run (the totals arrive after the first log) replaces its row, so the later
 # numbers win; the run's gate.finished is then already written (below) and is not written again.
 SEEN=0
@@ -136,5 +147,5 @@ fi
 # t-9b13: so is the spec check's at sprint start (spec-review.md, READY or GAPS). t-e371: not when Copilot's relay-report already logged
 # this run (its gate.finished is the newest for the role).
 if [[ $SEEN -eq 0 && -n "$TICKET" ]] && gate_role_ok "$AGENT_TYPE" && ! gate_finished_relayed "$TICKET" "$AGENT_TYPE"; then
-  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$AGENT_ID"
+  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$AGENT_ID" "$SOURCE"
 fi

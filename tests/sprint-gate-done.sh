@@ -56,8 +56,8 @@ EOF
 }
 TOK=(--tokens 1200 --tool-uses 7 --minutes 3)
 
-# 1. usage: the role and the three numbers from the usage notice are required
-gd reviewer; assert_eq 1 "$code"; assert_contains "$err" "whole numbers from the gate's final usage notice"
+# 1. usage flags are optional (t-2f0b: read from the gate's transcript); one that is not a whole number is refused, and so is an unknown role
+gd reviewer --tokens abc; assert_eq 1 "$code"; assert_contains "$err" "take whole numbers"
 gd bogus "${TOK[@]}"; assert_eq 1 "$code"; assert_contains "$err" "Usage: sprint gate-done"
 gd evaluator2 "${TOK[@]}"; assert_eq 1 "$code"   # the second evaluator keeps its own steps
 
@@ -162,9 +162,80 @@ assert_eq "| reviewer | ran | verdict: NO — the guard is untested (model: opus
 
 # 8. the close checklist names the folded commands, so a session runs two calls a gate, not six (t-2756)
 cl="$ROOT/skills/sprint/reference/complete-checklist.md"
-assert_grep 'sprint gate-done <id> reviewer --tokens N --tool-uses K --minutes M' "$cl"
-assert_grep 'sprint gate-done <id> evaluator --tokens N --tool-uses K --minutes M' "$cl"
+assert_grep 'sprint gate-done <id> reviewer`' "$cl"
+assert_grep 'sprint gate-done <id> evaluator`' "$cl"
+! grep -q -- 'gate-done <id> [a-z]* --tokens' "$cl" || fail "complete-checklist tells the agent to type the usage flags"
 ! grep -q -- '--role reviewer\|--role evaluator\|check-review-notes <id>\|eval-verdict <id>' "$cl" || fail "complete-checklist still names a step gate-done runs: $(grep -n -- '--role reviewer\|--role evaluator\|check-review-notes <id>\|eval-verdict <id>' "$cl")"
 assert_grep 'sprint gate-done <id> speccheck' "$ROOT/skills/sprint/reference/start-checklist.md"
 
-echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator skew before logging, speccheck, multi-row wrapup-row)"
+# 9. t-2f0b: usage is read from the gate's own transcript (a fixture tree under a pinned CLAUDE_CONFIG_DIR, never the real ~/.claude)
+CFG="$W/claude"; TXD="$CFG/projects/p/s/subagents"; mkdir -p "$TXD"
+tx() {   # $1 = agent type, $2 = protocol file, $3 = text the transcript must hold (a run-id), $4 = file stem: 1052 tokens, 1 tool use, 90 s
+  printf '{"agentType":"%s"}\n' "$1" > "$TXD/$4.meta.json"
+  {
+    printf '{"type":"attachment","timestamp":"2026-12-16T08:00:00.000Z"}\n'
+    printf '{"type":"user","timestamp":"2026-12-16T10:00:00.000Z","message":{"role":"user","content":"Follow %s for %s %s"}}\n' "$2" "$id" "$3"
+    printf '{"type":"assistant","timestamp":"2026-12-16T10:00:30.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"u1","name":"Bash"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":5}}}\n'
+    printf '{"type":"assistant","timestamp":"2026-12-16T10:01:30.000Z","message":{"id":"m2","content":[{"type":"tool_use","id":"u2","name":"SubagentHandback"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":900,"output_tokens":50}}}\n'
+  } > "$TXD/$4.jsonl"
+}
+last() { tail -1 .claude/subagent-runs.jsonl; }
+assert_not_contains() { [[ "$1" != *"$2"* ]] || fail "unexpected '$2' in: $1"; }
+cc_on() { export CLAUDECODE=1 CLAUDE_CONFIG_DIR="$CFG"; }; cc_off() { unset CLAUDECODE CLAUDE_CONFIG_DIR; }
+
+# 9a. no flags: the row carries the transcript's figures, source transcript; the transcript is named
+tx canon-reviewer reference/review.md "" agent-r1
+gp reviewer; review "Derived."
+cc_on; gd reviewer; cc_off; assert_eq 0 "$code" "derived: $err"
+assert_contains "$out" "usage from $TXD/agent-r1.jsonl: 1052 tokens, 1 tool uses, 1.5 min"
+assert_contains "$(last)" '"tokens":1052,"minutes":1.5,"tool_uses":1,'; assert_contains "$(last)" '"source":"transcript"'
+
+# 9b. flags override figure by figure: logged typed, a warning for each figure that differs; a subset leaves the rest derived;
+# running gate-done again corrects the row without comparing the snapshot a second time and keeps the outcome and model
+cc_on; gd reviewer --tokens 60000 --tool-uses 25 --minutes 5; cc_off; assert_eq 0 "$code" "typed: $err"
+assert_contains "$out" "post already passed"
+assert_contains "$out" "--tokens 60000 differs from the transcript's 1052"; assert_contains "$out" "--tool-uses 25 differs from the transcript's 1"
+assert_contains "$out" "--minutes 5 differs from the transcript's 1.5"
+assert_contains "$(last)" '"tokens":60000,"minutes":5,"tool_uses":25,'; assert_contains "$(last)" '"outcome":"pass","model":"sonnet","source":"typed"'
+cc_on; gd reviewer --tokens 1052; cc_off; assert_eq 0 "$code"
+assert_not_contains "$out" "differs"
+assert_contains "$(last)" '"tokens":1052,"minutes":1.5,"tool_uses":1,'; assert_contains "$(last)" '"source":"typed"'
+assert_eq 1 "$(grep -c "\"agent_id\":\"reviewer-$id\"" .claude/subagent-runs.jsonl)"   # one row per gate: corrected in place
+cc_on; gd reviewer --minutes 2; cc_off; assert_not_contains "$out" "differs"   # 1.5 and 2 are within a minute
+
+# 9c. a gate's own write to the log after a NEW snapshot is still refused (the re-run skip never carries over)
+gp reviewer; review "Fresh snapshot."; echo '{"agent_id":"stray"}' >> .claude/subagent-runs.jsonl
+r0="$(runs)"; cc_on; gd reviewer; cc_off; assert_eq 1 "$code"; assert_contains "$err$out" "subagent-runs.jsonl"
+assert_eq "$r0" "$(runs)"
+
+# 9d. no transcript and no flags: the row has no figures, the reason is said, nothing refuses
+rm -f "$TXD"/*; gp reviewer; review "No record."
+cc_on; gd reviewer; cc_off; assert_eq 0 "$code" "no record: $err"
+assert_contains "$out" "no usage logged for the reviewer: no reviewer transcript for $id"
+assert_not_contains "$(last)" '"tokens"'; assert_not_contains "$(last)" '"source"'
+cc_off; gp reviewer; review "Not Claude Code."; gd reviewer; assert_eq 0 "$code"; assert_contains "$out" "no usage logged for the reviewer: not running under Claude Code"
+
+# 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run past 300 s refuses
+now="$(date +%s)"; rid="$now-777"
+tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
+tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1
+gp evaluator; printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
+assert_contains "$out" "usage from $TXD/agent-e1.jsonl"; assert_contains "$(row eval)" "; 1.5m)"
+r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 400 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 300 s"; assert_eq "$r0" "$(runs)"
+rm -f "$TXD"/*; gp evaluator; now="$(date +%s)"
+printf 'evaluator-run-id: %s-8\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: no record\n' "$now" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+cc_on; gd evaluator; cc_off; assert_eq 0 "$code"; assert_eq "| eval | ran | verdict: pass — no record (model: sonnet — Admin Evaluator default, claude) |" "$(row eval)"
+
+# 9f. (c) a short, ambiguous or missing graded-head is refused at hand-back with the close's message, before anything is logged
+head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"
+for gh in "graded-head: ${head:0:7}" "graded-head: ${head:0:8}" "graded-head: $head"$'\n'"graded-head: ${head:0:39}0" ""; do
+  gp evaluator; now="$(date +%s)"
+  printf 'evaluator-run-id: %s-9\n%s\nModel: sonnet\n\n## Verdict\npass: x\n' "$now" "$gh" > "$t/eval-report.md"
+  gd evaluator "${TOK[@]}"; assert_eq 1 "$code" "graded-head '$gh' was accepted"
+  assert_contains "$out" "cannot close: eval-report.md"
+  assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
+done
+
+echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator skew before logging, speccheck, multi-row wrapup-row, usage from the transcript, graded-head at hand-back)"

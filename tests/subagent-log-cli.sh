@@ -65,6 +65,17 @@ assert_grep '"agent_id":"mod2","agent_type":"","model":"openai:gpt-5.1"}$' "$log
 (cd "$project" && "$SUBAGENT_LOG" --agent-id same1 --agent-type evaluator --tokens 5 --ticket t-cost --outcome pass)
 assert_grep '"agent_id":"same1","agent_type":"evaluator","tokens":5,"ticket":"t-cost","tier":"normal","outcome":"pass"}$' "$log"
 
+# ── t-2f0b: --source lands after --model; a correction (same agent id) keeps the first row's outcome and model unless it gives them ─
+(cd "$project" && "$SUBAGENT_LOG" --agent-id src1 --agent-type evaluator --tokens 7 --ticket t-cost --outcome pass --model claude-sonnet-5 --source typed)
+assert_count 1 '"agent_id":"src1","agent_type":"evaluator","tokens":7,"ticket":"t-cost","tier":"normal","outcome":"pass","model":"claude-sonnet-5","source":"typed"}' "$log"
+(cd "$project" && "$SUBAGENT_LOG" --agent-id src1 --agent-type evaluator --tokens 8 --ticket t-cost --source transcript)
+assert_count 1 '"agent_id":"src1","agent_type":"evaluator","tokens":8,"ticket":"t-cost","tier":"normal","outcome":"pass","model":"claude-sonnet-5","source":"transcript"}' "$log"
+assert_eq 1 "$(grep -c '"agent_id":"src1"' "$log")"
+(cd "$project" && "$SUBAGENT_LOG" --agent-id src1 --agent-type evaluator --tokens 9 --ticket t-cost --outcome fail --model claude-opus-5)
+assert_count 1 '"tokens":9,"ticket":"t-cost","tier":"normal","outcome":"fail","model":"claude-opus-5"}' "$log"
+(cd "$project" && "$SUBAGENT_LOG" --agent-id src2 --source guess >/dev/null 2>&1) && fail "--source guess was accepted"
+assert_eq 0 "$(grep -c '"agent_id":"src2"' "$log")"
+
 # ── A bad cost value fails loudly and writes nothing ─────────────────────────
 rows_before="$(wc -l < "$log" | tr -d " ")"
 # shellcheck disable=SC2089  # the quoted case is passed literally, on purpose
@@ -118,7 +129,7 @@ set +e
 (cd "$project" && CLAUDECODE=1 "$SUBAGENT_LOG" --agent-id warn1 --agent-type reviewer 2>"$warn_err"); rc=$?
 set -e
 assert_eq 0 "$rc"
-assert_count 1 'no --tokens: in Claude Code the totals come in the background task'\''s <usage> notice; wait for it' "$warn_err"
+assert_count 1 "no --tokens: 'sprint gate-done' reads a gate's totals from its transcript" "$warn_err"
 assert_eq 1 "$(wc -l < "$warn_err" | tr -d ' ')"
 assert_count 1 '"agent_id":"warn1"' "$log"
 (cd "$project" && CLAUDECODE=1 "$SUBAGENT_LOG" --agent-id warn6 --agent-type evaluator 2>"$warn_err")

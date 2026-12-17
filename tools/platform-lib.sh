@@ -237,11 +237,11 @@ gate_verdict() {
   esac
 }
 
-# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<agent id>] — the one gate.finished writer (t-e371: subagent-log and
+# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<agent id>] [<usage source: transcript|typed>] — the one gate.finished writer (t-e371: subagent-log and
 # Copilot's relay-report): the verdict its report states (unknown if none yet), the reviewer's Act On count, and under Claude Code which
 # agent really ran the evaluator. Observer-only, like canon_event.
 gate_finished_event() {
-  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" aid="${8:-}" tdir rep verdict=unknown acts act="" agent="" cfg tx
+  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" aid="${8:-}" usage="${9:-}" tdir rep verdict=unknown acts act="" agent="" cfg tx
   tdir="$root/.tickets/$t"; rep="$tdir/$(gate_report "$role")"
   [ -f "$rep" ] && verdict="$(gate_verdict "$role" "$rep" 2>/dev/null)"
   [[ "$verdict" =~ ^(YES|NO|pass|fail|partial|not-run|READY|GAPS)$ ]] || verdict=unknown
@@ -259,7 +259,7 @@ gate_finished_event() {
     [[ -n "$tx" && -f "${tx%.jsonl}.meta.json" ]] && agent="$(sed -nE 's/.*"agentType"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]{1,32})".*/\1/p' "${tx%.jsonl}.meta.json" | head -1)"
   fi
   canon_event gate.finished "$src" "$root" "ticket=$t" "role=$role" "verdict=$verdict" \
-    ${model:+"model=$model"} ${tokens:+"tokens=$tokens"} ${minutes:+"minutes=$minutes"} ${agent:+"agent=$agent"} ${act:+"act_on=$act"}
+    ${model:+"model=$model"} ${tokens:+"tokens=$tokens"} ${tokens:+${usage:+"usage=$usage"}} ${minutes:+"minutes=$minutes"} ${agent:+"agent=$agent"} ${act:+"act_on=$act"}
   return 0
 }
 

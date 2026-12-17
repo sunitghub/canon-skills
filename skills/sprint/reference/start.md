@@ -261,7 +261,7 @@ Start checklist — rules that need no reference read (each owned by the step na
    it runs once a sprint, t-2756: GAPS are folded into the brief, never re-run for, and `--again` is only for a plan that changed shape); the `Agent` tool with
    `subagent_type: "canon-spec-checker"` (fallback `general-purpose`), given `sprint gate-prompt <id> speccheck`'s output verbatim
    (t-63c6: it names spec-check.md, the `Model:` line and the absolute report path, or under Copilot the write-no-file rule; add
-   nothing of your own); under Copilot `sprint relay-report <id> speccheck` then saves the review and logs the gate's finish (t-e371); then `sprint gate-done <id> speccheck --tokens N --tool-uses K --minutes M`
+   nothing of your own); under Copilot `sprint relay-report <id> speccheck` then saves the review and logs the gate's finish (t-e371); then `sprint gate-done <id> speccheck` (it reads the usage from the gate's transcript)
    (gate-snapshot post, then subagent-log; a post difference exits 1: stop and show the person what it names, as for a close gate). Model: the one `sprint gate-prompt` names on stderr (`sprint gate-model`, t-c723): a ticket's `Gate model:`, else Admin > Model tiers' Spec check default for the agent; none means omit it (the agent file's floor). Its findings never block and you never apply them yourself: put them in the brief, and the person decides. A failed or
    refused dispatch is said in the brief, not retried in a loop. Then produce:
    - What this sprint accomplishes (one sentence)
