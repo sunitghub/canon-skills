@@ -239,7 +239,7 @@ assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
 
 # 9f. (c) a short, ambiguous or missing graded-head is refused at hand-back with the close's message, before anything is logged
 head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"
-for gh in "graded-head: ${head:0:7}" "graded-head: ${head:0:8}" "graded-head: $head"$'\n'"graded-head: ${head:0:39}0" ""; do
+for gh in "graded-head: ${head:0:7}" "graded-head: ${head:0:8}" "graded-head: $head"$'\n'"graded-head: ${head:0:39}$([[ "${head:39:1}" == 0 ]] && echo 1 || echo 0)" ""; do   # a second value that differs from the real one (a hash ending in 0 made it equal: 1 run in 16)
   gp evaluator; now="$(date +%s)"
   printf 'evaluator-run-id: %s-9\n%s\nModel: sonnet\n\n## Verdict\npass: x\n' "$now" "$gh" > "$t/eval-report.md"
   gd evaluator "${TOK[@]}"; assert_eq 1 "$code" "graded-head '$gh' was accepted"
