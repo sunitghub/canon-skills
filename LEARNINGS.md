@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-17-2026 12:10
+learnings-sweep last run: 12-17-2026 14:47
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-17 | [t-15e9](.tickets/t-15e9/learnings.md) | A stage switch that types `/model` also rewrites the user's saved default, so the daemon puts it back: probe the live CLI first (the restore did not flip the live session), take the shared lock only after a first at-rest check (a busy session must not hold it), and restore only when the file holds the value it typed | UNPROMOTED |
 | 2026-12-17 | [t-525d](.tickets/t-525d/learnings.md) | A read-only gate's ref snapshot refused the close when the user's own Cockpit Scratch session added a `scratch/<n>` worktree mid-gate: a guard must exempt the harness's own side effects by name (C17), and a stored value that steers gates (`checks_tier`, the pin's `tier=`) is validated at every reader, not only at save | UNPROMOTED |
 | 2026-12-17 | [t-9f75](.tickets/t-9f75/learnings.md) | An observer-only emitter fails silently when its writer adds a field the schema lacks (emit-errors.log only): the e2e check must read the stored event, not the call's arguments, as t-87bd's spy did. | UNPROMOTED |
 | 2026-12-17 | [t-87bd](.tickets/t-87bd/learnings.md) | A gate case runs under `env -i`, so a check that skips itself without `CLAUDECODE` passes vacuously: the case must set it with a fixture config dir, be paired (unshown refused, shown passes) and be revert-proved with the check neutered. | UNPROMOTED |
