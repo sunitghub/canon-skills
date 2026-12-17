@@ -119,7 +119,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'build.switch': {
       const close = d.stage === 'close';
       if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
-        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : 'Build'}\u2026`, pulse: true };
+        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
       r = SWITCH_FAIL[d.outcome] ? { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : 'Build') } : { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
