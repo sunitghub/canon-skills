@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.119] - 2026-12-17
+
+- Changed: Admin › Model tiers now stores which checks run (a Checks control), so editing a model pick never changes the close's gates; the Preset list reads "Custom (Economy checks)", a saved preset is never named "Custom", and Reset to default restores the default preset's picks and checks. `sprint approve` records the tier in the pin and the close keeps it. Fixed: an Economy project with no pipeline file could not close (it demanded a "removed" row for code-simplifier) (t-525d).
+- Fixed: a Cockpit Scratch session opening or closing during a gate no longer makes the close refuse the gate's result (the gate-snapshot ignores a `scratch/<n>` worktree at the Cockpit's own path) (t-525d).
+- After updating, restart the daemon (Admin's Restart Daemon button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old one.
+
 ## [0.91.118] - 2026-12-17
 
 - Fixed: the activity log now stores a `gate.finished` event that carries `usage=` (transcript or typed): the schema had no such field, so the board dropped every gate event with token figures and noted it only in `events/emit-errors.log` (t-9f75).
