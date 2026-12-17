@@ -96,7 +96,7 @@ const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch',
 // t-5ef8: the live card's state, folded from GET /api/v1/sprint/<ticket>'s events (the latest of each lifecycle kind). The newest event
 // decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet) and needsYou (the session waits
 // on the person) refine it. Returns { cur: node id or '', reached: the last row reached when cur is '', tone: idle|blue|amber|red|green,
-// status, closed }. Pure: no fetch, no DOM.
+// status, closed, pulse (t-15e9: true only while a stage switch is pending) }. Pure: no fetch, no DOM.
 export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal' } = {}) {
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
@@ -118,6 +118,10 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'plan.approved': r = { cur, tone: 'blue', status: 'Implementing' }; break;
     case 'build.switch': {
       const close = d.stage === 'close';
+      if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
+        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : 'Build'}\u2026`, pulse: true };
+        break;
+      }
       r = SWITCH_FAIL[d.outcome] ? { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : 'Build') } : { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
     }
@@ -147,7 +151,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'close.confirmed': r = { cur: reached, tone: 'blue', status: 'Close confirmed' }; break;   // t-37c7: the row already reached stays current
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
-  if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', status: `Needs you · ${r.status}` };
+  if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
   return { ...r, reached: r.cur ? '' : reached, closed: false };
 }
 
@@ -412,6 +416,6 @@ export function progressCardHtml(nodes, mode, live) {
   const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
   return `<div class="spc-live" data-tone="${esc(live.tone)}">${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
-    + (curShown ? '' : `<div class="spc-status">${esc(live.status)}</div>`)
+    + (curShown && !live.pulse ? '' : `<div class="spc-status"${live.pulse ? ' data-pulse="1"' : ''}>${esc(live.status)}</div>`)   // t-15e9: a pending switch is the one status a current row does not carry in its tooltip alone
     + `<ol class="spc-rail">${rows}</ol></div>`;
 }

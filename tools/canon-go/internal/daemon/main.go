@@ -4858,6 +4858,17 @@ func (s *server) switchStage(se *session) {
 	se.mu.Lock()
 	cheap := se.cheap
 	se.mu.Unlock()
+	// t-15e9 (VM 2026-12-06): the ticket's sprint already completed when the session came to rest: nothing to switch to. The stage moves to
+	// close (no later turn end claims it) and the card's record says why nothing was typed. Before the `stage == prev` return below: a build
+	// session whose sprint ran its whole close in one turn resolves to stage close, and only this check stops the Close switch typing then.
+	if stage != "plan" && s.sprintCompletedIn(se.projectRoot, se.ticket) {
+		done = true
+		se.mu.Lock()
+		se.stage, se.cheap = "close", false
+		se.mu.Unlock()
+		se.emit("build.switch", map[string]string{"line": "switch", "outcome": "skipped", "reason": "sprint_completed", "stage": stage})
+		return
+	}
 	// t-17be: a session launched on the Build model for a quick-marked ticket (Economy, sprint start --quick) whose quick mark is gone with the plan still unapproved (sprint
 	// start --quick refused it, the normal start cleared the mark) goes to the Plan model once; sessionModel then answers the plan stage.
 	backToPlan := cheap && prev == "plan" && stage == "plan" && !s.cheapLaunch(se.projectRoot, se.ticket)
@@ -4904,6 +4915,46 @@ func (s *server) switchStage(se *session) {
 		report(line, "not_at_rest", map[string]string{"reason": why, "quiet_ms": strconv.FormatInt(ms, 10)})
 		return true
 	}
+	// t-15e9: the one place the switch types `/model <m>`. Claude Code saves a typed /model as the user's default, so for Claude Code the
+	// default is snapshotted under modelDefaultMu (taken BEFORE the at-rest check: a session that waited behind another's restore then
+	// snapshots after it) and a goroutine puts it back; the lock passes to that goroutine once the line is taken. true: the switch ends here.
+	typeModel := func() (stop bool) {
+		locked := agent == common.RegistryAgent
+		var snap *modelDefault
+		if locked {
+			modelDefaultMu.Lock()
+			defer func() {
+				if locked {
+					modelDefaultMu.Unlock()
+				}
+			}()
+		}
+		if notAtRest("model") {
+			return true
+		}
+		if locked {
+			var why string
+			if snap, why = snapshotModelDefault(settingsPath(), model); why != "" {
+				se.emit("model.default", map[string]string{"outcome": "restore_failed", "reason": why})
+			}
+		}
+		taken, attempts, err := typeConfirmed(se, "/model line", "/model "+model, false)
+		if err != nil {
+			report("model", "write_error", nil)
+			return true
+		}
+		if !taken {
+			report("model", "not_taken", map[string]string{"attempts": strconv.Itoa(attempts)})
+			giveUp("model", from)
+			return true
+		}
+		if snap != nil {
+			locked = false // the goroutine unlocks
+			se.bg.Add(1)
+			go s.restoreModelDefault(se, snap, model)
+		}
+		return false
+	}
 	// t-d48e: a stage whose model is the previous stage's needs no stop: sprint approve / pre-gate-check (canon-go stage-switch, the same
 	// common.SameAsPrevious) told the agent to keep going, so no continue line is typed and no implement.started is recorded (it would date
 	// Build's start to the end of the build). A session launched on another model (switched by hand) still gets the one /model. The Cheap
@@ -4912,20 +4963,8 @@ func (s *server) switchStage(se *session) {
 		if why, _ := waitAtRestWhy(se); why != "" { // only at rest, as every switch: the next awaiting-input tries again
 			return
 		}
-		if model != from {
-			if notAtRest("model") {
-				return
-			}
-			taken, attempts, err := typeConfirmed(se, "/model line", "/model "+model, false)
-			if err != nil {
-				report("model", "write_error", nil)
-				return
-			}
-			if !taken {
-				report("model", "not_taken", map[string]string{"attempts": strconv.Itoa(attempts)})
-				giveUp("model", from)
-				return
-			}
+		if model != from && typeModel() {
+			return
 		}
 		done = true
 		se.mu.Lock()
@@ -4937,19 +4976,14 @@ func (s *server) switchStage(se *session) {
 		se.debugf("%s switch: no stop, %s -> %s (%s)", stage, from, model, source)
 		return
 	}
+	// t-15e9: the card shows "Switching to <model>…" from here until one of the outcomes below ends it; the cheap path's keep-building
+	// branch types nothing, so it has no pending state.
+	if !(cheap && stage == "build" && model == from) {
+		report("switch", "pending", map[string]string{"model": model})
+	}
 	typed := false // /model went through: from here a failure is giveUp, never a silent return
 	if model != from {
-		if notAtRest("model") {
-			return
-		}
-		taken, attempts, err := typeConfirmed(se, "/model line", "/model "+model, false)
-		if err != nil {
-			report("model", "write_error", nil)
-			return
-		}
-		if !taken {
-			report("model", "not_taken", map[string]string{"attempts": strconv.Itoa(attempts)})
-			giveUp("model", from)
+		if typeModel() {
 			return
 		}
 		typed = true
@@ -5000,7 +5034,9 @@ func (s *server) switchStage(se *session) {
 	if stage != "plan" || backToPlan {
 		se.cheap = false
 	}
+	se.lastActivity = time.Now() // t-15e9: the line went in as input would: only a person's own input set `running` again, so the session read `done` all Build turn
 	se.mu.Unlock()
+	se.setStatus("running")
 	se.debugf("%s switch: %s -> %s (%s)", stage, from, model, source)
 	if backToPlan {
 		report("continue", "started", nil) // no implement.started: the build has not begun
@@ -5207,6 +5243,17 @@ func seedModelTiers() string {
 // moves the stage, the model typed still comes from plan.md or Admin and passes common.ModelValueRe. t-60ca: the project matches by
 // folder (common.SamePath), not spelling: sprint under Git Bash writes C:/Users/... while the daemon's root is C:\Users\....
 func (s *server) closeBeganIn(root, ticket string) bool {
+	return s.lastSprintEventIn(root, ticket, "close.started") == "close.started"
+}
+
+// sprintCompletedIn (t-15e9) is the same rule for sprint.completed: the ticket's newest sprint ended, so a session coming to rest has
+// nothing left to switch to.
+func (s *server) sprintCompletedIn(root, ticket string) bool {
+	return s.lastSprintEventIn(root, ticket, "sprint.completed") == "sprint.completed"
+}
+
+// lastSprintEventIn is the newest of sprint.started and kind in the activity log for the ticket (""), by closeBeganIn's rules above.
+func (s *server) lastSprintEventIn(root, ticket, kind string) string {
 	folders := []string{root}
 	if wt := s.boundWorktreeIn(root, ticket); wt != "" {
 		folders = append(folders, wt)
@@ -5222,15 +5269,15 @@ func (s *server) closeBeganIn(root, ticket string) bool {
 	for _, path := range events.DayFiles(events.Home()) {
 		last := ""
 		_ = events.EachIn(path, func(ev events.Event) {
-			if (ev.Kind == "sprint.started" || ev.Kind == "close.started") && ev.Data["ticket"] == ticket && ours(ev.Project) {
+			if (ev.Kind == "sprint.started" || ev.Kind == kind) && ev.Data["ticket"] == ticket && ours(ev.Project) {
 				last = ev.Kind
 			}
 		})
 		if last != "" {
-			return last == "close.started"
+			return last
 		}
 	}
-	return false
+	return ""
 }
 
 // sessionModel (t-3425) is the model a claude or copilot session of ticket runs on, the stage it is for and where it came from:

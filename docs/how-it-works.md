@@ -234,6 +234,11 @@ begins (the first `sprint pre-gate-check` records `close.started`), the turn end
 the close's judgment work (wrapup, security-review, relays, records) never runs on a cheap build model; the gates keep their own models.
 A ticket's own `| Plan model:`, `| Build model:` or `| Close model:` on the Sign-off line wins over Admin; `Gate model:` sets only the
 gates. Admin notes a Reviewer or Evaluator picked the same as Build (the check would run on the builder's model) and never blocks it.
+While a switch is pending the Sprint progress card says "Switching to <Model> for Build…" (or "for the close…") and pulses, until the
+switch starts or fails. Claude Code saves a typed `/model` as your default for new sessions, so the Cockpit puts your previous `model` back
+in `settings.json` right after (a `model.default` event; it touches nothing when the file is not one plain JSON object, or when the
+saved value is no longer the one it typed, such as your own `/model` in another session). A sprint that has already completed when the
+session comes to rest gets no switch (`build.switch` `skipped`).
 Outside the Cockpit, `sprint approve` and `sprint pre-gate-check` print the `/model` line to type. Pi has no `/model`, so a Pi session
 keeps its model.
 

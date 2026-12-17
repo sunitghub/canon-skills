@@ -428,3 +428,140 @@ func TestSessionModelCopilotAccountList(t *testing.T) {
 		t.Fatalf("on-list build pick: %s on %q (%s)", stage, m, src)
 	}
 }
+
+// t-15e9 (P0, the Dec 15 demo): the continue line goes into the PTY raw, and only a person's own input set `running` again, so the sidebar
+// read `done` for the whole Build turn. Once the line is taken the session is working, for the Build and the Close switch and for both
+// agents. Protects the Cockpit's /api/v1/sessions state.
+func TestSwitchSetsRunning(t *testing.T) {
+	for _, agent := range []string{"", "copilot"} {
+		t.Run("agent "+agent, func(t *testing.T) {
+			t.Setenv("CANON_HOME", t.TempDir())
+			restQuietWait(t, 200*time.Millisecond, 3*time.Second)
+			s, se, _, _ := buildSwitchSessionAs(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus", agent)
+			state := func() string {
+				se.mu.Lock()
+				defer se.mu.Unlock()
+				st, _, _, _ := sessionStateLocked(se, time.Now())
+				return st
+			}
+			logSprintEvent(t, "sprint.started", se.projectRoot, "t-ab12")
+			atPrompt(s, se)
+			if se.stage != "build" || state() != "working" {
+				t.Fatalf("after the Build switch: stage %q state %q, want build, working", se.stage, state())
+			}
+			if agent == "copilot" { // its Close stage types no line in this setup (no continue line, so nothing to mark running)
+				return
+			}
+			logSprintEvent(t, "close.started", se.projectRoot, "t-ab12")
+			atPrompt(s, se) // the agent's turn ended: done, until the Close switch's line is taken
+			if se.stage != "close" || state() != "working" {
+				t.Fatalf("after the Close switch: stage %q state %q, want close, working", se.stage, state())
+			}
+		})
+	}
+}
+
+// t-15e9 (VM 2026-12-06): a session that comes to rest after its sprint completed gets nothing typed, at either stage; a NEW sprint on the
+// same ticket switches again. Protects the daemon's stage switch from typing a model and a "continue" into a finished session.
+func TestSwitchSkipsCompletedSprint(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+	s, se, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus")
+	logSprintEvent(t, "sprint.started", se.projectRoot, "t-ab12")
+	logSprintEvent(t, "close.started", se.projectRoot, "t-ab12")
+	logSprintEvent(t, "sprint.completed", se.projectRoot, "t-ab12")
+	// the whole sprint ran in one turn: the session still on its plan model comes to rest, and the ticket resolves to the close stage
+	atPrompt(s, se)
+	if out := typedAfter(se); strings.Contains(out, "/model") || strings.Contains(out, "continue the") {
+		t.Fatalf("typed into a session whose sprint completed: %q", out)
+	}
+	if se.stage != "close" {
+		t.Errorf("stage %q, want close (no later turn end may claim it)", se.stage)
+	}
+	atPrompt(s, se)
+	if out := typedAfter(se); strings.Contains(out, "/model") {
+		t.Fatalf("a later turn end typed: %q", out)
+	}
+	got := buildSwitchEventsAll(os.Getenv("CANON_HOME"))
+	if len(got) != 1 || got[0] != "switch skipped reason=sprint_completed" {
+		t.Fatalf("events %q, want one switch skipped sprint_completed", got)
+	}
+	// a session on its Build model whose close finished in the same turn: the Close switch must not type either
+	t.Setenv("CANON_HOME", t.TempDir())
+	s2, se2, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus")
+	logSprintEvent(t, "sprint.started", se2.projectRoot, "t-ab12")
+	atPrompt(s2, se2) // build
+	if se2.stage != "build" {
+		t.Fatalf("stage %q, want build", se2.stage)
+	}
+	logSprintEvent(t, "close.started", se2.projectRoot, "t-ab12")
+	logSprintEvent(t, "sprint.completed", se2.projectRoot, "t-ab12")
+	atPrompt(s2, se2)
+	if out := typedAfter(se2); strings.Contains(out, "/model opus") || strings.Contains(out, "continue the close") {
+		t.Fatalf("typed the Close switch into a finished sprint: %q", out)
+	}
+	// completed with no close.started on record: the ticket still resolves to build, the session's own stage, yet the skip is recorded
+	t.Setenv("CANON_HOME", t.TempDir())
+	s4, se4, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus")
+	logSprintEvent(t, "sprint.started", se4.projectRoot, "t-ab12")
+	atPrompt(s4, se4) // build
+	logSprintEvent(t, "sprint.completed", se4.projectRoot, "t-ab12")
+	atPrompt(s4, se4)
+	if got := buildSwitchEventsAll(os.Getenv("CANON_HOME")); se4.stage != "close" || got[len(got)-1] != "switch skipped reason=sprint_completed" {
+		t.Fatalf("stage %q events %q, want close and a trailing skipped", se4.stage, got)
+	}
+	// a new sprint on the ticket (sprint.started after the completion) is not finished: the Close switch works for it
+	t.Setenv("CANON_HOME", t.TempDir())
+	s3, se3, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus")
+	logSprintEvent(t, "sprint.started", se3.projectRoot, "t-ab12")
+	logSprintEvent(t, "sprint.completed", se3.projectRoot, "t-ab12")
+	logSprintEvent(t, "sprint.started", se3.projectRoot, "t-ab12")
+	atPrompt(s3, se3)
+	if out := waitTyped(se3, "continue the build"); !strings.Contains(out, "continue the build") || se3.stage != "build" {
+		t.Fatalf("a new sprint after a completed one did not switch (stage %q): %q", se3.stage, out)
+	}
+}
+
+// t-15e9: every switch that stops to type records `pending` first (the card's "Switching to …" line) and then exactly one outcome; the
+// no-stop path types nothing and records neither. Protects the build.switch stream the Sprint progress card reads.
+func TestSwitchPending(t *testing.T) {
+	t.Run("started", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CANON_HOME", home)
+		restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+		s, se, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus")
+		logSprintEvent(t, "sprint.started", se.projectRoot, "t-ab12")
+		atPrompt(s, se)
+		logSprintEvent(t, "close.started", se.projectRoot, "t-ab12")
+		atPrompt(s, se)
+		want := []string{"switch pending stage=build model=sonnet", "continue started", "switch pending stage=close model=opus", "continue started"}
+		if got := buildSwitchEventsAll(home); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("events %q, want %q", got, want)
+		}
+	})
+	t.Run("never taken", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CANON_HOME", home)
+		restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+		confirmWaitFor(t, 400*time.Millisecond)
+		bin, argv, _ := fakeTakeAgent(t, `  :`)
+		s, se, _, _ := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", bin, argv)
+		onModel(se, "sonnet")
+		se.setStatus("awaiting-input")
+		s.switchStage(se)
+		want := []string{"switch pending stage=build model=sonnet", "continue not_taken attempts=3"}
+		if got := buildSwitchEventsAll(home); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("events %q, want %q", got, want)
+		}
+	})
+	t.Run("same model: no stop, no pending", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("CANON_HOME", home)
+		restQuietWait(t, 200*time.Millisecond, 2*time.Second)
+		s, se, _ := buildSwitchSession(t, "Tier: normal | Plan model: sonnet | Build model: sonnet")
+		atPrompt(s, se)
+		if got := buildSwitchEventsAll(home); len(got) != 0 {
+			t.Fatalf("a no-stop approval recorded %q", got)
+		}
+	})
+}

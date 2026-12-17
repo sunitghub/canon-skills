@@ -118,6 +118,9 @@ func TestCheapApprovalTypesNothingThenCloseSwitches(t *testing.T) {
 	if n := strings.Count(todaysEvents(t), `"kind":"implement.started"`); n != 1 {
 		t.Fatalf("implement.started x%d, want 1", n)
 	}
+	if strings.Contains(todaysEvents(t), `"outcome":"pending"`) { // t-15e9: the keep-building approval types nothing, so the card has nothing to show
+		t.Fatalf("a no-typing approval recorded a pending switch: %s", todaysEvents(t))
+	}
 	atPrompt(s, se) // a second turn end: still once
 	if n := strings.Count(todaysEvents(t), `"kind":"implement.started"`); n != 1 {
 		t.Fatalf("implement.started x%d after a second turn end, want 1", n)

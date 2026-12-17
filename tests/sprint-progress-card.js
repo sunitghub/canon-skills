@@ -19,7 +19,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
   const events = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:0${i}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
   const rows = html => [...html.matchAll(/<li class="spc-row([^"]*)" data-spc-row="([^"]+)"/g)].map(m => ({ cls: m[1], id: m[2] }));
   // t-985c: the status is the current row's title ("<Step>: <status>…") or, with no current row, the head line
-  const statusOf = html => { const t = /class="spc-row[^"]* cur"[^>]*title="([^"]*)"/.exec(html); if (t) return t[1]; return (/<div class="spc-status">([^<]*)</.exec(html) || [])[1] || ''; };
+  const statusOf = html => { const t = /class="spc-row[^"]* cur"[^>]*title="([^"]*)"/.exec(html); if (t) return t[1]; return (/<div class="spc-status"[^>]*>([^<]*)</.exec(html) || [])[1] || ''; };
 
   // [name, events (oldest first), options, current node, tone, words the status line holds]
   const STATES = [
@@ -49,6 +49,12 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ['switch not at rest', [['plan.approved'], ['build.switch', { outcome: 'not_at_rest', reason: 'not_quiet' }]], {}, 'build', 'red', ['Build switch: the session was not ready (not_quiet)']],
     ['switch write error', [['plan.approved'], ['build.switch', { outcome: 'write_error' }]], {}, 'build', 'red', ['Build switch: could not type into the session']],
     ['switch started', [['plan.approved'], ['build.switch', { outcome: 'started' }]], {}, 'build', 'blue', ['Implementing']],
+    // t-15e9: the daemon is about to type the stage's /model and continue line: the status line says so until an outcome lands
+    ['switch pending (build)', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }]], {}, 'build', 'blue', ['Switching to Sonnet for Build\u2026']],
+    ['switch pending (close)', [['plan.approved'], ['close.started'], ['build.switch', { stage: 'close', line: 'switch', outcome: 'pending', model: 'claude-opus-5.5' }]], {}, '', 'blue', ['Switching to Opus 5.5 for the close\u2026']],
+    ['pending, then started', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }], ['build.switch', { stage: 'build', line: 'continue', outcome: 'started' }]], {}, 'build', 'blue', ['Implementing']],
+    ['pending, then not taken', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }], ['build.switch', { stage: 'build', line: 'continue', outcome: 'not_taken', attempts: '3' }]], {}, 'build', 'red', ['Build switch: the continue line was not taken (3 tries); type continue']],
+    ['a restore record never moves the card', [['plan.approved'], ['build.switch', { outcome: 'started' }], ['model.default', { outcome: 'restore_failed', reason: 'not_saved' }]], {}, 'build', 'blue', ['Implementing']],
   ];
   for (const [name, evs, opts, cur, tone, words] of STATES) {
     const st = sprintProgress(NODES, events(evs), opts);
@@ -63,8 +69,17 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok(`${name}: tone ${tone}`, st.tone === tone && html.includes(`data-tone="${tone}"`), st.tone);
     ok(`${name}: status says ${words.join(' + ')}`, words.every(w => status.includes(w)), status);
     ok(`${name}: done rows`, JSON.stringify(done) === JSON.stringify(wantDone), done);
+    ok(`${name}: the pulse marker is on a pending switch only`, (html.match(/data-pulse="1"/g) || []).length === (name.startsWith('switch pending') ? 1 : 0), st.pulse);
     ok(`${name}: no status line under a row, no box, no event strip`, !/<span class="spc-status">/.test(html) && !html.includes('spc-evs'), null);
     ok(`${name}: the current row's title is also its aria-label`, !cur || /class="spc-row[^"]* cur"[^>]*title="([^"]*)" aria-label="\1"/.test(html), null);
+  }
+
+  // t-15e9: a pending switch that needs the person stops pulsing; the pulse marker rides the status element
+  {
+    const pend = events([['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }]]);
+    ok('pending + needs you: red, no pulse', sprintProgress(NODES, pend, { needsYou: true }).pulse === false && sprintProgress(NODES, pend, { needsYou: true }).tone === 'red');
+    const html = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, pend), rows: rowStates(NODES, pend) });
+    ok('the pulse sits on the status line, whose text names the model', /<div class="spc-status" data-pulse="1">Switching to Sonnet for Build\u2026<\/div>/.test(html), html.slice(0, 300));
   }
 
   // the newest event decides, whatever order the snapshot lists them in; an event with no usable ts counts as oldest

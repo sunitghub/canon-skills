@@ -9479,8 +9479,21 @@ func TestSwitchToBuildSlowButTaken(t *testing.T) {
 
 func readOr(f string) string { b, _ := os.ReadFile(f); return string(b) }
 
-// buildSwitchEvents is the build.switch events recorded today under home, as "line outcome key=value..." strings (t-d2ab).
+// buildSwitchEvents is the build.switch events recorded today under home that END a switch, as "line outcome key=value..." strings
+// (t-d2ab); t-15e9: the pending record that precedes them is left out (buildSwitchEventsAll has it), so each caller below still proves
+// that a switch ends in exactly one outcome.
 func buildSwitchEvents(home string) []string {
+	var out []string
+	for _, e := range buildSwitchEventsAll(home) {
+		if !strings.HasPrefix(e, "switch pending") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// buildSwitchEventsAll is every build.switch event, pending included, oldest first.
+func buildSwitchEventsAll(home string) []string {
 	b, _ := os.ReadFile(filepath.Join(home, "events", time.Now().UTC().Format("2006-01-02")+".jsonl"))
 	var out []string
 	for _, l := range strings.Split(string(b), "\n") {
@@ -9492,7 +9505,11 @@ func buildSwitchEvents(home string) []string {
 			continue
 		}
 		s := e.Data["line"] + " " + e.Data["outcome"]
-		for _, k := range []string{"reason", "attempts"} {
+		keys := []string{"reason", "attempts"}
+		if e.Data["outcome"] == "pending" {
+			keys = []string{"stage", "model"}
+		}
+		for _, k := range keys {
 			if v, ok := e.Data[k]; ok {
 				s += " " + k + "=" + v
 			}

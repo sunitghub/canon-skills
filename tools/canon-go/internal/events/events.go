@@ -110,7 +110,11 @@ var kinds = map[string][]field{
 	"implement.started": {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"model", 80}, {"tier", 16}, {"source", 48}},
 	// t-d2ab: every end of the Build switch (t-3e06: and the Close switch, stage close; line spawn: a session started on Close). line model|continue|spawn; outcome started|not_taken|not_at_rest|write_error; reason and
 	// quiet_ms only with not_at_rest (status:<s>, menu, exited, reaping, not_quiet); attempts only with not_taken.
+	// t-15e9: line switch with outcome pending (a stopping switch is about to type; model names it) or skipped (reason sprint_completed: nothing typed).
 	"build.switch":         {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"line", 16}, {"outcome", 16}, {"reason", 32}, {"attempts", 2}, {"quiet_ms", 8}, {"stage", 8}, {"model", 80}}, // t-3e06: stage build|close; model on a started close
+	// t-15e9: the Cockpit put back the user's Claude Code default model after its stage `/model` saved it. outcome restored|restore_failed; reason only with
+	// restore_failed: unreadable, not_regular, too_big, not_json_object, trailing_data, duplicate_key, not_saved, changed_elsewhere, write_failed.
+	"model.default":        {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"outcome", 16}, {"reason", 32}},
 	"wrapup.gate_started":  {{"ticket", 64}, {"gate", 32}},
 	"wrapup.gate_finished": {{"ticket", 64}, {"gate", 32}, {"result", 16}},
 	// t-57ab: the board's restricted terminal. "ticket" is the scratch id; no typed text, word or path is ever logged.

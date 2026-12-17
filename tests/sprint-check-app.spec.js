@@ -8982,6 +8982,46 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-15e9 (user 12-11: the Build switch showed nothing for the 15-20 s it takes): while the daemon's stage switch is pending the card's status
+    // line says which model it is switching to and pulses; reduced motion keeps a static outline. Protects the Cockpit rail's Sprint progress card.
+    test('a pending stage switch shows "Switching to <model>" with a pulse on the status line, and a static outline when motion is reduced @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '15e9');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      try {
+        await openRail(page, id, { sprint: [
+          ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }, at('06'), id),
+        ] });
+        const line = card(page).locator('.spc-status');
+        await expect(line).toHaveText('Switching to Sonnet for Build\u2026');
+        await expect(line).toHaveAttribute('data-pulse', '1');
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');
+        expect(await line.evaluate(el => getComputedStyle(el).animationName)).toBe('spc-pulse');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        expect(await line.evaluate(el => [getComputedStyle(el).animationName, getComputedStyle(el).outlineStyle])).toEqual(['none', 'solid']);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    test('a started stage switch clears the pending line and its pulse @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '15e9');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      try {
+        await openRail(page, id, { sprint: [
+          ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }, at('06'), id),
+          ev('build.switch', { stage: 'build', line: 'continue', outcome: 'started' }, at('07'), id),
+        ] });
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('title', /^Build: Implementing/);
+        await expect(card(page).locator('.spc-status')).toHaveCount(0);
+        await expect(card(page).locator('[data-pulse]')).toHaveCount(0);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-bcc1 (Windows run t-pnu4): the snapshot alone (the events window empty) keeps the Evaluator's pass done while the Reviewer runs
     // again; a wrapup row skipped by sprint wrapup-row reads "skipped"; the spec check that never ran reads "not run"
     test('rows come from their own end events: a re-run reviewer keeps the evaluator done, skipped and not-run rows say so', async ({ page }) => {

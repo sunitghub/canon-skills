@@ -33,6 +33,10 @@
 .spc-live[data-tone="red"]{--spc-tone:var(--th-bad-ink, var(--col-discarded))}
 .spc-live[data-tone="green"]{--spc-tone:var(--th-ok, var(--ok))}
 .spc-live > .spc-status{margin:0 0 8px;color:var(--spc-tone)}
+/* t-15e9: a pending stage switch pulses its status line; a static outline when motion is reduced */
+.spc-status[data-pulse="1"]{animation:spc-pulse 1.2s ease-in-out infinite}
+@keyframes spc-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.spc-status[data-pulse="1"]{animation:none;outline:1px solid var(--spc-tone);outline-offset:2px;border-radius:4px}}
 .spc-live .spc-row:not(.done):not(.cur) > .spc-n{color:var(--text-muted)}
 .spc-live .spc-row.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
 .spc-live .spc-row.cur > .spc-n{font-weight:700;color:var(--text)}

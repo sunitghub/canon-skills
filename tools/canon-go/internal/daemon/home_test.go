@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("CANON_HOME", home)
 	os.Setenv("HOME", home)
+	os.Unsetenv("CLAUDE_CONFIG_DIR") // t-15e9: the stage switch reads and may rewrite Claude Code's settings.json: never the runner's own
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
