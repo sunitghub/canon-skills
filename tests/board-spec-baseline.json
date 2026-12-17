@@ -212,6 +212,14 @@
       ],
       "ticket": "t-84b1",
       "reason": "failed in 1 of 3 chromium runs of the t-84b1 full run (2026-12-15) while scripts/test.sh and sprint fast-evidence loaded the machine; passed 3 of 3 alone; the code it covers is not changed by t-84b1"
+    },
+    {
+      "title": "cockpit in board (t-ddc8) > cross-project Sessions row (t-2d2e) > one shell poll drives the Agents list, the card and the header lookup together (t-90f5)",
+      "browsers": [
+        "chromium"
+      ],
+      "ticket": "t-525d",
+      "reason": "failed 1 of 3 (chromium) in the t-525d full run (2026-12-17, poll count 2 where 1 expected); passed 6 of 6 alone on that head; the change touches Admin Model tiers and tools/sprint, not the Sessions poll"
     }
   ],
   "skipped": []
