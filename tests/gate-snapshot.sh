@@ -84,13 +84,14 @@ git worktree remove --force "$sib"; git branch -q -D sibling
 
 # t-525d (user): a Cockpit Scratch session adds a worktree on scratch/<n> (and removes it) while a gate runs: not a gate's doing. Protects the
 # snapshot every reviewer, evaluator and spec-check dispatch passes through (the live t-525d evaluator close was refused for one); any other new branch still shows.
-take; scr="$(mktemp -d)/scr"; git worktree add -q -b scratch/1 "$scr"
+take; scrp="$(mktemp -d)"; scr="$scrp/$(basename "$proj")-worktrees/scratch-1"; git worktree add -q -b scratch/1 "$scr"
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree created during a gate must not trip the snapshot"
 git worktree remove --force "$scr"; git branch -q -D scratch/1
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree removed during a gate must not trip the snapshot"
 take; git branch scratchy-but-not; differs "refs changed"; git branch -q -D scratchy-but-not
 take; git branch scratch/7; differs "refs changed"; git branch -q -D scratch/7   # a scratch/<n> a gate makes with no worktree still shows (security review)
-take; w2="$(mktemp -d)/w"; git worktree add -q -b scratch/x "$w2"; differs "refs changed"; git worktree remove --force "$w2"; git branch -q -D scratch/x   # non-numeric is not a Scratch session's
+take; w2="$(mktemp -d)/w"; git worktree add -q -b scratch/x "$w2"; differs "refs changed"; git worktree remove --force "$w2"; git branch -q -D scratch/x
+take; w3="$(mktemp -d)/elsewhere"; git worktree add -q -b scratch/8 "$w3"; differs "refs changed"; git worktree remove --force "$w3"; git branch -q -D scratch/8   # a gate's worktree on a scratch/<n> branch elsewhere still shows   # non-numeric is not a Scratch session's
 
 # run from a linked worktree the audit log is the project's (the main checkout's, where subagent-log.sh writes it; .tickets/ is not tracked there)
 wp="$(make_project)"; wt="$(mktemp -d)/wt"

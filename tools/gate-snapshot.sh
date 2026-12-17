@@ -12,7 +12,7 @@
 #
 # Branches and tags are compared with their shas (a gate that resets or force-updates another branch is a change), except branches checked out in
 # ANOTHER worktree: a commit there is that session's work, not a gate's, so only the name is compared (a created, renamed or deleted branch still
-# shows). `refs/remotes`, `refs/heads/scratch/<n>` while checked out in another worktree (the Cockpit's Scratch sessions come and go while a gate runs, t-525d) and the stash are not compared (a fetch moves them). The current branch's sha is covered by HEAD. Only this project's own
+# shows). `refs/remotes`, `refs/heads/scratch/<n>` while checked out at <project>-worktrees/scratch-<n> (the Cockpit's Scratch sessions come and go while a gate runs, t-525d) and the stash are not compared (a fetch moves them). The current branch's sha is covered by HEAD. Only this project's own
 # `.tickets/` and `.claude/subagent-runs.jsonl` are excluded from the tree comparison, found relative to the repository root (a project may sit in a
 # subdirectory); the audit log is the project's (`project_root`, like subagent-log.sh), also when run from a linked worktree.
 # Order around a dispatch: `pre`, the gate, `post`, THEN subagent-log.sh (its append is a change this tool would flag), then the next `pre`.
@@ -68,14 +68,16 @@ snapshot() {
   EXCLUDES=(":(exclude)${prel}.tickets" ":(exclude)${prel}.claude/subagent-runs.jsonl")
   # branches checked out in a worktree other than this one: their sha is not compared
   others="$(git -C "$root" worktree list --porcelain | awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch /{ if (wt != me) print substr($0,8) }')"
+  # a Scratch session's own worktrees, as the daemon names them: <project>-worktrees/scratch-<n> on branch scratch/<n> (t-525d)
+  scratch="$(git -C "$root" worktree list --porcelain | awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch refs\/heads\/scratch\/[0-9]+$/{ n=substr($0,27); if (wt != me && wt ~ ("-worktrees/scratch-" n "$")) print substr($0,8) }')"
   echo "branch=$(git -C "$root" symbolic-ref -q --short HEAD || echo DETACHED)"
   echo "head=$(git -C "$root" rev-parse HEAD)"
   echo "diff=$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)"
   if [[ -f "$audit_file" ]]; then echo "audit=$(digest < "$audit_file")"; else echo "audit=absent"; fi
   git -C "$root" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | while read -r name sha; do
     if grep -qxF "$name" <<< "$others"; then
-      # t-525d: a Cockpit Scratch session adds and removes scratch/<n> with its worktree (daemon createScratchWorktree): not a gate's doing; a scratch/<n> with no worktree still shows
-      [[ "$name" =~ ^refs/heads/scratch/[0-9]+$ ]] || echo "ref $name -"
+      # t-525d: a Cockpit Scratch session adds and removes scratch/<n> with its worktree (daemon createScratchWorktree): not a gate's doing; a scratch/<n> anywhere else still shows
+      grep -qxF "$name" <<< "$scratch" || echo "ref $name -"
     else echo "ref $name $sha"; fi
   done | sort
   git -C "$root" status --porcelain --untracked-files=all -- . "${EXCLUDES[@]}" | sed 's/^/status /' | sort
