@@ -6,7 +6,7 @@
 // Only desktop-shell.js calls this, and only on /desktop.
 import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';
-import { applyPresetPicks, presetMatches, saveTierPicks } from './cockpit-admin.js';
+import { applyPresetTo, presetMatches, saveTierPicks } from './cockpit-admin.js';
 import { openTagMenu, tagLabel } from './tag-menu.js';
 import { SCENARIO_SNIPPET, SCENARIO_FILE_SNIPPET, insertSnippetAtLine } from './editor-snippets.js';
 import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, MANUAL_LABEL, MANUAL_TIP, CI_LABEL } from './ticket-kinds.js';
@@ -73,7 +73,7 @@ const presetLabel = () => (!tiers ? 'Admin' : (presetNow() || { name: 'Custom' }
 // The menu's pick is Admin's preset for every sprint (no per-ticket model): saved through Admin's own route and validator
 async function applyPreset(id) {
   const p = presets().find(x => x.id === id); if (!p || !tiers) return;
-  const res = await saveTierPicks(data => applyPresetPicks(data.defaults = data.defaults || {}, p.picks, agentsOf()));   // t-6276: on a fresh read, not this page's copy
+  const res = await saveTierPicks(data => applyPresetTo(data, p, agentsOf()));   // t-6276: on a fresh read, not this page's copy
   if (!res.ok) { if (st) { st.err = "Couldn't change the preset: " + (res.error || "the board server didn't answer") + '.'; render(); } return; }
   await loadTiers(); ctx.note('Model preset: ' + p.name + ' (Settings › Model tiers)');
   if (st) render();

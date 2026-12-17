@@ -154,10 +154,19 @@ function mtDedupePresets(){
   const kept={}, dropped={};
   mtData.my_presets=(mtData.my_presets||[]).filter(p=>{ const k=String(p.name||'').trim().toLowerCase(); if(!(k in kept)){ kept[k]=p.name; return true; } dropped[kept[k]]=(dropped[kept[k]]||0)+1; return false; });
   const parts=Object.entries(dropped).map(([n,c])=>`Removed ${c} duplicate preset${c===1?'':'s'} named ${n}, kept the first`);
+  // t-525d: "Custom" and a canon preset's name are reserved (the board refuses them); a saved preset that has one is renamed, never blocking the save
+  const reserved=new Set(['custom',...mtCanonPresets().map(p=>String(p.name).trim().toLowerCase())]);
+  for(const p of (mtData.my_presets||[])) if(reserved.has(String(p.name||'').trim().toLowerCase())){
+    const old=p.name; let n=`${String(old).trim()} (yours)`.slice(-40), k=2;
+    while((mtData.my_presets||[]).some(q=>q!==p&&String(q.name||'').trim().toLowerCase()===n.toLowerCase())) n=`${String(old).trim().slice(0,30)} (yours ${k++})`;
+    p.name=n; parts.push(`Renamed the preset ${old} to ${n}: that name is reserved`);
+  }
   return parts.join('; ');
 }
 async function mtSave(){
   const note=mtDedupePresets();
+  // t-525d: the first save from this page stores the checks tier in effect, so a later pick edit never changes which checks run
+  if(!mtCanonPresets().some(p=>p.id===mtData.checks_tier) && mtOpts.checks_tier) mtData.checks_tier=mtOpts.checks_tier;
   try{
     const r=await fetch('/api/admin/model-tiers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mtData)});
     const res=await r.json();
@@ -269,6 +278,12 @@ export function presetMatches(p,defaults,agents){
 export function applyPresetPicks(defaults,picks,agents){
   for(const [st,per] of Object.entries(picks||{})) for(const ag of agents) if(ag in per){ defaults[st]=defaults[st]||{}; defaults[st][ag]=per[ag]; }
 }
+// t-525d: the one rule for applying a preset to a document: its picks and its checks tier (a canon preset's own id; a person's preset keeps
+// what it saved, or leaves the stored one). Admin's Apply and Reset and the desktop composer's Models menu all call it.
+export function applyPresetTo(data,preset,agents){
+  applyPresetPicks(data.defaults=data.defaults||{},preset.picks,agents);
+  if(preset.checks_tier) data.checks_tier=preset.checks_tier;
+}
 // t-6276: a writer outside this page (the desktop composer) changes the saved document here, on a fresh read, never from a copy it
 // kept: a copy read when it opened lost what Settings saved meanwhile. Returns the route's answer, or {ok:false, error}; no POST after a failed read.
 export async function saveTierPicks(mutate){
@@ -281,6 +296,9 @@ export async function saveTierPicks(mutate){
   catch(e){ return {ok:false,error:"the board server didn't answer"}; }
 }
 function mtPresetMatches(p){ return presetMatches(p,mtData.defaults,mtAgentsListed()); }
+const mtCanonPresets=()=>(mtOpts.presets||[]).filter(p=>p.source==='canon');
+const mtChecks=()=>mtOpts.checks_tier||'';   // the checks tier in effect: stored, else what the board derives for a file saved before it existed
+const mtChecksName=()=>{ const p=mtCanonPresets().find(x=>x.id===mtChecks()); return p?p.name:mtChecks(); };
 // t-3a9c: the pickers that change from one set of picks to another, for the listed agents: [label, from model, to model]
 function mtPickChanges(fromPicks,toPicks){
   const rows=[];
@@ -291,13 +309,32 @@ function mtPickChanges(fromPicks,toPicks){
   }
   return rows;
 }
-// t-3a9c: the name a new preset is offered: <agent>-<canon preset> (one agent listed), the preset's own name (both, or one of yours), else Custom
+// t-3a9c: the name a new preset is offered: <agent>-<canon preset> (one agent listed), the preset's own name (one of yours), else (t-525d) the
+// base preset plus what changed: "Economy + Fable 5.2 plan" (one step), "Economy + Opus 5.5" (every changed step on one model), else "Economy (edited)".
+// Base: the preset applied this visit, else the canon preset the stored Checks value names. Never "Custom", never a canon name (both reserved).
 function mtPresetNameGuess(){
-  const p=(mtOpts.presets||[]).find(mtPresetMatches);
-  if(!p) return 'Custom';
-  const ags=mtAgentsListed();
-  return p.source==='canon'&&ags.length===1 ? `${String(mtAgentLabel(ags[0])).split(' ')[0]}-${p.name}` : p.name;
+  const list=mtOpts.presets||[], ags=mtAgentsListed(), p=list.find(mtPresetMatches);
+  const fit=n=>n.length>40?n.slice(0,40).trim():n;
+  if(p) return p.source==='canon' ? (ags.length===1?`${String(mtAgentLabel(ags[0])).split(' ')[0]}-${p.name}`:`${p.name} (yours)`) : p.name;
+  const base=list.find(x=>x.id===mtPresetLast)||mtCanonPresets().find(x=>x.id===mtChecks())||mtCanonPresets()[0];
+  if(!base) return 'My preset';
+  const ch=[];
+  for(const st of (mtOpts.steps||[])) for(const ag of ags){
+    const to=(mtData.defaults[st.id]||{})[ag]||'', want=((base.picks||{})[st.id]||{})[ag];
+    if(want!==undefined&&to!==want) ch.push({step:st.label,model:mtModelName(st.id,ag,to)});
+  }
+  const models=new Set(ch.map(c=>c.model));
+  if(ch.length===1) return fit(`${base.name} + ${ch[0].model} ${String(ch[0].step).toLowerCase()}`);
+  if(ch.length>1&&models.size===1) return fit(`${base.name} + ${ch[0].model}`);
+  return fit(`${base.name} (edited)`);
 }
+// t-525d: "<now> \u2192 <to>" when a preset would change the checks tier, else ''
+function mtChecksChange(p){
+  const to=p.checks_tier; if(!to||to===mtChecks()) return '';
+  const name=id=>(mtCanonPresets().find(x=>x.id===id)||{name:id}).name;
+  return `${name(mtChecks())} \u2192 ${name(to)}`;
+}
+const mtDiffersFromDefault=dp=>mtPickChanges(mtData.defaults,dp.picks).length>0||!!mtChecksChange(dp);
 function mtCurrentPicks(){
   const picks={}; for(const st of (mtOpts.steps||[])){ picks[st.id]={}; for(const ag of mtAgentsListed()) picks[st.id][ag]=(mtData.defaults[st.id]||{})[ag]||''; }
   return picks;
@@ -307,20 +344,23 @@ function mtRenderPresets(){
   const list=mtOpts.presets||[], last=list.find(p=>p.id===mtPresetLast&&mtPresetMatches(p)), cur=last||list.find(mtPresetMatches), shown=list.find(p=>p.id===mtPresetPend)||cur;
   const opt=p=>`<option value="${escAttr(p.id)}"${shown&&shown===p?' selected':''}>${esc(p.name)}${p.default?' (default)':''}</option>`;   // default: the preset a fresh install equals
   const group=(src,label)=>{ const g=list.filter(p=>p.source===src); return g.length?`<optgroup label="${escAttr(label)}">${g.map(opt).join('')}</optgroup>`:''; };
+  const dp=list.find(p=>p.default);
   let h=`<div class="mt-preset-row"><label class="setting-k" for="mt-preset-sel">Preset</label>
-    <select id="mt-preset-sel" aria-describedby="mt-preset-d"><option value=""${shown?'':' selected'}>Custom</option>${group('canon','canon')}${group('yours','Yours')}</select>
+    <select id="mt-preset-sel" aria-describedby="mt-preset-d"><option value=""${shown?'':' selected'}>${mtOpts.checks_tier?esc(`Custom (${mtChecksName()} checks)`):'Custom'}</option>${group('canon','canon')}${group('yours','Yours')}</select>
     <span class="setting-d" id="mt-preset-d">${shown?esc(shown.desc||(shown.source==='yours'?'Your saved picks.':'')):'Your own picks: they match no preset.'}</span>
-    <button type="button" class="btn b-neutral" id="mt-preset-save">Save current as preset\u2026</button>${shown&&shown.source==='yours'&&!mtPresetPend?`<button type="button" class="btn b-danger" id="mt-preset-del">Delete</button>`:''}</div>`;
-  // t-90c6: a project with no switch of its own on Factory > Pipeline runs the checks of the canon tier these picks match (Economy for Custom or your own)
-  h+=`<div class="setting-d" id="mt-preset-checks">${shown&&shown.source==='canon'?'A project you have not changed on Factory &gt; Pipeline also runs this tier\'s checks.':'A project you have not changed on Factory &gt; Pipeline runs the Economy checks while your picks match no canon preset.'}</div>`;
+    <button type="button" class="btn b-neutral" id="mt-preset-save">Save current as preset\u2026</button>${dp&&mtDiffersFromDefault(dp)?`<button type="button" class="btn b-neutral" id="mt-reset">Reset to default</button>`:''}${shown&&shown.source==='yours'&&!mtPresetPend?`<button type="button" class="btn b-danger" id="mt-preset-del">Delete</button>`:''}</div>`;
   // t-96f1 (user): where it saves goes on its own line under the Save button's row, not squeezed beside the name input.
   if(mtPresetSaving) h+=`<p class="setting-d mt-preset-where" id="mt-preset-where">Saves the current picks for ${esc(mtAgentsListed().map(mtAgentLabel).join(' and '))}${mtOpts.user_file?` in <code>${esc(mtOpts.user_file)}</code>, your own file for every project`:''}.</p>`;
   if(mtPresetSaving) h+=`<div class="mt-preset-row"><input type="text" id="mt-preset-name" maxlength="40" placeholder="Preset name" aria-label="Preset name" autocomplete="off" value="${escAttr(mtPresetNameGuess())}"><button type="button" class="btn b-primary" id="mt-preset-name-ok">Save</button><button type="button" class="btn b-close" id="mt-preset-name-x">Cancel</button></div>`;
+  // t-525d: which checks run is its own setting (stored as checks_tier), set by a preset and editable here; never read off the picks
+  if(mtOpts.checks_tier) h+=`<div class="mt-preset-row"><label class="setting-k" for="mt-checks">Checks</label><select id="mt-checks" aria-describedby="mt-preset-checks">${mtCanonPresets().map(p=>`<option value="${escAttr(p.id)}"${p.id===mtChecks()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>`;
+  h+=`<div class="setting-d" id="mt-preset-checks">A project you have not changed on Factory &gt; Pipeline runs the ${esc(mtChecksName())} checks (the Checks setting, not your picks).</div>`;
   const pend=list.find(p=>p.id===mtPresetPend);
   if(pend){
     const rows=mtPickChanges(mtData.defaults,pend.picks).map(([l,f,t])=>`<li><b>${esc(l)}</b> <span>${esc(f)} \u2192 ${esc(t)}</span></li>`);
     h+=`<div class="mt-preset-box" id="mt-preset-box" role="dialog" aria-label="Apply ${escAttr(pend.name)}"><div class="setting-k">Apply ${esc(pend.name)}? ${rows.length} picker${rows.length===1?'':'s'} change</div>
       ${rows.length?`<ul class="mt-preset-rows">${rows.join('')}</ul>`:'<div class="setting-d">Your picks already match.</div>'}
+      ${mtChecksChange(pend)?`<div class="setting-d" id="mt-preset-checks-change">Checks: ${esc(mtChecksChange(pend))}</div>`:''}
       ${(pend.notes||[]).length?`<ul class="mt-preset-notes">${pend.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}
       <div class="mt-preset-actions"><button type="button" class="btn b-close" id="mt-preset-cancel">Cancel</button><button type="button" class="btn b-primary" id="mt-preset-apply">Apply</button></div></div>`;
   }
@@ -328,7 +368,7 @@ function mtRenderPresets(){
   el.querySelector('#mt-preset-sel').onchange=e=>{
     const p=list.find(x=>x.id===e.target.value);
     // t-3a9c: a preset whose picks already match is selected at once; the Apply panel is for a change
-    if(p&&!mtPickChanges(mtData.defaults,p.picks).length){ mtPresetLast=p.id; mtPresetPend=''; } else mtPresetPend=e.target.value;
+    if(p&&!mtPickChanges(mtData.defaults,p.picks).length&&!mtChecksChange(p)){ mtPresetLast=p.id; mtPresetPend=''; } else mtPresetPend=e.target.value;
     mtRender();
   };
   el.querySelector('#mt-preset-save').onclick=()=>{ mtPresetSaving=true; mtRender(); const i=document.getElementById('mt-preset-name'); if(i){ i.focus(); i.select(); } };
@@ -346,6 +386,7 @@ function mtRenderPresets(){
         body: ch.length ? ch.map(([l,f,t])=>`${l}: ${f} \u2192 ${t}`).join('; ') : 'No picker changes: the same picks.',
         action:async()=>{
           for(const [st,per] of Object.entries(picks)){ taken.picks=taken.picks||{}; taken.picks[st]={...(taken.picks[st]||{}), ...per}; }   // other agents' picks stay
+          taken.checks_tier=mtChecks();
           saved=await mtSave();
         }});
       if(!yes) return;   // Cancel: nothing saved, the name field stays open
@@ -353,13 +394,27 @@ function mtRenderPresets(){
       return;
     }
     const id='p'+Date.now().toString(36);
-    mtData.my_presets=[...(mtData.my_presets||[]),{id,name,picks}];
+    mtData.my_presets=[...(mtData.my_presets||[]),{id,name,picks,checks_tier:mtChecks()}];
     if(await withBusy(ok,'Saving\u2026',()=>mtSave())){ mtPresetLast=id; mtPresetSaving=false; mtRender(); toast(`Saved preset ${name}${where}`); } else mtRender();   // a refused save: mtSave already reloaded what the board holds
   };
   const nx=el.querySelector('#mt-preset-name-x'); if(nx) nx.onclick=()=>{ mtPresetSaving=false; mtRender(); };
+  const ck=el.querySelector('#mt-checks'); if(ck) ck.onchange=async()=>{
+    mtData.checks_tier=ck.value;   // alone: the picks stay as they are
+    if(await withBusy(ck,'',()=>mtSave())) toast('Checks: '+mtChecksName());
+    mtRender();
+  };
+  const rs=el.querySelector('#mt-reset'); if(rs) rs.onclick=async()=>{
+    const ch=mtPickChanges(mtData.defaults,dp.picks).map(([l,f,t])=>`${l}: ${f} \u2192 ${t}`), cc=mtChecksChange(dp);
+    if(cc) ch.push('Checks: '+cc);
+    const yes=await cockpitConfirm({title:`Reset to ${dp.name}?`, okLabel:'Reset', busyLabel:'Resetting\u2026',
+      body: ch.join('; ')+'. Your saved presets, models and sources stay.',
+      action:async()=>{ applyPresetTo(mtData,dp,mtAgentsListed()); mtPresetLast=dp.id; mtPresetPend=''; await mtSave(); }});
+    if(yes) toast('Reset to '+dp.name);
+    mtRender();
+  };
   const c=el.querySelector('#mt-preset-cancel'); if(c) c.onclick=()=>{ mtPresetPend=''; mtRender(); };
   const a=el.querySelector('#mt-preset-apply'); if(a) a.onclick=async()=>{
-    applyPresetPicks(mtData.defaults,pend.picks,mtAgentsListed());
+    applyPresetTo(mtData,pend,mtAgentsListed());
     mtPresetPend=''; mtPresetLast=pend.id;
     if(await withBusy(a,'Applying\u2026',()=>mtSave())) toast('Applied '+pend.name);
     mtRender();   // a refused save: mtSave already reloaded the saved picks

@@ -15633,10 +15633,11 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
       { id: 'evaluator', label: 'Evaluator', role: 'binding', checks: 'build', seq: '6' }, { id: 'evaluator2', label: 'Second eval', role: 'advisory', seq: '7' }, { id: 'light', label: 'Simple / Light work', seq: '' }],
     agents: [{ id: 'claude', label: 'Claude Code' }, { id: 'copilot', label: 'Copilot CLI' }],
     user_file: '/home/u/.canon/cockpit/model-tiers.json',   // t-b809: named in the Save hint
+    checks_tier: 'current', default_preset: 'current',   // t-525d: the checks tier in effect, as the board serves it
     // t-f5fa: the board's resolved presets (common.ResolvePreset): one matching FIXTURE's picks, one that changes Build, with a note
     presets: [
-      { id: 'current', name: 'Current', desc: 'What FIXTURE holds.', source: 'canon', default: true, picks: { plan: { claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' } }, notes: [] },
-      { id: 'eco', name: 'Economy', desc: 'Haiku builds.', source: 'canon', picks: { plan: { claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' }, build: { claude: 'm-haiku', copilot: 'claude-haiku-4.5' } },
+      { id: 'current', name: 'Current', desc: 'What FIXTURE holds.', source: 'canon', default: true, checks_tier: 'current', picks: { plan: { claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' } }, notes: [] },
+      { id: 'eco', name: 'Economy', desc: 'Haiku builds.', source: 'canon', checks_tier: 'eco', picks: { plan: { claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' }, build: { claude: 'm-haiku', copilot: 'claude-haiku-4.5' } },
         notes: ['Copilot CLI · Plan: no opus model, so claude-sonnet-5.5'] },
     ],
     // t-864c: the board's Second eval lists: Off first, never the Evaluator's pick (m-sonnet; claude-sonnet-5.5) or a Haiku model
@@ -15664,6 +15665,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
       if (route.request().method() === 'POST') {
         current = route.request().postDataJSON();
         posts.push(current);
+        if (current.checks_tier) options.checks_tier = current.checks_tier;   // t-525d: the board serves the stored checks tier back
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(current) });
@@ -15727,7 +15729,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await openModelTiers(page);
     await expect(page.locator('.mt-pend')).toHaveCount(0);
     // t-90c6: Admin says that a project not changed on Factory > Pipeline runs a canon tier's checks (Preset line of Model tiers)
-    await expect(page.locator('#mt-preset-checks')).toHaveText("A project you have not changed on Factory > Pipeline also runs this tier's checks.");
+    await expect(page.locator('#mt-preset-checks')).toHaveText('A project you have not changed on Factory > Pipeline runs the Current checks (the Checks setting, not your picks).');   // t-525d
     await page.locator('#mt-preset-sel').selectOption('eco');
     await expect(page.locator('#mt-step-build')).toHaveClass(/mt-will/);
     await expect(page.locator('#mt-step-build .mt-pend-to')).toHaveText('\u2192 Haiku Test on Apply');
@@ -15841,6 +15843,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect.poll(() => posts.length).toBe(1);
     expect(posts[0].defaults.build).toEqual({ claude: 'm-haiku', copilot: 'claude-haiku-4.5' });
     await expect(sel).toHaveValue('eco');
+    expect(posts[0].checks_tier).toBe('eco');                                     // t-525d: Apply sets the preset's checks too
     // a hand edit of the OTHER agent's pick no longer matches either (every listed agent is compared)
     await page.locator('#mt-agent').selectOption('copilot');
     await page.locator('#mt-step-plan select').selectOption('gpt-6-luna');
@@ -15860,6 +15863,90 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     expect(mine).toHaveLength(1); expect(mine[0].name).toBe('Team default');
     expect(mine[0].picks.plan).toEqual({ claude: 'm-haiku', copilot: 'claude-sonnet-5.5' });
     expect(posts[0].presets).toBeUndefined();                                   // canon's presets are never sent back
+  });
+
+  // t-525d: which checks run is the stored Checks setting, never read off the picks. Protects Admin > Model tiers' Checks control, the Custom label
+  // and Save/Apply/Reset through POST /api/admin/model-tiers (the board's own rules are in checkstier_test.go).
+  test('Model tiers Checks control: editable on its own, the note and the Custom label name it (t-525d)', async ({ page }) => {
+    const posts = await openModelTiers(page);
+    await expect(page.locator('#mt-checks')).toHaveValue('current');
+    await expect(page.locator('#mt-checks option')).toHaveText(['Current', 'Economy']);
+    await page.locator('#mt-checks').selectOption('eco');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].checks_tier).toBe('eco');
+    expect(posts[0].defaults).toEqual(FIXTURE.defaults);                                   // the picks did not move
+    await expect(page.locator('#mt-preset-checks')).toContainText('runs the Economy checks');
+    await expect(page.locator('#mt-preset-sel')).toHaveValue('current');                  // picks still match Current: the label follows the picks, the gates the Checks
+    await page.locator('#mt-step-plan select').selectOption('m-haiku');                    // a pick no preset holds
+    await expect(page.locator('#mt-preset-sel')).toHaveValue('');
+    await expect(page.locator('#mt-preset-sel option[value=""]')).toHaveText('Custom (Economy checks)');
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1].checks_tier).toBe('eco');                                              // a pick edit keeps the Checks
+  });
+
+  test('Model tiers first save stores the checks tier in effect, so a pick edit never changes it (t-525d)', async ({ page }) => {
+    const posts = await openModelTiers(page);
+    await page.locator('#mt-step-reviewer select').selectOption('m-haiku');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].checks_tier).toBe('current');
+  });
+
+  test('Model tiers name guess: base preset plus what changed, never Custom; a reserved saved name is renamed (t-525d)', async ({ page }) => {
+    // a canon preset that names Plan and Build for both agents (the fixture's own Current names Plan only), and is the one the Checks name
+    OPTIONS.presets.push({ id: 'wide', name: 'Wide', source: 'canon', checks_tier: 'wide', notes: [],
+      picks: { plan: { claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' }, build: { claude: 'm-sonnet', copilot: 'gpt-6-luna' } } });
+    OPTIONS.checks_tier = 'wide';
+    try {
+      const st = await presetsBoard(page, [{ id: 'pc', name: 'Custom', picks: allPicks() }]);
+      await page.locator('#mt-step-plan select').selectOption('m-haiku');                  // any save: the reserved name is renamed
+      await expect.poll(() => st.posts.length).toBe(1);
+      expect(st.posts[0].my_presets.map(p => p.name)).toEqual(['Custom (yours)']);
+      await expect(page.locator('#toast')).toContainText('Renamed the preset Custom to Custom (yours): that name is reserved');
+      const guess = async () => { await page.locator('#mt-preset-save').click(); const v = await page.locator('#mt-preset-name').inputValue(); await page.locator('#mt-preset-name-x').click(); return v; };
+      await expect.poll(guess).toBe('Wide + Haiku Test plan');                              // one step changed, base = the Checks preset
+      await page.locator('#mt-step-build select').selectOption('m-haiku');
+      await expect.poll(() => st.posts.length).toBe(2);
+      await expect.poll(guess).toBe('Wide + Haiku Test');                                  // every changed step on one model
+      await page.locator('#mt-agent').selectOption('copilot');
+      await page.locator('#mt-step-plan select').selectOption('gpt-6-luna');
+      await expect.poll(() => st.posts.length).toBe(3);
+      await expect.poll(guess).toBe('Wide (edited)');                                      // two models: no one name for the change
+    } finally { delete FIXTURE.my_presets; OPTIONS.presets = OPTIONS.presets.filter(p => p.id !== 'wide'); OPTIONS.checks_tier = 'current'; }
+  });
+
+  test('Model tiers Reset to default: shown only when different, confirms, keeps your presets (t-525d)', async ({ page }) => {
+    const st = await presetsBoard(page, [{ id: 'pa', name: 'Team A', picks: allPicks() }]);
+    try {
+      await expect(page.locator('#mt-reset')).toHaveCount(0);                              // picks and Checks equal the default
+      await page.locator('#mt-step-plan select').selectOption('m-haiku');
+      await expect(page.locator('#mt-reset')).toBeVisible();
+      await expect.poll(() => st.posts.length).toBe(1);
+      st.posts.length = 0;
+      await page.locator('#mt-reset').click();
+      await expect(page.locator('#cc-title')).toHaveText('Reset to Current?');
+      await expect(page.locator('#cc-body')).toContainText('1. Plan · Claude Code: Haiku Test → Sonnet Test');
+      await page.locator('#cc-cancel').click();
+      expect(st.posts).toHaveLength(0);
+      await page.locator('#mt-reset').click(); await page.locator('#cc-ok').click();
+      await expect.poll(() => st.posts.length).toBe(1);
+      expect(st.posts[0].defaults.plan).toEqual({ claude: 'm-sonnet', copilot: 'claude-sonnet-5.5' });
+      expect(st.posts[0].checks_tier).toBe('current');
+      expect(st.posts[0].my_presets.map(p => p.id)).toEqual(['pa']);                       // not the whole-file reset: your presets stay
+      expect(st.posts[0].reset).toBeUndefined();
+      await expect(page.locator('#mt-reset')).toHaveCount(0);
+      await expect(page.locator('#mt-preset-sel')).toHaveValue('current');
+    } finally { delete FIXTURE.my_presets; }
+  });
+
+  test('Model tiers Apply shows and saves the preset\'s Checks change too (t-525d)', async ({ page }) => {
+    const posts = await openModelTiers(page);
+    await page.locator('#mt-agent').selectOption('claude');
+    await page.locator('#mt-preset-sel').selectOption('eco');
+    await expect(page.locator('#mt-preset-checks-change')).toHaveText('Checks: Current \u2192 Economy');
+    await page.locator('#mt-preset-apply').click();
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].checks_tier).toBe('eco');
+    await expect(page.locator('#mt-checks')).toHaveValue('eco');
   });
 
   // t-89b1: Admin's Model tiers buttons saved with no sign. Protects Apply (and every withBusy-wrapped Model tiers save): busy until the save answers.
@@ -15902,8 +15989,8 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
       await page.locator('#mt-preset-save').click();
       const name = page.locator('#mt-preset-name');
       await expect(name).toHaveAttribute('autocomplete', 'off');
-      await expect(name).toHaveValue('Current');                                     // both agents listed: the matching preset's own name
-      expect(await name.evaluate(i => [i.selectionStart, i.selectionEnd])).toEqual([0, 'Current'.length]);   // typing replaces it
+      await expect(name).toHaveValue('Current (yours)');                             // both agents listed: the matching canon preset's name, which is reserved (t-525d)
+      expect(await name.evaluate(i => [i.selectionStart, i.selectionEnd])).toEqual([0, 'Current (yours)'.length]);   // typing replaces it
       await name.fill('Mine A'); await page.locator('#mt-preset-name-ok').click();
       await expect.poll(() => st.posts.length).toBe(1);
       const id = st.posts[0].my_presets[0].id;
@@ -15922,7 +16009,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     };
     await expect(await offered()).toHaveValue('Copilot-Current');                   // agent first word + the canon preset's name
     opts = { ...OPTIONS, presets: OPTIONS.presets.filter(p => p.id !== 'current') };   // both agents, nothing matches the picks
-    await expect(await offered()).toHaveValue('Custom');
+    await expect(await offered()).toHaveValue('Economy (edited)');                  // t-525d: never "Custom": the base preset plus what changed
   });
   test('Model tiers presets: a taken name asks to replace, with what changes; Cancel keeps the field, Replace overwrites in place (t-3a9c)', async ({ page }) => {
     const old = allPicks(); old.build = { claude: 'm-haiku', copilot: 'claude-haiku-4.5' };
@@ -26317,7 +26404,7 @@ test.describe('desktop shell (t-ac13)', () => {
     test('New task: the Models menu lists Admin\'s presets and a pick saves it through Admin\'s route', async ({ page }) => {
       const tiers = { defaults: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } }, models: {}, my_presets: [] };
       const presets = [{ id: 'balanced', name: 'Balanced', desc: 'Sonnet builds.', source: 'canon', picks: { build: { claude: 'm-son' }, evaluator: { claude: 'm-son' } } },
-        { id: 'max', name: 'Max quality', desc: 'Opus everywhere.', source: 'canon', picks: { build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } } }];
+        { id: 'max', name: 'Max quality', desc: 'Opus everywhere.', source: 'canon', checks_tier: 'max', picks: { build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } } }];
       const saved = [];
       await page.route('**/api/admin/model-tiers/options', r => r.fulfill({ json: { agents: [{ id: 'claude' }], presets } }));
       await page.route('**/api/admin/model-tiers', r => {
@@ -26335,6 +26422,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('#cx-mod')).toHaveText('Models: Max quality ▾');
       expect(saved).toHaveLength(1);
       expect(saved[0].defaults).toEqual({ build: { claude: 'm-opus' }, evaluator: { claude: 'm-opus' } });
+      expect(saved[0].checks_tier).toBe('max');   // t-525d: the composer applies the checks tier through the same owner as Admin
     });
 
     test('New task, Scratch: the text goes to the session page as an offer, never as input', async ({ page }) => {
