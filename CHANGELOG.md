@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.117] - 2026-12-17
+
+- Changed: the evaluator's hand-back now runs the close's transcript and graded-head checks (`sprint gate-done`, or `sprint eval-report check <id>`), so a report the close would refuse is refused at hand-back, and the refusal names the likely cause and the next command. New `sprint eval-report show <id>` prints the report and checks its shape; it is the evaluator's last command. The evaluator's and reviewer's agent files and `complete.md` now say the protocol owns the run-id and report writing, over any dispatch text (t-87bd).
+
 ## [0.91.116] - 2026-12-17
 
 - Changed: `sprint gate-done` reads a gate's tokens, tool uses and minutes from the gate's own transcript, so nothing is typed (`--tokens`, `--tool-uses` and `--minutes` are now an optional override, logged as typed with a warning where they differ and shown as "reported" in `sprint gate-cost`). It also refuses a short or ambiguous `graded-head` at the evaluator's hand-back, as the close does, and a second `gate-done` for the same gate corrects the row without tripping the snapshot check. `sprint subagent-log` keeps a corrected row's outcome and model (t-2f0b). `canon update` fetches the new `canon-go`; a running Cockpit daemon stays on the old one until you restart it (Admin > Restart Daemon).
