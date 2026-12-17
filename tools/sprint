@@ -2663,7 +2663,7 @@ cmd_check_evidence() {
     else _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"; fi
     exit 1
   fi
-  printf '%s' "$CE_BUF"; echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && _ce_o ", plus the user's manual QA" ))"
+  printf '%s' "$CE_BUF"; echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && echo ", plus the user's manual QA" ))"
 }
 
 # cmd_relay_report <id> [evaluator|reviewer] — t-ff14: a read-only `Plan` fallback gate cannot write its report, and the main
