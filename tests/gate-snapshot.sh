@@ -84,13 +84,14 @@ git worktree remove --force "$sib"; git branch -q -D sibling
 
 # t-525d (user): a Cockpit Scratch session adds a worktree on scratch/<n> (and removes it) while a gate runs: not a gate's doing. Protects the
 # snapshot every reviewer, evaluator and spec-check dispatch passes through (the live t-525d evaluator close was refused for one); any other new branch still shows.
-take; scrp="$(mktemp -d)"; scr="$scrp/$(basename "$proj")-worktrees/scratch-1"; git worktree add -q -b scratch/1 "$scr"
+take; scr="$(dirname "$proj")/$(basename "$proj")-worktrees/scratch-1"; git worktree add -q -b scratch/1 "$scr"
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree created during a gate must not trip the snapshot"
-git worktree remove --force "$scr"; git branch -q -D scratch/1
+git worktree remove --force "$scr"; rmdir "$(dirname "$scr")" 2>/dev/null; git branch -q -D scratch/1
 "$TOOL" post "$snap" >/dev/null || fail "a scratch/<n> worktree removed during a gate must not trip the snapshot"
 take; git branch scratchy-but-not; differs "refs changed"; git branch -q -D scratchy-but-not
 take; git branch scratch/7; differs "refs changed"; git branch -q -D scratch/7   # a scratch/<n> a gate makes with no worktree still shows (security review)
 take; w2="$(mktemp -d)/w"; git worktree add -q -b scratch/x "$w2"; differs "refs changed"; git worktree remove --force "$w2"; git branch -q -D scratch/x
+take; w4="$(mktemp -d)/x-worktrees/scratch-9"; git worktree add -q -b scratch/9 "$w4"; differs "refs changed"; git worktree remove --force "$w4"; git branch -q -D scratch/9   # a look-alike suffix elsewhere is not the daemon's path
 take; w3="$(mktemp -d)/elsewhere"; git worktree add -q -b scratch/8 "$w3"; differs "refs changed"; git worktree remove --force "$w3"; git branch -q -D scratch/8   # a gate's worktree on a scratch/<n> branch elsewhere still shows   # non-numeric is not a Scratch session's
 
 # run from a linked worktree the audit log is the project's (the main checkout's, where subagent-log.sh writes it; .tickets/ is not tracked there)

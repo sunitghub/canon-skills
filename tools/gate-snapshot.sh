@@ -69,7 +69,7 @@ snapshot() {
   # branches checked out in a worktree other than this one: their sha is not compared
   others="$(git -C "$root" worktree list --porcelain | awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch /{ if (wt != me) print substr($0,8) }')"
   # a Scratch session's own worktrees, as the daemon names them: <project>-worktrees/scratch-<n> on branch scratch/<n> (t-525d)
-  scratch="$(git -C "$root" worktree list --porcelain | awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch refs\/heads\/scratch\/[0-9]+$/{ n=substr($0,27); if (wt != me && wt ~ ("-worktrees/scratch-" n "$")) print substr($0,8) }')"
+  scratch="$(git -C "$root" worktree list --porcelain | awk -v sib="$(cd "$(dirname "$root")" && pwd -P)/$(basename "$root")-worktrees" '/^worktree /{wt=substr($0,10)} /^branch refs\/heads\/scratch\/[0-9]+$/{ n=substr($0,27); if (wt == sib "/scratch-" n) print substr($0,8) }')"
   echo "branch=$(git -C "$root" symbolic-ref -q --short HEAD || echo DETACHED)"
   echo "head=$(git -C "$root" rev-parse HEAD)"
   echo "diff=$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)"
