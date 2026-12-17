@@ -281,13 +281,15 @@ assert_contains "$a" "rc=0"   # the board exits 1 and canon_event still returns 
 rm -rf "$FB"
 # the replace leaves another agent's row alone (the grep -v pattern is the agent id, not empty)
 grep -q '"agent_id":"plain"' "$G/.claude/subagent-runs.jsonl" || fail "replacing a row removed another agent's row"
-# t-ff14: under Claude Code, an evaluator's gate.finished names the agent type of the harness transcript holding its run-id
-# (a fallback shows as general-purpose), and leaves the field out when no transcript holds it.
+# t-ff14, t-87bd: an evaluator's gate.finished names the agent type of the harness transcript `sprint gate-done` passes (--transcript; a
+# fallback shows as general-purpose), and leaves the field out when none is passed (the old run-id search is gone).
 FX="$(mktemp -d)"; mkdir -p "$FX/projects/-p/s1/subagents"
 printf '{"agentType": "general-purpose"}\n' > "$FX/projects/-p/s1/subagents/agent-a1.meta.json"
 printf 'evaluator-run-id: 777-1\n' > "$FX/projects/-p/s1/subagents/agent-a1.jsonl"
-(cd "$G" && CLAUDECODE=1 CLAUDE_CONFIG_DIR="$FX" "$ROOT/tools/subagent-log.sh" --agent-id 777-1 --agent-type evaluator --ticket "$gid" >/dev/null)
+(cd "$G" && "$ROOT/tools/subagent-log.sh" --agent-id 777-1 --agent-type evaluator --transcript "$FX/projects/-p/s1/subagents/agent-a1.jsonl" --ticket "$gid" >/dev/null)
 assert_contains "$(event_line gate.finished "$gid")" '"agent":"general-purpose"'
+printf '{"agentType": "general-purpose"}\n' > "$FX/projects/-p/s1/subagents/agent-a2.meta.json"
+printf 'evaluator-run-id: 777-2\n' > "$FX/projects/-p/s1/subagents/agent-a2.jsonl"   # a transcript holds this run-id, but no caller passed it
 (cd "$G" && CLAUDECODE=1 CLAUDE_CONFIG_DIR="$FX" "$ROOT/tools/subagent-log.sh" --agent-id 777-2 --agent-type evaluator --ticket "$gid" >/dev/null)
 [[ "$(event_line gate.finished "$gid")" != *'"agent"'* ]] || fail "gate.finished named an agent with no transcript behind it"
 rm -rf "$FX"

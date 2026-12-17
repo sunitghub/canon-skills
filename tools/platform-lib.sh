@@ -237,11 +237,11 @@ gate_verdict() {
   esac
 }
 
-# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<agent id>] [<usage source: transcript|typed>] — the one gate.finished writer (t-e371: subagent-log and
+# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<transcript path>] [<usage source: transcript|typed>] — the one gate.finished writer (t-e371: subagent-log and
 # Copilot's relay-report): the verdict its report states (unknown if none yet), the reviewer's Act On count, and under Claude Code which
 # agent really ran the evaluator. Observer-only, like canon_event.
 gate_finished_event() {
-  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" aid="${8:-}" usage="${9:-}" tdir rep verdict=unknown acts act="" agent="" cfg tx
+  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" tx="${8:-}" usage="${9:-}" tdir rep verdict=unknown acts act="" agent=""
   tdir="$root/.tickets/$t"; rep="$tdir/$(gate_report "$role")"
   [ -f "$rep" ] && verdict="$(gate_verdict "$role" "$rep" 2>/dev/null)"
   [[ "$verdict" =~ ^(YES|NO|pass|fail|partial|not-run|READY|GAPS)$ ]] || verdict=unknown
@@ -251,12 +251,10 @@ gate_finished_event() {
     acts="$(grep -E "^[[:space:]]*[-*]?[[:space:]]*Act On:[[:space:]]*[^[:space:]]" "$tdir/review-notes.md" | sed -E 's/^[[:space:]]*[-*]?[[:space:]]*Act On:[[:space:]]*//; s/\r$//' | tr '[:upper:]' '[:lower:]')" || acts=""
     [[ -z "$acts" ]] || act="$(grep -cvE '^none([^[:alnum:]_]|$)' <<< "$acts" || true)"
   fi
-  # t-ff14: which agent really ran the evaluator (canon-evaluator, or a general-purpose/Plan fallback), from the harness's own transcript
-  # holding its run-id (the agent id here), never from what the caller says. Absent when none is found.
-  if [[ ( "$role" == evaluator || "$role" == evaluator2 ) && -n "${CLAUDECODE:-}" && -n "$aid" ]]; then
-    cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
-    tx="$(find "$cfg/projects/" -path '*/subagents/agent-*.jsonl' -type f -mmin -180 -exec grep -lF -e "evaluator-run-id: $aid" {} + 2>/dev/null | head -1 || true)"   # grep exits 1 on non-matching files
-    [[ -n "$tx" && -f "${tx%.jsonl}.meta.json" ]] && agent="$(sed -nE 's/.*"agentType"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]{1,32})".*/\1/p' "${tx%.jsonl}.meta.json" | head -1)"
+  # t-ff14: which agent really ran the evaluator (canon-evaluator, or a general-purpose/Plan fallback), from the harness's own transcript the
+  # caller found (`sprint gate-done`'s _gate_usage: the one that holds its run-id, t-87bd), never from what the caller says. Absent when none.
+  if [[ ( "$role" == evaluator || "$role" == evaluator2 ) && -n "$tx" && -f "${tx%.jsonl}.meta.json" ]]; then
+    agent="$(sed -nE '/"agentType"/{s/.*"agentType"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]{1,32})".*/\1/p;q;}' "${tx%.jsonl}.meta.json")"
   fi
   canon_event gate.finished "$src" "$root" "ticket=$t" "role=$role" "verdict=$verdict" \
     ${model:+"model=$model"} ${tokens:+"tokens=$tokens"} ${tokens:+${usage:+"usage=$usage"}} ${minutes:+"minutes=$minutes"} ${agent:+"agent=$agent"} ${act:+"act_on=$act"}

@@ -2977,7 +2977,7 @@ cmd_gate_done() {
   v="$(gate_verdict "$role" "$report")"; local oc=()   # complete.md rule 5: reviewer YES / evaluator pass -> pass, else fail
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
   bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
-    ${ut:+--tokens "$ut"} ${um:+--minutes "$um"} ${uu:+--tool-uses "$uu"} ${source:+--source "$source"} --ticket "$id" || exit $?
+    ${ut:+--tokens "$ut"} ${um:+--minutes "$um"} ${uu:+--tool-uses "$uu"} ${source:+--source "$source"} ${d_file:+--transcript "$d_file"} --ticket "$id" || exit $?
   # each step its own sprint process: `( cmd ) || exit` would turn errexit off inside it, hiding a failed write (t-4e09 reviewer)
   case "$role" in
     reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;

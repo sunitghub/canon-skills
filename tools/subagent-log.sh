@@ -5,12 +5,14 @@
 # Primary usage — explicit CLI call, made by the orchestrating agent right after
 # a reviewer/evaluator subagent completes (see skills/sprint/reference/complete.md):
 #   tools/subagent-log.sh --agent-id <id> [--agent-type <a gate role: platform-lib.sh GATE_ROLES, or break-it (a cost row, no gate event)>]
-#     [--tokens N --minutes M --tool-uses K] [--source transcript|typed] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget] [--model <id>]
+#     [--tokens N --minutes M --tool-uses K] [--source transcript|typed] [--transcript <path>] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget] [--model <id>]
 # The cost fields (t-5ef3) come from the harness's hand-back for that run; each is written only when given,
 # so a row without them keeps the old shape. `sprint gate-cost` summarizes the rows that carry them.
 # A second call with the same --agent-id replaces that run's row (t-7c89): one row and one gate.finished per agent id.
 # --source (t-2f0b) says where the figures came from: `transcript` (read from the gate's own record by `sprint gate-done`) or `typed`
 # (given by hand; `sprint gate-cost` counts these as "reported"). A row with none is an older one and counts as not typed.
+# --transcript (t-87bd) is the gate's own transcript, found by `sprint gate-done`: an evaluator's gate.finished names the agent type from its
+# .meta.json (a fallback shows as general-purpose); a call without it names none.
 # --model (t-3a14) records the model the orchestrator resolved and dispatched, not one verified from the transcript;
 # leave it out when the model is unknown.
 
@@ -38,12 +40,13 @@ TIER=""
 OUTCOME=""
 MODEL=""
 SOURCE=""
+TRANSCRIPT=""
 MODEL_SET=0
 
 usage() {
   cat >&2 <<'EOF'
 Usage: subagent-log.sh --agent-id <id> [--agent-type <a gate role: platform-lib.sh GATE_ROLES, or break-it (a cost row, no gate event)>]
-                       [--tokens N] [--minutes M] [--tool-uses K] [--source transcript|typed] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget]
+                       [--tokens N] [--minutes M] [--tool-uses K] [--source transcript|typed] [--transcript <path>] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget]
                        [--model <id>]
 EOF
 }
@@ -66,6 +69,7 @@ while [[ $# -gt 0 ]]; do
     --outcome) _need $# "$1"; OUTCOME="$2"; shift 2 ;;
     --model) _need $# "$1"; MODEL="$2"; MODEL_SET=1; shift 2 ;;
     --source) _need $# "$1"; SOURCE="$2"; shift 2 ;;
+    --transcript) _need $# "$1"; TRANSCRIPT="$2"; shift 2 ;;
     *) echo "subagent-log.sh: unrecognized argument: $1" >&2; usage; exit 1 ;;
   esac
 done
@@ -147,5 +151,5 @@ fi
 # t-9b13: so is the spec check's at sprint start (spec-review.md, READY or GAPS). t-e371: not when Copilot's relay-report already logged
 # this run (its gate.finished is the newest for the role).
 if [[ $SEEN -eq 0 && -n "$TICKET" ]] && gate_role_ok "$AGENT_TYPE" && ! gate_finished_relayed "$TICKET" "$AGENT_TYPE"; then
-  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$AGENT_ID" "$SOURCE"
+  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$TRANSCRIPT" "$SOURCE"
 fi
