@@ -437,7 +437,11 @@ func TestSwitchSetsRunning(t *testing.T) {
 		t.Run("agent "+agent, func(t *testing.T) {
 			t.Setenv("CANON_HOME", t.TempDir())
 			restQuietWait(t, 200*time.Millisecond, 3*time.Second)
-			s, se, _, _ := buildSwitchSessionAs(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: opus", agent)
+			closeModel := "opus"
+			if agent == "copilot" {
+				closeModel = "haiku" // Copilot has no verified Opus id (copilotModelIDs): its Opus close types nothing; haiku maps and differs from Build's
+			}
+			s, se, _, _ := buildSwitchSessionAs(t, "Tier: normal | Plan model: haiku | Build model: sonnet | Close model: "+closeModel, agent)
 			state := func() string {
 				se.mu.Lock()
 				defer se.mu.Unlock()
@@ -448,9 +452,6 @@ func TestSwitchSetsRunning(t *testing.T) {
 			atPrompt(s, se)
 			if se.stage != "build" || state() != "working" {
 				t.Fatalf("after the Build switch: stage %q state %q, want build, working", se.stage, state())
-			}
-			if agent == "copilot" { // its Close stage types no line in this setup (no continue line, so nothing to mark running)
-				return
 			}
 			logSprintEvent(t, "close.started", se.projectRoot, "t-ab12")
 			atPrompt(s, se) // the agent's turn ended: done, until the Close switch's line is taken

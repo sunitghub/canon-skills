@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -317,4 +318,144 @@ func TestModelDefaultLockComesBeforeTheRestCheck(t *testing.T) {
 	if got := buildSwitchEvents(os.Getenv("CANON_HOME")); len(got) != 1 || !strings.HasPrefix(got[0], "model not_at_rest reason=status:running") {
 		t.Fatalf("events %q, want one model not_at_rest status:running", got)
 	}
+}
+
+// claudeSetsModel is Claude Code saving a typed /model whatever the file held before.
+func claudeSetsModel(t *testing.T, path, typed string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, modelValueRe.ReplaceAll(b, []byte(`${1}"`+typed+`"`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var modelValueRe = regexp.MustCompile(`("model":\s*)"[^"]*"`)
+
+// A settings.json the daemon cannot edit safely never stops the switch: the continue line goes in, the refusal is recorded once, and the
+// file is left as it was.
+func TestModelDefaultRefusedFileStillSwitches(t *testing.T) {
+	path := pinRestore(t, time.Second)
+	orig := "{ \"model\": "
+	os.WriteFile(path, []byte(orig), 0o600)
+	s, se, _ := buildSwitchSession(t, switchTier)
+	atPrompt(s, se)
+	if out := waitTyped(se, "continue the build"); !strings.Contains(out, "continue the build") || se.stage != "build" {
+		t.Fatalf("the switch stopped on an unreadable settings.json (stage %q): %q", se.stage, out)
+	}
+	waitEvent(t, se.sid, "model.default", map[string]string{"outcome": "restore_failed"})
+	if got := modelDefaultEvents(t); len(got) != 1 || got[0] != "restore_failed not_json_object" || readFileT(t, path) != orig {
+		t.Fatalf("events %q file %q", got, readFileT(t, path))
+	}
+}
+
+// The restore goroutine ends with its session (and so frees the lock): killed while it still waits for Claude Code's write, it takes one last
+// look, records not_saved and exits well inside restoreWait.
+func TestModelDefaultEndsWithTheSession(t *testing.T) {
+	path := pinRestore(t, 30*time.Second)
+	os.WriteFile(path, []byte("{\"model\": \"opus\"}\n"), 0o600)
+	s, se, _ := buildSwitchSession(t, switchTier)
+	atPrompt(s, se)
+	killAllSessions(s)
+	waitEvent(t, se.sid, "model.default", map[string]string{"outcome": "restore_failed", "reason": "not_saved"})
+	ended := make(chan struct{})
+	go func() { se.bg.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the restore goroutine outlived its session")
+	}
+	if !modelDefaultMu.TryLock() {
+		t.Fatal("the lock is still held after the session ended")
+	}
+	modelDefaultMu.Unlock()
+}
+
+// Two sessions switching one after the other restore the user's original value: the second snapshots only after the first's restore, even
+// though the first's save is already on disk (a snapshot taken between them would hand back the first session's model).
+func TestModelDefaultTwoSessionsRestoreTheOriginal(t *testing.T) {
+	path := pinRestore(t, 5*time.Second)
+	restorePoll = time.Second // the first restore lags its save, so the second session reaches the lock in between
+	orig := "{\n  \"model\": \"opus\"\n}\n"
+	os.WriteFile(path, []byte(orig), 0o600)
+	sA, seA, _ := buildSwitchSession(t, "Tier: normal | Plan model: haiku | Build model: sonnet")
+	sB, seB, _ := buildSwitchSession(t, "Tier: normal | Plan model: sonnet | Build model: haiku")
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { // Claude Code A saves its typed model, then B's turn ends
+		defer wg.Done()
+		waitTyped(seA, "/model sonnet")
+		time.Sleep(300 * time.Millisecond)
+		claudeSetsModel(t, path, "sonnet")
+		time.Sleep(50 * time.Millisecond)
+		atPrompt(sB, seB)
+	}()
+	go func() {
+		defer wg.Done()
+		waitTyped(seB, "/model haiku")
+		time.Sleep(300 * time.Millisecond)
+		claudeSetsModel(t, path, "haiku")
+	}()
+	atPrompt(sA, seA)
+	wg.Wait()
+	waitEvent(t, seA.sid, "model.default", map[string]string{"outcome": "restored"})
+	waitEvent(t, seB.sid, "model.default", map[string]string{"outcome": "restored"})
+	if got := readFileT(t, path); got != orig {
+		t.Errorf("settings.json %q, want the original %q", got, orig)
+	}
+}
+
+// A session still waiting for quiet never holds the lock: another session's switch is not stalled behind it.
+func TestModelDefaultBusySessionDoesNotHoldTheLock(t *testing.T) {
+	pinRestore(t, time.Second)
+	restQuietWait(t, 500*time.Millisecond, 1500*time.Millisecond)
+	s, se, _ := buildSwitchSession(t, switchTier)
+	se.setStatus("awaiting-input")
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	go func() { // output every 50 ms: never quiet
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(50 * time.Millisecond):
+				se.mu.Lock()
+				se.lastActivity = time.Now()
+				se.mu.Unlock()
+			}
+		}
+	}()
+	done := make(chan struct{})
+	go func() { s.switchStage(se); close(done) }()
+	time.Sleep(700 * time.Millisecond)
+	if !modelDefaultMu.TryLock() {
+		t.Fatal("a session waiting for quiet holds the daemon-wide lock")
+	}
+	modelDefaultMu.Unlock()
+	<-done
+	if got := buildSwitchEvents(os.Getenv("CANON_HOME")); len(got) != 1 || !strings.HasPrefix(got[0], "model not_at_rest reason=not_quiet") {
+		t.Fatalf("events %q, want one model not_at_rest not_quiet", got)
+	}
+}
+
+// While another session's restore holds the lock, a switch types nothing (the snapshot it would take now could be that session's saved
+// model); the moment the restore ends, it types.
+func TestModelDefaultSwitchWaitsForAnotherRestore(t *testing.T) {
+	pinRestore(t, time.Second)
+	s, se, _ := buildSwitchSession(t, switchTier)
+	modelDefaultMu.Lock() // another session's restore is in flight
+	se.setStatus("awaiting-input")
+	done := make(chan struct{})
+	go func() { s.switchStage(se); close(done) }()
+	if out := typedAfter(se); strings.Contains(out, "/model") {
+		modelDefaultMu.Unlock()
+		t.Fatalf("typed /model while another restore held the lock: %q", out)
+	}
+	modelDefaultMu.Unlock()
+	if out := waitTyped(se, "/model sonnet"); !strings.Contains(out, "/model sonnet") {
+		t.Fatalf("never typed after the lock was released: %q", out)
+	}
+	<-done
 }

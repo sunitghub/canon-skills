@@ -4916,11 +4916,15 @@ func (s *server) switchStage(se *session) {
 		return true
 	}
 	// t-15e9: the one place the switch types `/model <m>`. Claude Code saves a typed /model as the user's default, so for Claude Code the
-	// default is snapshotted under modelDefaultMu (taken BEFORE the at-rest check: a session that waited behind another's restore then
-	// snapshots after it) and a goroutine puts it back; the lock passes to that goroutine once the line is taken. true: the switch ends here.
+	// default is snapshotted under modelDefaultMu and a goroutine puts it back; the lock passes to that goroutine once the line is taken.
+	// The at-rest check runs before the lock (a busy session must not hold it) and again after (it may have waited behind another's
+	// restore and no longer be at rest). true: the switch ends here.
 	typeModel := func() (stop bool) {
 		locked := agent == common.RegistryAgent
 		var snap *modelDefault
+		if notAtRest("model") { // first, so a busy session never holds the lock while it waits for quiet
+			return true
+		}
 		if locked {
 			modelDefaultMu.Lock()
 			defer func() {
@@ -4928,11 +4932,9 @@ func (s *server) switchStage(se *session) {
 					modelDefaultMu.Unlock()
 				}
 			}()
-		}
-		if notAtRest("model") {
-			return true
-		}
-		if locked {
+			if notAtRest("model") { // again: it may have waited behind a restore
+				return true
+			}
 			var why string
 			if snap, why = snapshotModelDefault(settingsPath(), model); why != "" {
 				se.emit("model.default", map[string]string{"outcome": "restore_failed", "reason": why})

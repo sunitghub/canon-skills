@@ -19,7 +19,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("CANON_HOME", home)
 	os.Setenv("HOME", home)
-	os.Unsetenv("CLAUDE_CONFIG_DIR") // t-15e9: the stage switch reads and may rewrite Claude Code's settings.json: never the runner's own
+	// t-15e9: the stage switch reads and may rewrite Claude Code's settings.json: never the runner's own (Windows reads USERPROFILE, not HOME)
+	os.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
