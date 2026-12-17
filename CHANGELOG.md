@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.118] - 2026-12-17
+
+- Fixed: the activity log now stores a `gate.finished` event that carries `usage=` (transcript or typed): the schema had no such field, so the board dropped every gate event with token figures and noted it only in `events/emit-errors.log` (t-9f75).
+
 ## [0.91.117] - 2026-12-17
 
 - Changed: the evaluator's hand-back now runs the close's transcript and graded-head checks (`sprint gate-done`, or `sprint eval-report check <id>`), so a report the close would refuse is refused at hand-back, and the refusal names the likely cause and the next command. New `sprint eval-report show <id>` prints the report and checks its shape; it is the evaluator's last command. The evaluator's and reviewer's agent files and `complete.md` now say the protocol owns the run-id and report writing, over any dispatch text (t-87bd).
