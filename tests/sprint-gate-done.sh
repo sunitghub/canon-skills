@@ -220,12 +220,12 @@ now="$(date +%s)"; rid="$now-777"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
 tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1 "pass: derived"
 gp evaluator; printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
-# t-87bd (C8): gate-done hands subagent-log the transcript it found, and the gate.finished event names that run's agent type. Read from the call the
-# board receives (a spy that logs and runs the real board): the board drops a gate.finished that carries usage= until its schema has the field (NOTICED)
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/board-args"\nexec "%s" "$@"\n' "$W" "$SPRINT_CHECK_BIN" > "$W/boardspy"; chmod +x "$W/boardspy"
-: > "$W/board-args"; cc_on; SPRINT_CHECK_BIN="$W/boardspy" gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
+# t-87bd (C8), t-9f75: gate-done hands subagent-log the transcript it found, and the stored gate.finished event names that run's agent type and
+# carries the usage source and tokens; the board drops an event whose field its schema lacks, so the stored event is what is read, plus emit-errors.log
+mkdir -p "$CANON_HOME/events"; cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
 assert_contains "$out" "usage from $TXD/agent-e1.jsonl"; assert_contains "$(row eval)" "; 1.5m)"
-assert_contains "$(grep '^event gate.finished' "$W/board-args")" "agent=canon-evaluator"
+ev="$(event_line gate.finished "$id")"; assert_contains "$ev" '"agent":"canon-evaluator"'; assert_contains "$ev" '"usage":"transcript"'; assert_contains "$ev" '"tokens"'
+assert_not_contains "$(cat "$CANON_HOME/events/emit-errors.log" 2>/dev/null)" 'gate.finished'
 r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 400 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 300 s"; assert_eq "$r0" "$(runs)"
 # t-87bd: no transcript at all backs the report: refused at hand-back, with the cause and the next step, before anything is logged
