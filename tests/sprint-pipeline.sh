@@ -45,7 +45,7 @@ ROW_BI='| break-it | skipped | removed in this project'"'"'s pipeline |\n'
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
 assert_eq "$(printf '%s' "$(pin_of)" | cut -c14- | sed 's/ nodes=.*//')" "off=- wrapup=$DEFAULT_WRAPUP"
-[[ "$(pin_of)" =~ ^[0-9a-f]{12}\ off=-\ wrapup=$DEFAULT_WRAPUP\ nodes=[a-z0-9,-]+$ ]] || fail "sprint approve wrote a malformed Pipeline pin: $(pin_of)"
+[[ "$(pin_of)" =~ ^[0-9a-f]{12}\ off=-\ wrapup=$DEFAULT_WRAPUP\ nodes=[a-z0-9,-]+\ tier=[a-z0-9-]+$ ]] || fail "sprint approve wrote a malformed Pipeline pin: $(pin_of)"
 [[ "$(grep -c '^Pipeline: sha256:' ".tickets/$ID/plan.md")" == 1 ]] || fail "sprint approve wrote more than one Pipeline pin"
 "$SPRINT" approve "$ID" >/dev/null   # approving again replaces the pin, never stacks one
 [[ "$(grep -c '^Pipeline: sha256:' ".tickets/$ID/plan.md")" == 1 ]] || fail "a second sprint approve stacked a second Pipeline pin"
@@ -255,7 +255,7 @@ for pin in 'x' 'junk 000000000000 off=- wrapup=code-simplifier,code-reviewer,doc
   assert_contains "$out" "'Pipeline:' pin is malformed"
 done
 # canon's own default changed after approval (a canon update): the same refusal, naming the change; a copy of the install holds its own default
-T3="$(mktemp -d)"; DIRS+=("$T3"); mkdir -p "$T3/tools" "$T3/skills/sprint"; cp "$ROOT"/tools/* "$T3/tools/" 2>/dev/null || true; cp "$ROOT/skills/sprint/pipeline.yaml" "$T3/skills/sprint/"
+T3="$(mktemp -d)"; DIRS+=("$T3"); mkdir -p "$T3/tools" "$T3/skills/sprint"; cp "$ROOT"/tools/* "$T3/tools/" 2>/dev/null || true; cp "$ROOT/skills/sprint/pipeline.yaml" "$T3/skills/sprint/"; mkdir -p "$T3/tools/sprint-check-app"; cp "$ROOT/tools/sprint-check-app/model-tiers.json" "$T3/tools/sprint-check-app/"   # t-525d: the tier ids are the seed's
 SPRINT="$T3/tools/sprint"
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
@@ -310,7 +310,7 @@ nodes_minus() { live_plain | awk -v b="$1" 'BEGIN { n = split(b, B, ","); for (i
 write_pin() { printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [x] Plan approved\nPipeline: sha256:%s\n## Approach\ntest\n' "$1" > ".tickets/$ID/plan.md"; pin_plan ".tickets/$ID/plan.md"; }
 new_project; new_sprint
 "$SPRINT" approve "$ID" >/dev/null
-pinned="$(pin_of)"; assert_eq "$(live_plain | awk '{ printf "%s%s", (n++ ? "," : ""), $2 }')" "${pinned##* nodes=}"   # approve pins every node id in run order
+pinned="$(pin_of)"; assert_eq "$(live_plain | awk '{ printf "%s%s", (n++ ? "," : ""), $2 }')" "$(sed 's/ tier=.*//' <<< "${pinned##* nodes=}")"   # approve pins every node id in run order (t-525d: the tier id follows them)
 new_project; new_sprint; close_docs '' ''
 write_pin "$(digest_minus fast-evidence) off=- wrapup=$DEFAULT_WRAPUP nodes=$(nodes_minus fast-evidence)"
 out="$(confirm_active; "$SPRINT" complete 2>&1)"
@@ -351,6 +351,43 @@ refuses "canon update changed a node's settings; run sprint approve $ID"   # an 
 write_pin "000000000000 off=- wrapup=$DEFAULT_WRAPUP"
 refuses "approved before canon recorded node lists; run sprint approve $ID"
 [[ "$(grep -c 'a canon default or a node order changed' "$ROOT/tools/sprint")" == 0 ]] || fail "tools/sprint still has the vague refusal text"
+
+# ── t-525d: the approve pin records the tier; the close keeps it, warns (never refuses) when the person's tier moved, and a tier's own default off is no removal ──
+# Protects `sprint approve` (the pin) and `sprint complete` (the drift gate every close passes), reproduced in t-525d: Balanced approve + Economy close
+# was refused, and an Economy project with no file was refused with a removed-node demand for a file that does not exist.
+new_project; new_sprint
+CANON_USER_TIER=balanced "$SPRINT" approve "$ID" >/dev/null
+[[ "$(pin_of)" =~ \ tier=balanced$ ]] || fail "sprint approve did not end the pin with tier=balanced: $(pin_of)"
+close_docs '' ''
+out="$(confirm_active; CANON_USER_TIER=economy "$SPRINT" complete 2>&1)"
+assert_contains "$out" "Sprint completed: $ID"
+assert_contains "$out" "[sprint] notice: your checks tier changed since approval (balanced -> economy); this close keeps balanced's checks"
+# economy throughout, no project file: no removed-node demand, no notice
+new_project; new_sprint
+CANON_USER_TIER=economy "$SPRINT" approve "$ID" >/dev/null
+assert_contains "$(pin_of)" "off=code-simplifier "; [[ "$(pin_of)" =~ \ tier=economy$ ]] || fail "economy pin lost its tier=: $(pin_of)"
+close_docs '' ''
+out="$(confirm_active; CANON_USER_TIER=economy "$SPRINT" complete 2>&1)"
+assert_contains "$out" "Sprint completed: $ID"
+[[ "$out" != *"removed"* && "$out" != *"notice: your checks tier"* ]] || fail "an economy no-file close printed a removal or a tier notice: $out"
+# a project's own off: under economy is still shown (mutation-test), the tier's code-simplifier is not
+new_project; override 'extends: economy\noff: [mutation-test]\n'; git add canon-config; git -c user.name=t -c user.email=t@t commit -qm cfg   # Economy's light check refuses a close on a dirty tree
+new_sprint
+CANON_USER_TIER=economy "$SPRINT" approve "$ID" >/dev/null
+close_docs '' ''
+out="$(confirm_active; CANON_USER_TIER=economy run_fail "$SPRINT" complete 2>&1)"
+assert_contains "$out" "this project's pipeline removes mutation-test"
+[[ "$out" != *"code-simplifier"* ]] || fail "the tier's own code-simplifier off was demanded as a removal: $out"
+# a pin whose tier= is no seed preset is malformed: refused, nothing executed
+new_project; new_sprint
+CANON_USER_TIER=balanced "$SPRINT" approve "$ID" >/dev/null
+for bad in '../x' 'nope' 'a$(touch PWNED)'; do
+  sed -i.bak "s#^\(Pipeline: sha256:.*\) tier=.*\$#\1 tier=$bad#" ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"
+  close_docs '' ''
+  out="$(confirm_active; run_fail "$SPRINT" complete 2>&1)"
+  assert_contains "$out" "'Pipeline:' pin is malformed"
+  [[ ! -e PWNED ]] || fail "a hostile tier= ran a command"
+done
 
 # ── the docs say it ──
 grep -qF -- 'Project pipeline (t-7e76)' "$ROOT/skills/sprint/reference/complete.md" || fail "complete.md lost its 'Project pipeline (t-7e76)' paragraph"

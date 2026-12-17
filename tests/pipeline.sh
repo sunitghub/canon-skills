@@ -448,4 +448,18 @@ assert_eq "code-simplifier open off" "$("$P" tier --as economy --nodes | awk -F'
 assert_eq "reviewer tier on" "$("$P" tier --as max --nodes | awk -F'\t' '$1 == "reviewer" { print $1, $2, $3 }')"
 "$P" tier --as bogus --nodes >/dev/null 2>&1 && fail "pipeline: tier --as bogus was accepted"
 "$P" tier --as economy --project "$T" >/dev/null 2>&1 && fail "pipeline: tier --as with --project was accepted"
+# ── t-525d: the tier ids are the seed's presets, so a fifth preset needs no edit here. Protects `pipeline.sh resolve` (every close, the Pipeline page)
+# and the `extends:` and CANON_USER_TIER checks that used to hold their own list of ids ──
+assert_eq "balanced economy max checker-not-builder" "$("$P" tiers | paste -sd' ' -)"; assert_eq "economy" "$("$P" tiers --default)"
+sed 's/^  "presets": \[$/  "presets": [\n    { "id": "test5", "name": "Fifth" },/' "$ROOT/tools/sprint-check-app/model-tiers.json" > "$T/seed5.json"
+export PIPELINE_SEED="$T/seed5.json"
+assert_eq "test5 balanced economy max checker-not-builder" "$("$P" tiers | paste -sd' ' -)"; assert_eq "economy" "$("$P" tiers --default)"
+d="$(mkproj 'extends: test5\n')"
+assert_eq "test5" "$(ut test5 tier --project "$d")"                     # an untouched project follows the person's tier, the fifth one included
+d="$(mkproj 'extends: test5\noff: [mutation-test]\n')"
+assert_eq "test5" "$("$P" tier --project "$d")"                         # its own file: accepted as extends:
+assert_eq "$("$P" resolve --project "$(mkproj 'extends: balanced\noff: [mutation-test]\n')")" "$("$P" resolve --project "$d")"   # no rule names it: Balanced's checks
+assert_eq "test5" "$("$P" tier --as test5)"
+unset PIPELINE_SEED
+refuse "extends must be balanced, economy, max or checker-not-builder" 'extends: test5\n'          # without the seed's fifth preset, it is refused again
 echo "PASS: pipeline ($CASES fuzz cases)"

@@ -10,8 +10,9 @@
 #   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off; economy: on unless the file says off; max: off)
 #   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: `tier <id>`, then one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
 #   pipeline.sh tier --as <tier> [--nodes]           that tier's table with no project (t-90c6; the board's Use <tier> keeps the switches the tier allows)
-# A project with no file, or a file of `extends: <tier>` alone (t-90c6: no switch of its own), runs the person's Model tier: CANON_USER_TIER, else the board's `user-tier`, else economy; a file with any other line keeps its own tier. No --project is canon's default: balanced.
-# The project file: `extends: <tier>` (required; t-84b1): balanced (also the legacy `canon-default`), economy (code-simplifier off by default, light check on),
+#   pipeline.sh tiers [--default]                    the tier ids, one per line (t-525d: the seed's presets; the one list); --default: the one a person with no choice runs
+# A project with no file, or a file of `extends: <tier>` alone (t-90c6: no switch of its own), runs the person's Model tier: CANON_USER_TIER, else the board's `user-tier`, else the seed's default tier; a file with any other line keeps its own tier. No --project is canon's default: balanced.
+# The project file: `extends: <tier>` (required; t-84b1; the id of a seed preset): balanced (also the legacy `canon-default`), economy (code-simplifier off by default, light check on),
 # max (spec check and reviewer on every tier, light check off, no `on:`, `off:` or `light-check:` line), checker-not-builder (spec check and reviewer on every tier, `off:` cannot name them). `on: [a, b]` (t-1a01: a tier-gated node, skip_on normal, run on every tier), `off: [a, b]` (or a `  - a` block list), `wrapup-order: [a, b, c]` (or a block
 # list): a permutation of the nodes marked `group: wrapup`, nothing else; and `light-check: on|off` (t-7a51) at most once. Nothing is executed or evaluated from either file: they are read
 # by awk as plain text, every line must match a shape listed here and in the default's header, and an id must be [a-z][a-z0-9-]*.
@@ -30,14 +31,18 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 DEFAULT_FILE="$SCRIPT_DIR/../skills/sprint/pipeline.yaml"
 MAX_BYTES=65536
+SEED_FILE="${PIPELINE_SEED:-$SCRIPT_DIR/sprint-check-app/model-tiers.json}"   # t-525d: the tier ids are this file's presets (the test points it at a copy)
+TIER_IDS=""; TIER_DEFAULT=""
 
-usage() { sed -n '2,15p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,16p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
 die() { echo "pipeline: $*" >&2; exit 2; }
 
 # read -d '' (not $(cat <<…)): bash 3.2 mis-parses a quote inside a heredoc in a command substitution; read returns 1 at EOF, hence || true
 read -r -d '' PROG <<'AWK' || true
 function fail(f, n, msg) { gsub(/[^ -~]/, "?", msg); printf "pipeline: %s: line %d: %s\n", f, n, msg > "/dev/stderr"; exit 2 }   # msg may echo hostile bytes (a bad id): printable ASCII only
 function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function tier_known(t,   n, k, a) { if (t == "canon-default") return 1; n = split(ENVIRON["PIPE_TIERS"], a, " "); for (k = 1; k <= n; k++) if (a[k] == t) return 1; return 0 }   # t-525d: the ids come from the seed (bash passes them)
+function tier_list(last,   n, k, a, out) { n = split(ENVIRON["PIPE_TIERS"], a, " "); for (k = 1; k <= n; k++) out = out (k > 1 ? (k == n && last != "" ? last : ", ") : "") a[k]; return out }
 function okid(s) { return s ~ /^[a-z][a-z0-9-]*$/ && length(s) <= 40 }
 function val(f, n, s,   v) {
   v = trim(s)
@@ -108,7 +113,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
     if (line ~ /^extends:/) {
       if (EXT) fail(f, ln, "extends twice")
       sub(/^extends:[ \t]*/, "", line); line = trim(line)
-      if (line !~ /^(canon-default|balanced|economy|max|checker-not-builder)$/) fail(f, ln, "extends must be balanced, economy, max or checker-not-builder (or the legacy canon-default)")
+      if (!tier_known(line)) fail(f, ln, "extends must be " tier_list(" or ") " (or the legacy canon-default)")
       TIERID = (line == "canon-default") ? "balanced" : line   # t-84b1: the legacy value is the Balanced tier
       EXT = 1; cur = ""; continue
     }
@@ -141,7 +146,7 @@ function parse_override(f,   st, cur, v, body, parts, m, j, t) {
     fail(f, ln, "unsupported line (extends: <tier>, on: [..], off: [..], wrapup-order: [..], light-check: on|off)")
   }
   close(f)
-  if (!EXT) fail(f, 0, "missing 'extends: <tier>' (balanced, economy, max, checker-not-builder, or the legacy canon-default)")
+  if (!EXT) fail(f, 0, "missing 'extends: <tier>' (" tier_list("") ", or the legacy canon-default)")
   if (ENVIRON["PIPE_USER_TIER"] != "") TIERID = ENVIRON["PIPE_USER_TIER"]   # t-90c6: the shell sets it only for an untouched file (extends: alone)
   apply_tier(f)
 }
@@ -252,29 +257,47 @@ project_file() {
   printf '%s\n' "$f"
 }
 
+# load_tiers — t-525d: the tier ids are the seed's presets (model-tiers.json), the default the one marked `default: true`; read once with
+# builtins only (no process), and only when a tier is consulted: a read of canon's own default file needs no seed.
+load_tiers() {
+  [[ -z "$TIER_IDS" ]] || return 0
+  [[ -r "$SEED_FILE" ]] || die "the tier list is unreadable: $SEED_FILE (run canon update)"
+  local line on=0 id="" re_id='"id"[[:space:]]*:[[:space:]]*"([a-z][a-z0-9-]*)"' re_def='"default"[[:space:]]*:[[:space:]]*true'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ "$line" == *'"presets"'* ]] && on=1
+    (( on )) || continue
+    if [[ "$line" =~ $re_id ]]; then id="${BASH_REMATCH[1]}"; TIER_IDS+="${TIER_IDS:+ }$id"; fi
+    if [[ -z "$TIER_DEFAULT" && -n "$id" && "$line" =~ $re_def ]]; then TIER_DEFAULT="$id"; fi
+  done < "$SEED_FILE"
+  [[ -n "$TIER_IDS" && -n "$TIER_DEFAULT" ]] || die "no tier presets, or none marked default, in $SEED_FILE"
+}
+tier_valid() { [[ " $TIER_IDS " == *" $1 "* ]]; }
+
 # user_tier — t-90c6: the person's Model tier as a pipeline tier, for a project the person has not changed: CANON_USER_TIER when it names
 # a tier (the board and `sprint` set it, so a read starts no program), else the board binary's `user-tier` (only when its --help lists it),
-# else economy (the tier a new install and a new project start on).
+# else the seed's default tier (what a new install and a new project start on).
 user_tier() {
   local t="${CANON_USER_TIER:-}" b h
-  case "$t" in balanced|economy|max|checker-not-builder) echo "$t"; return ;; esac
+  load_tiers
+  if tier_valid "$t"; then echo "$t"; return; fi
   # shellcheck source=platform-lib.sh
   source "$SCRIPT_DIR/platform-lib.sh"
   b="$(board_bin)"; h="$("$b" --help 2>/dev/null </dev/null)" || h=""
   case "$h" in *"user-tier"*) t="$("$b" user-tier "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null)" || t="" ;; *) t="" ;; esac
   t="${t%%$'\n'*}"
-  case "$t" in balanced|economy|max|checker-not-builder) echo "$t" ;; *) echo economy ;; esac
+  if tier_valid "$t"; then echo "$t"; else echo "$TIER_DEFAULT"; fi
 }
 
 run_resolve() {   # run_resolve <project dir or empty> <full flag or empty> [light] [id|nodes] [as-tier]: [light] prints the light check (on|off) instead; the fourth prints the tier (t-84b1); as-tier: the tier table of that tier, no project (t-90c6)
   local proj="" out rc=0 ut="${5:-}"
   [[ -f "$DEFAULT_FILE" ]] || die "canon's default pipeline is missing: $DEFAULT_FILE"
+  if [[ -n "$1" || -n "$ut" ]]; then load_tiers; fi   # t-525d: a project file's `extends:` and a named tier are checked against the seed's ids
   if [[ -n "$1" ]]; then
     proj="$(project_file "$1")" || exit $?
     # t-90c6: a project with no file, or a file of `extends:` alone, has no switch of its own: it runs the person's Model tier
     if [[ -z "$proj" ]] || ! grep -Eqv '^[[:space:]]*(#.*)?$|^extends:' "$proj"; then ut="$(user_tier)"; fi
   fi
-  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" PIPE_TIER="${4:-}" PIPE_USER_TIER="$ut" awk "$PROG" </dev/null)" || rc=$?
+  out="$(PIPE_DEFAULT="$DEFAULT_FILE" PIPE_PROJECT="$proj" PIPE_FULL="$2" PIPE_LIGHT="${3:-}" PIPE_TIER="${4:-}" PIPE_USER_TIER="$ut" PIPE_TIERS="$TIER_IDS" awk "$PROG" </dev/null)" || rc=$?
   (( rc == 0 )) || exit "$rc"
   printf '%s\n' "$out"
 }
@@ -310,9 +333,13 @@ case "$cmd" in
         *) die "unknown option $1" ;;
       esac
     done
-    case "$astier" in ""|balanced|economy|max|checker-not-builder) ;; *) die "--as: not a tier: $astier" ;; esac
+    if [[ -n "$astier" ]]; then load_tiers; tier_valid "$astier" || die "--as: not a tier: $astier"; fi
     [[ -z "$astier" || -z "$project" ]] || die "--as takes no --project"
     run_resolve "$project" "" "" "$([[ -n "$nodes" ]] && echo nodes || echo id)" "$astier" ;;
+  tiers)   # t-525d: the tier ids (one per line), or --default: the seed's default
+    [[ $# -eq 0 || ( $# -eq 1 && "$1" == --default ) ]] || die "tiers takes at most --default"
+    load_tiers
+    if [[ $# -eq 1 ]]; then echo "$TIER_DEFAULT"; else printf '%s\n' $TIER_IDS; fi ;;
   ids)
     [[ $# -eq 0 ]] || die "ids takes no arguments"
     out="$(run_resolve "" "")" || exit $?

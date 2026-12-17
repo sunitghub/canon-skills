@@ -67,4 +67,20 @@ assert_eq "$(digest_of economy)" "$(pin_of | cut -c1-12)"
 reset; SPRINT_CHECK_BIN="$WORK/old-board" "$SPRINT" approve "$ID" >/dev/null
 assert_eq 0 "$(asks)"
 assert_eq "$(digest_of economy)" "$(pin_of | cut -c1-12)"
+# t-525d: after approval every pipeline read of that ticket runs the tier it was approved on, whatever the person's tier is now. `sprint next` hands
+# the resolved pipeline to the board's walk on stdin: a stub logs it, so code-simplifier's on/off column shows which tier resolved it.
+cat > "$WORK/walk-board" <<STUB
+#!/usr/bin/env bash
+if [[ "\${1:-}" == walk ]]; then cat > "$WORK/walk-in"; echo ok; exit 0; fi
+exec "$REAL" "\$@"
+STUB
+chmod +x "$WORK/walk-board"
+simplifier() { awk -F'\t' '$2 == "code-simplifier" { print $4 }' "$WORK/walk-in"; }
+CANON_USER_TIER=balanced "$SPRINT" approve "$ID" >/dev/null
+assert_contains "$(pin_of)" " tier=balanced"
+rm -f "$WORK/walk-in"; CANON_USER_TIER=economy SPRINT_CHECK_BIN="$WORK/walk-board" "$SPRINT" next "$ID" >/dev/null
+assert_eq "on" "$(simplifier)"                                    # the pin says balanced; the person's economy does not move it
+sed -i.bak 's/ tier=[a-z0-9-]*$//' ".tickets/$ID/plan.md"; rm -f ".tickets/$ID/plan.md.bak"   # an older pin has no tier: the person's tier applies, as before
+rm -f "$WORK/walk-in"; CANON_USER_TIER=economy SPRINT_CHECK_BIN="$WORK/walk-board" "$SPRINT" next "$ID" >/dev/null
+assert_eq "off" "$(simplifier)"
 echo "sprint-pipeline-tier: ok"

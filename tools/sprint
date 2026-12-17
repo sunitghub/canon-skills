@@ -745,16 +745,40 @@ _approach_digest() {
 }
 
 # _export_user_tier — t-90c6: a project with no switch of its own runs the person's Model tier (tools/pipeline.sh), which only canon-go can read;
-# asked once here and exported, the reads below start no program for it. An older board, or none, is economy (the reader's own fallback).
+# asked once here and exported, the reads below start no program for it. An older board, or none, is the seed's default tier (t-525d:
+# `pipeline.sh tiers --default`, the one owner of the ids; pipeline.sh itself refuses an id the seed does not list). CANON_USER_TIER_NOW keeps
+# what the person runs now, because a sprint's pin can replace CANON_USER_TIER (_use_pinned_tier) and the close compares the two.
 _export_user_tier() {
-  case "${CANON_USER_TIER:-}" in balanced|economy|max|checker-not-builder) return 0 ;; esac
-  local b t=""
-  if b="$(board_has 'user-tier <seed>' 2>/dev/null)"; then
-    t="$("$b" user-tier "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null)" || t=""
-    t="${t%%$'\n'*}"
+  local b t="${CANON_USER_TIER:-}"
+  if [[ ! "$t" =~ ^[a-z][a-z0-9-]*$ ]]; then
+    t=""
+    if b="$(board_has 'user-tier <seed>' 2>/dev/null)"; then
+      t="$("$b" user-tier "$SCRIPT_DIR/sprint-check-app/model-tiers.json" 2>/dev/null </dev/null)" || t=""
+      t="${t%%$'\n'*}"
+    fi
+    [[ "$t" =~ ^[a-z][a-z0-9-]*$ ]] || t="$("$SCRIPT_DIR/pipeline.sh" tiers --default 2>/dev/null </dev/null)" || t=""
   fi
-  case "$t" in balanced|economy|max|checker-not-builder) ;; *) t=economy ;; esac
-  export CANON_USER_TIER="$t"
+  [[ -z "$t" ]] || { export CANON_USER_TIER="$t"; export CANON_USER_TIER_NOW="$t"; }
+}
+
+# _pin_tier <plan.md> — t-525d: the tier id `sprint approve` recorded at the end of the Pipeline pin ("... tier=<id>"), or nothing (an older pin).
+_pin_tier() {
+  _acceptance_section "Sign-off" "$1" 2>/dev/null | sed -n 's/^[[:space:]]*Pipeline:[[:space:]]*sha256:.* tier=\([a-z][a-z0-9-]*\)[[:space:]]*$/\1/p' | tail -1
+}
+
+# _use_pinned_tier [<ticket id>] — t-525d: a ticket approved on one tier runs every later pipeline read on that tier, whatever the person's
+# Model tier is now: the ticket named by the first argument, else the active one. pipeline.sh refuses an id the seed does not list.
+_use_pinned_tier() {
+  local id="${1:-}" cur plan pin
+  if [[ ! "$id" =~ ^t-[a-z0-9]{4}$ ]]; then
+    cur="$("$TKT_BIN" current 2>/dev/null </dev/null)" || return 0
+    id="${cur%% *}"
+  fi
+  [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || return 0
+  plan="$(ticket_dir_for "$id")/plan.md"
+  [[ -f "$plan" ]] || return 0
+  pin="$(_pin_tier "$plan")"
+  [[ -z "$pin" ]] || export CANON_USER_TIER="$pin"
 }
 
 # _pipeline_state <project root> — t-7e76: this project's resolved pipeline (canon's default plus canon-config/pipeline.yaml) in the one
@@ -815,7 +839,7 @@ PIPELINE_ADDED_NODES="" # t-4025: set by _gate_pipeline: the nodes canon added s
 # so this prints nothing and refuses nothing. Locked nodes (the resolver refuses them), a malformed file and a malformed pin are refused.
 _gate_pipeline() {
   local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup pin_nodes now_off now_wrapup now_nodes changed="" n
-  local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c unknown_old=""
+  local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c unknown_old="" pin_tier="" pin_tier_bad="" tier_now tier_offs nowtier
   local -a offs
   local gated req_off
   PIPELINE_OFF_NODES=""; PIPELINE_ADDED_NODES=""
@@ -831,6 +855,11 @@ _gate_pipeline() {
   # t-1a01: a tier-gated node (skip_on normal) switched off by the project is the default, not a removal to show: no row or summary line
   gated="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>/dev/null | awk -F'\t' '$10 ~ /(^|,)normal(,|$)/ { printf "%s%s", (n++ ? "," : ""), $2 }')"
   req_off="$(_pipeline_ids_minus "$off" "${gated:--}")"
+  if [[ "$req_off" != "-" ]]; then   # t-525d: what the tier itself switches off (Economy's code-simplifier) is the tier's default, not a removal the project made
+    tier_now="$("$SCRIPT_DIR/pipeline.sh" tier --project "$root" 2>/dev/null </dev/null)" || tier_now=""
+    tier_offs=""; [[ -z "$tier_now" ]] || tier_offs="$("$SCRIPT_DIR/pipeline.sh" tier --as "$tier_now" --nodes 2>/dev/null </dev/null | awk -F'\t' '$3 == "off" { printf "%s%s", (n++ ? "," : ""), $1 }')"
+    req_off="$(_pipeline_ids_minus "$req_off" "${tier_offs:--}")"
+  fi
   if [[ "$req_off" != "-" ]]; then
     IFS=, read -r -a offs <<< "$req_off"
     for node in "${offs[@]}"; do
@@ -854,9 +883,17 @@ _gate_pipeline() {
     fi
   fi
   pin="$(_acceptance_section "Sign-off" "$tdir/plan.md" 2>/dev/null | sed -n 's/^[[:space:]]*Pipeline:[[:space:]]*sha256:\(.*\)$/\1/p' | sed 's/[[:space:]]*$//' | tail -1)"
+  if [[ "$pin" == *" tier="* ]]; then   # t-525d: the tier `sprint approve` pinned, checked against the seed's ids before anything runs on it
+    pin_tier="${pin##* tier=}"; pin="${pin% tier=*}"
+    [[ "$pin_tier" =~ ^[a-z][a-z0-9-]*$ && ${#pin} -le 4096 ]] && "$SCRIPT_DIR/pipeline.sh" tiers 2>/dev/null </dev/null | grep -xF -- "$pin_tier" >/dev/null || pin_tier_bad=1
+  fi
+  if [[ -n "$pin_tier" && -z "$pin_tier_bad" && "$pin_tier" != "${CANON_USER_TIER_NOW:-$pin_tier}" ]]; then   # the close keeps the pinned tier (_use_pinned_tier); say so when the person's own tier moved
+    nowtier="$(CANON_USER_TIER="$CANON_USER_TIER_NOW" "$SCRIPT_DIR/pipeline.sh" tier --project "$root" 2>/dev/null </dev/null)" || nowtier=""
+    [[ -z "$nowtier" || "$nowtier" == "$pin_tier" ]] || echo "[sprint] notice: your checks tier changed since approval ($pin_tier -> $nowtier); this close keeps $pin_tier's checks"
+  fi
   if [[ -z "$pin" ]]; then
     echo "[sprint] notice: plan.md has no 'Pipeline:' pin (approved before it), so pipeline drift is unchecked; run sprint approve $id to pin it."
-  elif [[ ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ || ${#pin} -gt 4096 ]]; then   # a real pin is under 400 chars; a huge one only feeds awk -v past the argument limit
+  elif [[ -n "$pin_tier_bad" || ! "$pin" =~ ^[0-9a-f]{12}\ off=[a-z0-9,-]+\ wrapup=[a-z0-9,-]+(\ nodes=[a-z0-9,-]+)?$ || ${#pin} -gt 4096 ]]; then   # a real pin is under 400 chars; a huge one only feeds awk -v past the argument limit
     echo "Sprint $id cannot close: plan.md's 'Pipeline:' pin is malformed; show the user, then run sprint approve $id."
     return 1
   elif [[ "$pin" != "$state" && "$pin" != "${state% nodes=*}" ]]; then   # a pin from before nodes= still passes when nothing changed
@@ -1111,6 +1148,9 @@ cmd_approve() {
   pstate="$(_pipeline_state "$root")" || prc=$?
   if (( prc == 2 )); then echo "sprint approve: $pstate" >&2; exit 1; fi
   (( prc == 0 )) || pstate=""
+  # t-525d: the tier this pipeline resolved on rides the pin, so the close runs the checks the plan was approved with
+  local ptier=""; [[ -z "$pstate" ]] || ptier="$("$SCRIPT_DIR/pipeline.sh" tier --project "$root" 2>/dev/null </dev/null)" || ptier=""
+  [[ -z "$ptier" ]] || pstate="$pstate tier=$ptier"
   stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   tmp="$(mktemp)"
   # Tick the first approval box, drop any old pins, and write the new ones right under the box.
@@ -3867,6 +3907,7 @@ main() {
   case "$cmd" in help|--help|-h|gate-snapshot|evidence|subagent-log|skills|pipeline|pre-gate-check|base-ref) ;; *) require_project_folder sprint ;; esac   # t-b2ff
 
   case "$cmd" in start|continue|approve|next|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _export_user_tier ;; esac   # t-90c6: the commands that read the pipeline
+  case "$cmd" in next|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _use_pinned_tier "${1:-}" ;; esac   # t-525d: after approval, the tier the ticket was approved on
   case "$cmd" in
     start) cmd_start "$@" ;;
     import-issue) cmd_import_issue "$@" ;;
