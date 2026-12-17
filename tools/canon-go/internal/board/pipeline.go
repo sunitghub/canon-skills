@@ -629,15 +629,19 @@ func pipelineTierName(id string) string {
 	return id
 }
 
-// pipelineUserTier is the person's Model tier as a pipeline tier: the canon preset Admin's picks match, else economy (Custom, one of their
-// own presets, or no registry to read): the tier Reset to default writes.
+// pipelineUserTier is the checks tier of the person's Model tier (t-525d): the stored `checks_tier` of Admin's file when it names a canon
+// preset, never inferred from the picks; a file saved before it existed has none, so the canon preset the picks match (what it ran until
+// then, no gate changes on upgrade), else the seed's default preset. A stored value that is no canon preset is ignored, never passed on.
 func pipelineUserTier() string {
+	if t, _ := loadModelTiers()["checks_tier"].(string); pipelineIsTier(t) {
+		return t
+	}
 	for _, l := range modelSummary("claude") {
 		if f := strings.Split(l, "\t"); len(f) == 3 && f[0] == "preset" && pipelineIsTier(f[1]) {
 			return f[1]
 		}
 	}
-	return "economy"
+	return defaultPresetID()
 }
 
 // pipelineRender is the file for a state: its tier, then only what differs from the tier, from ids the resolver listed, and the light

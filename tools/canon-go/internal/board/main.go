@@ -6163,7 +6163,10 @@ func saveModelTiers(data map[string]any) map[string]any {
 	if hasRetiredSource(data) {
 		return map[string]any{"ok": false, "error": retiredSourceKind}
 	}
-	if why := common.MyPresetsProblem(data, canonPresetIDs()); why != "" {
+	if why := common.ChecksTierProblem(data, canonPresetIDs()); why != "" { // t-525d: the stored checks tier steers which close gates run
+		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
+	}
+	if why := common.MyPresetsProblem(data, canonPresetIDs(), canonPresetNames()...); why != "" {
 		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
 	}
 	if !modelTiersValid(data) {

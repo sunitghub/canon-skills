@@ -419,3 +419,13 @@ func TestMyPresetsProblemDuplicateNames(t *testing.T) {
 		t.Errorf("distinct names refused: %q", got)
 	}
 }
+// t-525d: the registry a reader falls back to when no file is readable names every step, the Spec check and Second eval included.
+func TestEmptyRegistryHoldsEveryStep(t *testing.T) {
+	doc, _ := LoadModelTiersDropped(filepath.Join(t.TempDir(), "none.json"), filepath.Join(t.TempDir(), "none.json"))
+	defaults, _ := doc["defaults"].(map[string]any)
+	for _, s := range TierSteps {
+		if _, ok := defaults[s]; !ok {
+			t.Fatalf("empty registry lacks step %s", s)
+		}
+	}
+}

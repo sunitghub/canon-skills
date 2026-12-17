@@ -343,7 +343,7 @@ func DropRetiredSteps(doc map[string]any) bool {
 // not rewritten here: the next save writes it without them, and until then every read reports the same count.
 func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 	empty := map[string]any{
-		"defaults": map[string]any{"plan": map[string]any{}, "build": map[string]any{}, "close": map[string]any{}, "reviewer": map[string]any{}, "evaluator": map[string]any{}, "light": map[string]any{}},
+		"defaults": map[string]any{"plan": map[string]any{}, "build": map[string]any{}, "close": map[string]any{}, "reviewer": map[string]any{}, "evaluator": map[string]any{}, "light": map[string]any{}, "speccheck": map[string]any{}, "evaluator2": map[string]any{}},
 		"models":   map[string]any{"anthropic": []any{}, "openai": []any{}},
 	}
 	var found []map[string]any

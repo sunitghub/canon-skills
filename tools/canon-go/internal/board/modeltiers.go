@@ -121,21 +121,43 @@ func tierOptionsView() map[string]any {
 		agents = append(agents, map[string]string{"id": a, "label": common.TierAgentLabel[a]})
 	}
 	return map[string]any{"ok": true, "steps": steps, "agents": agents, "registry_agent": common.RegistryAgent, "options": tierOptions(doc),
-		"presets": presetsView(doc, agents), "user_file": modelTiersUserFile()} // t-b809 (user): where a saved preset goes, named beside Save
+		"presets": presetsView(doc, agents), "user_file": modelTiersUserFile(),
+		"checks_tier": pipelineUserTier(), "default_preset": defaultPresetID()} // t-b809 (user): where a saved preset goes, named beside Save
 }
 
 // canonPresetIDs are the seed's preset ids: a person's preset may not reuse one (the dropdown and Delete key on the id).
-func canonPresetIDs() []string {
-	ids := []string{}
+func canonPresetIDs() []string { return canonPresetField("id") }
+
+// canonPresetNames are the seed's preset names: a person's preset may not take one (t-525d).
+func canonPresetNames() []string { return canonPresetField("name") }
+
+func canonPresetField(key string) []string {
+	out := []string{}
 	list, _ := common.LoadModelTiers("", modelTiersPath)["presets"].([]any)
 	for _, r := range list {
 		if p, _ := r.(map[string]any); p != nil {
-			if id, _ := p["id"].(string); id != "" {
-				ids = append(ids, id)
+			if v, _ := p[key].(string); v != "" {
+				out = append(out, v)
 			}
 		}
 	}
-	return ids
+	return out
+}
+
+// defaultPresetID is the seed's `default: true` preset: the checks a person with no stored checks tier and no matching preset runs (t-525d).
+// The one place the fallback id lives; "economy" is only what a seed that cannot be read leaves.
+func defaultPresetID() string {
+	list, _ := common.LoadModelTiers("", modelTiersPath)["presets"].([]any)
+	for _, r := range list {
+		if p, _ := r.(map[string]any); p != nil {
+			if d, _ := p["default"].(bool); d {
+				if id, _ := p["id"].(string); id != "" {
+					return id
+				}
+			}
+		}
+	}
+	return "economy"
 }
 
 // presetsView (t-f5fa): canon's presets (read from the seed every time) then the person's `my_presets`, each resolved for the agents Admin
@@ -160,8 +182,12 @@ func presetsView(doc map[string]any, agents []map[string]string) []map[string]an
 			}
 			picks, notes := common.ResolvePreset(doc, p, ids, cp)
 			isDefault, _ := p["default"].(bool) // the canon preset the seed's own defaults equal (TestSeedDefaultsAreTheDefaultPreset)
+			checks, _ := p["checks_tier"].(string) // t-525d: a canon preset's checks are its own id; a person's preset keeps what it saved ("" = leave the stored one)
+			if source == "canon" {
+				checks, _ = p["id"].(string)
+			}
 			out = append(out, map[string]any{"id": p["id"], "name": p["name"], "desc": p["desc"], "source": source, "picks": picks, "notes": notes,
-				"default": source == "canon" && isDefault})
+				"default": source == "canon" && isDefault, "checks_tier": checks})
 		}
 	}
 	seed := common.LoadModelTiers("", modelTiersPath)

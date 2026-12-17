@@ -216,11 +216,24 @@ func orOff(id string) string {
 	return id
 }
 
+// ChecksTierProblem (t-525d) names the problem with a document's or a preset's `checks_tier`, or "": absent is fine; present, it is a
+// string naming one of ids (the seed's canon preset ids). The one rule the save, a person's presets and the reader share.
+func ChecksTierProblem(m map[string]any, ids []string) string {
+	raw, has := m["checks_tier"]
+	if !has {
+		return ""
+	}
+	if s, ok := raw.(string); ok && slices.Contains(ids, s) {
+		return ""
+	}
+	return "checks_tier must be one of the canon presets: " + strings.Join(ids, ", ")
+}
+
 // MyPresetsProblem names the first problem with the SHAPE of a person's saved presets (`my_presets`), or "": at most 20, each with a
 // unique id (never one of reserved: canon's own preset ids), a name of 1-40 printable characters, and picks (a map) only for known steps
 // and agents, each a model id or "" (Off). Whether a pick is still a model the save accepts is decided when the preset is applied
 // (ResolvePreset keeps the current pick and says so), so a model retired or removed later never blocks an unrelated save (t-f5fa reviewer).
-func MyPresetsProblem(doc map[string]any, reserved []string) string {
+func MyPresetsProblem(doc map[string]any, reserved []string, reservedNames ...string) string {
 	raw, ok := doc["my_presets"]
 	if !ok || raw == nil {
 		return ""
@@ -237,6 +250,10 @@ func MyPresetsProblem(doc map[string]any, reserved []string) string {
 		seen[r] = true
 	}
 	names := map[string]int{} // t-3a9c: one name is one preset (ignoring case and surrounding spaces)
+	taken := map[string]bool{"custom": true} // t-525d: "Custom" is the dropdown's label for no preset, and a canon preset's name is its own
+	for _, n := range reservedNames {
+		taken[strings.ToLower(strings.TrimSpace(n))] = true
+	}
 	for i, r := range list {
 		p, _ := r.(map[string]any)
 		name, _ := p["name"].(string)
@@ -252,6 +269,12 @@ func MyPresetsProblem(doc map[string]any, reserved []string) string {
 			return fmt.Sprintf("my_presets[%d] needs a name of 1-40 printable characters", i)
 		}
 		key := strings.ToLower(strings.TrimSpace(name))
+		if taken[key] {
+			return fmt.Sprintf("my_presets[%d]: the name %q is reserved (Custom or a canon preset's name)", i, name)
+		}
+		if why := ChecksTierProblem(p, reserved); why != "" {
+			return fmt.Sprintf("my_presets %q: %s", name, why)
+		}
 		if j, dup := names[key]; dup {
 			return fmt.Sprintf("my_presets[%d]: the name %q is already used by my_presets[%d]", i, name, j)
 		}

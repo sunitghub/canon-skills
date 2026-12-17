@@ -68,6 +68,7 @@ func pipelineEnv(t *testing.T) (id, root string) {
 func pinModelTier(t *testing.T, tier string) {
 	t.Helper()
 	doc := loadModelTiers()
+	delete(doc, "checks_tier") // t-525d: no stored checks tier, so the answer is the matched preset (the file's picks)
 	agents := []map[string]string{{"id": "claude", "label": common.TierAgentLabel["claude"]}}
 	defaults, _ := doc["defaults"].(map[string]any)
 	want := tier
