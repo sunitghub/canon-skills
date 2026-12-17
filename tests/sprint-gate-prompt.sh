@@ -231,6 +231,8 @@ for h in none claude copilot; do
     assert_contains "$out" "$gh"
     assert_contains "$out" "- the Model line above"
     assert_contains "$out" "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary"
+    sfx=""; [[ "$r" != evaluator2 ]] || sfx=" --second"   # t-87bd: the run-id is re-stamped after everything returned, and the last command shows the report
+    assert_contains "$out" "Re-stamp the run-id and write the report only after every command you started has returned, then end with \`sprint eval-report show $id$sfx\` as your last command"
     pre="${out%%"$hdr"*}"; rest="${out#*"$hdr"}"
     assert_contains "$rest" "graded-head:"; absent "$pre" "graded-head:"   # the header comes before the line it introduces
   done
