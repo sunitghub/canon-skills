@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.116] - 2026-12-17
+
+- Changed: `sprint gate-done` reads a gate's tokens, tool uses and minutes from the gate's own transcript, so nothing is typed (`--tokens`, `--tool-uses` and `--minutes` are now an optional override, logged as typed with a warning where they differ and shown as "reported" in `sprint gate-cost`). It also refuses a short or ambiguous `graded-head` at the evaluator's hand-back, as the close does, and a second `gate-done` for the same gate corrects the row without tripping the snapshot check. `sprint subagent-log` keeps a corrected row's outcome and model (t-2f0b). `canon update` fetches the new `canon-go`; a running Cockpit daemon stays on the old one until you restart it (Admin > Restart Daemon).
+
 ## [0.91.115] - 2026-12-16
 
 - Fixed: Factory > Pipeline's follow line says "Follows your Model tier" and "nothing is written until your first change" only for a project with no switch of its own. A file with its own switches that names your Model tier now reads "This project's file names X, the same as your Model tier." (t-114e).
