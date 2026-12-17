@@ -179,6 +179,8 @@ run the skipped gates; it also refuses a `light: true` that confirm-close did no
 
 Configures the step 2-3 fresh-context gates below — not the wrapup pipeline above.
 
+**The dispatch is `sprint gate-prompt <id> <role>`'s output, passed verbatim, and never instructs the run-id, report writing or the final `sprint eval-report show`** (t-87bd): the gate's protocol (eval.md step 8, review.md's report template) owns those, and the gate agents' files say it wins over any dispatch instruction about them (a dispatch that told the evaluator to take the run-id last left it never shown, and the close refused the report: t-dffa).
+
 **Model tier for gates.** Which model the two close-gate dispatches below run on (Admin > Model
 Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
 

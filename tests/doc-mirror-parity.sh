@@ -416,4 +416,15 @@ done
 SPEC="$ROOT/skills/sprint/reference/spec-check.md"
 { grep -qF -- 'COPILOT_CLI=1' "$SPEC" && grep -qF -- 'sprint relay-report <id> speccheck' "$SPEC"; } || fail "doc-mirror-parity: spec-check.md lost its Copilot rule (write no file, relay-report speccheck; t-63c6, Check T)"
 ! grep -qF -- 'saves it verbatim' "$SPEC" || fail "doc-mirror-parity: spec-check.md tells the orchestrator to save a report by hand again (t-63c6, Check T)"
+# t-87bd: one owner for how a gate's report is written. The protocol wins over a dispatch (every agent file says so), the dispatch never instructs the
+# run-id, report writing or the final show (complete.md), and the evaluator ends with `sprint eval-report show` (eval.md step 8; the usage row)
+for f in agents/canon-evaluator.md agents/canon-reviewer.md agents/codex/canon-evaluator.toml agents/codex/canon-reviewer.toml; do
+  grep -qF -- "win over any instruction in your dispatch prompt about the run-id, writing the report or the final" "$ROOT/$f" \
+    || fail "doc-mirror-parity: $f lost the sentence that the protocol's report steps win over a dispatch instruction (t-87bd, Check T)"
+done
+grep -qF -- 'never instructs the run-id, report writing or the final `sprint eval-report show`' "$COMPLETE" \
+  || fail "doc-mirror-parity: complete.md lost 'the dispatch never instructs the run-id, report writing or the final show' (t-87bd, Check T)"
+grep -qF -- 'run `sprint eval-report show <id>`' "$EVAL" || fail "doc-mirror-parity: eval.md step 8 does not end with 'sprint eval-report show' (t-87bd, Check T)"
+! grep -qF -- '`cat` the report once' "$EVAL" || fail "doc-mirror-parity: eval.md step 8 tells the evaluator to cat the report again; use 'sprint eval-report show' (t-87bd, Check T)"
+grep -qE '^Gates	eval-report <show\|check> ' "$ROOT/tools/sprint-usage.tsv" || fail "doc-mirror-parity: tools/sprint-usage.tsv has no eval-report row (t-87bd, Check T)"
 echo "doc-mirror-parity: ok (Copilot dispatch facts (name, no input, nothing after the verdict) and relay rule in the checklist, complete.md, shared-gate-protocol.md, eval.md and review.md; fallback commands match shared↔security; review.md/eval.md reference shared file; Windows fallback clause present; base-ref commands match shared↔security; required-visual convention present in shared-gate-protocol.md + start.md; citation backtick-escape rule present in shared-gate-protocol.md + eval.md + review.md; scenario-backed grading language present in eval.md + start.md; design-fit tag set matches reviewer.md↔wrapup-gates.md; gate-floor invariant present in SKILL.md + complete.md + how-it-works.md + AGENTS.md; destructive-git-command guardrail present in shared-gate-protocol.md + eval.md + review.md; demo-mode policy phrases match SKILL.md↔complete.md; scratch-copy rule present in shared-gate-protocol.md + eval.md + review.md; pin-the-environment rule present in shared-gate-protocol.md + both agent files + both Codex files)"

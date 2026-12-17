@@ -170,11 +170,11 @@ assert_grep 'sprint gate-done <id> speccheck' "$ROOT/skills/sprint/reference/sta
 
 # 9. t-2f0b: usage is read from the gate's own transcript (a fixture tree under a pinned CLAUDE_CONFIG_DIR, never the real ~/.claude)
 CFG="$W/claude"; TXD="$CFG/projects/p/s/subagents"; mkdir -p "$TXD"
-tx() {   # $1 = agent type, $2 = protocol file, $3 = text the transcript must hold (a run-id), $4 = file stem: 1052 tokens, 1 tool use, 90 s
+tx() {   # $1 = agent type, $2 = protocol file, $3 = text the transcript must hold (a run-id), $4 = file stem, $5 = more text it holds (a verdict line): 1052 tokens, 1 tool use, 90 s
   printf '{"agentType":"%s"}\n' "$1" > "$TXD/$4.meta.json"
   {
     printf '{"type":"attachment","timestamp":"2026-12-16T08:00:00.000Z"}\n'
-    printf '{"type":"user","timestamp":"2026-12-16T10:00:00.000Z","message":{"role":"user","content":"Follow %s for %s %s"}}\n' "$2" "$id" "$3"
+    printf '{"type":"user","timestamp":"2026-12-16T10:00:00.000Z","message":{"role":"user","content":"Follow %s for %s %s %s"}}\n' "$2" "$id" "$3" "${5:-}"
     printf '{"type":"assistant","timestamp":"2026-12-16T10:00:30.000Z","message":{"id":"m1","content":[{"type":"tool_use","id":"u1","name":"Bash"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":5}}}\n'
     printf '{"type":"assistant","timestamp":"2026-12-16T10:01:30.000Z","message":{"id":"m2","content":[{"type":"tool_use","id":"u2","name":"SubagentHandback"}],"usage":{"input_tokens":2,"cache_creation_input_tokens":100,"cache_read_input_tokens":900,"output_tokens":50}}}\n'
   } > "$TXD/$4.jsonl"
@@ -218,15 +218,20 @@ cc_off; gp reviewer; review "Not Claude Code."; gd reviewer; assert_eq 0 "$code"
 # 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run past 300 s refuses
 now="$(date +%s)"; rid="$now-777"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
-tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1
+tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1 "pass: derived"
 gp evaluator; printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
 assert_contains "$out" "usage from $TXD/agent-e1.jsonl"; assert_contains "$(row eval)" "; 1.5m)"
 r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 400 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 300 s"; assert_eq "$r0" "$(runs)"
+# t-87bd: no transcript at all backs the report: refused at hand-back, with the cause and the next step, before anything is logged
 rm -f "$TXD"/*; gp evaluator; now="$(date +%s)"
 printf 'evaluator-run-id: %s-8\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: no record\n' "$now" "$(git rev-parse HEAD)" > "$t/eval-report.md"
-cc_on; gd evaluator; cc_off; assert_eq 0 "$code"; assert_eq "| eval | ran | verdict: pass — no record (model: sonnet — Admin Evaluator default, claude) |" "$(row eval)"
+r0="$(runs)"; before="$(row eval)"
+cc_on; gd evaluator; cc_off; assert_eq 1 "$code" "a report no transcript backs was accepted"
+assert_contains "$out" "no canon-evaluator transcript backs evaluator-run-id '$now-8'"
+assert_contains "$out" "Likely cause: no evaluator run for $id"; assert_contains "$out" "Next: sprint gate-prompt $id evaluator"
+assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
 
 # 9f. (c) a short, ambiguous or missing graded-head is refused at hand-back with the close's message, before anything is logged
 head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"
@@ -238,4 +243,48 @@ for gh in "graded-head: ${head:0:7}" "graded-head: ${head:0:8}" "graded-head: $h
   assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
 done
 
-echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator skew before logging, speccheck, multi-row wrapup-row, usage from the transcript, graded-head at hand-back)"
+# 9g. t-87bd (C4, C5): the close's transcript check at hand-back: a report is backed by a run holding its run-id, the ticket id and every verdict
+# line. Each cause names itself and the one next step; nothing is logged or written on a refusal; `sprint eval-report check` runs the same checks.
+er() { set +e; out="$("$SPRINT" eval-report "$@" 2>"$W/err")"; code=$?; err="$(cat "$W/err")"; set -e; }
+hand() {   # $1 = run-id epoch, $2 = graded-head line; a report whose verdict is `pass: derived`
+  printf 'evaluator-run-id: %s-5\n%s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$1" "$2" > "$t/eval-report.md"
+}
+refused() {   # $1 = text the refusal must hold; nothing logged, no row
+  cc_on; gd evaluator; cc_off; assert_eq 1 "$code" "gate-done accepted: $out$err"
+  assert_contains "$out$err" "$1"; assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
+}
+head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"; now="$(date +%s)"
+rm -f "$TXD"/*; gp evaluator; hand "$now" "graded-head: $head"
+tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-g1 "pass: derived"   # (b) a run for this ticket, its run-id never printed
+refused "Likely cause: an evaluator ran for $id, but the run-id never appears"; assert_contains "$out" "Next: sprint gate-prompt $id evaluator"
+cc_on; er check "$id"; cc_off; assert_eq 1 "$code"; assert_contains "$out" "Likely cause: an evaluator ran for $id"
+tx canon-evaluator reference/eval.md "evaluator-run-id: $now-5" agent-g1 "pass: something else"   # (c) the run-id, not the verdict line
+refused "Likely cause: the evaluator's run holds the run-id but not every verdict line"
+tx canon-evaluator reference/eval.md "evaluator-run-id: $now-5" agent-g1 "pass: derived"   # backed: passes, logs
+cc_on; er check "$id"; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "eval-report check: ok" "$out"
+cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "$(( r0 + 1 ))" "$(runs)"
+# the order: the run-id age check first, the transcript check before the graded-head check
+rm -f "$TXD"/*; r0="$(runs)"; before="$(row eval)"; gp evaluator
+hand "$(( now - 400 ))" "graded-head: $head"; refused "over 300 s"; assert_not_contains "$out$err" "Likely cause"
+hand "$(date +%s)" "graded-head: ${head:0:7}"; refused "Likely cause: no evaluator run for $id"; assert_not_contains "$out$err" "graded-head"
+# Copilot's relay copies the report from the session record, so gate-done keeps only the graded-head check there
+rm -f "$TXD"/*; hand "$(date +%s)" "graded-head: ${head:0:7}"; gp evaluator; hand "$(date +%s)" "graded-head: ${head:0:7}"
+export COPILOT_CLI=1; gd evaluator; unset COPILOT_CLI; assert_eq 1 "$code"; assert_contains "$out$err" "is not a full commit hash"
+
+# 9h. t-87bd (C2): `sprint eval-report show` prints the report and names what the close would not parse; it writes nothing
+good() { printf 'evaluator-run-id: 1765000000-5\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: ok\n' "$head" > "$t/eval-report.md"; }
+listing="$(ls -A "$t")"
+good; sum="$(cksum < "$t/eval-report.md")"; er show "$id"; assert_eq 0 "$code" "$err"; assert_eq "$(cat "$t/eval-report.md")" "$out"
+assert_eq "$sum" "$(cksum < "$t/eval-report.md")"; assert_eq "$listing" "$(ls -A "$t")"
+good; sed -i.bak '2s/.*/graded-head: abc1234/' "$t/eval-report.md"; rm -f "$t/eval-report.md.bak"
+er show "$id"; assert_eq 1 "$code"; assert_contains "$out" "graded-head: abc1234"; assert_contains "$err" "graded-head 'abc1234' is not a full 40-character"
+good; { echo; cat "$t/eval-report.md"; } > "$W/x" && mv "$W/x" "$t/eval-report.md"; er show "$id"; assert_eq 1 "$code"; assert_contains "$err" "line 1 must be"
+good; grep -v '^Model:' "$t/eval-report.md" > "$W/x" && mv "$W/x" "$t/eval-report.md"; er show "$id"; assert_eq 1 "$code"; assert_contains "$err" "no Model: line"
+good; printf 'fail: also\n' >> "$t/eval-report.md"; er show "$id"; assert_eq 1 "$code"; assert_contains "$err" "2 verdict lines"
+good; printf 'evaluator-run-id: 1765000000-5\ngraded-head: %s\nModel: m\n\n## Verdict\npass: second\n' "$head" > "$t/eval-report-2.md"
+er show "$id" --second; assert_eq 0 "$code" "$err"; assert_contains "$out" "pass: second"
+rm -f "$t/eval-report-2.md"; er show "$id" --second; assert_eq 1 "$code"; assert_contains "$err" "eval-report: no "; assert_contains "$err" "/$t/eval-report-2.md"
+er show "$id" --bogus; assert_eq 1 "$code"; assert_contains "$err" "Usage: sprint eval-report"
+assert_eq "$listing" "$(ls -A "$t")"
+
+echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator skew before logging, speccheck, multi-row wrapup-row, usage from the transcript, graded-head at hand-back, transcript check at hand-back, eval-report show)"

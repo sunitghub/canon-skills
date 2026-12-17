@@ -1373,7 +1373,27 @@ _gate_eval_report_copilot() {
   return 1
 }
 
-# _gate_eval_report_transcript <id> <tdir> — t-0231: the report must be backed by the harness's own transcript of a real
+# _gate_transcript_cause <id> <report name> <run-id> — t-87bd (C5): the likely reason no evaluator transcript backed the report, and the
+# one next step, from the transcripts _gate_transcripts finds for this ticket (the refusal path only: the pass path never calls it).
+_gate_transcript_cause() {
+  local id="$1" rname="$2" run_id="$3" role=evaluator f any=0 hasrid=0
+  [[ "$rname" != eval-report-2.md ]] || role=evaluator2
+  while IFS= read -r f; do
+    [[ -n "$f" ]] || continue
+    any=1
+    if grep -qF -e "$run_id" "$f"; then hasrid=1; break; fi
+  done < <(_gate_transcripts "$id" "$role")
+  if (( ! any )); then
+    echo "Likely cause: no evaluator run for $id was found in the last 3 hours (it never ran, ran for another ticket, or its transcript is gone)."
+  elif (( ! hasrid )); then
+    echo "Likely cause: an evaluator ran for $id, but the run-id never appears in its run (the run-id was not printed: show the report with 'sprint eval-report show $id', or the run-id was typed by hand)."
+  else
+    echo "Likely cause: the evaluator's run holds the run-id but not every verdict line (the report was edited after the run, or a verdict line was written by hand)."
+  fi
+  echo "Next: sprint gate-prompt $id $role, dispatch it verbatim, then sprint gate-done $id evaluator."
+}
+
+# _gate_eval_report_transcript <id> <tdir> [<report name>] — t-0231: the report must be backed by the harness's own transcript of a real
 # canon-evaluator dispatch. subagent-runs.jsonl cannot prove one (subagent-log.sh writes whatever --agent-id it is given,
 # with empty session and transcript fields), but Claude Code keeps every subagent's transcript, which an agent cannot write:
 #   <config>/projects/<slug>/<session>/subagents/agent-<id>.jsonl  +  agent-<id>.meta.json ("agentType": "canon-evaluator")
@@ -1385,8 +1405,8 @@ _gate_eval_report_copilot() {
 # made: not under Claude Code (Copilot, pi, Codex), or a config root with no subagent transcripts ever (layout unrecognised,
 # e.g. a Windows install not yet confirmed). Fails CLOSED once Claude Code and its layout are recognised.
 _gate_eval_report_transcript() {
-  local id="$1" tdir="$2"
-  local report="$tdir/eval-report.md"   # a separate `local`: under bash 3.2 + set -u one word cannot use the previous word's value
+  local id="$1" tdir="$2" rname="${3:-eval-report.md}"   # t-87bd: eval-report-2.md for `sprint eval-report check --second`
+  local report="$tdir/$rname"   # a separate `local`: under bash 3.2 + set -u one word cannot use the previous word's value
   local cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
   local harness; harness="$(_report_harness)"   # t-4084: Copilot CLI's session record backs the report as Claude Code's transcripts do
   if [[ "$harness" == none ]]; then
@@ -1452,6 +1472,7 @@ _gate_eval_report_transcript() {
   done < <(find "${find_args[@]}" 2>/dev/null)
   if (( ! found )); then
     echo "Sprint $id cannot close: no canon-evaluator transcript backs evaluator-run-id '$run_id'."
+    _gate_transcript_cause "$id" "$rname" "$run_id"
     echo "Looked in $cfg/projects/*/*/subagents for a canon-evaluator transcript (or a Plan one that shows reference/eval.md), modified from a minute before the run-id to an hour after it, that contains the run-id, this ticket's id and the report's verdict line. A report no real evaluator run wrote — typed by hand, edited after the run, or copied from another ticket — has none. (Claude Code deletes old subagent transcripts after a while: for a long-finished evaluator run, dispatch the evaluator again.)"
     _gate_dispatch_notice evaluator eval-report.md
     return 1
@@ -1524,7 +1545,8 @@ _gate_eval_report_consistency() {
 # The audit log's path has one owner: MERGE_SAFE_AUDIT_LOG in tools/ticket-root.sh (t-75f5), which merge-pr's late_docs_delta also uses,
 # there with an append-only rule; this list is built from it.
 _gate_eval_report_fresh() {
-  local id="$1" tdir="$2" report="$tdir/eval-report.md" heads graded changed n shown f
+  local id="$1" tdir="$2" rname="${3:-eval-report.md}" heads graded changed n shown f
+  local report="$tdir/$rname"
   local late_re="^(\\.tickets/|$MERGE_SAFE_LATE_ALT|$MERGE_SAFE_CLOSE_ALT|PROMOTED\\.md\$|AGENTS\\.md\$|(.+/)?CLAUDE\\.md\$|${MERGE_SAFE_AUDIT_LOG//./\\.}\$|dist/)"
   local wroot proot rel
   # The caller's OWN worktree, not project_root (which maps a linked worktree back to the main checkout): the graded commit and the
@@ -2818,6 +2840,52 @@ _sprint_started_ts() {
   awk -v t="\"ticket\":\"$1\"" 'index($0, t) && index($0, "\"kind\":\"sprint.started\"") && match($0, /"ts":"[0-9T:-]+/) { s = substr($0, RSTART + 6, 19) } END { if (s != "") print s }' "${files[@]}"
 }
 
+# _eval_report_shape <report> — t-87bd: the lines `sprint complete` parses, checked as the evaluator hands the report back (eval.md step 8). One
+# problem per line on stderr; exit 1 when any. Never writes. A verdict line is the close's own shape: `pass:` or `fail:` at the line start.
+_eval_report_shape() {
+  local report="$1" bad=0 n heads first
+  first="$(sed -n '1{s/\r$//;p;q;}' "$report")"
+  if [[ ! "$first" =~ ^evaluator-run-id:\ [0-9]{10}-[0-9]+$ ]]; then
+    echo "eval-report: line 1 must be 'evaluator-run-id: <epoch seconds>-<number>' (sprint run-id's output)" >&2; bad=1
+  fi
+  heads="$(sed -n 's/^graded-head:[[:space:]]*//p' "$report" | tr -d '\r')"
+  if [[ -z "$heads" ]]; then echo "eval-report: no graded-head: line (the 40-character output of git rev-parse HEAD)" >&2; bad=1
+  elif [[ "$(printf '%s\n' "$heads" | wc -l | tr -d ' ')" -gt 1 ]]; then echo "eval-report: more than one graded-head: line" >&2; bad=1
+  elif [[ ! "$heads" =~ ^[0-9a-f]{40}$ ]]; then echo "eval-report: graded-head '$heads' is not a full 40-character commit hash" >&2; bad=1; fi
+  grep -qE '^Model:' "$report" || { echo "eval-report: no Model: line" >&2; bad=1; }
+  n="$(grep -cE '^(pass|fail):' "$report" || true)"
+  [[ "$n" == 1 ]] || { echo "eval-report: $n verdict lines starting 'pass:' or 'fail:' (want exactly one)" >&2; bad=1; }
+  return "$bad"
+}
+
+# _eval_handback <id> <ticket dir> [<report name>] — t-87bd: the close's own checks on the evaluator's report, run as it hands back (gate-done,
+# `sprint eval-report check`): a transcript of a real run backs it (Claude Code; Copilot's relay-report copies the report from the session
+# record, and elsewhere the close skips the check too), then the graded commit is whole. Each failure prints the close's message and is recorded.
+_eval_handback() {
+  local id="$1" tdir="$2" name="${3:-eval-report.md}"
+  if [[ "$(_report_harness)" == claude ]]; then
+    _gate_eval_report_transcript "$id" "$tdir" "$name" || { _gate_reject "$id" "$tdir" evaluator missing_transcript; return 1; }
+  fi
+  _gate_eval_report_fresh "$id" "$tdir" "$name" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; return 1; }
+}
+
+# sprint eval-report <show|check> <id> [--second] — t-87bd. `show` prints the evaluator's report and checks its shape (the evaluator's last
+# command, eval.md step 8: it puts the run-id in its transcript, which the close reads); `check` runs the hand-back checks alone. Read-only.
+cmd_eval_report() {
+  local usage='Usage: sprint eval-report <show|check> <id> [--second]'
+  local verb="${1:-}" id="${2:-}" name=eval-report.md tdir report
+  [[ "$verb" =~ ^(show|check)$ && -n "$id" ]] || { echo "$usage" >&2; exit 1; }
+  shift 2
+  case "${1:-}" in "") ;; --second) name=eval-report-2.md; shift ;; *) echo "$usage" >&2; exit 1 ;; esac
+  (( $# == 0 )) || { echo "$usage" >&2; exit 1; }
+  tdir="$(ticket_dir_for "$id")"; report="$tdir/$name"
+  [[ -f "$report" ]] || { echo "eval-report: no $report" >&2; exit 1; }
+  case "$verb" in
+    show) cat "$report"; _eval_report_shape "$report" || exit 1 ;;
+    check) _eval_handback "$id" "$tdir" "$name" || exit 1; echo "eval-report check: ok" ;;
+  esac
+}
+
 # _gate_usage <id> <role> <report> — t-2f0b: the notice's figures for the gate that just returned, read from the gate's own transcript (not
 # from the notice, which lands only after the turn idles, t-515d): "<tokens>\t<tool uses>\t<minutes, one decimal>\t<transcript>" on stdout,
 # or exit 1 with the reason on stderr. Claude Code only (Copilot's figures come from `sprint gate-usage` in subagent-log.sh). The evaluator's
@@ -2879,8 +2947,9 @@ cmd_gate_done() {
     age=$(( $(date +%s) - BASH_REMATCH[1] ))
     (( age <= 300 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 300 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
     aid="$rid"
-    # t-2f0b (c): the close's own graded-head check, so a short or ambiguous graded-head is refused now, not at the close
-    _gate_eval_report_fresh "$id" "$tdir" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; exit 1; }
+    # t-2f0b (c), t-87bd: the close's own transcript and graded-head checks, so a report no run backs, or a short or ambiguous graded-head,
+    # is refused now, not at the close
+    _eval_handback "$id" "$tdir" || exit 1
   fi
   if d="$(_gate_usage "$id" "$role" "$report" 2>&1)"; then   # stdout is empty on a failure, so $d is then its reason
     IFS=$'\t' read -r d_tok d_uses d_min d_file <<<"$d"
@@ -3113,11 +3182,13 @@ cmd_gate_prompt() {
   # recorded as graded-head for a commit the gate never graded.
   case "$role" in
     evaluator|evaluator2)
+      local sfx=""; [[ "$role" != evaluator2 ]] || sfx=" --second"
       echo "Your report must carry these lines (the close parses them):"
       echo "- line 1: \`evaluator-run-id: <the output of sprint run-id>\`"
       echo "- \`graded-head: <the full 40-character output of git rev-parse HEAD>\`: run it yourself and grade the diff up to that commit; never a short hash, never a hash taken from this prompt or your inputs"
       echo "- the Model line above"
-      echo "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary" ;;
+      echo "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary"
+      echo "Re-stamp the run-id and write the report only after every command you started has returned, then end with \`sprint eval-report show $id${sfx}\` as your last command (eval.md step 8)." ;;
     speccheck)
       echo "Your report must carry a \`## Verdict\` section whose line starts with \`READY\` (no finding) or \`GAPS\` (at least one), then \` — <one sentence>\`." ;;
   esac
@@ -3829,6 +3900,7 @@ main() {
     gate-cost) cmd_gate_cost "$@" ;;
     token-spend) cmd_token_spend "$@" ;;
     gate-done) cmd_gate_done "$@" ;;
+    eval-report) cmd_eval_report "$@" ;;
     rule-audit) cmd_rule_audit "$@" ;;
     decisions) cmd_decisions "$@" ;;
     # t-96f1: run through sprint so PowerShell reaches them via sprint.cmd (it opens a bare .sh by file association)

@@ -106,8 +106,8 @@ The eval-report template below is the whole return shape for this gate.
    provisional stamp, unlike every other write in this step, which appends. Then continue
    normally: append (`>>`) the rest of the report in sections, verify each append, and
    follow the retry pattern in "Report-writing safety" above. After the final append,
-   `cat` the report once: Claude Code records tool output in your transcript, and `sprint complete`
-   looks for your `evaluator-run-id` there (t-0231) to prove this report came from a real dispatch. Keep the `Model:` line below:
+   run `sprint eval-report show <id>` (`--second` for eval-report-2.md) as your last command and start nothing after it: it prints the report and checks the lines the close parses; Claude Code records its output in your transcript, and `sprint complete`
+   looks for your `evaluator-run-id` there (t-0231) to prove this report came from a real dispatch. Fix what it names, then run it again. Under Copilot CLI and Codex you write no file: return the report as your final message. Keep the `Model:` line below:
    `sprint complete` blocks an `eval-report.md` without a `^Model:` line, even if you write the rest free-form. The `graded-head:` line (t-1b74) is mandatory too: run `git rev-parse HEAD` yourself and record its output, so
    `sprint complete` can refuse a close whose tracked files changed after you graded; never copy a commit from your inputs.
 
