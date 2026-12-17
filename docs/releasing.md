@@ -26,6 +26,10 @@ A release is **not** every push. Several pushes a day share one `VERSION`, and a
 
 Nothing in the sprint close pushes a tag or refuses a push while the ticket is open: a refusal would need a Claude Code hook, and canon installs none (`t-f01d`). Close (step 9) already comes before push (step 10).
 
+## The first commit after a release (t-a76d)
+
+With HEAD exactly on the tag `v<VERSION>`, canon-go's integrity check reads this checkout as a release install, so a staged edit to a gate file (the lists in `scripts/integrity-list.sh`) makes every suite that reaches `sprint complete` fail on the integrity refusal. The pre-commit hook avoids it: at that tag it runs the covering suites in the clean copy of the staged tree it already uses for the full suite (HEAD there is a child of the tag, so the gate says "not exactly at v<VERSION>") and prints `HEAD is release tag vX`. A close-path suite run by hand at the tag with a gate file edited still fails on the integrity gate: that is the gate working, there is no override, and the way past it is the first commit (or a clean copy). `--no-verify` is not needed.
+
 ## What the verification does and does not protect
 
 A release is installed only if the published manifest lists it. A git install (`canon update --to`) also needs the fetched tag's commit to equal the manifest's; a Windows zip install needs the downloaded zip to hash to the manifest's SHA-256, checked before anything is extracted. Anything else (manifest unreachable, no line for the tag, a malformed line, two lines that disagree, a mismatch) refuses with the reason and changes nothing. There is no override; `canon update --to main` is the way out.

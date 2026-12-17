@@ -1118,9 +1118,19 @@ echo other > src/b.txt; git add src/b.txt; other="$(git commit-tree "$(git write
 mkdir -p "$ED"; printf 'HEAD %s %s\n$ scripts/test.sh\nexit 0\n' "$other" "$T" > "$ED/test-sh.log"
 ev check "$ID"; assert_contains "$out" "stale test-sh.log exit=0 (HEAD ${other:0:7} is not an ancestor of"
 rm -rf "$RC" "$ED"; rm -f "$WORK/suite-ran"
-# precommit caches full runs only: an --only run is refused before anything runs, and no cache log is written
-ev precommit -- scripts/test.sh --only tests/a.sh; assert_eq 125 "$code"; assert_contains "$out" "precommit caches the full suite only"
+# precommit refuses any command but the full suite or its --only suites, before anything runs, and writes no cache log
+ev precommit -- scripts/test.sh tests/a.sh; assert_eq 125 "$code"; assert_contains "$out" "precommit runs the full suite or its --only suites only"
+ev precommit -- bash -c true; assert_eq 125 "$code"; assert_contains "$out" "precommit runs the full suite or its --only suites only"
+! ran || fail "evidence: t-e398: a refused precommit ran the command"
 [[ ! -d "$RC" ]] || [[ -z "$(ls -A "$RC")" ]] || fail "evidence: t-e398: a refused precommit wrote a cache log"
+# t-a76d (the pre-commit hook's covering run at a release tag): an --only run goes to the clean copy, prints its log, and never writes or
+# prunes the full-run cache: 4 kept logs would be cut to 3 by a full run, and no <tree>.log appears for the --only run
+mkdir -p "$RC"; for n in 1 2 3 4; do f="$RC/$(printf '%040d' "$n").log"; printf 'HEAD x\n' > "$f"; touch -t "20000101000$n" "$f"; done
+ev precommit -- scripts/test.sh --only tests/a.sh; assert_eq 0 "$code"; ran || fail "evidence: t-a76d: the --only precommit run did not run the command"
+assert_contains "$out" "suite"
+assert_eq 4 "$(find "$RC" -name '*.log' -type f | wc -l | tr -d ' ')"
+[[ ! -e "$RC/$(git write-tree).log" && -z "$(find "$RC" -name 'only-*' -print -quit)" ]] || fail "evidence: t-a76d: the --only run left a cache or temporary log in $RC"
+rm -rf "$RC"; rm -f "$WORK/suite-ran"
 echo "evidence: a test-sh stamp reuses the pre-commit run of the same content, and check reads it fresh (t-e398)"
 # sprint fast-evidence: a change only the full suite covers (no suite map here) goes through the same stamp, so it reuses the run too
 rm -f "$WORK/suite-ran"; pc_cache scripts/test.sh 0

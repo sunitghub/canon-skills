@@ -311,13 +311,16 @@ cache_dir() {
 # --- precommit (t-e398): `precommit -- <command...>`, run by the pre-commit hook on its full-suite path. Runs the command in a clean copy
 # of the staged tree (a temporary commit with HEAD as parent, made by commit-tree, never on a branch) and keeps the log in cache_dir
 # as <tree>.log (the newest 3). Exit: the command's; 125 with a last `not cached: <why>` line when it could not run it (the hook then
-# runs the suite in place, as before).
+# runs the suite in place, as before). t-a76d: a covering-suite run (`scripts/test.sh --only <label>...`) runs in the same copy but its log is
+# temporary and the cache is neither written nor pruned: it holds full runs only.
 if [[ "$mode" == precommit ]]; then
   [[ $# -ge 2 && "$1" == -- ]] || usage
   shift
   cmd_text="$(printf '%q ' "$@")"; cmd_text="${cmd_text% }"
   # the cache holds full runs only: its file is named by tree alone, so an --only run must never replace a full one
-  [[ "\$ $cmd_text" =~ $full_re ]] || refuse "precommit caches the full suite only (scripts/test.sh [--jobs N]), not: $cmd_text"
+  scope=full
+  if [[ "\$ $cmd_text" =~ $only_re ]]; then scope=only
+  elif [[ ! "\$ $cmd_text" =~ $full_re ]]; then refuse "precommit runs the full suite or its --only suites only (scripts/test.sh [--jobs N] [--only <label>]...), not: $cmd_text"; fi
   git -C "$root" diff --quiet 2>/dev/null || nocache "unstaged changes (the copy holds only the staged tree)"
   [[ -z "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]] || nocache "untracked files (the copy would not have them)"
   tree="$(git -C "$root" write-tree 2>/dev/null)" || nocache "git write-tree failed"
@@ -326,12 +329,16 @@ if [[ "$mode" == precommit ]]; then
   cdir="$(cache_dir)" || nocache "no git common dir"
   for p in "$(dirname "$cdir")" "$cdir"; do [[ ! -L "$p" ]] || nocache "$p is a symlink"; done   # <git dir>/canon and its full-suite
   mkdir -p "$cdir" 2>/dev/null || nocache "could not make $cdir"
-  out="$cdir/$tree.log"
+  out="$cdir/$tree.log"; [[ "$scope" == full ]] || out="$cdir/only-$$.tmp"   # not *.log: the prune below never sees it
   [[ ! -L "$out" ]] || nocache "$out is a symlink"
   rm -f -- "$out"
   set +e; bash "$SCRIPT_DIR/evidence-copy.sh" --at "$tmpc" --out "$out" -- "$@"; rc=$?; set -e
   [[ -f "$out" && ! -L "$out" ]] || nocache "the clean copy could not run the command (evidence-copy exit $rc)"
-  emit_test_run pre-commit "$out" "$rc" "$tree" "$root" full || true   # t-fe6e
+  emit_test_run pre-commit "$out" "$rc" "$tree" "$root" "$scope" || true   # t-fe6e
+  if [[ "$scope" == only ]]; then
+    # the hook prints the run's output (it has no cached log to point at); the temporary log goes with it
+    cat -- "$out"; rm -f -- "$out"; exit "$rc"
+  fi
   # keep the newest 3; delete only a <tree>.log directly in the cache (a planted name with a newline must not aim rm elsewhere)
   ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do
     if [[ "$f" == "$cdir/"* && "${f##*/}" =~ ^[0-9a-f]{40,64}\.log$ && -f "$f" && ! -L "$f" ]]; then rm -f -- "$f"; fi   # a skip must not fail the run (set -e)

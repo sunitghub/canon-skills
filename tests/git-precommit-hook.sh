@@ -281,6 +281,8 @@ cat > "$cov_project/scripts/test.sh" <<'EOF'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' tests/a.sh tests/b.sh tests/c.sh; exit 0; fi
 printf 'args:[%s]\n' "$*" >> "$RUNS_LOG"   # absolute: a full run goes to a clean copy (t-e398)
+pwd -P >> "$RUNS_LOG.pwd"
+[[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit 1; }
 exit 0
 EOF
 chmod +x "$cov_project/scripts/test.sh"
@@ -381,6 +383,40 @@ git -C "$rel_repo" rm -q changelog.d/t-rel1.md; git -C "$rel_repo" add VERSION C
 rel_out="$(bash "$ROOT/tools/covering-suites.sh" "$rel_repo" --staged)"
 [[ "$rel_out" != *ALL$'\t'* ]] || fail "t-0fe6: a staged release commit runs the full suite: $rel_out"
 grep -q "^LABEL	tests/changelog-release.sh	.*changelog.d/t-rel1.md" <<<"$rel_out" || fail "t-0fe6: the deleted fragment is not a staged path under changelog-release: $rel_out"
+
+# ── Covering suites at a release tag (t-a76d) ────────────────────────────────
+# Prod path: the first commit after a release that edits a gate file. With HEAD exactly on the tag v<VERSION> canon-go reads the checkout as a
+# changed release install and refuses every suite that reaches `sprint complete`, so the hook runs the covering subset in the clean copy it
+# already uses for the full suite (HEAD = a child, off the tag). Off the tag the subset runs in place, as before.
+printf 'docs/*.md @named tests/c.sh\n' > "$cov_project/tests/suite-map.txt"; printf '9.9.9\n' > "$cov_project/VERSION"
+git -C "$cov_project" add tests/suite-map.txt VERSION; git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "tag fixture"
+git -C "$cov_project" tag -f v9.9.9 HEAD >/dev/null
+cov_proj_real="$(cd "$cov_project" && pwd -P)"
+tag_commit() {   # tag_commit [env...]: change docs/guide.md, stage it, commit through the hook; sets cov_rc, cov_out, cov_runs, cov_pwd
+  printf 'more\n' >> "$cov_project/docs/guide.md"; git -C "$cov_project" add docs/guide.md; rm -f "$cov_project/runs.log" "$cov_project/runs.log.pwd"
+  set +e; cov_out="$(cd "$cov_project" && env RUNS_LOG="$cov_project/runs.log" "$@" git -c user.email=t@t -c user.name=t commit -m "tag case" 2>&1)"; cov_rc=$?; set -e
+  cov_runs="$(cat "$cov_project/runs.log" 2>/dev/null || true)"; cov_pwd="$(cat "$cov_project/runs.log.pwd" 2>/dev/null || true)"
+}
+tag_commit
+assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
+assert_contains "$cov_out" "[pre-commit] HEAD is release tag v9.9.9: covering suites run in a clean copy of the staged tree"
+[[ -n "$cov_pwd" && "$cov_pwd" != "$cov_proj_real" ]] || fail "t-a76d: at the tag the covering suites did not run in a copy: '$cov_pwd'"
+assert_eq "[pre-commit] exit 0" "$(printf '%s\n' "$cov_out" | grep '^\[pre-commit\]' | tail -n1)"
+# HEAD is now one commit past the tag: in place, no tag line
+tag_commit
+assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
+[[ "$cov_out" != *"release tag"* ]] || fail "t-a76d: off the tag the hook named a release tag: $cov_out"
+assert_eq "$cov_proj_real" "$cov_pwd"
+# a failing run at the tag blocks, with the clean-copy message
+git -C "$cov_project" tag -f v9.9.9 HEAD >/dev/null
+tag_commit PC_FAIL=1
+[[ "$cov_rc" -ne 0 ]] || fail "t-a76d: a failing covering run at the tag did not block the commit"
+assert_contains "$cov_out" "BLOCKED — test suite failed (clean copy of the staged tree)"; assert_contains "$cov_out" "FAIL: fixture"
+git -C "$cov_project" reset -q HEAD -- docs/guide.md; git -C "$cov_project" checkout -q -- docs/guide.md
+# an untracked file: the copy cannot hold it, so the subset runs in place with the reason
+printf 'u\n' > "$cov_project/untracked.txt"; tag_commit; rm -f "$cov_project/untracked.txt"
+assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: untracked files (the copy would not have them) (the covering suites run in place)"
+assert_eq "$cov_proj_real" "$cov_pwd"
 
 # ── Cached full run (t-e398) ─────────────────────────────────────────────────
 # Prod path: every full-suite pre-commit run. On a clean tree it runs in a clean copy of the staged tree (a temporary commit, HEAD its
