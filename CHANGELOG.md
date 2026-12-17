@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.121] - 2026-12-17
+
+- Fixed: a refused `sprint check-evidence`, `sprint gate-prompt` (evaluator or reviewer) and the `sprint complete` evidence check now lead with one `Next: <command>: <reason>` line, and print the generic hint rows only for causes the run has (t-f096).
+
 ## [0.91.120] - 2026-12-17
 
 - Fixed: after the Cockpit's Build or Close model switch the session now shows as working (the sidebar read "done" for the whole turn), nothing is typed into a session whose sprint already completed, and the Sprint progress card says "Switching to <model> for Build…" (pulsing) from the turn's end until the switch starts (t-15e9).
