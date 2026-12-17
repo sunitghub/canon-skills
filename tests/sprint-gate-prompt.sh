@@ -369,11 +369,13 @@ rj() { event_line gate.rejected "$id"; }
 refused() {   # <the REFUSE text> <check>: exit 1, no prompt, the way out named, the event's three fields
   assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "REFUSE  $1"
   assert_contains "$err" "gate-prompt: the advisory reviewer must not run while a deterministic check is red or stale"
-  assert_contains "$err" "run sprint pre-gate-check $id at HEAD"; assert_contains "$err" "then sprint fast-evidence $id"
+  assert_eq "$(head -n1 <<<"$err")" "$(grep -m1 '^Next: ' <<<"$err")"   # t-f096: the Next line leads
+  if [[ "$2" == pre-gate ]]; then assert_contains "$err" "run sprint pre-gate-check $id at HEAD"; assert_contains "$(head -n1 <<<"$err")" "Next: sprint pre-gate-check $id"
+  else assert_contains "$err" "then sprint fast-evidence $id"; assert_contains "$(head -n1 <<<"$err")" "then sprint fast-evidence $id"; assert_count 0 "run sprint pre-gate-check $id at HEAD" <(printf '%s' "$err"); fi
   assert_contains "$(rj)" '"reason":"check_red"'; assert_contains "$(rj)" '"role":"reviewer"'; assert_contains "$(rj)" "\"check\":\"$2\""
 }
 rm -f "$ev/pre-gate.log"
-gp reviewer; refused "pre-gate.log missing" pre-gate
+gp reviewer; refused "pre-gate.log missing" pre-gate; assert_count 0 "then sprint fast-evidence" <(printf '%s' "$err")   # t-f096: only the refused kind's row
 log "$old" "bash tools/pre-gate-check.sh --run" 0 pre-gate.log
 gp reviewer; refused "stale pre-gate.log exit=0" pre-gate
 printf 'not a stamped log\n' > "$ev/pre-gate.log"
@@ -460,6 +462,10 @@ mv "$W/pg" "$t/evidence/pre-gate.log"
 printf 'not a stamped log\n' > "$t/evidence/x.log"   # the walk passes; check-evidence refuses
 n0="$(starts)"; pre evaluator
 assert_eq 1 "$code"; assert_contains "$out" "sprint check-evidence $id refuses"; assert_eq "$n0" "$(starts)"; nothing_written "evaluator, check-evidence"
+# t-f096: gate-prompt evaluator lifts check-evidence's Next line above its own header, once
+gp evaluator; assert_eq 1 "$code"
+assert_eq "Next: sprint evidence stamp $id x -- <its command>: x.log has no stamp (or move it into a subfolder of evidence/)" "$(head -n1 <<<"$err")"
+assert_contains "$(sed -n 2p <<<"$err")" "sprint check-evidence $id refuses"; assert_eq 1 "$(grep -c '^Next: ' <<<"$err")"
 set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; code=$?; set -e
 assert_eq 0 "$code"   # check-evidence is the evaluators' alone: the reviewer still goes out (mutation t-40a9)
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator2 --check 2>&1)"; code=$?; set -e

@@ -1788,8 +1788,7 @@ _gate_close_evidence() {
   fi
   ev="$(cmd_check_evidence "$id" --close 2>&1)" || rc=$?
   (( rc == 0 )) && return 0
-  echo "Sprint $id cannot close: sprint check-evidence $id --close refuses:"
-  printf '%s\n' "$ev"
+  _lead_next "Sprint $id cannot close: sprint check-evidence $id --close refuses:" "$ev"
   return 1
 }
 
@@ -2502,6 +2501,53 @@ _is_heavy_log() {
   [[ "$l2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $l2 " != *" --partial "* ]]
 }
 
+# _ce_o <line> — t-f096: check-evidence buffers its lines, so the one `Next:` line can lead them on a refusal.
+_ce_o() { CE_BUF+="$1"$'\n'; }
+
+# _evidence_next <id> <edir> <check line> [<hint line>] — t-f096: the `Next: <command>: <reason>` line for the first refused log:
+# the hint's own command when evidence.sh printed one, else the step that owns the log (pre-gate, fast evidence, the full suite), else a
+# stamp of the log's own command (its line 2, read like _is_heavy_log; `<its command>` when it is not a clean one-liner).
+_evidence_next() {
+  local id="$1" edir="$2" line="$3" hint="${4:-}" kind name code cmd why l2 l rest f
+  [[ "$line" =~ ^([a-z]+)\ ([a-z0-9][a-z0-9._-]*)\ exit=([^\ ]+) ]] || { echo "Next: re-run sprint check-evidence $id after fixing what it names"; return 0; }
+  kind="${BASH_REMATCH[1]}"; name="${BASH_REMATCH[2]}"; code="${BASH_REMATCH[3]}"
+  if [[ "$hint" =~ (sprint\ [a-z-]+\ .*)$ ]]; then cmd="${BASH_REMATCH[1]}"
+  else
+    case "$name" in
+      pre-gate.log) cmd="sprint pre-gate-check $id" ;;
+      test-sh-fast.log) cmd="sprint fast-evidence $id" ;;
+      test-sh.log) cmd="sprint evidence stamp $id test-sh --clean-copy -- scripts/test.sh" ;;
+      *)
+        cmd="sprint evidence stamp $id ${name%.log} -- <its command>"; f="$edir/$name"
+        if [[ "$kind" != unstamped && -f "$f" && ! -L "$f" ]]; then
+          l2="$(head -c 16384 -- "$f" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r')" || l2=""
+          if [[ "$l2" == '$ '* && ${#l2} -lt 400 && ! "$l2" =~ [[:cntrl:]] ]]; then cmd="sprint evidence stamp $id ${name%.log} -- ${l2:2}"; fi
+        fi ;;
+    esac
+  fi
+  l="${line%% cmd: *}"; l="${l%% on: *}"
+  if [[ "$kind" == unstamped ]]; then why="$name has no stamp (or move it into a subfolder of evidence/)"
+  elif [[ "$kind" == fresh ]]; then why="fix the failure in $name (exit=$code) first"
+  elif [[ "$l" == *"tracked files are modified"* ]]; then why="commit or revert the tracked edits first"
+  elif [[ "$l" == *"changed since: "* ]]; then
+    rest="${l#*changed since: }"; rest="${rest%)}"; rest="${rest% (+[0-9]* outside its scope ignored)}"; why="$rest changed since $name ran"
+  else rest="${l#*\(}"; why="${rest%)}"; fi
+  echo "Next: $cmd: $why"
+}
+
+# _lead_next <header> <output> — t-f096: prints the one `Next: ` line of a check-evidence refusal, then the header, then the output without
+# it. Matched by prefix, not position: a cap warning can come first. No Next line: header and output as before.
+_lead_next() {
+  local hdr="$1" out="$2" l nx="" skipped=0
+  while IFS= read -r l; do [[ -z "$nx" && "$l" == "Next: "* ]] && nx="$l"; done <<< "$out"
+  [[ -z "$nx" ]] || printf '%s\n' "$nx"
+  printf '%s\n' "$hdr"
+  while IFS= read -r l; do
+    if [[ -n "$nx" && "$skipped" == 0 && "$l" == "$nx" ]]; then skipped=1; continue; fi
+    printf '%s\n' "$l"
+  done <<< "$out"
+}
+
 # cmd_check_evidence <id> — t-a3d7: the pre-flight complete.md step 3 runs before dispatching the evaluator. Reads `evidence.sh check`
 # (the one owner of what fresh/covered mean) at HEAD and refuses unless every top-level evidence log is `fresh` with exit 0 or
 # `covered`; logs kept for history or produced off-tree belong in a subfolder of evidence/, which check never scans. Read-only.
@@ -2510,6 +2556,7 @@ _is_heavy_log() {
 # and red (the evaluator would grade a red tree), which refuses with reason check_red. --close (sprint complete) refuses it like any other log.
 cmd_check_evidence() {
   local id="${1:-}" out line bad=0 n=0 edir f name close=0 role=evaluator red=""
+  local nx="" nx_hint="" nx_open=0 c_stale=0 c_red=0 c_flake=0 c_unst=0 CE_BUF=""   # t-f096
   [[ "$id" =~ ^t-[a-z0-9]{4}$ && ( $# -eq 1 || ( $# -eq 2 && "$2" == --close ) ) ]] || { echo "usage: sprint check-evidence <ticket-id> [--close]" >&2; exit 2; }
   [[ "${2:-}" != --close ]] || { close=1; role=test-stamp; }
   _gate_ctrl_chars "$id" "$(ticket_dir_for "$id")" "check-evidence" || exit 1   # t-7d5a: before reading any log
@@ -2531,8 +2578,9 @@ cmd_check_evidence() {
     [[ -e "$f" || -L "$f" ]] || continue   # no evidence folder, or no log in it: the glob stays literal
     name="${f##*/}"
     if [[ ! "$name" =~ ^[a-z0-9][a-z0-9._-]*\.log$ ]]; then
-      bad=$((bad + 1)); n=$((n + 1))
-      echo "  REFUSE  $(printf '%s' "$name" | LC_ALL=C tr -c 'A-Za-z0-9._-' '?'): a name sprint evidence stamp never writes; rename it, or move it into a subfolder"
+      bad=$((bad + 1)); n=$((n + 1)); c_unst=1
+      _ce_o "  REFUSE  $(printf '%s' "$name" | LC_ALL=C tr -c 'A-Za-z0-9._-' '?'): a name sprint evidence stamp never writes; rename it, or move it into a subfolder"
+      [[ -n "$nx" ]] || nx="Next: rename $(printf '%s' "$name" | LC_ALL=C tr -c 'A-Za-z0-9._-' '?') or move it into a subfolder of evidence/: a name sprint evidence stamp never writes"
     fi
   done
   # t-aa24: the user's manual-QA record (not a log: evidence.sh check never lists it) and the criteria tagged [manual] that need it
@@ -2541,18 +2589,20 @@ cmd_check_evidence() {
   case "$MQA_STATE" in
     fresh)
       n=$((n + 1)); mq=1
-      if (( manual_on && MQA_PASS == 0 && MQA_WAIVED == 0 )); then bad=$((bad + 1)); mbad=1; echo "  REFUSE  manual-qa.md failing: a Manual ticket needs at least one step that passed ($MQA_MSG)"
-      else echo "  ok      manual-qa.md ($MQA_MSG)"; fi ;;
-    stale|failing|bad) n=$((n + 1)); mq=1; bad=$((bad + 1)); mbad=1; echo "  REFUSE  manual-qa.md $MQA_STATE: $MQA_MSG" ;;
+      if (( manual_on && MQA_PASS == 0 && MQA_WAIVED == 0 )); then bad=$((bad + 1)); mbad=1; _ce_o "  REFUSE  manual-qa.md failing: a Manual ticket needs at least one step that passed ($MQA_MSG)"; [[ -n "$nx" ]] || nx="Next: ask the person what they tested and saw, then record it: $(_mqa_record_cmds "$id")"
+      else _ce_o "  ok      manual-qa.md ($MQA_MSG)"; fi ;;
+    stale|failing|bad) n=$((n + 1)); mq=1; bad=$((bad + 1)); mbad=1; _ce_o "  REFUSE  manual-qa.md $MQA_STATE: $MQA_MSG"; [[ -n "$nx" ]] || nx="Next: ask the person what they tested and saw, then record it: $(_mqa_record_cmds "$id")" ;;
     absent)
       if (( manual_on )); then
         n=$((n + 1)); bad=$((bad + 1)); mbad=1
-        echo "  REFUSE  manual-qa.md missing: $id is a Manual ticket (manual: true): waiting for your test"
+        _ce_o "  REFUSE  manual-qa.md missing: $id is a Manual ticket (manual: true): waiting for your test"
+        [[ -n "$nx" ]] || nx="Next: ask the person what they tested and saw, then record it: $(_mqa_record_cmds "$id")"
       fi
       if [[ -n "$mcrit" ]]; then
         while IFS=$'\t' read -r mnum mtxt; do
           n=$((n + 1)); bad=$((bad + 1)); mbad=1
-          echo "  REFUSE  manual-qa.md missing: criterion $mnum is tagged [manual] ($(printf '%s' "$mtxt" | LC_ALL=C tr -c 'A-Za-z0-9._ /=:+,()-' '?'))"
+          _ce_o "  REFUSE  manual-qa.md missing: criterion $mnum is tagged [manual] ($(printf '%s' "$mtxt" | LC_ALL=C tr -c 'A-Za-z0-9._ /=:+,()-' '?'))"
+          [[ -n "$nx" ]] || nx="Next: ask the person what they tested and saw, then record it: $(_mqa_record_cmds "$id")"
         done <<< "$mcrit"
       fi ;;
   esac
@@ -2563,17 +2613,25 @@ cmd_check_evidence() {
   if [[ -n "$out" ]]; then
   while IFS= read -r line; do
     [[ "$line" =~ ^[a-z]+\ ([^\ ]+)\  ]] && [[ ! "${BASH_REMATCH[1]}" =~ ^[a-z0-9][a-z0-9._-]*\.log$ ]] && continue   # refused above by name
-    if [[ "$line" == "  hint: "* ]]; then echo "          ${line#  }"; continue; fi   # t-ef9c: the recipe under the log above, not a log
+    if [[ "$line" == "  hint: "* ]]; then _ce_o "          ${line#  }"; (( nx_open )) && nx_hint="$line"; nx_open=0; continue; fi   # t-ef9c: the recipe under the log above, not a log
+    nx_open=0
     n=$((n + 1))
-    if _evidence_ok "$line"; then echo "  ok      $line"
+    if _evidence_ok "$line"; then _ce_o "  ok      $line"
     elif [[ "$line" =~ ^stale\ ([a-z0-9][a-z0-9._-]*\.log)\ exit=0\ \( ]] && _is_sweep_log "$edir/${BASH_REMATCH[1]}"; then
-      echo "  note    $line (non-binding sweep from an older commit: not re-stamped, not reused)"   # t-2ce8
+      _ce_o "  note    $line (non-binding sweep from an older commit: not re-stamped, not reused)"   # t-2ce8
     elif (( ! close )) && [[ ! "$line" =~ ^fresh\ [^\ ]+\ exit=[1-9] ]] && [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*\.log)\  ]] \
       && _is_heavy_log "$edir/${BASH_REMATCH[1]}"; then   # t-0517: a fresh red heavy log is refused, never deferred
-      echo "  defer   $line (deferred: re-stamp after the evaluator; sprint complete refuses it until then)"   # t-749b
-    elif (( manual_on )); then echo "  note    $line (not required: a Manual ticket closes on the user's testing)"
+      _ce_o "  defer   $line (deferred: re-stamp after the evaluator; sprint complete refuses it until then)"   # t-749b
+    elif (( manual_on )); then _ce_o "  note    $line (not required: a Manual ticket closes on the user's testing)"
     else
-      bad=$((bad + 1)); echo "  REFUSE  $line"
+      bad=$((bad + 1)); _ce_o "  REFUSE  $line"
+      # t-f096: which hint rows apply, and the first refused log's Next line (its hint line follows it)
+      [[ "$line" =~ ^stale\  ]] && c_stale=1
+      [[ "$line" =~ ^unstamped\  ]] && c_unst=1
+      if [[ "$line" =~ ^[a-z]+\ ([a-z0-9][a-z0-9._-]*)\.log\ exit=([^\ ]+) && "${BASH_REMATCH[2]}" != 0 && "$line" != unstamped\ * ]]; then
+        c_red=1; _is_heavy_log "$edir/${BASH_REMATCH[1]}.log" && [[ "${BASH_REMATCH[1]}" != test-sh ]] && c_flake=1
+      fi
+      if [[ -z "$nx" ]]; then nx="$line"; nx_open=1; fi
       # t-0517: a fresh red check (pre-gate, a suite log, a heavy log) names the event's check
       if (( ! close )) && [[ -z "$red" && "$line" =~ ^fresh\ ([a-z0-9][a-z0-9._-]*)\.log\ exit=[1-9] ]]; then
         name="${BASH_REMATCH[1]}"
@@ -2583,21 +2641,29 @@ cmd_check_evidence() {
   done <<< "$out"
   fi
   if (( bad )); then
-    if (( close )); then echo "check-evidence: $bad of $n log(s) are not fresh with exit 0 at the graded commit; the close refuses them."
-    else echo "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."; fi
-    echo "  stale      re-stamp at HEAD (sprint evidence stamp; for the full suite add --clean-copy; a hint: line under it names a narrower stamp)"
-    echo "  exit=N     fix the failure and re-stamp; for a full board spec failing only on new flakes, list them, then stamp"
-    echo "             \`node tests/board-spec-guard.js <the run's --out dir>/board-spec-*-run*.json\` at HEAD (the run log becomes covered)"
-    echo "  unstamped  stamp it, or move a history or off-tree log into a subfolder of evidence/ (never scanned)"
-    if (( mbad )); then
-      echo "  manual-qa  ask the person what they tested by hand and what they saw, then record it: $(_mqa_record_cmds "$id")"
-      echo "             (stale: the code changed after they tested: ask them to re-test; failing: fix the work, or record the corrected result)"
+    if (( close )); then _ce_o "check-evidence: $bad of $n log(s) are not fresh with exit 0 at the graded commit; the close refuses them."
+    else _ce_o "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."; fi
+    (( ! c_stale )) || _ce_o "  stale      re-stamp at HEAD (sprint evidence stamp; for the full suite add --clean-copy; a hint: line under it names a narrower stamp)"
+    if (( c_red )); then
+      _ce_o "  exit=N     fix the failure and re-stamp"
+      if (( c_flake )); then
+        _ce_o "             for a full board spec failing only on new flakes, list them, then stamp"
+        _ce_o "             \`node tests/board-spec-guard.js <the run's --out dir>/board-spec-*-run*.json\` at HEAD (the run log becomes covered)"
+      fi
     fi
+    (( ! c_unst )) || _ce_o "  unstamped  stamp it, or move a history or off-tree log into a subfolder of evidence/ (never scanned)"
+    if (( mbad )); then
+      _ce_o "  manual-qa  ask the person what they tested by hand and what they saw, then record it: $(_mqa_record_cmds "$id")"
+      _ce_o "             (stale: the code changed after they tested: ask them to re-test; failing: fix the work, or record the corrected result)"
+    fi
+    if [[ "$nx" != "Next: "* ]]; then nx="$(_evidence_next "$id" "$edir" "$nx" "$nx_hint")"; fi   # t-f096
+    (( bad < 2 )) || nx+=" (+$((bad - 1)) more below)"
+    printf '%s\n' "$nx"; printf '%s' "$CE_BUF"
     if [[ -n "$red" ]]; then _gate_reject "$id" "$(dirname "$edir")" "$role" check_red "$red"
     else _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"; fi
     exit 1
   fi
-  echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && echo ", plus the user's manual QA" ))"
+  printf '%s' "$CE_BUF"; echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && _ce_o ", plus the user's manual QA" ))"
 }
 
 # cmd_relay_report <id> [evaluator|reviewer] — t-ff14: a read-only `Plan` fallback gate cannot write its report, and the main
@@ -3113,8 +3179,7 @@ _gate_ready() {
   [[ "$role" == evaluator || "$role" == evaluator2 ]] || return 0
   ev="$(cmd_check_evidence "$id" 2>&1)" || rc=$?
   if (( rc != 0 )); then
-    echo "gate-prompt: sprint check-evidence $id refuses, so the evaluator must not run yet; fix what it names, then run gate-prompt again:" >&2
-    printf '%s\n' "$ev" >&2
+    _lead_next "gate-prompt: sprint check-evidence $id refuses, so the evaluator must not run yet; fix what it names, then run gate-prompt again:" "$ev" >&2
     return 1
   fi
   printf '%s\n' "$ev"
@@ -3126,7 +3191,7 @@ _gate_ready() {
 # absent, never blocks: suite stamps come after the reviewer (t-c923). A folder without git or a commit has no stamp to read: a note, no
 # refusal. Refusal: the logs and the way out on stderr, one gate.rejected.
 _gate_checks_red() {
-  local id="$1" tdir="$2" out line name code bad="" first="" seen=0
+  local id="$1" tdir="$2" out line name code bad="" first="" seen=0 nx="" kp=0 kt=0   # t-f096: nx = the Next line, kp/kt = pre-gate / suite rows apply
   if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then   # a folder without git or a commit (complete.md step 1): nothing can be stamped
     echo "gate-prompt: no commit here, so no check can be stamped: the reviewer goes out without the red-check rule" >&2; return 0
   fi
@@ -3141,14 +3206,20 @@ _gate_checks_red() {
       *) continue ;;
     esac
     bad+="  REFUSE  $line"$'\n'; first="${first:-$name}"
+    if [[ "$name" == pre-gate ]]; then kp=1; else kt=1; fi
+    if [[ -z "$nx" ]]; then
+      if [[ "$name" == pre-gate ]]; then nx="$(_evidence_next "$id" "$tdir/evidence" "$line")"
+      else nx="Next: fix the failure in $name.log (exit=$code) first, then sprint fast-evidence $id"; fi
+    fi
   done <<< "$out"
-  (( seen )) || { bad="  REFUSE  pre-gate.log missing"$'\n'"$bad"; first=pre-gate; }
+  (( seen )) || { bad="  REFUSE  pre-gate.log missing"$'\n'"$bad"; first=pre-gate; kp=1; nx="Next: sprint pre-gate-check $id: pre-gate.log is missing"; }
   [[ -n "$bad" ]] || return 0
   {
+    echo "$nx"
     echo "gate-prompt: the advisory reviewer must not run while a deterministic check is red or stale; fix it, then run gate-prompt again:"
     printf '%s' "$bad"
-    echo "  pre-gate.log  run sprint pre-gate-check $id at HEAD (fix what it names first)"
-    echo "  test-sh*.log  fix the failure, then sprint fast-evidence $id; or move a log you keep for history into a subfolder of evidence/"
+    (( ! kp )) || echo "  pre-gate.log  run sprint pre-gate-check $id at HEAD (fix what it names first)"
+    (( ! kt )) || echo "  test-sh*.log  fix the failure, then sprint fast-evidence $id; or move a log you keep for history into a subfolder of evidence/"
   } >&2
   _gate_reject "$id" "$tdir" reviewer check_red "$first"
   return 1

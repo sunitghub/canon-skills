@@ -157,6 +157,8 @@ refused_stamp "missed: test-stamp"   # an --only re-run named test-sh is not the
 "$SPRINT" evidence stamp "$ID" test-sh -- true >/dev/null 2>&1
 printf 'HEAD %s 2026-11-30T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 1\n' "$(git rev-parse HEAD)" > "$ev/board-spec.log"
 refused_stamp "check-evidence $ID --close refuses"; assert_contains "$out" "REFUSE  fresh board-spec.log exit=1"   # a red heavy log, deferred before the evaluator
+# t-f096: sprint complete's close refusal leads with check-evidence's Next line, once (protects the close gate's refusal text)
+assert_contains "$(grep -B1 "cannot close: sprint check-evidence $ID --close refuses" <<< "$out" | head -n1)" "Next: "; assert_eq 1 "$(grep -c '^Next: ' <<< "$out")"
 rm "$ev/board-spec.log"
 rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 0 "$rc"; assert_contains "$out" "Sprint completed: $ID"

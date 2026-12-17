@@ -42,17 +42,29 @@ ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "ok      fresh os.log exit
 assert_contains "$out" "check-evidence: ok (3 log(s)"; rm "$ED/os.log"
 # each kind of bad log refuses on its own, named, with the fix hints
 put c.log "HEAD $C1 $T\nexit 3\n"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  fresh c.log exit=3"; assert_contains "$out" "1 of 3 log(s)"
-assert_contains "$out" "fix the failure and re-stamp; for a full board spec failing only on new flakes, list them, then stamp"
-assert_contains "$out" "at HEAD (the run log becomes covered)"; assert_contains "$out" "do not dispatch it yet"
+assert_contains "$out" "exit=N     fix the failure and re-stamp"; assert_contains "$out" "do not dispatch it yet"
+# t-f096: a plain red log: Next leads, only the exit=N row prints (no flake lines, no stale or unstamped row)
+assert_eq "Next: sprint evidence stamp $ID c -- <its command>: fix the failure in c.log (exit=3) first" "$(head -n1 <<< "$out")"
+assert_count 0 "board-spec-guard.js" <(printf \'%s\' "$out"); assert_count 0 "  stale      " <(printf \'%s\' "$out"); assert_count 0 "  unstamped  " <(printf \'%s\' "$out")
 rm "$ED/c.log"
 put d.log "no stamp\nexit 0\n"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  unstamped d.log"; assert_contains "$out" "move a history or off-tree log into a subfolder"
-rm "$ED/d.log"
+assert_eq "Next: sprint evidence stamp $ID d -- <its command>: d.log has no stamp (or move it into a subfolder of evidence/)" "$(head -n1 <<< "$out")"; assert_count 0 "  exit=N  " <(printf \'%s\' "$out")
+# a red full board spec run keeps the flake rows; its stamped command is read from line 2
+rm "$ED/d.log"; put spec.log "HEAD $C1 $T\n\$ bash tests/run-board-spec.sh\nexit 1\n"; ce "$ID"
+assert_contains "$out" "Next: sprint evidence stamp $ID spec -- bash tests/run-board-spec.sh: fix the failure in spec.log (exit=1) first"; assert_contains "$out" "board-spec-guard.js"
+rm "$ED/spec.log"
+# a misnamed log: Next names the rename, the unstamped row prints
+put 'bad;x.log' "HEAD $C1 $T\nexit 0\n"; ce "$ID"; assert_eq "Next: rename bad?x.log or move it into a subfolder of evidence/: a name sprint evidence stamp never writes" "$(head -n1 <<< "$out")"; rm "$ED/bad;x.log"
 echo b >> src/a.txt; git commit -qam code
 ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  stale a.log"; assert_contains "$out" "REFUSE  stale b.log"; assert_contains "$out" "re-stamp at HEAD"
+# t-f096: stale-only: Next leads with the changed files and the log's own stamped command; no exit=N, flake or unstamped text
+assert_eq "Next: sprint evidence stamp $ID a -- bash tests/x.sh: src/a.txt changed since a.log ran (+1 more below)" "$(head -n1 <<< "$out")"
+assert_count 0 "exit=N" <(printf \'%s\' "$out"); assert_count 0 "board-spec-guard.js" <(printf \'%s\' "$out"); assert_count 0 "  unstamped  " <(printf \'%s\' "$out")
 C2="$(git rev-parse HEAD)"; put a.log "HEAD $C2 $T\nexit 0\n"; put b.log "HEAD $C2 $T\nexit 0\n"
 ce "$ID"; assert_eq 0 "$code"
 # an uncommitted tracked edit makes even a HEAD stamp refuse
-echo c >> src/a.txt; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "tracked files are modified"; git checkout -q -- src/a.txt
+echo c >> src/a.txt; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "tracked files are modified"
+assert_contains "$(head -n1 <<< "$out")" "commit or revert the tracked edits first"; git checkout -q -- src/a.txt
 # a log with no exit line is not exit 0
 put e.log "HEAD $C2 $T\nno exit line\n"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  fresh e.log exit=?"; rm "$ED/e.log"
 # subfolders hold history: never counted, whatever they contain
