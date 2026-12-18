@@ -9380,7 +9380,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('[data-spc-row="security-review"] .spc-t')).toHaveText(await hm(at(20)));   // the light check: the close's first row
         await expect(card(page).locator('[data-spc-row="eval"] .spc-t')).toHaveText(await hm(at(30)));
         await expect(card(page).locator('[data-spc-row="reviewer"] .spc-t')).toHaveCount(0);   // skipped: its note, no time
-        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toContainText('skipped');
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toContainText('Skipped');
         await expect(card(page).locator('[data-spc-row="close"] .spc-t')).toHaveCount(0);   // not started
         await expect(card(page).locator('.spc-evs, .spc-ev')).toHaveCount(0);
         await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('title', new RegExp(`started ${await hm(at(30))}$`));
