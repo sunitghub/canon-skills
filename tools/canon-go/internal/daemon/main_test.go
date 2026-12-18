@@ -6809,8 +6809,15 @@ func TestScratchAdoptStartedWorktree(t *testing.T) {
 	setActive(se, time.Now().Add(-time.Hour))
 	writeTicketStatus(t, root, "t-cd34", "in_progress")
 	writeStarted(t, home, wt.Cwd, "t-cd34", wt.Session, time.Now()) // sprint start ran in the worktree
+	pasted := savePastedImage(t, s, "s-bb02")                       // t-448b: C9, the images must reach the worktree's copy of the ticket too
 	if code, body := postSession(t, ts.URL, wt, "adopt", `{"ticket":"t-cd34"}`); code != http.StatusOK {
 		t.Fatalf("adopt: %d %s", code, body)
+	}
+	if _, err := os.Stat(filepath.Join(wt.Cwd, ".tickets", "t-cd34", "visuals", filepath.Base(pasted))); err != nil {
+		t.Fatalf("pasted image missing from the worktree's ticket: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(pasted)); !os.IsNotExist(err) {
+		t.Fatalf("scratch image folder survived the adopt: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(wt.Cwd, ".tickets", "t-cd34", "ticket.md")); err != nil || !strings.Contains(string(b), "in_progress") {
 		t.Fatalf("the ticket must be copied into the worktree: %v %q", err, b)
@@ -10522,6 +10529,111 @@ func TestIdleSessionIsNeverEnded(t *testing.T) {
 		}
 		if row["state"] != "idle" {
 			t.Errorf("a quiet session still reads idle: %v", row)
+		}
+	}
+}
+
+// ── t-448b: images pasted into the desktop composer ──────────────────────────
+
+var daemonTestPNG = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x9aq\xe5\x00\x00\x00\x00IEND\xaeB`\x82")
+
+// savePastedImage puts one image in id's scratch-visuals folder under s's state dir, as the board's upload route does.
+func savePastedImage(t *testing.T, s *server, id string) string {
+	t.Helper()
+	if err := os.Chmod(s.cfg.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := common.SaveScratchVisual(s.cfg.stateDir, id, daemonTestPNG, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func sessionOf(t *testing.T, s *server, st scratchStarted) *session {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[st.Session]
+}
+
+// Protects every explicit end (End, Save & End, Kill, idle reap, adopt all funnel through killSession): the session's pasted
+// images go, another draft's stay (C5); a daemon shutdown keeps them for the sessions it offers for resume (t-d9e6).
+func TestScratchVisualFolderEndsWithTheSession(t *testing.T) {
+	bin, _, _ := fakeSprint(t)
+	_, base, s := newTestServerWithAddr(t, bin)
+	a := startScratchSession(t, base, "s-ab12", "")
+	b := startScratchSession(t, base, "s-cd34", "")
+	pa := savePastedImage(t, s, "s-ab12")
+	pb := savePastedImage(t, s, "s-cd34")
+	if code, _ := postSession(t, base, a, "kill", `{}`); code != http.StatusNoContent && code != http.StatusOK {
+		t.Fatalf("kill: %d", code)
+	}
+	if _, err := os.Stat(filepath.Dir(pa)); !os.IsNotExist(err) {
+		t.Errorf("a killed session's images survived: %v", err)
+	}
+	if _, err := os.Stat(pb); err != nil {
+		t.Errorf("another session's image went with it: %v", err)
+	}
+	s.shuttingDown.Store(true)
+	s.killSession(sessionOf(t, s, b))
+	if _, err := os.Stat(pb); err != nil {
+		t.Errorf("a daemon shutdown removed images of a session offered for resume: %v", err)
+	}
+}
+
+// Protects Continue as ticket on the main checkout: the images land in the ticket's visuals/ and its text links follow (C9).
+func TestScratchVisualAdoptMovesImages(t *testing.T) {
+	bin, _, _ := fakeSprint(t)
+	_, base, s := newTestServerWithAddr(t, bin)
+	root := s.cfg.projectRoot
+	st := startScratchSession(t, base, "s-ab12", "")
+	p := savePastedImage(t, s, "s-ab12")
+	writeOpenTicket(t, root, "t-cd34")
+	tk := filepath.Join(root, ".tickets", "t-cd34", "ticket.md")
+	body, _ := os.ReadFile(tk)
+	os.WriteFile(tk, append(body, []byte("![image 1]("+p+")\n")...), 0o644)
+	if code, out := postSession(t, base, st, "adopt", `{"ticket":"t-cd34"}`); code != http.StatusOK {
+		t.Fatalf("adopt: %d %s", code, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(root, ".tickets", "t-cd34", "visuals", "image-1.png")); err != nil || !bytes.Equal(b, daemonTestPNG) {
+		t.Errorf("image not in the ticket: %v", err)
+	}
+	if b, _ := os.ReadFile(tk); !strings.Contains(string(b), "![image 1](visuals/image-1.png)") || strings.Contains(string(b), s.cfg.stateDir) {
+		t.Errorf("ticket.md links not rewritten: %s", b)
+	}
+	if _, err := os.Stat(filepath.Dir(p)); !os.IsNotExist(err) {
+		t.Errorf("the scratch folder survived the adopt: %v", err)
+	}
+}
+
+// Protects daemon start (C7): an old folder no session can resume is swept, a young one and any named in sessions.json or
+// interrupted.json (the resumable sessions) stay.
+func TestScratchVisualSweepAtDaemonStart(t *testing.T) {
+	s := newServer(config{token: bootTok, projectRoot: t.TempDir(), stateDir: t.TempDir()})
+	age := func(id string, by time.Duration) string {
+		p := filepath.Dir(savePastedImage(t, s, id))
+		old := time.Now().Add(-by)
+		os.Chtimes(p, old, old)
+		return p
+	}
+	oldDraft := age("s-ab12", 48*time.Hour)
+	oldInterrupted := age("s-cd34", 48*time.Hour)
+	oldLive := age("s-ef56", 48*time.Hour)
+	young := age("s-gh78", time.Hour)
+	if err := writeSnap(filepath.Join(s.cfg.stateDir, "interrupted.json"), []snapEntry{{ID: "s-cd34", Started: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeSnap(s.snapshotPath(), []snapEntry{{ID: "s-ef56", Started: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	s.sweepScratchVisuals(scratchVisualsMaxAge)
+	if _, err := os.Stat(oldDraft); !os.IsNotExist(err) {
+		t.Errorf("an old orphan folder was kept: %v", err)
+	}
+	for name, p := range map[string]string{"interrupted": oldInterrupted, "live": oldLive, "young": young} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("the %s folder was swept: %v", name, err)
 		}
 	}
 }

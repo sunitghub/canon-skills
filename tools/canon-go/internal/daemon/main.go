@@ -1807,6 +1807,10 @@ func (s *server) handleAdopt(w http.ResponseWriter, r *http.Request, se *session
 	se.mu.Unlock()
 	_ = os.WriteFile(filepath.Join(ticketDir, ".cockpit-cwd"), []byte(cwd+"\n"), 0o600)
 	_ = os.WriteFile(filepath.Join(ticketDir, ".cockpit-adopted"), []byte("from "+se.ticket+"\n"), 0o600)
+	// t-448b: pasted images move into the ticket first, so the copy into the worktree below carries them
+	if err := common.MoveScratchVisuals(s.cfg.stateDir, se.ticket, ticketDir); err != nil {
+		se.debugf("adopt: moving pasted images into %s failed: %v", body.Ticket, err)
+	}
 	if !common.SamePath(cwd, root) {
 		if err := copyTicketDir(ticketDir, filepath.Join(cwd, ".tickets", body.Ticket)); err != nil {
 			se.debugf("adopt: copying %s into the worktree failed: %v", body.Ticket, err)
@@ -2448,6 +2452,13 @@ func (s *server) killSession(se *session) {
 	se.closePty()
 	se.markDone()
 	se.cleanup()
+	// t-448b: the images pasted into this scratch session's draft go with it, except when the daemon itself is stopping: those
+	// sessions are offered for resume (below), and their images with them
+	if isScratch(se.ticket) && !s.shuttingDown.Load() {
+		if err := common.RemoveScratchVisuals(s.cfg.stateDir, se.ticket); err != nil {
+			se.debugf("pasted images not removed: %v", err)
+		}
+	}
 	clearOwnBeat(se) // t-25f1: every explicit end (End, Save & End, Kill) lands here; the card shows Resume at once
 	// t-5a4b: what changed, kept for the board. t-67a6: counted in s.recording before the entry
 	// goes, so whoever sees the session gone and waits on s.recording waits for this record too.
@@ -2599,6 +2610,24 @@ func rotateInterrupted(stateDir string, now time.Time) error {
 		return err
 	}
 	return nil
+}
+
+// scratchVisualsMaxAge is how long a pasted-image folder may sit unchanged before the start-up sweep takes it.
+const scratchVisualsMaxAge = 24 * time.Hour
+
+// sweepScratchVisuals runs once at daemon start (t-448b): pasted images of a draft that never became a session (a reload or a
+// crash lost it) and of sessions no one can resume. A folder named in sessions.json or interrupted.json is kept, and so is a
+// young one: a draft the person is still writing survives a daemon restart.
+func (s *server) sweepScratchVisuals(olderThan time.Duration) {
+	snapMu.Lock()
+	keep := map[string]bool{}
+	for _, f := range []string{"sessions.json", "interrupted.json"} {
+		for _, e := range readSnap(filepath.Join(s.cfg.stateDir, f)) {
+			keep[e.ID] = true
+		}
+	}
+	snapMu.Unlock()
+	common.SweepScratchVisuals(s.cfg.stateDir, keep, olderThan, time.Now())
 }
 
 // handleShutdown terminates the daemon process so the board can replace a
@@ -5503,6 +5532,7 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 	if err := rotateInterrupted(s.cfg.stateDir, time.Now()); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: interrupted sessions:", err)
 	}
+	s.sweepScratchVisuals(scratchVisualsMaxAge)
 	if err := writeStateFile(s.cfg.stateDir, ln.Addr().String()); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: state file:", err)
 	}

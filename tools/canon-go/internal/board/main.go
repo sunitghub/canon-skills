@@ -1011,6 +1011,10 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, writeVisual(m[1], stringValue(payload, "filename", ""), stringValue(payload, "data", ""), eroot))
 		return
 	}
+	if m := apiScratchVisualRe.FindStringSubmatch(path); m != nil { // t-448b: images pasted into the desktop composer
+		scratchVisualPost(w, m[1], m[2], payload, eroot)
+		return
+	}
 	if path == "/api/tags" { // t-37e8: add one tag to the project's list
 		tag, _ := payload["tag"].(string)
 		if err := addProjectTag(eroot, tag); err != nil {
@@ -2236,6 +2240,60 @@ func writeVisual(ticketID, filename, dataB64 string, root string) map[string]any
 	return map[string]any{"ok": true, "filename": name}
 }
 
+// t-448b: the desktop composer's pasted images, for a scratch session or a ticket draft, before either exists. One folder per
+// draft id under the cockpit state dir (common/scratchvisuals.go owns it): the board saves, the daemon deletes when the session ends.
+// visual saves one image and answers its absolute path; visuals/discard removes the folder; visuals/move moves it into a ticket
+// the draft just created. The client's file name and type are never read: the bytes pick the type, the server picks the name.
+func scratchVisualPost(w http.ResponseWriter, id, action string, payload map[string]any, root string) {
+	refuse := func(msg string) {
+		sendJSONStatus(w, map[string]any{"ok": false, "error": msg}, http.StatusBadRequest)
+	}
+	if !common.ScratchIDRe.MatchString(id) {
+		refuse("invalid scratch id")
+		return
+	}
+	state := cockpitStateDir()
+	switch action {
+	case "visual":
+		data, _ := payload["data"].(string)
+		raw, err := base64.StdEncoding.DecodeString(data)
+		if err != nil || len(raw) == 0 {
+			refuse("the image data is not valid")
+			return
+		}
+		p, err := common.SaveScratchVisual(state, id, raw, maxVisualBytes)
+		if err != nil {
+			refuse(err.Error())
+			return
+		}
+		sendJSON(w, map[string]any{"ok": true, "path": p})
+	case "visuals/discard":
+		if err := common.RemoveScratchVisuals(state, id); err != nil {
+			refuse(err.Error())
+			return
+		}
+		sendJSON(w, map[string]any{"ok": true})
+	case "visuals/move":
+		ticket, _ := payload["ticket"].(string)
+		if !ticketCommitIDRe.MatchString(ticket) {
+			refuse("invalid ticket id")
+			return
+		}
+		dir := filepath.Join(ticketsDirForRoot(root), ticket)
+		if fi, err := os.Lstat(filepath.Join(dir, "ticket.md")); err != nil || !fi.Mode().IsRegular() {
+			refuse("ticket not found in project")
+			return
+		}
+		if err := common.MoveScratchVisuals(state, id, dir); err != nil {
+			refuse(err.Error())
+			return
+		}
+		sendJSON(w, map[string]any{"ok": true})
+	default:
+		http.Error(w, "not found", http.StatusNotFound)
+	}
+}
+
 // t-b0c9: the intent skeleton a ticket starts with when a create request carries no body. Same text as tools/tkt
 // ticket_skeleton and the board's TYPE_TEMPLATES; tests/ticket-skeleton.sh keeps the three identical.
 const skeletonRest = "## Outcome\n<!-- What is true when this is done? -->\n\n" +
@@ -2525,6 +2583,7 @@ var (
 	apiTicketStatusRe   = regexp.MustCompile(`^/api/ticket/([^/]+)/status$`)
 	apiTicketBodyRe     = regexp.MustCompile(`^/api/ticket/([^/]+)/body$`)
 	apiTicketVisualRe   = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/visual$`)
+	apiScratchVisualRe  = regexp.MustCompile(`^/api/scratch/([^/]+)/(visual|visuals/discard|visuals/move)$`) // t-448b: the id is checked in the handler, so a bad one answers a refusal
 	apiTicketManualRe   = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/manual$`)
 	apiTicketCIRe       = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/ci$`) // t-f38f
 	apiTicketTagsRe     = regexp.MustCompile(`^/api/ticket/(t-[a-z0-9]{4})/tags$`)
