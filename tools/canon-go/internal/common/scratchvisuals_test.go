@@ -2,6 +2,7 @@ package common
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,5 +214,76 @@ func TestScratchVisualMoveRefusesLinkedTicketFolders(t *testing.T) {
 	}
 	if _, err := os.Stat(p); err != nil {
 		t.Fatalf("the pasted image was lost on a refusal: %v", err)
+	}
+}
+
+// Protects the scratch id gate every route and the daemon share: an unanchored id would let `x/../s-abcd` build a path outside
+// the scratch folder; and each accepted image type keeps its own extension (mutation sweep of t-448b).
+func TestScratchVisualIDGateAndTypes(t *testing.T) {
+	for _, bad := range []string{"x/../s-ab12", "xs-ab12", "s-ab12x", "s-ab12\n", "s-ab1", "S-ab12"} {
+		if ScratchIDRe.MatchString(bad) {
+			t.Errorf("id %q accepted", bad)
+		}
+	}
+	state := secureTemp(t)
+	for ext, raw := range map[string][]byte{
+		".jpg":  []byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"),
+		".gif":  []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"),
+		".webp": []byte("RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00/\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"),
+	} {
+		p, err := SaveScratchVisual(state, "s-ab12", raw, testMax)
+		if err != nil || filepath.Ext(p) != ext {
+			t.Errorf("%s image saved as %q, err %v", ext, p, err)
+		}
+	}
+	// the 999th image fits, the 1000th does not
+	full := secureTemp(t)
+	dir := filepath.Join(full, "scratch-visuals", "s-cd34")
+	os.MkdirAll(dir, 0o700)
+	for n := 1; n <= 999; n++ {
+		os.WriteFile(filepath.Join(dir, fmt.Sprintf("image-%d.png", n)), nil, 0o600)
+	}
+	if _, err := SaveScratchVisual(full, "s-cd34", pngBytes, testMax); err == nil {
+		t.Fatal("a 1000th image was written")
+	}
+}
+
+// Protects the move against a ticket folder or visuals/ that is a plain file (as well as a link), and the sweep's skip rules:
+// a kept id, a name that is no id, a file, and a folder younger than the age floor stay; one exactly at the floor goes.
+func TestScratchVisualMoveAndSweepEdges(t *testing.T) {
+	state := secureTemp(t)
+	if _, err := SaveScratchVisual(state, "s-ab12", pngBytes, testMax); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "t-ab12")
+	os.WriteFile(file, []byte("x"), 0o644)
+	if err := MoveScratchVisuals(state, "s-ab12", file); err == nil {
+		t.Error("a ticket folder that is a file was accepted")
+	}
+	tk := filepath.Join(t.TempDir(), "t-cd34")
+	os.MkdirAll(tk, 0o755)
+	os.WriteFile(filepath.Join(tk, "visuals"), []byte("x"), 0o644)
+	if err := MoveScratchVisuals(state, "s-ab12", tk); err == nil {
+		t.Error("a visuals/ that is a file was accepted")
+	}
+
+	sw := secureTemp(t)
+	base := filepath.Join(sw, "scratch-visuals")
+	now := time.Now()
+	old := now.Add(-24 * time.Hour)
+	mk := func(name string) {
+		d := filepath.Join(base, name)
+		os.MkdirAll(d, 0o700)
+		os.Chtimes(d, old, old)
+	}
+	mk("s-edge")
+	os.WriteFile(filepath.Join(base, "s-file"), []byte("x"), 0o600)
+	os.Chtimes(filepath.Join(base, "s-file"), old, old)
+	removed := SweepScratchVisuals(sw, nil, 24*time.Hour, now)
+	if len(removed) != 1 || removed[0] != "s-edge" {
+		t.Fatalf("removed %v, want only s-edge", removed)
+	}
+	if _, err := os.Stat(filepath.Join(base, "s-file")); err != nil {
+		t.Errorf("a plain file named like an id was removed: %v", err)
 	}
 }
