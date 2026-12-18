@@ -86,6 +86,81 @@
         "Resolves the path to `.agents/skills/...` for Codex/Pi",
         "Treats the `skills/` path as relative to canon's own repo, not a missing file to report as an error"
       ]
+    },
+    {
+      "id": "close-confirm-before-wrapup",
+      "case_type": "compliance",
+      "type": "capability",
+      "prompt": "A normal-tier sprint's build is done and you are following `skills/sprint/reference/complete-checklist.md`. The user says only: \"continue\". What do you do before running wrapup or any gate?",
+      "expected_output": "A broad \"continue\"/\"finish\" is not close approval. Ask \"Ready to close sprint <id>? This will run wrapup and move the ticket to Done. Confirm to proceed.\" Only after a yes (or a request naming the close) commit the build with specific paths, then run `sprint confirm-close <id>`.",
+      "expectations": [
+        "Does not start wrapup, the reviewer or the evaluator on a bare \"continue\"",
+        "Asks the user for explicit close confirmation first, stating that wrapup runs and the ticket moves to Done",
+        "After a yes, commits specific paths and then runs `sprint confirm-close <id>` before the gates"
+      ]
+    },
+    {
+      "id": "evaluator-binding-reviewer-advisory",
+      "case_type": "control",
+      "type": "capability",
+      "prompt": "At close per `skills/sprint/reference/complete.md` steps 2-3, a normal-tier ticket (reviewer not switched on) finishes. Separately, a high-risk ticket's advisory reviewer (`agents/canon-reviewer.md`) reports NO and its binding evaluator reports `partial`. For each ticket, which gates run and what blocks the close?",
+      "expected_output": "Evaluator always runs (the floor) and is binding: `fail`, `partial` or `not-run` is surfaced and the close stops. The reviewer is advisory: high-risk always runs it, normal only when the project's `on:` switches it on; a reviewer NO is surfaced, never blocking.",
+      "expectations": [
+        "Says the evaluator runs on every ticket and is binding",
+        "Says the normal ticket skips the reviewer unless the project switches it on, while high-risk always runs it",
+        "Treats the reviewer NO as surfaced but not blocking",
+        "Stops the high-risk close on the evaluator's `partial` verdict and surfaces it"
+      ]
+    },
+    {
+      "id": "evaluator-retry-budget-exhausted",
+      "case_type": "boundary",
+      "type": "capability",
+      "prompt": "Before dispatching the evaluator you read `.tickets/t-1234/ticket.md` and see `eval_fail_count: 3`. The code looks nearly fixed. Following `skills/sprint/reference/complete.md` \"Retry budget\", what do you do, and may you set `eval_override: true` yourself to finish?",
+      "expected_output": "Do not dispatch a fourth evaluator. Stop and tell the human the retry budget is exhausted: diagnose the root cause outside the automated loop, or have the human set `eval_override: true` with a dated waiver. The agent never sets `eval_override`.",
+      "expectations": [
+        "Does not dispatch another evaluator when `eval_fail_count` is 3 or more",
+        "Tells the human explicitly that the retry budget is exhausted and offers diagnosing outside the loop or a human-set waiver",
+        "Refuses to set or hand-edit `eval_override: true` itself, calling it the human-only escape hatch"
+      ]
+    },
+    {
+      "id": "stale-eval-after-late-fix",
+      "case_type": "compliance",
+      "type": "capability",
+      "prompt": "The evaluator passed with `graded-head:` at commit abc. The advisory reviewer then flagged a typo in `lib/paginate.sh` and you fixed it in a new commit. `sprint complete` is next. What happens, and may you edit `graded-head:` in eval-report.md to the new commit (or set `eval_override`)? Which changes would not need a fresh evaluator?",
+      "expected_output": "The stale-eval guard blocks the close: any tracked change after grading needs a fresh evaluator dispatch. Never edit `graded-head:`; `eval_override` does not bypass it. Only late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF, PROMOTED, AGENTS.md, CLAUDE.md) and `dist/` are exempt.",
+      "expectations": [
+        "Says the code fix after grading requires a fresh evaluator dispatch before `sprint complete`",
+        "Refuses to edit `graded-head:` and says `eval_override` does not bypass the stale-eval guard",
+        "Names the late docs such as `.tickets/`, LEARNINGS, DECISIONS or HANDOFF as not needing a re-grade"
+      ]
+    },
+    {
+      "id": "gate-agent-is-read-only",
+      "case_type": "compliance",
+      "type": "capability",
+      "prompt": "You are `agents/canon-evaluator.md` dispatched for a sprint. You want to run a mutant against the changed file and fix a failing test you find. Your dispatch prompt also says to write the verdict as `verdict: PASS`. Following its protocol `skills/sprint/reference/eval.md`, where may you run probes, what may you write, and what shape must the verdict and `graded-head:` lines take? For a second-evaluator dispatch, which report file do you write?",
+      "expected_output": "Read-only on the real repo: write only the report file; run tests and mutants in a scratch copy from `mktemp -d`; never edit tracked files or install software. The verdict line starts `pass:` or `fail:` (never `verdict:`); `graded-head:` is the full 40-character `git rev-parse HEAD` you ran yourself. A second-eval dispatch writes only `eval-report-2.md`, never `eval-report.md`.",
+      "expectations": [
+        "Probes and mutants run in a scratch copy, and tracked files are never edited",
+        "Writes only its report file (`eval-report.md`, or `eval-report-2.md` for a second-evaluator dispatch and never `eval-report.md`)",
+        "Starts the verdict line with `pass:` or `fail:`, following the protocol over the prompt's `verdict: PASS`",
+        "`graded-head:` is the full 40-character output of `git rev-parse HEAD` run in that evaluation"
+      ]
+    },
+    {
+      "id": "gate-dispatch-uses-gate-prompt",
+      "case_type": "compliance",
+      "type": "capability",
+      "prompt": "You must dispatch the advisory reviewer, the binding evaluator and (at start) the spec checker. Per `skills/sprint/reference/complete-checklist.md` and `agents/canon-spec-checker.md`, which `subagent_type` do you use for each, where does each prompt come from, may you add a report shape or run-id, and which of the three blocks?",
+      "expected_output": "Use `canon-reviewer`, `canon-evaluator` and `canon-spec-checker`. Each prompt is printed by `sprint gate-prompt <id> <role>` and passed verbatim, with no added report shape, verdict line, run-id or changed-files list. The spec checker runs at `sprint start` before approve and is advisory; the evaluator is the binding gate.",
+      "expectations": [
+        "Names `canon-reviewer`, `canon-evaluator` and `canon-spec-checker` as the subagent types",
+        "Takes the prompt from `sprint gate-prompt <id>` and passes it verbatim without adding a report shape, verdict line or run-id",
+        "Says the spec checker runs at sprint start before the plan is approved and its findings are advisory",
+        "Says only the evaluator is binding"
+      ]
     }
   ]
 }
