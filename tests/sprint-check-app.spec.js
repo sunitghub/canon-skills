@@ -26133,6 +26133,22 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect.poll(() => fs.existsSync(path.dirname(imgPath))).toBe(false);
     });
 
+    // Prod path: the strip's x on a scratch tab whose agent never ran (the board's closeTab), after Start.
+    test('a scratch tab closed before its agent ran removes the images pasted into its request (t-448b)', async ({ page }) => {
+      await stubDaemon(page);
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="scratch"]').click();
+      await pasteImageIntoElement(page, '#cx-text');
+      await expect(page.locator('#cx-text')).toHaveValue(/scratch-visuals\/s-[a-z0-9]{4}\/image-1\.png/);
+      const [imgPath, sid] = imgPathIn(await page.locator('#cx-text').inputValue());
+      await page.locator('#cx-start').click();
+      await expect.poll(() => offerSent(page)).toContain(imgPath);
+      expect(fs.existsSync(imgPath)).toBe(true);   // the session page is open: the image stays while the tab lives
+      await page.locator(`.dk-frames [data-fclose="${sid}"]`).click();
+      await expect.poll(() => fs.existsSync(path.dirname(imgPath))).toBe(false);
+    });
+
     // Prod path: Ticket-mode Create hands the draft's pasted images to the new ticket (the move itself: the board's Go route test).
     test('New task, Ticket: Create moves the pasted images into the new ticket before it opens (t-448b) @webkit', async ({ page }) => {
       const calls = [];
