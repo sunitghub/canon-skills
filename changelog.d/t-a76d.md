@@ -1,1 +1,0 @@
-- Fixed: the first commit after a release that edits a gate file no longer fails the pre-commit hook: with HEAD on the release tag the hook runs its covering suites in a clean copy of the staged tree, where the integrity gate no longer refuses them (t-a76d).

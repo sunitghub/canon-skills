@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.122] - 2026-12-18
+
+- Fixed: the first commit after a release that edits a gate file no longer fails the pre-commit hook: with HEAD on the release tag the hook runs its covering suites in a clean copy of the staged tree, where the integrity gate no longer refuses them (t-a76d).
+
 ## [0.91.121] - 2026-12-17
 
 - Fixed: a refused `sprint check-evidence`, `sprint gate-prompt` (evaluator or reviewer) and the `sprint complete` evidence check now lead with one `Next: <command>: <reason>` line, and print the generic hint rows only for causes the run has (t-f096).
