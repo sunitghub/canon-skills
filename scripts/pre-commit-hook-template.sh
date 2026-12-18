@@ -157,8 +157,11 @@ elif [[ -x "$TEST_RUNNER" ]]; then
   # every suite that reaches `sprint complete` is refused. The commit ends that state, so the covering suites run in the same clean copy (HEAD = a child).
   _at_tag=""
   if [ "${#ONLY_ARGS[@]}" -gt 0 ]; then
-    _ver="$(tr -d ' \t\r\n' < "$GIT_ROOT/VERSION" 2>/dev/null || true)"
-    if [ -n "$_ver" ] && [ "$(git rev-parse -q --verify "refs/tags/v$_ver^{commit}" 2>/dev/null)" = "$(git rev-parse -q --verify HEAD 2>/dev/null)" ]; then
+    _ver="" _tagc=""
+    [ ! -f "$GIT_ROOT/VERSION" ] || _ver="$(tr -d ' \t\r\n' < "$GIT_ROOT/VERSION" 2>/dev/null || true)"
+    [ -z "$_ver" ] || _tagc="$(git rev-parse -q --verify "refs/tags/v$_ver^{commit}" 2>/dev/null || true)"
+    # a non-empty tag commit: with no tag and no commit yet both sides are empty, which must never read as "at the tag"
+    if [ -n "$_tagc" ] && [ "$_tagc" = "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" ]; then
       _at_tag="v$_ver"
       echo "[pre-commit] HEAD is release tag $_at_tag: covering suites run in a clean copy of the staged tree"
     fi

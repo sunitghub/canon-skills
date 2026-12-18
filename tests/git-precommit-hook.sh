@@ -418,6 +418,25 @@ printf 'u\n' > "$cov_project/untracked.txt"; tag_commit; rm -f "$cov_project/unt
 assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: untracked files (the copy would not have them) (the covering suites run in place)"
 assert_eq "$cov_proj_real" "$cov_pwd"
 
+# the two states where the tag cannot be read must never read as "at the tag": no VERSION file (no stray shell error either) and a first
+# commit with a VERSION but no tag (both rev-parse answers empty, which compare equal)
+for _tv in noversion first; do
+  tv_project="$scratch_home/tag-$_tv"; mkdir -p "$tv_project/scripts" "$tv_project/tests" "$tv_project/docs"
+  cp "$cov_project/scripts/test.sh" "$tv_project/scripts/"; printf 'docs/guide.md\n' > "$tv_project/tests/a.sh"; : > "$tv_project/tests/b.sh"; : > "$tv_project/tests/c.sh"; printf 'g\n' > "$tv_project/docs/guide.md"
+  printf '* tests/a.sh\n' > "$tv_project/tests/suite-map.txt"; printf 'runs.log*\n' > "$tv_project/.gitignore"
+  [[ "$_tv" == noversion ]] || printf '9.9.9\n' > "$tv_project/VERSION"
+  git -C "$tv_project" init -q; "$SKILLS" add sprint "$tv_project" >/dev/null
+  if [[ "$_tv" == noversion ]]; then   # a commit exists, no tag, no VERSION
+    git -C "$tv_project" add -A; git -C "$tv_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m base; printf 'more\n' >> "$tv_project/docs/guide.md"
+  fi
+  git -C "$tv_project" add -A
+  set +e; tv_out="$(cd "$tv_project" && RUNS_LOG="$tv_project/runs.log" git -c user.email=t@t -c user.name=t commit -m "tag case $_tv" 2>&1)"; tv_rc=$?; set -e
+  assert_eq 0 "$tv_rc"; assert_contains "$tv_out" "[pre-commit] Covering suites (tests/suite-map.txt)"
+  [[ "$tv_out" != *"release tag"* ]] || fail "t-a76d: $_tv: the hook read an unreadable tag as the release tag: $tv_out"
+  [[ "$tv_out" != *"No such file"* ]] || fail "t-a76d: $_tv: a stray shell error from the VERSION read: $tv_out"
+  assert_eq "$(cd "$tv_project" && pwd -P)" "$(cat "$tv_project/runs.log.pwd")"
+done
+
 # ── Cached full run (t-e398) ─────────────────────────────────────────────────
 # Prod path: every full-suite pre-commit run. On a clean tree it runs in a clean copy of the staged tree (a temporary commit, HEAD its
 # parent) and keeps the log by tree under <git common dir>/canon/full-suite, the newest 3, which the ticket's test-sh stamp reuses
