@@ -70,6 +70,7 @@ const SLOTS = [
   { label: 'Scope', hint: 'what is in, what is out?', re: /\bscope\b|\bonly\b|\blimit(ed)? to\b|\bfocus(ed)? on\b|\bjust the\b|[\w.-]+\/[\w.-]+|\b[\w-]+\.(js|ts|go|py|md|sh|css|html|json|yml|yaml)\b/i },
   { label: 'Audience', hint: 'who is it for?', re: /\baudience\b|\breaders?\b|\bfor ((a|an|the|my|our|new|junior|senior|non-technical)\s+)*(beginners?|engineers?|developers?|devs|managers?|executives?|students?|customers?|users?|kids|children|team|readers?|leadership|stakeholders?|novices?|experts?)\b/i },
 ];
+const SCRATCH_ROWS = 6;
 const STOP_AFTER = 20;   // turns: the ticket names no N; filled from this default, never asked
 const missing = text => SLOTS.filter(x => !x.re.test(text));
 const slotLine = (label, rest) => (label + ':').padEnd(12) + rest;
@@ -89,11 +90,11 @@ function endAsk() { if (st.ask) { st.text = st.ask.before; st.ask = null; } }
 function offerOf(text) {
   const kept = [], open = [];
   for (const raw of text.split('\n')) {
-    const l = raw.replace(HINT, '').replace(/\s+/g, ' ').trim();
+    const l = raw.replace(HINT, '').replace(/<!--.*$/, '').replace(/\s+/g, ' ').trim();   // a hint the person half-deleted goes too
     if (!l) continue;
-    const bare = /^([A-Za-z ]+):$/.exec(l);
-    if (bare) { if (SLOTS.some(x => x.label === bare[1])) open.push(bare[1]); continue; }
-    kept.push(/[.!?]$/.test(l) ? l : l + '.');
+    const bare = /^([A-Za-z ]+):$/.exec(l)?.[1];   // a label with nothing after it: the template's own, unanswered (the person's own "Steps:" line stays)
+    if (bare && (SLOTS.some(x => x.label === bare) || bare === 'Stop after')) { if (bare !== 'Stop after') open.push(bare); continue; }
+    kept.push(/[.!?:]$/.test(l) ? l : l + '.');
   }
   open.sort((a, b) => SLOTS.findIndex(x => x.label === a) - SLOTS.findIndex(x => x.label === b));
   if (open.length) kept.push('Not specified: ' + open.join(', ') + '. Ask me about these before you start (up to 3 questions).');
@@ -152,7 +153,7 @@ function render() {
   if (st.menu === 'pipe') menu = `<div class="dk-menu" role="menu"><h6>This task's close</h6>${PIPES.map(x => `<button type="button" data-cxpipe="${x.id}"><span class="tk">${x.id === st.pipe ? '✓' : ''}</span><span><b>${esc(x.label)}</b><small>${esc(x.tip)}</small></span></button>`).join('')}</div>`;
   el.innerHTML = `<div class="dk-sys">${sys}</div>
     <div class="dk-comp">${st.scratch ? '' : `<input id="cx-title" class="dk-ttl" maxlength="200" aria-label="Title" placeholder="${escAttr(TITLE_PLACEHOLDER)}" autocomplete="off"><div class="dk-lrow"><label for="cx-text" class="dk-clbl">Description</label><div class="dk-tools" role="toolbar" aria-label="Description snippets"><button type="button" class="dk-tool" data-cxsnip="scenario" title="Scenario (Gherkin)" aria-label="Add Gherkin scenario"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16"/><path d="M4 12h9"/><path d="M4 19h13"/><path d="m17 10 3 2-3 2"/></svg></button><button type="button" class="dk-tool" data-cxsnip="scenario-file" title="Scenario from .feature file" aria-label="Reference a Gherkin .feature file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h4"/><path d="M9 17h2"/></svg></button></div></div>`}
-      <textarea id="cx-text" aria-label="${st.scratch ? 'Request' : 'Description'}" rows="${st.scratch ? 6 : 13}" spellcheck="true"${st.scratch ? ` placeholder="${escAttr(SCRATCH_PLACEHOLDER)}"` : ''}></textarea>
+      <textarea id="cx-text" aria-label="${st.scratch ? 'Request' : 'Description'}" rows="${st.scratch ? SCRATCH_ROWS : 13}" spellcheck="true"${st.scratch ? ` placeholder="${escAttr(SCRATCH_PLACEHOLDER)}"` : ''}></textarea>
       <div class="row"><span class="dk-kind"><span class="dk-seg" role="group" aria-label="Kind"><button type="button" data-cxkind="scratch" aria-pressed="${st.scratch}">Scratch, no ticket</button><button type="button" data-cxkind="ticket" aria-pressed="${!st.scratch}">Ticket</button></span>${st.scratch ? `<span class="dk-askw"><button type="button" class="dk-ask" id="cx-ask" aria-describedby="cx-asktip">${BULB}</button><span class="dk-asktip" id="cx-asktip" role="tooltip"></span></span>` : ''}</span>
         ${st.scratch ? '' : `<button type="button" class="dk-chip dk-chipb" id="cx-det" aria-expanded="${st.det}">Details: ${esc(label(typeNow()))} · P${st.pri} ▾</button>
         <button type="button" class="dk-chip dk-chipb" id="cx-pipe" aria-expanded="${st.menu === 'pipe'}" title="${escAttr(pipe.tip)}">Pipeline: ${esc(pipe.label)} ▾</button>
@@ -189,6 +190,7 @@ function syncAsk() {
   ta.spellcheck = !on;
   for (const a of ['data-gramm', 'data-enable-grammarly', 'data-lt-active']) { if (on) ta.setAttribute(a, 'false'); else ta.removeAttribute(a); }
   ta.closest('.dk-comp').classList.toggle('tpl', on);
+  if (st.scratch) ta.rows = on ? Math.max(SCRATCH_ROWS, ta.value.split('\n').length) : SCRATCH_ROWS;   // the whole template shows, the person's words included
   if (!b) return;
   const { state, tip } = askView();
   b.dataset.ask = state; b.setAttribute('aria-label', tip); b.setAttribute('aria-disabled', String(state === 'dim'));
@@ -205,7 +207,7 @@ function askClick() {
     st.ask = { before }; st.text = before.trimEnd() + '\n\n' + lines.join('\n');
   }
   ta.value = st.text; syncAsk(); ta.focus();
-  const h = st.ask && hintsIn(ta.value)[0]; if (h) { selectHint(ta, h); ta.scrollTop = 0; }   // the person's own words stay in view above the first hint
+  const h = st.ask && hintsIn(ta.value)[0]; if (h) selectHint(ta, h);
 }
 // typing re-infers the type: update the two places that show it without redrawing the text box (focus and caret stay)
 function redrawDetails() {

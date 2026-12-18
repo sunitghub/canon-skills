@@ -27702,10 +27702,8 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(b.x + b.width).toBeLessThanOrEqual(start.x);
       await page.locator('[data-cxkind="ticket"]').click();
       await expect(bulb(page)).toHaveCount(0);
-      const plain = await page.context().newPage();   // /cockpit without ?desktop: the composer is not there
-      await plain.goto(BASE + '/cockpit');
-      await expect(plain.locator('#cx-ask, #dk-compose')).toHaveCount(0);
-      await plain.close();
+      await page.goto(BASE + '/cockpit');   // without ?desktop the composer is not there
+      await expect(page.locator('#cx-ask, #dk-compose')).toHaveCount(0);
     });
 
     test('the bulb reads the ask: lit with 2+ slots missing (named in order), dim when clear, and dim with a quiet tooltip when empty or one is missing', async ({ page }) => {
@@ -27720,6 +27718,9 @@ test.describe('desktop shell (t-ac13)', () => {
         ['Add information about the format to the README', 'Missing: Done when, Must not, Scope, Audience. Click to improve the ask.'],
         ['Explain closures for beginners in 200 words', 'Missing: Must not, Scope. Click to improve the ask.'],
         ['Refactor only the parser without changing behaviour, done when tests pass', 'Looks clear: nothing to improve.'],   // 1 missing (Audience): not lit
+        // the two quiet rows above, each with one covering phrase taken out: lit, naming exactly what that phrase covered, so the others were covered
+        ['Refactor the parser without changing behaviour, done when tests pass', 'Missing: Scope, Audience. Click to improve the ask.'],
+        ['Summarize in 5 bullets; do not change any code', 'Missing: Scope, Audience. Click to improve the ask.'],
       ];
       for (const [text, tip] of rows) {
         await box(page).fill(text);
@@ -27764,7 +27765,11 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(box(page)).toBeFocused();
       expect(await selected(page)).toBe('<!-- how will you check it is done? -->');
       await expect(bulb(page)).toHaveAttribute('data-ask', 'on');
+      const fit = await box(page).evaluate(e => ({ over: e.scrollHeight - e.clientHeight, top: e.scrollTop }));
+      expect(fit.over).toBeLessThanOrEqual(1);   // the whole template shows: the person's line above and Stop after below, nothing scrolled off
+      expect(fit.top).toBe(0);
       await bulb(page).click();
+      await expect(box(page)).toHaveAttribute('rows', '6');
       await expect(box(page)).toHaveValue(THIN + '  \n');   // exactly what was there
       await expect(bulb(page)).toHaveAttribute('data-ask', 'lit');
       // a slot the text covers gets no line
@@ -27824,7 +27829,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(box(page)).not.toBeFocused();
     });
 
-    test('Cmd/Ctrl+Enter starts a Scratch request, plain Enter is a newline, and Start shows the shortcut', async ({ page }) => {
+    for (const key of ['Control+Enter', 'Meta+Enter']) test(`${key} starts a Scratch request, plain Enter is a newline, and Start shows the shortcut`, async ({ page }) => {
       await openScratch(page);
       const offer = await watchOffers(page);
       await expect(page.locator('#cx-start kbd')).toHaveText(/^(⌘↵|Ctrl ↵)$/);
@@ -27833,7 +27838,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await box(page).press('Enter');
       await expect(box(page)).toHaveValue('first\n');
       await expect(page.locator('#dk-compose')).toBeVisible();   // nothing started
-      await box(page).press('Control+Enter');
+      await box(page).press(key);
       await expect(page.locator('#dk-compose')).toBeHidden();
       expect(await offer()).toBe('first');
     });
@@ -27872,9 +27877,10 @@ test.describe('desktop shell (t-ac13)', () => {
       const offer = await watchOffers(page);
       await box(page).fill(THIN);
       await bulb(page).click();
-      await box(page).fill(THIN + '\n\nDone when:  <!-- x -->\nStop after: 20 turns');   // Must not, Scope and Audience lines deleted
+      // Must not and Audience deleted; the person's own "Steps:" line stays; Scope's hint half-deleted after an answer; Done when left as a bare label
+      await box(page).fill(THIN + '\n\nDone when:  <!-- x -->\nSteps:\nScope: only src/app.js <!-- what is in\nStop after: 20 turns');
       await box(page).press('Control+Enter');
-      expect(await offer()).toBe([THIN + '.', 'Stop after: 20 turns.', 'Not specified: Done when. Ask me about these before you start (up to 3 questions).', JUDGE].join('\n'));
+      expect(await offer()).toBe([THIN + '.', 'Steps:', 'Scope: only src/app.js.', 'Stop after: 20 turns.', 'Not specified: Done when. Ask me about these before you start (up to 3 questions).', JUDGE].join('\n'));
     });
 
     test('switching to Ticket while the template shows gives the text back as it was, so a ticket body never holds the template', async ({ page }) => {
