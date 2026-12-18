@@ -26087,6 +26087,7 @@ test.describe('desktop shell (t-ac13)', () => {
         const after = await page.locator('.dk-comp').boundingBox();
         expect(after.height).toBe(before.height);   // the line is plain text in the box: the composer does not grow
         await page.screenshot({ path: testInfo.outputPath('compose-paste.png') });
+        if (process.env.CANON_SHOT_DIR) fs.copyFileSync(testInfo.outputPath('compose-paste.png'), path.join(process.env.CANON_SHOT_DIR, 'compose-paste.png'));   // evidence for C12 (t-448b)
         // Start: the scratch session is the draft's id, and its offer holds the same path
         await page.locator('#cx-start').click();
         await expect.poll(() => offerSent(page)).toContain(`![image 1](${imgPath})`);
