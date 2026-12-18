@@ -21,9 +21,10 @@ export function skippedBy(n, mode) {
 // each row: what the ticket of this kind does at the node. A node only Manual tickets have is left out of the others.
 function note(n, mode) {
   if (n.tier_gated && n.on === false) return ['hr', 'high-risk only'];   // t-1a01: the plan's Tier decides it; the card has no Tier, so it does not claim a skip or a run
-  if (n.on === false) return ['off', n.off_by ? `off in the ${n.off_by} tier` : 'off in this project'];   // t-84b1: the Pipeline preview names the tier that turned it off
+  // t-d282: an Off or Skipped row's note is one word; its reason is the tooltip (the third value), also its accessible name
+  if (n.on === false) return ['off', 'Off', n.off_by ? `Off in the ${n.off_by} tier` : 'Off in this project'];   // t-84b1: the Pipeline preview names the tier that turned it off
   const sb = skippedBy(n, mode);
-  if (sb) return ['skip', 'skipped · ' + sb];
+  if (sb) return ['skip', 'Skipped', 'Skipped by ' + sb.replace('light check', 'the light check').replace(' + ', ' and ')];
   if (n.id === 'your-test') return ['wait', 'waiting for your test'];
   if (n.id === 'eval' && isManual(mode)) return ['ro', 'read-only audit'];
   return ['', ''];
@@ -354,15 +355,15 @@ export function progressCardHtml(nodes, mode, live) {
   const timeSpan = (text, tip) => text ? `<span class="spc-t" title="${esc(tip)}">${esc(text)}</span>` : '';
   // one row's facts: what the ticket of this kind does there and, live, its state from its own end event (t-bcc1)
   const facts = n => {
-    const [cls, text] = note(n, mode);
+    const [cls, text, why] = note(n, mode);
     const gone = cls === 'skip' || cls === 'off';
     const cur = !!live && n.id === live.cur;
     const rs = (live && live.rows && live.rows[n.id]) || { state: '', runs: 0 };
     const done = !!live && !gone && !cur && (live.closed || rs.state === 'done');
-    return { cls, text, gone, cur, rs, done };
+    return { cls, text, why, gone, cur, rs, done };
   };
   const row = n => {
-    const { cls, text, gone, cur, rs, done } = facts(n);
+    const { cls, text, why, gone, cur, rs, done } = facts(n);
     const [ncls, ntext] = cls === 'wait' && rs.state === 'done' ? ['', ''] : text || !live || gone ? [cls, text]
       : rs.state === 'skipped' ? ['skip', 'skipped'] : rs.state === 'notrun' && !cur ? ['skip', 'not run'] : rs.state === 'failed' && !cur ? ['fail', 'failed']
       : ['', ''];
@@ -376,7 +377,7 @@ export function progressCardHtml(nodes, mode, live) {
     const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : ''].filter(Boolean);
     return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(label(n.id))}</span><span class="spc-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`
-      + (ntext ? `<span class="spc-note ${ncls}">${esc(ntext)}</span>` : '')
+      + (ntext ? `<span class="spc-note ${ncls}"${why && gone ? ` tabindex="0" title="${esc(why)}" aria-label="${esc(why)}"` : ''}>${esc(ntext)}</span>` : '')
       + timeSpan(hm, Number.isFinite(t) ? fullWhen(t) : '')
       + (sub.length ? `<span class="spc-sub"${rs.model ? ` title="${esc(rs.model)}"` : ''}>${esc(sub.join(' · '))}</span>` : '')
       + (n.id === 'close' && isManual(mode) ? '<span class="spc-line">Your sign-off closes: the question reads your record back.</span>' : '')

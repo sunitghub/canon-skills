@@ -199,7 +199,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     const chunks = html.split('<li').map(x => x.split('</li>')[0]);
     const li = id => chunks.find(x => x.includes(`data-spc-row="${id}"`)) || '';
     ok('a started row shows its start time, right-aligned', li('approve-plan').includes(`<span class="spc-t" title="${new Date(at('05')).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}">${hm(at('05'))}</span>`), li('approve-plan'));
-    ok('a skipped row keeps its note and no time', li('reviewer').includes('skipped · light check') && !li('reviewer').includes('spc-t'), li('reviewer'));
+    ok('a skipped row keeps its note and no time', li('reviewer').includes('<span class="spc-note skip" tabindex="0" title="Skipped by the light check" aria-label="Skipped by the light check">Skipped</span>') && !li('reviewer').includes('skipped · ') && !li('reviewer').includes('spc-t'), li('reviewer'));
     ok('a step not started shows no time', !li('close').includes('spc-t'));
     ok('the current row\'s tooltip adds its start time', /title="Evaluator: Running · attempt 2 · started [^"]+"/.test(html), li('eval'));
     ok('no finish times, no event strip', chunks.filter(x => x.includes('data-spc-row=') && x.includes('class="spc-t"')).length === Object.keys(stepStartTimes(NODES, evs, 'normal+light')).filter(k => !NODES.find(n => n.id === k && String(n.skip_on || '').includes('light'))).length /* the light check skips these rows: their note, no time */ && !html.includes('spc-ev'), html.match(/spc-t">[^<]*/g));
@@ -457,8 +457,21 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
   {
     const n2 = [{ id: 'start', kind: 'step', on: true, locked: true }, { id: 'code-simplifier', kind: 'agent', on: false, off_by: 'Economy', group: 'wrapup' }, { id: 'doc-audit', kind: 'agent', on: false, group: 'wrapup' }];
     const h2 = progressCardHtml(n2, 'normal');
-    ok('a tier-off node reads "off in the Economy tier"', /data-spc-row="code-simplifier"[^]*?off in the Economy tier/.test(h2), h2);
-    ok('a project switch-off still reads "off in this project"', /data-spc-row="doc-audit"[^]*?off in this project/.test(h2), h2);
+    ok('a tier-off node reads "off in the Economy tier"', /data-spc-row="code-simplifier"[^]*?<span class="spc-note off" tabindex="0" title="Off in the Economy tier" aria-label="Off in the Economy tier">Off<\/span>/.test(h2), h2);
+    ok('a project switch-off still reads "off in this project"', /data-spc-row="doc-audit"[^]*?<span class="spc-note off" tabindex="0" title="Off in this project" aria-label="Off in this project">Off<\/span>/.test(h2), h2);
+  }
+
+  // t-d282: an Off or Skipped note is one word, its reason the keyboard-reachable tooltip; a row that runs has no note. Protects the card on the
+  // Cockpit rail and Factory > Pipeline's preview.
+  {
+    const n3 = [{ id: 'start', kind: 'step', on: true, locked: true }, { id: 'reviewer', kind: 'agent', on: true, skip_on: 'manual,light' }, { id: 'doc-audit', kind: 'agent', on: true }];
+    const word = (mode, id, why) => new RegExp(`data-spc-row="${id}"[^]*?<span class="spc-note skip" tabindex="0" title="${why}" aria-label="${why}">Skipped</span>`).test(progressCardHtml(n3, mode));
+    ok('light skip: Skipped by the light check', word('normal+light', 'reviewer', 'Skipped by the light check'));
+    ok('Manual skip: Skipped by Manual', word('manual', 'reviewer', 'Skipped by Manual'));
+    ok('Manual and light: Skipped by Manual and the light check', word('manual+light', 'reviewer', 'Skipped by Manual and the light check'));
+    const h3 = progressCardHtml(n3, 'normal+light'), run = h3.split('<li').find(x => x.includes('data-spc-row="doc-audit"')) || '';
+    ok('a row that runs has no note', run && !run.includes('spc-note'), run);
+    ok('the old wording is not drawn', !/skipped ·|off in /.test(h3.replace(/title="[^"]*"|aria-label="[^"]*"/g, '')), h3);
   }
 
   // t-40a9 (criteria 2-3, hand-computed): sprint complete logs close.confirmed and removed-node rows after sprint.completed, and a gate's

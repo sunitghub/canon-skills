@@ -9208,8 +9208,18 @@ test.describe('cockpit in board (t-ddc8)', () => {
       try {
         await openRail(page, id, { opts: { light: true }, sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
           ev('close.started', {}, at('03'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('04'), id)] });   // in the close: a skipped row keeps its note
-        for (const n of ['reviewer', 'mutation-test'])   // the wrapup gates, all skipped, fold into their struck group row
-          await expect(card(page).locator(`[data-spc-row="${n}"] .spc-note`)).toHaveText('skipped · light check');
+        for (const n of ['reviewer', 'mutation-test']) {   // the wrapup gates, all skipped, fold into their struck group row
+          const note = card(page).locator(`[data-spc-row="${n}"] .spc-note`);
+          await expect(note).toHaveText('Skipped');   // t-d282: one word, the reason is the tooltip and the accessible name
+          await expect(note).toHaveAttribute('title', 'Skipped by the light check');
+          await expect(note).toHaveAttribute('aria-label', 'Skipped by the light check');
+        }
+        // muted like the dim dot, not amber: an intended skip is not a warning; a row that runs beside it has no note
+        const mutedCss = await page.evaluate(() => { const p = document.createElement('span'); p.style.color = 'var(--text-muted)'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; });
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveCSS('color', mutedCss);
+        await expect(card(page).locator('[data-spc-row="security-review"] .spc-note')).toHaveCount(0);
+        await card(page).locator('[data-spc-row="reviewer"] .spc-note').focus();   // reachable by keyboard
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toBeFocused();
         await expect(card(page).locator('[data-spc-row="spec-check"]')).not.toContainText('light check');   // before any door
         await expect(card(page).locator('[data-spc-row="security-review"]')).not.toContainText('skipped');   // always runs
         await expect(card(page).locator('.spc-row[data-spc-row="close"] [data-spc-light]')).toHaveText('light check · two-way');
@@ -9228,7 +9238,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
         ev('close.started', {}, at('04'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('05'), id)];
       try {
         await openRail(page, id, { sprint: base });   // no light: true in ticket.md
-        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('skipped · light check');
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('Skipped');
+        await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveAttribute('title', 'Skipped by the light check');
         await expect(card(page).locator('.spc-row[data-spc-row="close"] [data-spc-light]')).toHaveText('light check · two-way');
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
@@ -24780,10 +24791,13 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await page.locator('#fac-pipe-prev [data-pl-prev="manual"]').click();
     await expect(card.locator('.spc-row')).toHaveCount(18);
     await expect(note('your-test')).toHaveText('waiting for your test');
-    await expect(note('test-stamp')).toHaveText('skipped \u00b7 Manual');   // t-a4e8: Manual closes on the user's testing, no full-suite stamp
-    await expect(note('fast-evidence')).toHaveText('skipped \u00b7 Manual');   // t-749b: no fast evidence either
+    await expect(note('test-stamp')).toHaveText('Skipped');
+    await expect(note('test-stamp')).toHaveAttribute('title', 'Skipped by Manual');   // t-a4e8: Manual closes on the user's testing, no full-suite stamp
+    await expect(note('fast-evidence')).toHaveText('Skipped');
+    await expect(note('fast-evidence')).toHaveAttribute('title', 'Skipped by Manual');   // t-749b: no fast evidence either
     await expect(row('spec-check')).not.toHaveClass(/gone/);
-    await expect(note('reviewer')).toHaveText('skipped \u00b7 Manual');
+    await expect(note('reviewer')).toHaveText('Skipped');
+    await expect(note('reviewer')).toHaveAttribute('title', 'Skipped by Manual');
     await expect(note('eval')).toHaveText('read-only audit');
     await expect(row('code-reviewer')).not.toHaveClass(/gone/);
     await expect(row('close').locator('.spc-line')).toHaveText('Your sign-off closes: the question reads your record back.');
@@ -24817,7 +24831,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     const card = page.locator('#fac-pipe-cardprev'), row = id => card.locator(`[data-spc-row="${id}"]`);
     for (const k of ['normal', 'manual']) {
       await page.locator(`#fac-pipe-prev [data-pl-prev="${k}"]`).click();
-      await expect(row('doc-audit').locator('.spc-note')).toHaveText('off in this project');
+      await expect(row('doc-audit').locator('.spc-note')).toHaveText('Off');
+      await expect(row('doc-audit').locator('.spc-note')).toHaveAttribute('title', 'Off in this project');
       await expect(row('doc-audit')).toHaveClass(/gone/);
     }
     // a node id holding markup is text, not an element
@@ -25090,8 +25105,10 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(row).toContainText('The Economy tier turns this off by default. Switch on to run it.');
     await expect(row.locator('[data-pl-tg]')).toHaveCount(1);
     await expect(row.locator('[data-pl-tg]')).toHaveAttribute('aria-checked', 'false');
-    await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveText('off in the Economy tier');
-    await expect(card.locator('[data-spc-row="doc-audit"] .spc-note')).toHaveText('off in this project');
+    await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveText('Off');
+    await expect(card.locator('[data-spc-row="code-simplifier"] .spc-note')).toHaveAttribute('title', 'Off in the Economy tier');
+    await expect(card.locator('[data-spc-row="doc-audit"] .spc-note')).toHaveText('Off');
+    await expect(card.locator('[data-spc-row="doc-audit"] .spc-note')).toHaveAttribute('title', 'Off in this project');
     await row.locator('[data-pl-tg]').click(); await page.locator('#cc-ok').click();
     await expect.poll(() => b.log.filter(c => c[0] === 'POST').map(c => c[2])).toEqual([{ op: 'toggle', id: 'code-simplifier', on: true }]);
     await expect(row.locator('[data-pl-tg]')).toHaveAttribute('aria-checked', 'true');

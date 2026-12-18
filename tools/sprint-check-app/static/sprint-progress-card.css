@@ -21,7 +21,9 @@
 .spc-k.you{border-color:var(--amber);color:var(--amber)}
 .spc-k.agent{border-color:var(--accent);color:var(--accent)}
 .spc-note{margin-left:auto;font-size:11px;font-weight:600;color:var(--text-muted)}
-.spc-note.skip,.spc-note.off{color:var(--amber)}
+.spc-note.skip{color:var(--amber)}
+.spc-row.gone > .spc-note{color:var(--text-muted)}   /* t-d282: an intended Off or Skipped is not a warning */
+.spc-note[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .spc-note.wait,.spc-note.ro{color:var(--accent)}
 .spc-note.fail{color:var(--th-bad-ink, var(--col-discarded))}
 .spc-line{flex-basis:100%;font-size:11.5px;color:var(--text-muted)}
