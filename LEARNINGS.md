@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-17-2026 19:05
+learnings-sweep last run: 12-17-2026 20:15
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-18 | [t-b47f](.tickets/t-b47f/learnings.md) | A keyword regex run on every keystroke over unbounded text is quadratic on long hyphenated or single-word input (14 s on 60k characters): cap what it reads, and time the handler inside the page, since a Playwright poll on the result passes on a frozen page once it unfreezes | UNPROMOTED |
 | 2026-12-18 | [t-a76d](.tickets/t-a76d/learnings.md) | A guard that compares two `git rev-parse` answers must require a non-empty one: with no tag or no commit both are empty and compare equal, so the hook read "no tag" as "at the tag"; only the evaluator's own scratch repos found it, the builder's fixtures always had both. | UNPROMOTED |
 | 2026-12-17 | [t-15e9](.tickets/t-15e9/learnings.md) | A stage switch that types `/model` also rewrites the user's saved default, so the daemon puts it back: probe the live CLI first (the restore did not flip the live session), take the shared lock only after a first at-rest check (a busy session must not hold it), and restore only when the file holds the value it typed | UNPROMOTED |
 | 2026-12-17 | [t-525d](.tickets/t-525d/learnings.md) | A read-only gate's ref snapshot refused the close when the user's own Cockpit Scratch session added a `scratch/<n>` worktree mid-gate: a guard must exempt the harness's own side effects by name (C17), and a stored value that steers gates (`checks_tier`, the pin's `tier=`) is validated at every reader, not only at save | UNPROMOTED |
