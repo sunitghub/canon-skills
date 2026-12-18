@@ -334,6 +334,22 @@ html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px;--d
 .dk-seg button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .dk-seg button:active{background:var(--accent-dim);color:var(--accent)}
 .dk-seg button[aria-pressed="true"]{background:var(--accent);color:var(--th-on-accent,var(--on-accent))}
+.dk-kind{display:inline-flex;align-items:stretch;gap:8px}   /* t-b47f: the bulb stretches to the switch's height */
+.dk-askw{position:relative;display:flex}
+.dk-ask{width:34px;padding:0;display:grid;place-items:center;border:1px solid var(--border);border-radius:999px;background:transparent;color:var(--text-muted);cursor:default;transition:color .2s,box-shadow .2s,border-color .2s}
+.dk-ask svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.dk-ask .rays{opacity:0;transition:opacity .2s}
+.dk-ask:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.dk-ask[data-ask="lit"]{color:var(--warn-ink);border-color:var(--warn-line);cursor:pointer;box-shadow:0 0 0 2px var(--warn-soft)}
+.dk-ask[data-ask="lit"] .glass{fill:var(--warn-soft)}
+.dk-ask[data-ask="lit"] .rays{opacity:1}
+.dk-ask[data-ask="on"]{color:var(--accent);border-color:var(--accent);cursor:pointer}
+.dk-ask[data-ask="on"] .glass{fill:var(--accent-dim)}
+.dk-asktip{position:absolute;bottom:calc(100% + 8px);left:0;width:max-content;max-width:260px;background:var(--surface);color:var(--text);border:1px solid var(--border-hover);border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.4;box-shadow:0 8px 24px color-mix(in srgb,var(--bg) 70%,transparent);visibility:hidden;opacity:0;pointer-events:none;transition:opacity .12s;z-index:4}
+.dk-askw:hover .dk-asktip,.dk-ask:focus-visible+.dk-asktip{visibility:visible;opacity:1}
+.dk-comp.tpl{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+.dk-comp.tpl textarea{font-family:var(--mono);font-size:12.5px;line-height:1.7}
+.dk-b kbd{font:10.5px var(--mono);opacity:.85;margin-left:8px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:4px;padding:0 4px}
 .dk-det{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--border);padding-top:8px;font-size:11.5px;color:var(--text-muted)}
 .dk-det>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dk-det .lb{width:62px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}

@@ -27667,6 +27667,220 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(errors).toEqual([]);
     });
   });
+  // ── t-b47f: Scratch's bulb (Improve ask) in the desktop New task composer: lights on a thin ask, reshapes it into slot lines with <!-- hint -->
+  // placeholders, undoes, and what Start posts. Prod path: /desktop New task > Scratch > Start (desktop-compose.js), the offer the session page shows. ──
+  test.describe('desktop Improve ask (t-b47f)', () => {
+    const THIN = 'Write about advancements in renewable energy technologies';
+    const CLEAR = 'Summarize src/app.js in 5 bullets for new engineers; do not change any code';
+    const RESHAPED = THIN + '\n\nDone when:  <!-- how will you check it is done? -->\nMust not:   <!-- anything it must never do? -->\n'
+      + 'Scope:      <!-- what is in, what is out? -->\nAudience:   <!-- who is it for? -->\nStop after: 20 turns';
+    const JUDGE = 'Where I left something out, use your judgment and say what you assumed.';
+    const bulb = page => page.locator('#cx-ask');
+    const box = page => page.locator('#cx-text');
+    const selected = page => box(page).evaluate(e => e.value.slice(e.selectionStart, e.selectionEnd));
+    const openScratch = async page => { await openDesktop(page, { realBoardTickets: false }); await page.locator('#dk-new').click(); };
+    // the session page's frame, to read what Start posted to it
+    const watchOffers = async page => {
+      await page.route(`http://${FAKE_DAEMON_ADDR}/**`, r => r.request().resourceType() !== 'document' ? r.fallback()
+        : r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><script>window.__msgs=[];addEventListener("message",e=>window.__msgs.push(e.data))</script>' }));
+      return async () => {
+        await expect.poll(() => !!page.frames().find(f => f.url().startsWith(`http://${FAKE_DAEMON_ADDR}/`))).toBe(true);
+        const f = page.frames().find(x => x.url().startsWith(`http://${FAKE_DAEMON_ADDR}/`));
+        await expect.poll(() => f.evaluate(() => window.__msgs.filter(m => m && m.type === 'offer-prompt').length)).toBe(1);
+        return f.evaluate(() => window.__msgs.find(m => m && m.type === 'offer-prompt').text);
+      };
+    };
+    // a token's colour as the page computes it, to compare with a rendered element
+    const tokenColor = (page, token) => page.evaluate(t => { const d = document.createElement('i'); d.style.color = `var(${t})`; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; }, token);
+
+    test('the bulb sits right after the Scratch/Ticket switch at its height, in Scratch only, and not in the browser board @webkit', async ({ page }) => {
+      await openScratch(page);
+      const seg = await page.locator('.dk-seg').boundingBox(), b = await bulb(page).boundingBox(), start = await page.locator('#cx-start').boundingBox();
+      expect(Math.abs(b.height - seg.height)).toBeLessThanOrEqual(1);
+      expect(Math.abs(b.y - seg.y)).toBeLessThanOrEqual(1);
+      expect(b.x).toBeGreaterThanOrEqual(seg.x + seg.width);
+      expect(b.x + b.width).toBeLessThanOrEqual(start.x);
+      await page.locator('[data-cxkind="ticket"]').click();
+      await expect(bulb(page)).toHaveCount(0);
+      const plain = await page.context().newPage();   // /cockpit without ?desktop: the composer is not there
+      await plain.goto(BASE + '/cockpit');
+      await expect(plain.locator('#cx-ask, #dk-compose')).toHaveCount(0);
+      await plain.close();
+    });
+
+    test('the bulb reads the ask: lit with 2+ slots missing (named in order), dim when clear, and dim with a quiet tooltip when empty or one is missing', async ({ page }) => {
+      await openScratch(page);
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'dim');
+      await expect(bulb(page)).toHaveAttribute('aria-disabled', 'true');
+      await expect(bulb(page)).toHaveAttribute('aria-label', 'Type an ask; the bulb lights if it is missing something.');
+      // research.md § Slot detection, row by row
+      const rows = [
+        [THIN, 'Missing: Done when, Must not, Scope, Audience. Click to improve the ask.'],
+        [CLEAR, 'Looks clear: nothing to improve.'],
+        ['Add information about the format to the README', 'Missing: Done when, Must not, Scope, Audience. Click to improve the ask.'],
+        ['Explain closures for beginners in 200 words', 'Missing: Must not, Scope. Click to improve the ask.'],
+        ['Refactor only the parser without changing behaviour, done when tests pass', 'Looks clear: nothing to improve.'],   // 1 missing (Audience): not lit
+      ];
+      for (const [text, tip] of rows) {
+        await box(page).fill(text);
+        await expect(bulb(page)).toHaveAttribute('aria-label', tip);
+        await expect(bulb(page)).toHaveAttribute('data-ask', tip.startsWith('Missing') ? 'lit' : 'dim');
+        await expect(page.locator('#cx-asktip')).toHaveText(tip);
+      }
+      await box(page).fill(CLEAR);
+      await bulb(page).click({ force: true });   // dim (aria-disabled, so Playwright would wait): a click changes nothing
+      await expect(box(page)).toHaveValue(CLEAR);
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'dim');
+    });
+
+    test('the tooltip shows on hover and on keyboard focus @webkit', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      const tip = page.locator('#cx-asktip');
+      await expect(tip).toBeHidden();
+      await bulb(page).hover();
+      await expect(tip).toBeVisible();
+      await page.mouse.move(0, 0);   // pointer away
+      await expect(tip).toBeHidden();
+      await box(page).press('Shift');   // the last input is the keyboard, so a script focus on the bulb matches :focus-visible
+      await bulb(page).focus();
+      await expect(bulb(page)).toBeFocused();
+      await expect(tip).toBeVisible();
+      await expect(tip).toHaveAttribute('role', 'tooltip');
+    });
+
+    test('a click reshapes: the text kept, only the missing slots added as hints in order, Stop after, the first hint selected; a second click restores the exact text @webkit', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN + '  \n');
+      await bulb(page).click();
+      await expect(box(page)).toHaveValue(RESHAPED);
+      await expect(box(page)).toBeFocused();
+      expect(await selected(page)).toBe('<!-- how will you check it is done? -->');
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'on');
+      await bulb(page).click();
+      await expect(box(page)).toHaveValue(THIN + '  \n');   // exactly what was there
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'lit');
+      // a slot the text covers gets no line
+      await box(page).fill('Explain closures for beginners in 200 words');
+      await bulb(page).click();
+      await expect(box(page)).toHaveValue('Explain closures for beginners in 200 words\n\nMust not:   <!-- anything it must never do? -->\nScope:      <!-- what is in, what is out? -->\nStop after: 20 turns');
+    });
+
+    test('emptying the box ends the template; the draft keeps it when the person leaves for a board and comes back', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      await bulb(page).click();
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await page.locator('#dk-new').click();
+      await expect(box(page)).toHaveValue(RESHAPED);   // the same draft, template and undo intact
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'on');
+      await box(page).fill('');
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'dim');
+      await expect(box(page)).not.toHaveAttribute('data-gramm', /.*/);
+    });
+
+    test('while the template shows: spellcheck and writing-tool checks are off, the box is mono with the accent border; undo puts them back @webkit', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      const look = () => page.evaluate(() => { const t = document.getElementById('cx-text'), c = document.querySelector('.dk-comp');
+        return { font: getComputedStyle(t).fontFamily, border: getComputedStyle(c).borderTopColor, spell: t.getAttribute('spellcheck'),
+          gramm: t.getAttribute('data-gramm'), grammarly: t.getAttribute('data-enable-grammarly'), lt: t.getAttribute('data-lt-active') }; });
+      const accent = await tokenColor(page, '--accent');
+      const bulbColor = () => bulb(page).evaluate(e => getComputedStyle(e).color);   // it fades in (a .2s transition): poll
+      await expect.poll(bulbColor).toBe(await tokenColor(page, '--warn-ink'));   // lit
+      const before = await look();
+      expect(before).toMatchObject({ spell: 'true', gramm: null, grammarly: null, lt: null });
+      expect(before.font).not.toMatch(/monospace/);
+      expect(before.border).not.toBe(accent);
+      await bulb(page).click();
+      const on = await look();
+      expect(on).toMatchObject({ spell: 'false', gramm: 'false', grammarly: 'false', lt: 'false', border: accent });
+      expect(on.font).toMatch(/monospace/);
+      await expect.poll(bulbColor).toBe(accent);   // applied
+      await bulb(page).click();
+      expect(await look()).toEqual(before);
+    });
+
+    test('Tab and Shift+Tab move between the hints and Tab past the last leaves the box; with no template Tab is the browser\'s @webkit', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      await box(page).press('Tab');   // no template: nothing selected, focus moved on
+      await expect(box(page)).not.toBeFocused();
+      await box(page).focus();
+      await bulb(page).click();
+      const hints = ['how will you check it is done?', 'anything it must never do?', 'what is in, what is out?', 'who is it for?'].map(h => `<!-- ${h} -->`);
+      for (const h of hints.slice(1)) { await page.keyboard.press('Tab'); expect(await selected(page)).toBe(h); }
+      await page.keyboard.press('Shift+Tab');
+      expect(await selected(page)).toBe(hints[2]);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');   // past the last hint
+      await expect(box(page)).not.toBeFocused();
+    });
+
+    test('Cmd/Ctrl+Enter starts a Scratch request, plain Enter is a newline, and Start shows the shortcut', async ({ page }) => {
+      await openScratch(page);
+      const offer = await watchOffers(page);
+      await expect(page.locator('#cx-start kbd')).toHaveText(/^(⌘↵|Ctrl ↵)$/);
+      await expect(page.locator('#cx-start')).toHaveAttribute('aria-keyshortcuts', 'Meta+Enter Control+Enter');
+      await box(page).fill('first');
+      await box(page).press('Enter');
+      await expect(box(page)).toHaveValue('first\n');
+      await expect(page.locator('#dk-compose')).toBeVisible();   // nothing started
+      await box(page).press('Control+Enter');
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      expect(await offer()).toBe('first');
+    });
+
+    test('Cmd/Ctrl+Enter creates and opens a ticket from Ticket mode too', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      const posts = [];
+      await page.route(/\/api\/tickets\?project=/, r => r.request().method() !== 'POST' ? r.fallback()
+        : (posts.push(r.request().postDataJSON()), r.fulfill({ json: { id: 't-wk02', title: 'Title t-wk02', status: 'open' } })));
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="ticket"]').click();
+      await page.locator('#cx-title').fill('Show due dates');
+      await box(page).press('Control+Enter');
+      await expect(page.locator('#dk-compose')).toBeHidden();
+      expect(posts).toHaveLength(1);
+      expect(posts[0].title).toBe('Show due dates');
+    });
+
+    test('Start posts a reshaped request without hints: answered lines with a full stop, unanswered slots named once, then the judgment line', async ({ page }) => {
+      await openScratch(page);
+      const offer = await watchOffers(page);
+      await box(page).fill(THIN);
+      await bulb(page).click();
+      await page.keyboard.type('a 200 word brief');   // replaces the selected first hint
+      await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+      await page.keyboard.type('only solar and wind');   // Scope's hint
+      await box(page).press('Control+Enter');
+      const text = await offer();
+      expect(text).toBe([THIN + '.', 'Done when: a 200 word brief.', 'Scope: only solar and wind.', 'Stop after: 20 turns.',
+        'Not specified: Must not, Audience. Ask me about these before you start (up to 3 questions).', JUDGE].join('\n'));
+      expect(text).not.toContain('<!--');
+    });
+
+    test('a slot line the person deleted sends nothing and is not named', async ({ page }) => {
+      await openScratch(page);
+      const offer = await watchOffers(page);
+      await box(page).fill(THIN);
+      await bulb(page).click();
+      await box(page).fill(THIN + '\n\nDone when:  <!-- x -->\nStop after: 20 turns');   // Must not, Scope and Audience lines deleted
+      await box(page).press('Control+Enter');
+      expect(await offer()).toBe([THIN + '.', 'Stop after: 20 turns.', 'Not specified: Done when. Ask me about these before you start (up to 3 questions).', JUDGE].join('\n'));
+    });
+
+    test('switching to Ticket while the template shows gives the text back as it was, so a ticket body never holds the template', async ({ page }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      await bulb(page).click();
+      await page.locator('[data-cxkind="ticket"]').click();
+      await expect(box(page)).toHaveValue(THIN);
+      await expect(box(page)).not.toHaveAttribute('data-gramm', /.*/);
+      await page.locator('[data-cxkind="scratch"]').click();
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'lit');
+    });
+  });
   // ── t-73da: a ticket out on GitHub is a cloud row in the desktop sidebar. /api/remote-agents is stubbed with only the row keys the real
   // route serves (id,title,state,issue,since,pending, + checked once read: pinned against the real route by tests/sprint-check-poll-budget.sh §5).
   // Prod path: the desktop app's sidebar and status bar, fed by cockpit-cloud.js's one cloud poll. ──
