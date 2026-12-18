@@ -27733,20 +27733,27 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(bulb(page)).toHaveAttribute('data-ask', 'dim');
     });
 
-    test('the tooltip shows on hover and on keyboard focus @webkit', async ({ page }) => {
+    test('the tooltip shows on hover @webkit', async ({ page }) => {
       await openScratch(page);
       await box(page).fill(THIN);
       const tip = page.locator('#cx-asktip');
       await expect(tip).toBeHidden();
       await bulb(page).hover();
       await expect(tip).toBeVisible();
-      await page.mouse.move(0, 0);   // pointer away
+      await expect(tip).toHaveAttribute('role', 'tooltip');
+      await page.mouse.move(0, 0);
       await expect(tip).toBeHidden();
-      await box(page).press('Shift');   // the last input is the keyboard, so a script focus on the bulb matches :focus-visible
-      await bulb(page).focus();
+    });
+
+    test('the tooltip shows when the bulb has keyboard focus @webkit', async ({ page, browserName }) => {
+      await openScratch(page);
+      await box(page).fill(THIN);
+      const tip = page.locator('#cx-asktip');
+      await expect(tip).toBeHidden();
+      await box(page).focus();
+      for (let i = 0; i < 4 && !(await bulb(page).evaluate(e => e === document.activeElement)); i++) await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');   // a real key move, so :focus-visible applies (Safari skips buttons on a plain Tab)
       await expect(bulb(page)).toBeFocused();
       await expect(tip).toBeVisible();
-      await expect(tip).toHaveAttribute('role', 'tooltip');
     });
 
     test('a click reshapes: the text kept, only the missing slots added as hints in order, Stop after, the first hint selected; a second click restores the exact text @webkit', async ({ page }) => {
