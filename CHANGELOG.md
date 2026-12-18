@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.123] - 2026-12-18
+
+- Added: desktop New task, Scratch: an Improve ask bulb beside the Scratch/Ticket switch. It lights when a request is missing two or more of Done when, Must not, Scope and Audience; a click adds the missing ones as `<!-- hint -->` lines (plus a Stop after default), a second click undoes it, Tab moves between the hints, and Cmd/Ctrl+Enter starts a request. What is sent has no hint text and names what you left unspecified, so the agent asks about it (t-b47f).
+
 ## [0.91.122] - 2026-12-18
 
 - Fixed: the first commit after a release that edits a gate file no longer fails the pre-commit hook: with HEAD on the release tag the hook runs its covering suites in a clean copy of the staged tree, where the integrity gate no longer refuses them (t-a76d).
