@@ -450,17 +450,17 @@ export const SCRATCH_ICON='<svg class="scr-ico" viewBox="0 0 24 24" fill="none" 
 // t-f553: scratch tabs each board has open, keyed by project id — shown on the rail before
 // their agent starts (the daemon only reports running sessions).
 export const boardScratch=new Map();
-function newScratchId(){
+export function newScratchId(){
   const a='abcdefghijklmnopqrstuvwxyz0123456789', b=new Uint8Array(4);
   crypto.getRandomValues(b);
   return 's-'+[...b].map(x=>a[x%36]).join('');
 }
-export function startScratch(projectId, offer){
+export function startScratch(projectId, offer, sid){
   const proj=getProjects().find(p=>p.id===projectId);
   if(!proj) return;
   // t-e162: always a new session — several per project, each extra one in its own worktree;
   // reopening an existing scratch is the Agents row's job.
-  openSessionInTab({proot:proj.path, scratch:newScratchId(), offer});
+  openSessionInTab({proot:proj.path, scratch:SCRATCH_ID_RE.test(sid||'')?sid:newScratchId(), offer});   // t-448b: sid is the id the composer's pasted images are filed under
 }
 export const _projKey=p=>String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
 // t-565f: sessions's load-time code, run once at the end (the module version keeps it in initSessions()).

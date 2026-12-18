@@ -1,6 +1,6 @@
 import { DESKTOP, SHELL_TAB, docSlug, freshShellSessions, state } from './board-core.js';
 import { displayTicketId, effectiveStatus, esc, escAttr } from './board-helpers.js';
-import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postWrite, renderScratchWhere, showToast } from './board-render.js';
+import { SCRATCH_ID, announceScratchTabs, findTicketById, normProjectPath, postToTab, postWrite, renderScratchWhere, showToast } from './board-render.js';
 import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
@@ -686,6 +686,16 @@ export function initCockpitRail() {
     if (type === 'keydown' && boardKeyBlocked(e)) { boardKeys.cancel(); return; }
     boardKeys.handle(e);
   }, true));
+
+  // t-448b: Cmd/Ctrl+A with focus in the board (a click on the rail or a button) selected every rail line. On the session page, outside a
+  // field, it selects the terminal's text instead; with no terminal to ask it selects nothing.
+  document.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() !== 'a' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || boardKeyBlocked(e)) return;
+    if (!cockpitState || !document.getElementById('cockpit-overlay').classList.contains('open')) return;
+    e.preventDefault();
+    if (cockpitState.iframeEl) cockpitState.iframeEl.focus();
+    postToTab(cockpitState, { type: 'select-all' });
+  });
 
   document.getElementById('ck-end-session').addEventListener('click', async () => {
     if (!cockpitState || cockpitState._ending) return;

@@ -26043,6 +26043,164 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(board.locator('#ck-scratch-kind')).toHaveText('SCRATCH');
     });
 
+    // ── t-448b: images pasted into New task, and Cmd+A on a session page ─────────────────────────────────────────────────────────
+    const imgPathIn = v => (/!\[image 1\]\(([^)]+\/scratch-visuals\/(s-[a-z0-9]{4})\/image-1\.png)\)/.exec(v) || []).slice(1);
+    const discardPasted = (page, sid) => sid ? page.request.post(BASE + '/api/scratch/' + sid + '/visuals/discard', { data: {} }) : null;
+    // the daemon page the Start opens is a stub that records what the board posts to it (as the offer test above does)
+    const stubDaemon = page => page.route(`http://${FAKE_DAEMON_ADDR}/**`, r => r.request().resourceType() !== 'document' ? r.fallback()
+      : r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><script>window.__msgs=[];addEventListener("message",e=>window.__msgs.push(e.data))</script>' }));
+    const offerSent = page => { const f = page.frames().find(x => x.url().startsWith(`http://${FAKE_DAEMON_ADDR}/`)); return f ? f.evaluate(() => { const m = window.__msgs.filter(x => x && x.type === 'offer-prompt').pop(); return m ? m.text : ''; }) : ''; };
+
+    // Prod path: the desktop New task composer's paste (shipped UI) -> the board's POST /api/scratch/<id>/visual -> the session the Start opens.
+    test('New task, Scratch: a pasted PNG is saved and its path written; text and unusable images insert nothing; Start files the session under that id (t-448b) @webkit', async ({ page }, testInfo) => {
+      let sid = '';
+      try {
+        await stubDaemon(page);
+        await openDesktop(page, { realBoardTickets: false });
+        const uploads = [];
+        page.on('request', r => { if (/\/api\/scratch\/[^/]+\/visual$/.test(r.url())) uploads.push(r.url()); });
+        await page.locator('#dk-new').click();
+        await page.locator('[data-cxkind="scratch"]').click();
+        const ta = page.locator('#cx-text');
+        await ta.fill('Look at this: ');
+        const before = await page.locator('.dk-comp').boundingBox();
+        // text paste stays the browser's own: not cancelled, nothing uploads
+        expect(await ta.evaluate(el => { const dt = new DataTransfer(); dt.setData('text/plain', 'words'); return el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })).toBe(true);
+        expect(uploads).toHaveLength(0);
+        // a type the board does not take, and one over the cap: an error, nothing in the box
+        await pasteImageIntoElement(page, '#cx-text', { filename: 'x.bmp', mime: 'image/bmp' });
+        await expect(page.locator('.dk-cxerr')).toContainText('not supported');
+        await expect(ta).toHaveValue('Look at this: ');
+        expect(uploads).toHaveLength(0);
+        const big = Buffer.concat([Buffer.from(PASTE_PNG_B64, 'base64'), Buffer.alloc(8 * 1024 * 1024)]).toString('base64');
+        await pasteImageIntoElement(page, '#cx-text', { base64: big });
+        await expect(page.locator('.dk-cxerr')).toContainText('MB');
+        await expect(ta).toHaveValue('Look at this: ');
+        // a real one
+        await pasteImageIntoElement(page, '#cx-text');
+        await expect(ta).toHaveValue(/!\[image 1\]\(\/[^)]+\/scratch-visuals\/s-[a-z0-9]{4}\/image-1\.png\)/);
+        await expect(ta).not.toHaveValue(/Uploading/);
+        await expect(page.locator('.dk-cxerr')).toHaveCount(0);
+        const [imgPath, id] = imgPathIn(await ta.inputValue());
+        sid = id;
+        expect(fs.readFileSync(imgPath).equals(Buffer.from(PASTE_PNG_B64, 'base64'))).toBe(true);
+        const after = await page.locator('.dk-comp').boundingBox();
+        expect(after.height).toBe(before.height);   // the line is plain text in the box: the composer does not grow
+        await page.screenshot({ path: testInfo.outputPath('compose-paste.png') });
+        // Start: the scratch session is the draft's id, and its offer holds the same path
+        await page.locator('#cx-start').click();
+        await expect.poll(() => offerSent(page)).toContain(`![image 1](${imgPath})`);
+      } finally { await discardPasted(page, sid); }
+    });
+
+    // Prod path: Start and Save ticket in the composer while a paste is still uploading.
+    test('New task: Start pressed while an image still uploads waits for it; the offer never holds the marker (t-448b) @webkit', async ({ page }) => {
+      let sid = '', release;
+      const gate = new Promise(r => { release = r; });
+      try {
+        await stubDaemon(page);
+        await openDesktop(page, { realBoardTickets: false });
+        await page.route('**/api/scratch/*/visual', async r => { await gate; await r.fallback(); });
+        await page.locator('#dk-new').click();
+        await page.locator('[data-cxkind="scratch"]').click();
+        await page.locator('#cx-text').fill('See: ');
+        await pasteImageIntoElement(page, '#cx-text');
+        await expect(page.locator('#cx-text')).toHaveValue(/Uploading image…/);
+        await page.locator('#cx-start').click();
+        await expect(page.locator('#cx-start')).toBeDisabled();   // waiting, not started
+        await expect(page.locator('#dk-compose')).toBeVisible();
+        release();
+        await expect(page.locator('#dk-compose')).toBeHidden();
+        // the offer the Start sent holds the finished path, never the marker
+        await expect.poll(() => offerSent(page)).toMatch(/!\[image 1\]\(\/[^)]+\/scratch-visuals\/(s-[a-z0-9]{4})\/image-1\.png\)$/);
+        const offer = await offerSent(page);
+        expect(offer).not.toContain('Uploading');
+        sid = /scratch-visuals\/(s-[a-z0-9]{4})\//.exec(offer)[1];
+      } finally { await discardPasted(page, sid); }
+    });
+
+    // Prod path: closing the New task draft (the strip tab's x) removes what was pasted into it.
+    test('New task: discarding a draft removes its pasted image from disk (t-448b)', async ({ page }) => {
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="scratch"]').click();
+      await pasteImageIntoElement(page, '#cx-text');
+      await expect(page.locator('#cx-text')).toHaveValue(/scratch-visuals\/s-[a-z0-9]{4}\/image-1\.png/);
+      const [imgPath] = imgPathIn(await page.locator('#cx-text').inputValue());
+      expect(fs.existsSync(imgPath)).toBe(true);
+      await page.locator('.dk-frames [data-fclose="compose"]').click();
+      await page.locator('#cc-ok').click();
+      await expect.poll(() => fs.existsSync(path.dirname(imgPath))).toBe(false);
+    });
+
+    // Prod path: Ticket-mode Create hands the draft's pasted images to the new ticket (the move itself: the board's Go route test).
+    test('New task, Ticket: Create moves the pasted images into the new ticket before it opens (t-448b) @webkit', async ({ page }) => {
+      const calls = [];
+      await openDesktop(page, { realBoardTickets: false });
+      await page.route(/\/api\/tickets\?project=proj-a/, r => { if (r.request().method() !== 'POST') return r.fallback(); calls.push('create'); return r.fulfill({ json: { ok: true, id: 't-wk01' } }); });   // after openDesktop: its own route answers every method
+      await page.route(/\/api\/scratch\/s-[a-z0-9]{4}\/visuals\/move\?project=proj-a/, r => { calls.push('move ' + JSON.stringify(r.request().postDataJSON())); return r.fulfill({ json: { ok: true } }); });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="ticket"]').click();
+      await page.locator('#cx-title').fill('Has a picture');
+      await pasteImageIntoElement(page, '#cx-text');
+      await expect(page.locator('#cx-text')).toHaveValue(/scratch-visuals\/s-[a-z0-9]{4}\/image-1\.png/);
+      const [, sid] = imgPathIn(await page.locator('#cx-text').inputValue());
+      try {
+        await page.locator('#cx-save').click();
+        await expect(page.locator('.dk-saved, [data-cx="open"]').first()).toBeVisible();
+        expect(calls).toEqual(['create', 'move {"ticket":"t-wk01"}']);
+      } finally { await discardPasted(page, sid); }
+    });
+
+    // Prod path: cockpit.html's offer-prompt text (what Send to agent hands the agent) keeps a pasted image's path whole.
+    test('cleanOffer keeps a pasted image path whole (t-448b)', async () => {
+      const src = fs.readFileSync(path.join(__dirname, '..', 'tools', 'canon-go', 'internal', 'daemon', 'web', 'cockpit.html'), 'utf8');
+      const m = /function cleanOffer\(s\)\{[\s\S]*?\n  \}/.exec(src);
+      expect(m).toBeTruthy();
+      const clean = new Function(m[0] + '; return cleanOffer;')();
+      const p = '/Users/me/Library/Caches/canon-cockpit/scratch-visuals/s-ab12/image-1.png';
+      expect(clean('Look\n\n![image 1](' + p + ')\nand more')).toBe('Look ![image 1](' + p + ') and more');
+    });
+
+    // Prod path: the board's session page (the rail beside the terminal) and the daemon page's own select-all branch (cut out of
+    // cockpit.html, run beside a real xterm).
+    test('Cmd/Ctrl+A on a session page selects the terminal, not the rail; in a text field it still selects the field (t-448b) @webkit', async ({ page }) => {
+      const web = path.join(__dirname, '..', 'tools', 'canon-go', 'internal', 'daemon', 'web');
+      const daemonPage = fs.readFileSync(path.join(web, 'cockpit.html'), 'utf8');
+      const a = daemonPage.indexOf('    } else if(d.type === "select-all"){'), b = daemonPage.indexOf('    } else if(d.type === "daemon-build"){');
+      expect(a).toBeGreaterThan(0); expect(b).toBeGreaterThan(a);
+      const branch = daemonPage.slice(a, b);
+      await page.route(`http://${FAKE_DAEMON_ADDR}/**`, async r => {
+        const u = new URL(r.request().url());
+        if (u.pathname === '/vendor/xterm.js') return r.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(web, 'vendor', 'xterm.js'), 'utf8') });
+        if (r.request().resourceType() !== 'document') return r.fallback();
+        return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><body><div id="terminal"></div><script src="/vendor/xterm.js"></script><script>
+          var term = new Terminal({}); term.open(document.getElementById("terminal")); term.write("hello\\r\\nworld");
+          window.addEventListener("message", function(e){ var d = e.data; if(!d || d.source !== "canon-cockpit") return; if(false){ ${branch} } });
+        </script></body>` });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-new').click();
+      await page.locator('[data-cxkind="scratch"]').click();
+      await page.locator('#cx-start').click();
+      const daemon = () => page.frames().find(f => f.url().startsWith(`http://${FAKE_DAEMON_ADDR}/`));
+      await expect.poll(() => !!daemon()).toBe(true);
+      await expect.poll(() => daemon().evaluate(() => typeof term !== 'undefined' && term.buffer.active.length > 0)).toBe(true);
+      const board = page.frameLocator('#view-proj-a iframe');
+      await expect(board.locator('#cockpit-overlay')).toHaveClass(/open/);
+      const sel = () => board.locator('body').evaluate(() => String(getSelection()));
+      await board.locator('.ck-rail').click({ position: { x: 5, y: 5 } });   // focus lands in the board, as after a click on the rail
+      await page.keyboard.press('ControlOrMeta+a');
+      await expect.poll(() => daemon().evaluate(() => term.hasSelection())).toBe(true);
+      expect(await sel()).toBe('');
+      // a text field keeps its own select-all, and the terminal is left alone
+      await daemon().evaluate(() => term.clearSelection());
+      await board.locator('body').evaluate(() => { const i = document.createElement('input'); i.id = 'zz-field'; i.value = 'abc'; document.body.append(i); i.focus(); });
+      await page.keyboard.press('ControlOrMeta+a');
+      expect(await board.locator('#zz-field').evaluate(i => [i.selectionStart, i.selectionEnd])).toEqual([0, 3]);
+      expect(await daemon().evaluate(() => term.hasSelection())).toBe(false);
+    });
+
     // t-d1e0. Prod path: the desktop chrome (sidebar, project menu, composer) in both themes.
     test('the project name is one size in the composer, the sidebar row and the project menu head; the toggle and pickers match; no wrapping (t-d1e0)', async ({ page }) => {
       await page.setViewportSize({ width: 640, height: 700 });   // narrow: the toggle's labels must still not wrap

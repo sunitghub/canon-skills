@@ -9,6 +9,7 @@ import { esc, escAttr } from './cockpit-core.js';
 import { getProjects } from './cockpit-projects.js';
 import { applyPresetTo, presetMatches, saveTierPicks } from './cockpit-admin.js';
 import { openTagMenu, tagLabel } from './tag-menu.js';
+import { blobToBase64, insertPlainText, readClipboardImages } from './paste-image.js';
 import { SCENARIO_SNIPPET, SCENARIO_FILE_SNIPPET, insertSnippetAtLine } from './editor-snippets.js';
 import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, MANUAL_LABEL, MANUAL_TIP, CI_LABEL } from './ticket-kinds.js';
 
@@ -26,7 +27,7 @@ const PIPES = [
 ];
 const label = t => t.charAt(0).toUpperCase() + t.slice(1);
 
-let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text), refresh(), selectedPid(), openTiers(), note(msg)}
+let ctx = null;       // from desktop-shell.js: {openTicket(pid, id), startScratch(pid, text, sid), newScratchId(), refresh(), selectedPid(), openTiers(), note(msg)}
 let st = null;        // the draft: the composer's state from New task until Start, Open or the strip tab's x (t-73da: it outlives its page)
 // t-73da: the one writer of the draft. A draft starting, ending or moving to another project dispatches a data-less `canon-compose`;
 // the shell's frame strip re-reads draftPid() for its New task tab, which sits in that project's strip only.
@@ -163,6 +164,7 @@ function render() {
       ${det}${menu}${st.err ? `<p class="dk-cxerr" role="alert">${esc(st.err)}</p>` : ''}</div>`;
   const ta = document.getElementById('cx-text');
   ta.value = st.text;
+  ta.addEventListener('paste', onPaste);
   ta.addEventListener('input', () => { st.text = ta.value; if (st.ask && !ta.value.trim()) st.ask = null; syncAsk(); if (!st.type) redrawDetails(); });
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); start(); return; }
@@ -217,7 +219,74 @@ function redrawDetails() {
   for (const b of document.querySelectorAll('[data-cxtype]')) b.setAttribute('aria-pressed', String(b.dataset.cxtype === t));
 }
 
+// ── t-448b: pasted images ────────────────────────────────────────────────────
+// An image pasted into the box is saved by the board under the draft's own scratch id (st.sid, minted at the first paste and kept
+// through a Scratch/Ticket switch), and its absolute path is written into the text. Start gives that id to the scratch session
+// (its folder goes when the session ends); Create moves the images into the new ticket; closing the draft removes them.
+const SCRATCH_API = sid => '/api/scratch/' + encodeURIComponent(sid);
+const postScratch = (sid, action, body, pid) => fetch(SCRATCH_API(sid) + '/' + action + (pid ? '?project=' + encodeURIComponent(pid) : ''),
+  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const pending = () => !!(st && st.ups && st.ups.size);
+// the text box keeps its caret and focus across the redraw an error needs
+function renderKeepCaret() {
+  const ta = document.getElementById('cx-text'), had = !!ta && document.activeElement === ta, a = ta ? ta.selectionStart : 0, b = ta ? ta.selectionEnd : 0;
+  render();
+  const n = document.getElementById('cx-text');
+  if (had && n) { n.focus(); n.setSelectionRange(a, b); }
+}
+function onPaste(e) {
+  const files = [...((e.clipboardData && e.clipboardData.items) || [])].filter(i => i.kind === 'file' && i.type.startsWith('image/'));
+  if (!files.length) return;   // text: the browser's own paste, untouched
+  e.preventDefault();
+  const images = readClipboardImages(e);
+  if (!images.length) { st.err = 'That image type is not supported: paste a png, jpeg, gif or webp.'; renderKeepCaret(); return; }
+  if (st.err) { st.err = ''; renderKeepCaret(); }
+  for (const img of images) pasteImage(img.blob);
+}
+function pasteImage(blob) {
+  const mine = st, marker = '![Uploading image…]()';
+  const sid = mine.sid || (mine.sid = ctx.newScratchId());
+  const ups = mine.ups || (mine.ups = new Set());
+  insertPlainText(document.getElementById('cx-text'), marker);
+  const job = (async () => {
+    let path = '', err = '';
+    try {
+      const r = await postScratch(sid, 'visual', { data: await blobToBase64(blob) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok && d.path) path = d.path; else err = (d && d.error) || 'The image did not upload.';
+    } catch (e) { err = "The board server didn't answer: the image was not saved."; }
+    if (!st || st.sid !== sid) { if (path) postScratch(sid, 'visuals/discard', {}).catch(() => {}); return; }   // the draft ended while it uploaded
+    const alt = path.split('/').pop().replace(/\.[^.]*$/, '').replace(/-/g, ' ');   // image-1.png: "image 1", the file's own number
+    swapMarker(marker, path ? `![${alt}](${/\s/.test(path) ? `<${path}>` : path})` : '');
+    if (err) { st.err = err; renderKeepCaret(); }
+  })();
+  ups.add(job);
+  job.finally(() => ups.delete(job));
+}
+// the marker is found again afterwards: the person may keep typing while the image uploads
+function swapMarker(marker, rep) {
+  const ta = document.getElementById('cx-text');
+  if (!ta) { st.text = st.text.replace(marker, () => rep); return; }
+  const at = ta.value.indexOf(marker); if (at < 0) return;
+  const end = at + marker.length, c = ta.selectionStart;
+  ta.value = ta.value.slice(0, at) + rep + ta.value.slice(end);
+  const to = c >= end ? c + rep.length - marker.length : c > at ? at + rep.length : c;
+  ta.setSelectionRange(to, to);
+  ta.dispatchEvent(new Event('input'));
+}
+// Start or Save pressed while an image still uploads: hold the buttons, wait, and tell the caller whether the same draft is still here
+async function settle() {
+  const mine = st, ups = mine.ups;
+  mine.busy = true; render();
+  await Promise.allSettled([...ups]);
+  if (!st || st.ups !== ups) return false;
+  st.busy = false;
+  return true;
+}
+const discardImages = sid => { postScratch(sid, 'visuals/discard', {}).catch(() => {}); };
+
 async function create(start) {
+  if (pending() && !(await settle())) return;
   const title = titleNow();
   if (!title) { st.err = 'Write the title line first: it is the ticket title.'; render(); focusTitle(); return; }
   const p = project(); if (!p) { st.err = 'Add a project first.'; render(); return; }
@@ -231,6 +300,12 @@ async function create(start) {
     d = await r.json().catch(() => ({}));
   } catch (e) { d = { error: "the board server didn't answer" }; }
   if (st !== mine) { ctx.refresh(); return; }   // the draft ended meanwhile: a created ticket still reaches the sidebar
+  if (r && r.ok && d.ok !== false && d.id && mine.sid) {   // t-448b: the pasted images go into the new ticket's visuals/
+    const sid = mine.sid; mine.sid = null;
+    const moved = await postScratch(sid, 'visuals/move', { ticket: d.id }, p.id).then(x => x.ok, () => false);
+    if (st !== mine) { ctx.refresh(); return; }
+    if (!moved) ctx.note('The pasted images could not be moved into the ticket: its text still names their old path.');
+  }
   st.busy = false;
   if (!r || !r.ok || d.ok === false || !d.id) { st.err = "Couldn't create the ticket: " + ((d && d.error) || (r ? 'HTTP ' + r.status : 'no answer')) + '. Your text is kept.'; render(); return; }
   ctx.refresh();
@@ -242,12 +317,13 @@ async function create(start) {
 // Start's one path: its button and Cmd/Ctrl+Enter in the box
 function start() {
   if (st.busy) return;
+  if (pending()) { settle().then(ok => { if (ok) start(); }); return; }
   if (!st.scratch) { create(true); return; }
   const p = project();
   if (!p) { st.err = 'Add a project first.'; render(); return; }
-  const text = st.ask ? offerOf(st.text) : st.text.trim();
+  const text = st.ask ? offerOf(st.text) : st.text.trim(), sid = st.sid;
   setDraft(null);
-  ctx.startScratch(p.id, text);   // the session page shows the text with its own Send to agent button
+  ctx.startScratch(p.id, text, sid);   // the session page shows the text with its own Send to agent button
 }
 
 function onClick(ev) {
@@ -293,9 +369,10 @@ const blank = () => !st.title.trim() && untouched() && !st.saved;
 export function draftPid() { return st ? st.pid : ''; }
 export function draftHasText() { return !!st && !blank(); }
 export function draftSaved() { return !!(st && st.saved); }
-export function discardDraft() { setDraft(null); const el = box(); if (el) el.innerHTML = ''; }
+export function discardDraft() { if (st && st.sid) discardImages(st.sid); setDraft(null); const el = box(); if (el) el.innerHTML = ''; }
 export function openCompose(opts = {}) {   // opts: {pid, scratch} from a project's ⋯ menu
   if (!st || blank()) {
+    if (st && st.sid) discardImages(st.sid);   // an untouched draft whose pasted image line was deleted
     setDraft(fresh(opts.pid || ctx.selectedPid()));
     if (opts.scratch === false) { st.scratch = false; st.text = skeleton('task'); }   // t-d1e0: Scratch is the default; a project menu's "New task here" asks for Ticket
   } else if (opts.pid && opts.pid !== st.pid) {   // a project's menu asked, but another project's draft holds words: say where it is

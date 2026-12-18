@@ -515,6 +515,10 @@ function canonPrefixKeys(emit) {
       document.getElementById("offerText").textContent = offer;
       document.getElementById("offerBar").hidden = false;
       offerSync();
+    } else if(d.type === "select-all"){
+      // t-448b: Cmd/Ctrl+A on the board's session page, outside any field, selects this terminal's text instead of the board's rail.
+      // It selects and focuses, so the Cmd+C that follows copies; nothing is typed or sent.
+      term.selectAll(); term.focus();
     } else if(d.type === "daemon-build"){
       showStaleBanner(d.info);
     }

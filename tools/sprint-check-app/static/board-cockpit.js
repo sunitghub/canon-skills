@@ -539,7 +539,15 @@ export function unmountTab(id) {
 // ticket exists to enforce: closeTab() must never call teardownCockpit(), and
 // must never send any daemon request.
 export function closeTab(id) {
+  discardUnstartedScratch(id);
   unmountTab(id);
+}
+// t-448b: a scratch tab closed before its agent ever ran takes the images pasted into its request with it. A tab whose session still
+// lives keeps them (closing a tab never ends the session): the daemon removes them when the session ends. A board route, not the daemon.
+function discardUnstartedScratch(id) {
+  const tab = cockpitTabs[id], row = state.cockpitRows.get(id);
+  if (!SCRATCH_ID.test(id) || !tab || tab.status === 'running' || tab.status === 'needs-you' || (row && row.state !== 'exited')) return;
+  fetch(`/api/scratch/${id}/visuals/discard`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
 }
 
 // t-01e9: close a frame by its kind, for the shell's strip x and Ctrl+. x. A live session asks first, through the End dialog (or the

@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { activateTab, closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, scratchIcon, startScratch, sessionView, suSpan, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, newScratchId, scratchIcon, startScratch, sessionView, suSpan, _projKey } from './cockpit-sessions.js';
 import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -480,7 +480,7 @@ function build() {
   initCompose(compose, {
     openTicket: (pid, id) => { loadTickets().then(() => openTicket(pid, id)); },
     refresh: () => loadTickets(),
-    startScratch: (pid, text) => { showPage(null); startScratch(pid, text); },
+    startScratch: (pid, text, sid) => { showPage(null); startScratch(pid, text, sid); }, newScratchId,
     selectedPid: () => (selectedProject() || {}).id || '', openTiers: () => showSettings(true, 'tiers'), note: msg => toast(msg),
   });
   initSettings(settings, {
