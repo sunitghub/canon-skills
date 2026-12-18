@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.124] - 2026-12-18
+
+- Added: desktop New task: pasting an image into the Scratch box (or the Ticket description) saves it and writes its path into the text as a markdown image, so the agent can open it. The images are deleted when the session ends or the draft is closed, moved into the new ticket's `visuals/` when a Ticket is created or a scratch session is adopted as one, and anything older than a day that no session can resume is swept at daemon start. Only png, jpeg, gif and webp are kept (t-448b).
+- Fixed: Cmd/Ctrl+A on a session page now selects the terminal's text instead of the whole board rail (t-448b).
+- After updating, restart the daemon (Admin's Restart Daemon button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old one.
+
 ## [0.91.123] - 2026-12-18
 
 - Added: desktop New task, Scratch: an Improve ask bulb beside the Scratch/Ticket switch. It lights when a request is missing two or more of Done when, Must not, Scope and Audience; a click adds the missing ones as `<!-- hint -->` lines (plus a Stop after default), a second click undoes it, Tab moves between the hints, and Cmd/Ctrl+Enter starts a request. What is sent has no hint text and names what you left unspecified, so the agent asks about it (t-b47f).
