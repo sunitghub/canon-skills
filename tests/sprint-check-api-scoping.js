@@ -26,6 +26,7 @@ const UNSCOPED = {
   '/api/ticket-image': 'only an <img src>; resolveMockupSrc scopes it itself (t-7d83)',
   '/api/themes': 'install-wide user themes folder, $CANON_HOME/themes (t-f889)',
   '/api/projects': 'the install-wide project registry; the rail picks its own entry by id (t-4bbd)',
+  '/api/scratch': 'pasted New task images live in the cockpit state folder by scratch id, not under a project (t-448b)',
 };
 
 let fails = 0;

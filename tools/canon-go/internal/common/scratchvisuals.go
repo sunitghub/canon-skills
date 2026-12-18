@@ -131,6 +131,14 @@ func MoveScratchVisuals(stateDir, id, ticketDir string) error {
 		return err
 	}
 	vis := filepath.Join(ticketDir, "visuals")
+	// the ticket folder is project content (a repo can carry a symlinked visuals/): write only into plain folders
+	for _, p := range []string{ticketDir, vis} {
+		if fi, err := os.Lstat(p); err == nil && (fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir()) {
+			return fmt.Errorf("%s is not a plain folder", p)
+		} else if err != nil && p == ticketDir {
+			return err
+		}
+	}
 	renames := map[string]string{} // old absolute path -> visuals/<name>
 	for _, e := range ents {
 		if !e.Type().IsRegular() {

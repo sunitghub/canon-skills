@@ -187,3 +187,31 @@ func TestScratchVisualSweep(t *testing.T) {
 		}
 	}
 }
+
+// Protects Continue as ticket and Ticket-mode Create against a ticket folder that carries a symlinked visuals/ or is itself a
+// link: nothing is written through it and the pasted images stay where they are (security review of t-448b).
+func TestScratchVisualMoveRefusesLinkedTicketFolders(t *testing.T) {
+	state := secureTemp(t)
+	outside := t.TempDir()
+	p, _ := SaveScratchVisual(state, "s-ab12", pngBytes, testMax)
+
+	tk := filepath.Join(t.TempDir(), "t-ab12")
+	os.MkdirAll(tk, 0o755)
+	if err := os.Symlink(outside, filepath.Join(tk, "visuals")); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	if err := MoveScratchVisuals(state, "s-ab12", tk); err == nil {
+		t.Fatal("a symlinked visuals/ was accepted")
+	}
+	link := filepath.Join(t.TempDir(), "t-cd34")
+	os.Symlink(outside, link)
+	if err := MoveScratchVisuals(state, "s-ab12", link); err == nil {
+		t.Fatal("a symlinked ticket folder was accepted")
+	}
+	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
+		t.Fatalf("an image was written through a link: %v", ents)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("the pasted image was lost on a refusal: %v", err)
+	}
+}

@@ -70,6 +70,7 @@ function busySiteGuard() {
     'sendEnd', 'daemonPost', 'dismissInterrupted', 'resumeInterrupted', 'unlockTicketWorktree', 'saveEdit', 'moveCard']);
   const EXCEPTIONS = {
     'board-cockpit-rail.js:loadPaging': 't-7c38: the terminal paging select',
+    'board-cockpit.js:discardUnstartedScratch': 't-448b: fire-and-forget cleanup when a scratch tab that never started closes; no control to spin',
     'board-create.js:submit': 't-7c38: New Ticket\u2019s Create is disabled while saving (no spinner yet)',
     'board-docs.js:injectSignoffControls': 't-7c38: the Sign-off tier select and risk input (disabled while saving)',
     'board-docs.js:commitBase': 't-7c38: the per-ticket model select (disabled while saving)',
