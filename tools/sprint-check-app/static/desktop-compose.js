@@ -72,7 +72,8 @@ const SLOTS = [
 ];
 const SCRATCH_ROWS = 6;
 const STOP_AFTER = 20;   // turns: the ticket names no N; filled from this default, never asked
-const missing = text => SLOTS.filter(x => !x.re.test(text));
+// the checks run on every keystroke: they read the first 4000 characters only (the session page's own cap), so a huge paste cannot stall the box
+const missing = text => SLOTS.filter(x => !x.re.test(text.slice(0, 4000)));
 const slotLine = (label, rest) => (label + ':').padEnd(12) + rest;
 const JUDGE = 'Where I left something out, use your judgment and say what you assumed.';
 // The bulb's one reading of the box: dim (clear or empty), lit (2+ slots missing: a click reshapes) or on (reshaped: a click undoes), with its tooltip

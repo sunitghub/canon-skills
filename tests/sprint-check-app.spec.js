@@ -27734,6 +27734,14 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(bulb(page)).toHaveAttribute('data-ask', 'dim');
     });
 
+    test('a huge paste does not stall the box: the slot checks read a capped prefix', async ({ page }) => {
+      await openScratch(page);
+      // timed inside the page: a frozen page only delays a Playwright poll, it never fails it. Uncapped, the file-name pattern takes seconds on this text.
+      const ms = await box(page).evaluate(e => { const t0 = performance.now(); e.value = 'a-'.repeat(60000); e.dispatchEvent(new Event('input')); return performance.now() - t0; });
+      expect(ms).toBeLessThan(500);
+      await expect(bulb(page)).toHaveAttribute('data-ask', 'lit');
+    });
+
     test('the tooltip shows on hover @webkit', async ({ page }) => {
       await openScratch(page);
       await box(page).fill(THIN);
