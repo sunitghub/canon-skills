@@ -2,7 +2,8 @@ import { TICKET_TYPES, TYPE_TEMPLATES, detectTicketType, state } from './board-c
 import { MANUAL_LABEL, MANUAL_TIP, titleCase } from './board-helpers.js';
 import { editScratchTitle, newScratchId, openScratch, postWrite, renderBoard, startPromote } from './board-render.js';
 import { openTagMenu, tagChipsHTML } from './board-tags.js';
-import { blobToBase64, insertPlainText, nextPasteVisualIndex, readClipboardImages, resetPanelDrag, resetPanelResize, uploadVisual } from './board-panels.js';
+import { nextPasteVisualIndex, resetPanelDrag, resetPanelResize, uploadVisual } from './board-panels.js';
+import { blobToBase64, insertPlainText, readClipboardImages } from './paste-image.js';
 
 // ── Create ticket ─────────────────────────────────────────────────────────
 

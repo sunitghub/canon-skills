@@ -4,6 +4,7 @@ import { renderBoard, updateDoc } from './board-render.js';
 import { modalState, openModal } from './board-modal.js';
 import { refreshEditorGutter, renderModalBody } from './board-docs.js';
 import { initDialogPanel } from './board-dialog.js';
+import { blobToBase64, insertPlainText } from './paste-image.js';
 
 // ── Semantic ticket matching ──────────────────────────────────────────────
 
@@ -271,35 +272,11 @@ async function toggleCheckbox(docFile, checkIdx) {
 // Lands pasted images in .tickets/<id>/visuals/, the same convention `sprint
 // start` uses for mockups/visual references (standards/ticket-layout.md).
 
-export const PASTE_IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 let pasteVisualCounter = 0;
 
 export function nextPasteVisualIndex() {
   pasteVisualCounter += 1;
   return pasteVisualCounter;
-}
-
-export function readClipboardImages(e) {
-  const items = e.clipboardData && e.clipboardData.items;
-  if (!items) return [];
-  const out = [];
-  for (const item of items) {
-    if (item.kind !== 'file') continue;
-    const ext = PASTE_IMAGE_EXT[item.type];
-    if (!ext) continue;
-    const blob = item.getAsFile();
-    if (blob) out.push({ blob, ext });
-  }
-  return out;
-}
-
-export function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
 }
 
 // Pasted images and the toolbar's image button share one flow: a marker at the caret while the upload runs, then the
@@ -315,12 +292,6 @@ export async function uploadImageIntoEditor(editEl, ticketId, blob, filename, la
     editEl.value = editEl.value.slice(0, at) + replacement + editEl.value.slice(at + marker.length);
     refreshEditorGutter();
   }
-}
-
-export function insertPlainText(textarea, text) {
-  textarea.focus();
-  textarea.setSelectionRange(textarea.selectionStart, textarea.selectionEnd);
-  document.execCommand('insertText', false, text);
 }
 
 export async function uploadVisual(ticketId, filename, base64) {

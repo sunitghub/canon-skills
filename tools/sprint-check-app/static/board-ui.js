@@ -6,7 +6,8 @@ import { normalizeSearch, whyQueryFromInput } from './board-helpers.js';
 import { renderBoard, showToast } from './board-render.js';
 import { activateDoc, modalState, refreshDocTree } from './board-modal.js';
 import { EDITOR_LINES_KEY, closeModal, docEditable, editorLinesOn, enterEditMode, exitEditMode, insertEditorSnippet, refreshEditorGutter } from './board-docs.js';
-import { PASTE_IMAGE_EXT, insertPlainText, nextPasteVisualIndex, readClipboardImages, uploadImageIntoEditor } from './board-panels.js';
+import { nextPasteVisualIndex, uploadImageIntoEditor } from './board-panels.js';
+import { PASTE_IMAGE_EXT, insertPlainText, readClipboardImages } from './paste-image.js';
 
 // ── Util ──────────────────────────────────────────────────────────────────
 
