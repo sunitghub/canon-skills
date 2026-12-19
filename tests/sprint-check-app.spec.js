@@ -2312,7 +2312,12 @@ test.describe('board modal', () => {
     const fixtureDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'why-cap-'));
     let serverProcess;
     try {
-      const git = (...args) => execFileSync('git', args, { cwd: fixtureDir });
+      // t-e69e: no host git setting reaches the fixture commits (a signing host fails them with 128; same pin as tests/board-spec-scope-unit.js, t-a875)
+      const gitCfg = path.join(fixtureDir, '.fixture-gitconfig');
+      fs.writeFileSync(gitCfg, '[user]\n\tname = canon-test\n\temail = canon-test@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n');
+      const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_)/.test(k)));
+      Object.assign(gitEnv, { GIT_CONFIG_GLOBAL: gitCfg, GIT_CONFIG_NOSYSTEM: '1' });
+      const git = (...args) => execFileSync('git', args, { cwd: fixtureDir, env: gitEnv });
       git('init', '-q');
       git('config', 'user.email', 'test@test.com');
       git('config', 'user.name', 'test');
