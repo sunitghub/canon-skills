@@ -1,1 +1,0 @@
-- Fixed: the board spec's Why-mode test gives its fixture commits their own git config, so a host that signs commits no longer fails the Mac full-spec run (t-e69e).
