@@ -3,6 +3,7 @@
 # approved on the base may not have its graded docs changed by the PR; otherwise the PR's own docs are graded with a
 # warning. Prod path: the canon-gate workflow (tools/canon-gate-template.yml).
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOL="$ROOT/tools/gate-ticket-check"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT

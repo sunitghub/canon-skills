@@ -5,6 +5,7 @@
 # project.sh gitignores + untracks the mirror, and that link_worktree creates a
 # link resolving to CURRENT canon.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail() { echo "FAIL: $*" >&2; exit 1; }

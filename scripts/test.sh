@@ -157,6 +157,7 @@ tests=(
   "$ROOT/tests/sprint-manual-mode.sh"
   "$ROOT/tests/test-sh-runner.sh"
   "$ROOT/tests/test-helpers-tmpdir.sh"
+  "$ROOT/tests/helpers-git-fixture.sh"
   "$ROOT/tests/sandbox-tmpdir.sh"
   "$ROOT/tests/worktree-write-links.sh"
   "$ROOT/tests/build-zip-go-package.sh"

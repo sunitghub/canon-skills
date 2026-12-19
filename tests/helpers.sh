@@ -25,6 +25,13 @@ unset COPILOT_CLI   # t-4084: likewise Copilot CLI (it sets COPILOT_CLI=1 for it
 # t-1cfc, t-ce0b: a suite run from a pre-commit hook (an install that predates the t-ce0b fix) inherits git's GIT_DIR / GIT_INDEX_FILE, and every
 # `git init` / `git commit` in a temp dir then acts on the real repository. No suite wants them.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+# t-0304: no host git setting reaches a fixture commit or tag. A host that signs (commit.gpgsign=true, gpg.program=<a signer>, set in its
+# global config or through GIT_CONFIG_COUNT/KEY/VALUE, which outranks the global file) made every `git commit` in a fixture fail with 128.
+# Always override, never keep the caller's value: the caller is the host.
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT "${!GIT_CONFIG_KEY_@}" "${!GIT_CONFIG_VALUE_@}"
+_GIT_FIXTURE_CFG="$(mktemp -d)/gitconfig"
+printf '[user]\n\tname = canon-test\n\temail = canon-test@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n' > "$_GIT_FIXTURE_CFG"
+export GIT_CONFIG_GLOBAL="$_GIT_FIXTURE_CFG" GIT_CONFIG_NOSYSTEM=1
 # t-a4e8: the full-suite stamp runs in a clone with CANON_TICKETS_DIR=<project>/.tickets (complete-checklist.md step 3), so a fixture
 # ticket would be looked up in the real project. A suite that needs it sets it per command.
 unset CANON_TICKETS_DIR

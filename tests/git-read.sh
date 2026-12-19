@@ -2,6 +2,7 @@
 # git-read.sh — the headless close gates' read-only git wrapper (t-5ff5): only diff/log/show/status, first; no global
 # option before them; no --out*, --ext-diff or --no-index. Prod path: tools/sprint-headless and -eval grant only it.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TOOL="$ROOT/tools/git-read"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
