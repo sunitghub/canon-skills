@@ -1,1 +1,0 @@
-- Fixed: the board spec's no-web-view-menu test (t-df0a) waits for each element to render before selecting it, so the WebKit run no longer fails once in a few runs on a strip tab it read too early (t-d4e3).

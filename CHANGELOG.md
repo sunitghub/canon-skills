@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.128] - 2026-12-19
+
+- Fixed: the board spec's no-web-view-menu test (t-df0a) waits for each element to render before selecting it, so the WebKit run no longer fails once in a few runs on a strip tab it read too early (t-d4e3).
+
 ## [0.91.127] - 2026-12-19
 
 - Fixed: the board spec's Why-mode test gives its fixture commits their own git config, so a host that signs commits no longer fails the Mac full-spec run (t-e69e).
