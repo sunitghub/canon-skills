@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.125] - 2026-12-19
+
+- Fixed: the test suites give every fixture commit its own git config, so a host that signs commits (a Claude cloud session) no longer fails `tests/git-precommit-hook.sh` and the suites that commit; the Go packages still inherit it (t-0304, t-a875).
+
 ## [0.91.124] - 2026-12-18
 
 - Added: desktop New task: pasting an image into the Scratch box (or the Ticket description) saves it and writes its path into the text as a markdown image, so the agent can open it. The images are deleted when the session ends or the draft is closed, moved into the new ticket's `visuals/` when a Ticket is created or a scratch session is adopted as one, and anything older than a day that no session can resume is swept at daemon start. Only png, jpeg, gif and webp are kept (t-448b).
