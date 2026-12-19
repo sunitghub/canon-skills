@@ -27362,11 +27362,14 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('.dk-pname[data-board="proj-a"]').click();
       await boardReady(page, 'proj-a');
       await boardReports(page, 'proj-a', '', ['t-wk01']);
-      const shownOverSelection = sel => page.evaluate(s => {
+      const shownOverSelection = async sel => {
+        await page.locator(sel).first().waitFor({ state: 'attached' });   // the strip tab renders after the board's report: querySelector returned null once in WebKit (t-d4e3)
+        return page.evaluate(s => {
         const el = document.querySelector(s); const r = document.createRange(); r.selectNodeContents(el);
         const g = getSelection(); g.removeAllRanges(); g.addRange(r);        // macOS selects the word under a right-click
         const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented;
-      }, sel);
+        }, sel);
+      };
       for (const s of ['.dk-frames [data-frame="t-wk01"]', '.dk-side .dk-pname', '.dk-sbar', '.dk-tb .dk-app']) expect(await shownOverSelection(s), s).toBe(false);
       await page.evaluate(() => { const i = document.createElement('input'); i.id = 'zz-in'; i.value = 'word'; document.body.append(i); });
       expect(await page.evaluate(() => { const i = document.getElementById('zz-in'); i.select(); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); i.dispatchEvent(e); return !e.defaultPrevented; })).toBe(true);
