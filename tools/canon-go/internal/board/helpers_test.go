@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"canon/internal/common"
 )
 
 // TestMain pins CANON_HOME (t-f182): board code emits events into $CANON_HOME/events, and a test must never write the
@@ -18,6 +20,10 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("CANON_HOME", home)
 	os.Setenv("HOME", home) // and HOME: code that ignored CANON_HOME (a t-f182 sweep mutant did) would fall back to ~/.canon
+	// t-a875: no host git setting (a signing host) reaches a fixture commit
+	if err := common.PinFixtureGit(home); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

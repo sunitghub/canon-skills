@@ -21,7 +21,12 @@ const ok = (name, fn) => { fn(); n++; };
 // a scratch repo: real diffs for the rules
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spec-scope-unit-'));
 process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' });
+// t-a875: no host git setting reaches the fixture commits (a signing host fails them with 128; port of tests/helpers.sh's t-0304 pin)
+const gitCfg = path.join(dir, '.fixture-gitconfig');
+fs.writeFileSync(gitCfg, '[user]\n\tname = canon-test\n\temail = canon-test@example.invalid\n[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n');
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_)/.test(k)));
+Object.assign(gitEnv, { GIT_CONFIG_GLOBAL: gitCfg, GIT_CONFIG_NOSYSTEM: '1' });
+const git = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env: gitEnv });
 git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
 const write = (f, text) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 const jsV1 = ['const TOP = 1;', 'function a() {', '  return 1;', '}', 'function b() {', '  const inner = () => 2;', '  return inner();', '}', 'function dead() {', '  return 3;', '}', ''].join('\n');

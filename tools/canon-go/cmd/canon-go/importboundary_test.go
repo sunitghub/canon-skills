@@ -20,10 +20,10 @@ var allowedInternalImports = map[string][]string{
 	"artifact":   {},
 	"common":     {},
 	"machine":    {},
-	"settings":   {},
+	"settings":   {"common"}, // common: t-a875 PinFixtureGit in the tests
 	"transcript": {},
 	"walk":       {"artifact"},
-	"door":       {},
+	"door":       {"common"}, // common: t-a875 PinFixtureGit in the tests
 }
 
 const internalPrefix = "canon/internal/"
