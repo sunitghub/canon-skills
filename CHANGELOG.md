@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.126] - 2026-12-19
+
+- Fixed: the Go test packages (board, daemon, common, door, settings) and `tests/board-spec-scope-unit.js` give every fixture commit their own git config, so a host that signs commits no longer fails them. Test-only: the new canon-go build has the same behavior, so nothing needs a daemon restart (t-a875).
+
 ## [0.91.125] - 2026-12-19
 
 - Fixed: the test suites give every fixture commit its own git config, so a host that signs commits (a Claude cloud session) no longer fails `tests/git-precommit-hook.sh` and the suites that commit; the Go packages still inherit it (t-0304, t-a875).
