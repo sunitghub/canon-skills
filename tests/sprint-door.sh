@@ -48,9 +48,11 @@ git reset -q --hard HEAD~1
 commit internal/auth/login.go 'package auth'
 door; assert_contains "$out" "  security: internal/auth/login.go the path names auth"
 git reset -q --hard HEAD~1
-# a test file and a doc never hit
-commit tests/up.sh 'curl x'; commit docs/auth.md 'git push'
+# a test file's lines hit no line rule; a doc's path still hits path rules (t-c390)
+commit tests/up.sh 'curl x'
 door; assert_contains "$out" "door: two-way"
+commit docs/auth.md 'git push'
+door; assert_contains "$out" "door: one-way"; assert_contains "$out" "  security: docs/auth.md the path names auth"
 git reset -q --hard HEAD~2
 
 # 4. --base-ref, and a base that cannot be diffed is doubt
@@ -153,4 +155,4 @@ for ra in "RA_OUT=rule-audit: 0 0" "RA_RC=1" "RA_OLD=1"; do
 done
 export SPRINT_CHECK_BIN="$real_bin"
 
-echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; tests and docs never hit; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"
+echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; test and doc lines never hit, a doc's path does; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"

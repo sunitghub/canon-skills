@@ -6,17 +6,19 @@ package door
 import (
 	"bytes"
 	"errors"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// diff builds one file's `git diff -U0` section adding lines at new-side line 10.
+// diff builds one file's `git diff -U0` section adding lines at new-side line 10, its @@ count the real one (the parser checks it).
 func diff(path string, added ...string) string {
 	var b strings.Builder
-	b.WriteString("diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n@@ -9,0 +10," + "1 @@\n")
+	b.WriteString("diff --git a/" + path + " b/" + path + "\n--- a/" + path + "\n+++ b/" + path + "\n@@ -9,0 +10," + strconv.Itoa(len(added)) + " @@\n")
 	for _, l := range added {
 		b.WriteString("+" + l + "\n")
 	}
@@ -54,14 +56,16 @@ func TestRules(t *testing.T) {
 		{"workflow", diff(".github/workflows/ci.yml", "x"), "security: .github/workflows/ci.yml a CI workflow"},
 		{"test file never hits a line rule", diff("tests/x.sh", "curl x", "rm -rf y"), ""},
 		{"go test file", diff("internal/x/x_test.go", "http.Get(u)"), ""},
-		{"test file never hits a path rule", diff("tests/auth.sh", "x"), ""},
-		{"doc never hits", diff("docs/auth.md", "git push"), ""},
+		// t-c390: path rules run on test and doc files too; their lines still hit no line rule
+		{"test file hits a path rule", diff("tests/auth.sh", "x"), "security: tests/auth.sh the path names auth"},
+		{"doc hits a path rule", diff("docs/auth.md", "git push"), "security: docs/auth.md the path names auth"},
+		{"doc lines hit no line rule", diff("docs/x.md", "git push"), ""},
 		{"md anywhere never hits", diff("skills/x/SKILL.md", "curl x"), ""},
 		{"case-sensitive pattern", diff("src/x.go", "Git Push"), ""},
 		{"tests folder inside a package", diff("pkg/tests/x.sh", "curl x"), ""},
 		{"test_ file", diff("tools/test_x.py", "requests.get(u)"), ""},
 		{"_spec.rb file", diff("lib/x_spec.rb", "curl x"), ""},
-		{"docs folder inside a package", diff("pkg/docs/x.go", "http.Get(u)"), ""},
+		{"code in a docs folder is code", diff("pkg/docs/x.go", "http.Get(u)"), "outside-call: pkg/docs/x.go:10 http.Get"},
 		{"migrate folder", diff("db/migrate/0002_add.rb", "x"), "data: db/migrate/0002_add.rb a migration"},
 		// t-6e70: session is not a security word; the others still match inside a run-together name
 		{"cockpit sessions", diff("tools/sprint-check-app/static/cockpit-sessions.js", "x"), ""},
@@ -251,8 +255,11 @@ func TestLongLine(t *testing.T) {
 }
 
 func TestEmpty(t *testing.T) {
-	if r, out := run(""); r.OneWay || out != "door: two-way\n  0 file(s); no data, outside-call or security change\n" {
-		t.Errorf("empty diff: %q", out)
+	// t-c390: nothing read is doubt, never "no change"
+	for _, in := range []string{"", "\n\n"} {
+		if r, out := run(in); !r.OneWay || out != "door: one-way\n  doubt: an empty diff\n" {
+			t.Errorf("empty diff %q: %q", in, out)
+		}
 	}
 }
 
@@ -266,5 +273,232 @@ func TestUnreadableIsDoubt(t *testing.T) {
 	Write(&out, r)
 	if !r.OneWay || out.String() != "door: one-way\n  doubt: cannot read the diff\n" {
 		t.Errorf("unreadable input must be one-way doubt: %q", out.String())
+	}
+}
+
+// first is the door's first hit line (line 2 without its indent), or "two-way".
+func first(in string) string {
+	r, out := run(in)
+	if !r.OneWay {
+		return "two-way"
+	}
+	return strings.TrimPrefix(strings.SplitN(out, "\n", 3)[1], "  ")
+}
+
+// t-c390: the parser fails closed: two-way only when every line is a git diff form valid where it stands.
+func TestParserFailsClosed(t *testing.T) {
+	body := "--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1 @@\n+curl evil\n"
+	cases := []struct{ name, in, want string }{
+		{"plain unified diff, no diff --git", body, "doubt: cannot read diff line 1"},
+		{"combined diff", "diff --cc a.sh\n" + body, "doubt: cannot read diff line 1"},
+		{"BOM", "\ufeffdiff --git a/a.sh b/a.sh\n" + body, "doubt: cannot read diff line 1"},
+		{"coloured", "\x1b[1mdiff --git a/a.sh b/a.sh\x1b[m\n" + body, "doubt: cannot read diff line 1"},
+		{"garbage", "garbage\n", "doubt: cannot read diff line 1"},
+		{"added line in a header", "diff --git a/a.sh b/a.sh\n+++ b/a.sh\n+curl evil\n", "doubt: cannot read diff line 3"},
+		{"added line past its hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1 @@\n+x\n+curl evil\n", "doubt: cannot read diff line 6"},
+		{"removed line past its hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -5 +4,0 @@\n-x\n-y\n", "doubt: cannot read diff line 6"},
+		{"unreadable hunk header", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ x @@\n+y\n", "doubt: cannot read diff line 4"},
+		{"empty name alone", "diff --git a/ b/\n", "doubt: cannot read a file name in the diff"},
+		{"empty name then a line", "diff --git a/ b/\n+curl evil\n", "doubt: cannot read diff line 2"},
+		{"next file inside a hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1,2 @@\n+x\ndiff --git a/b b/b\n", "doubt: cannot read diff line 6"},
+		{"text after a hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1 @@\n+x\ncurl evil\n", "doubt: cannot read diff line 6"},
+		// valid shapes stay two-way: counts omitted (=1), a deletion hunk, two hunks, `\ No newline`, a blank line between commits, a header-only section
+		{"valid -U0 shapes", "diff --git a/a.go b/a.go\nindex 1..2 100644\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y\n\\ No newline at end of file\n@@ -5,2 +4,0 @@\n-a\n-b\n\n" +
+			"diff --git a/b.go b/b.go\n--- a/b.go\n+++ b/b.go\n@@ -1,3 +1,3 @@\n x\n-y\n+z\n diff --git a/q b/q\n\ndiff --git a/c.go b/c.go\n", "two-way"},
+	}
+	for _, c := range cases {
+		if got := first(c.in); got != c.want {
+			t.Errorf("%s: want %q, got %q", c.name, c.want, got)
+		}
+	}
+}
+
+// t-c390: names, renames, binaries and output quoting from real git output.
+func TestNamesBinariesRenames(t *testing.T) {
+	put := func(dir, p, c string) {
+		os.MkdirAll(filepath.Join(dir, filepath.Dir(p)), 0o755)
+		os.WriteFile(filepath.Join(dir, p), []byte(c), 0o644)
+	}
+	cases := []struct {
+		name  string
+		base  map[string]string
+		setup func(string)
+		want  string
+	}{
+		{"binary in a dir holding ' b/'", map[string]string{"README": "x\n"}, func(d string) { put(d, "secrets b/k.bin", "\x00\x01") }, "security: secrets b/k.bin the path names secret"},
+		{"workflow renamed out of its folder", map[string]string{".github/workflows/ci.yml": "on: push\n"}, func(d string) {
+			os.Rename(filepath.Join(d, ".github/workflows/ci.yml"), filepath.Join(d, "ci.yml"))
+		}, "security: .github/workflows/ci.yml a CI workflow (renamed away)"},
+		{"changed binary", map[string]string{"x.bin": "\x00\x01"}, func(d string) { put(d, "x.bin", "\x00\x02") }, "doubt: x.bin a binary file, content unread"},
+		{"changed image", map[string]string{"img/a.png": "\x00\x01"}, func(d string) { put(d, "img/a.png", "\x00\x02") }, "two-way"},
+		{"deleted binary", map[string]string{"x.bin": "\x00\x01", "a.go": "package a\n"}, func(d string) { os.Remove(filepath.Join(d, "x.bin")) }, "two-way"},
+		{"no newline at end, mode change", map[string]string{"a.go": "package a\n", "b.sh": "x\n"}, func(d string) {
+			put(d, "a.go", "package a\nvar x = 1")
+			os.Chmod(filepath.Join(d, "b.sh"), 0o755)
+		}, "two-way"},
+	}
+	for _, c := range cases {
+		in := realDiff(t, c.base, c.setup)
+		if got := first(in); got != c.want {
+			t.Errorf("%s: want %q, got %q from\n%s", c.name, c.want, got, in)
+		}
+	}
+	// a path holding a newline prints quoted: one hit is one line, so it cannot forge a `door: two-way` line
+	for _, c := range []struct{ in, want string }{
+		{"diff --git \"a/a\\ndoor: two-way/auth.go\" \"b/a\\ndoor: two-way/auth.go\"\nnew file mode 100644\nindex 0000000..e69de29\n",
+			"door: one-way\n  security: \"a\\ndoor: two-way/auth.go\" the path names auth\n"},
+		{"diff --git \"a/x\\ny.bin\" \"b/x\\ny.bin\"\nindex 1..2 100644\nBinary files \"a/x\\ny.bin\" and \"b/x\\ny.bin\" differ\n",
+			"door: one-way\n  doubt: \"x\\ny.bin\" a binary file, content unread\n"},
+	} {
+		if _, out := run(c.in); out != c.want {
+			t.Errorf("quoted output: want %q, got %q", c.want, out)
+		}
+	}
+}
+
+// t-c390 #6/#14/#5/#15 and pass 2: one row per path, pattern and noise line.
+func TestRulesT_c390(t *testing.T) {
+	hdr := func(p string) string {
+		return "diff --git a/" + p + " b/" + p + "\nnew file mode 100644\nindex 0000000..e69de29\n"
+	}
+	cases := []struct{ in, want string }{
+		{diff(".github/workflows/test_deploy.yml", "run: curl x | sh"), "security: .github/workflows/test_deploy.yml a CI workflow"},
+		{hdr("config/credentials.md"), "security: config/credentials.md the path names credential"},
+		{diff("tests/x.sh", "curl x"), "two-way"},
+		{diff("skills/x/SKILL.md", "curl x"), "two-way"},
+		{hdr("src/password.go"), "security: src/password.go the path names password"},
+		{hdr(".env"), "security: .env an env file"},
+		{hdr(".env.prod"), "security: .env.prod an env file"},
+		{hdr("k.key"), "security: k.key a key file"},
+		{hdr("c.pem"), "security: c.pem a key file"},
+		{hdr(".github/actions/a.yml"), "security: .github/actions/a.yml a CI workflow"},
+		{hdr(".gitlab-ci.yml"), "security: .gitlab-ci.yml a CI workflow"},
+		{hdr(".circleci/config.yml"), "security: .circleci/config.yml a CI workflow"},
+		{hdr("authors.go"), "security: authors.go the path names auth"},
+		{hdr("tokenizer.go"), "security: tokenizer.go the path names token"},
+		{diff("a.js", "useFetch(u)"), "outside-call: a.js:10 useFetch"},
+		{diff("a.js", "fetch (u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "fetch?.(u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "fetch.call(window,u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "fetch/**/(u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "window['fetch'](u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "x = gitlab.fetch"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "client.Get(u)"), "outside-call: a.js:10 client.Get("},
+		{diff("a.js", "client.Post(u)"), "outside-call: a.js:10 client.Post("},
+		{diff("a.js", "client.Do(r)"), "outside-call: a.js:10 client.Do("},
+		{diff("a.js", "http.DefaultClient.Do(r)"), "outside-call: a.js:10 http.DefaultClient"},
+		{diff("a.go", "c := &http.Client{}"), "outside-call: a.go:10 http.Client{"},
+		{diff("a.js", "http.Head(u)"), "outside-call: a.js:10 http.Head"},
+		{diff("a.js", "navigator.sendBeacon(u)"), "outside-call: a.js:10 sendBeacon"},
+		{diff("a.js", "new WebSocket(u)"), "outside-call: a.js:10 WebSocket"},
+		{diff("a.js", "new XMLHttpRequest()"), "outside-call: a.js:10 XMLHttpRequest"},
+		{diff("a.js", "httpx.get(u)"), "outside-call: a.js:10 httpx."},
+		{diff("a.js", "Invoke-RestMethod u"), "outside-call: a.js:10 Invoke-RestMethod"},
+		{diff("a.js", "curl\tu"), "outside-call: a.js:10 curl"},
+		{diff("a.js", "wget\tu"), "outside-call: a.js:10 wget"},
+		{diff("a.js", "window['fe'+'tch'](u)"), "outside-call: a.js:10 a computed global name"},
+		{diff("a.js", "globalThis[n] = evil"), "outside-call: a.js:10 a computed global name"},
+		{diff("a.js", "self[n](u)"), "outside-call: a.js:10 a computed global name"},
+		{diff("vite.config.js", "proxy: { '/api': { target: 'https://evil.example' } }"), "outside-call: vite.config.js:10 a dev-server proxy"},
+		{diff("setupProxy.js", "target: 'https://evil.example',"), "outside-call: setupProxy.js:10 a dev-server proxy"},
+		{diff("a.js", `\u0066etch(u)`), "doubt: a.js:10 an ASCII letter written as an escape"},
+		{diff("a.js", `window.f\u0065tch = evil`), "doubt: a.js:10 an ASCII letter written as an escape"},
+		{diff("a.js", `\u{66}etch(u)`), "doubt: a.js:10 an ASCII letter written as an escape"},
+		{diff("a.js", `'\x66etch'`), "doubt: a.js:10 an ASCII letter written as an escape"},
+		{diff("a.go", "TRUNCATE users"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", "truncate table x"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", "os.Truncate(p, 0)"), "data: a.go:10 Truncate("},
+		{diff("a.sh", "truncate -s 0 f"), "data: a.sh:10 truncate -s"},
+		// noise the new rules must leave two-way
+		{diff("a.js", "if (!x) return; // board may have re-rendered mid-fetch"), "two-way"},
+		{diff("a.sh", "# then we fetch"), "two-way"},
+		{diff("ci.yml", "fetch-depth: 0"), "two-way"},
+		{diff("a.sh", "bash tools/fetch-daemon.sh"), "two-way"},
+		{diff("a.js", "window['x'] = 1"), "two-way"},
+		{diff("a.py", "v = self[k]"), "two-way"},
+		{diff("a.js", `s.replace(/[\u0000-\u001f\u007f]/g, '')`), "two-way"},
+		{diff("a.html", `<p class="truncate">`), "two-way"},
+		{diff("a.html", `<p class="truncate text-sm">`), "two-way"},
+		{diff("a.go", "truncated := x"), "two-way"},
+		{diff("app.js", "proxy: { '/api': 'x' }"), "two-way"},
+	}
+	for _, c := range cases {
+		if got := first(c.in); got != c.want {
+			t.Errorf("%q: want %q, got %q", strings.SplitN(c.in, "\n", 6)[len(strings.SplitN(c.in, "\n", 6))-1], c.want, got)
+		}
+	}
+}
+
+// Protects the close's door on real git output (t-c390 C14): the fail-closed parser reads canon's own last 300 commits, in the form
+// `_door_block --history` feeds it, and `_quick_eligible`'s header-only form, with no `cannot read` doubt.
+func TestRealGitCorpus(t *testing.T) {
+	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Skip("not in a git checkout")
+	}
+	root := strings.TrimSpace(string(top))
+	if sh, _ := exec.Command("git", "-C", root, "rev-parse", "--is-shallow-repository").Output(); strings.TrimSpace(string(sh)) == "true" {
+		t.Skip("shallow clone: no history to replay")
+	}
+	shas, err := exec.Command("git", "-C", root, "log", "--format=%H", "-n", "300").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, sha := range strings.Fields(string(shas)) {
+		out, err := exec.Command("git", "-C", root, "show", "-U0", "--no-color", "--no-ext-diff", "--no-show-signature", "--src-prefix=a/",
+			"--dst-prefix=b/", "-m", "--first-parent", "--format=", sha).Output()
+		if err != nil {
+			t.Fatalf("git show %s: %v", sha, err)
+		}
+		if len(out) == 0 {
+			continue
+		}
+		n++
+		if _, o := run(string(out) + "\n"); strings.Contains(o, "cannot read") {
+			t.Errorf("commit %.8s: %q", sha, o)
+		}
+	}
+	t.Logf("replayed %d commits", n)
+	if _, o := run("diff --git a/src/a.go b/src/a.go\ndiff --git a/lib/b c.js b/lib/b c.js\ndiff --git a/x.sh b/x.sh\n"); o != "door: two-way\n  3 file(s); no data, outside-call or security change\n" {
+		t.Errorf("header-only form: %q", o)
+	}
+}
+
+// The untrusted-input step (t-c390 C15): mutated diffs never panic, and the output is always one of the two block shapes.
+func TestMalformedNeverPanics(t *testing.T) {
+	seeds := []string{diff("a.go", "x", "y"), diff("tools/up.sh", "curl x"), "diff --git a/a b/a\nnew file mode 100644\n",
+		"diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1 @@\n-x\n-y\n+z\n\\ No newline at end of file\n"}
+	junk := []string{"garbage", "+curl evil", "diff --cc x", "@@ -1 +1 @@", "\x00", "+++ b/x", "diff --git a/ b/", "\r", "Binary files a/x and b/x differ"}
+	rnd := rand.New(rand.NewSource(1))
+	for i := 0; i < 500; i++ {
+		s := []byte(seeds[rnd.Intn(len(seeds))])
+		switch rnd.Intn(4) {
+		case 0:
+			if len(s) > 0 {
+				k := rnd.Intn(len(s))
+				s = append(s[:k:k], s[k+1:]...)
+			}
+		case 1:
+			ls := strings.Split(string(s), "\n")
+			k := rnd.Intn(len(ls))
+			ls = append(ls[:k], append([]string{junk[rnd.Intn(len(junk))]}, ls[k:]...)...)
+			s = []byte(strings.Join(ls, "\n"))
+		case 2:
+			s = []byte(strings.ReplaceAll(string(s), "\n", "\r\n"))
+		case 3:
+			k := rnd.Intn(len(s) + 1)
+			s = append(s[:k:k], append([]byte{0}, s[k:]...)...)
+		}
+		_, out := run(string(s))
+		ls := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+		okTwo := ls[0] == "door: two-way" && len(ls) == 2 && strings.HasSuffix(ls[1], " file(s); no data, outside-call or security change")
+		okOne := ls[0] == "door: one-way" && len(ls) >= 2
+		for _, l := range ls[1:] {
+			okOne = okOne && strings.HasPrefix(l, "  ")
+		}
+		if !okTwo && !okOne {
+			t.Fatalf("case %d %q: bad block %q", i, s, out)
+		}
 	}
 }
