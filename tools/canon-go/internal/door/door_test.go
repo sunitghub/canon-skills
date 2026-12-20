@@ -92,6 +92,7 @@ func TestRules(t *testing.T) {
 		{"function parameter named fetch", diff("static/a.js", "function run(u, fetch) { return fetch('/api/x') }"), "outside-call: static/a.js:10 fetch("},
 		{"window.fetch = split across lines", diff("static/a.js", "window.fetch =", "  (u) => g(u)", "x = fetch('/api/x')"), "outside-call: static/a.js:12 fetch("},
 		{"block comment closed before a rebinding", diff("static/a.js", "/* a */ const fetch = gitlab.fetch", "x = fetch('/api/x')"), "outside-call: static/a.js:11 fetch("},
+		{"an opening block comment line naming fetch voids nothing", diff("static/a.js", "/* fetch the data first", "x = await fetch('/api/x')"), ""},
 		{"a block comment line naming fetch voids nothing", diff("static/a.js", " * fetch the data first", "x = await fetch('/api/x')"), ""},
 		{"a comment naming fetch voids nothing", diff("static/a.js", "// fetch the data first", "x = await fetch('/api/x')"), ""},
 		{"fetch variable url", diff("static/a.js", `await fetch(u)`), "outside-call: static/a.js:10 fetch("},
