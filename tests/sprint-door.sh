@@ -98,8 +98,9 @@ door --history t-cfg1; assert_eq "door: two-way
 git config --unset diff.noprefix; git config --unset diff.mnemonicPrefix; git config --unset log.showSignature
 # diff.relative run from a subfolder must not hide a CI workflow outside it (review 2026-12-20: --no-relative)
 git config diff.relative true
+commit lib/e.js 'y' "fix: e"$'\n\n'"Closes: t-cfg2"   # a change inside the subfolder, so a relative diff is not empty
 commit .github/workflows/ci.yml 'on: push' "ci: w"$'\n\n'"Closes: t-cfg2"
-mkdir -p lib; (cd lib && door --base-ref HEAD~1; assert_contains "$out" "  security: .github/workflows/ci.yml a CI workflow"
+(cd lib && door --base-ref HEAD~2; assert_contains "$out" "  security: .github/workflows/ci.yml a CI workflow"
   door --history t-cfg2; assert_contains "$out" "  security: .github/workflows/ci.yml a CI workflow")
 git config --unset diff.relative
 
