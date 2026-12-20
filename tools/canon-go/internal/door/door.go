@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Hit is one reason a change is one-way: the rule family, the path, the new-side line (0 for a path rule) and what matched.
@@ -46,9 +48,9 @@ var outsideLines = []string{"http.Get", "http.Post", "http.Head", "http.NewReque
 	"XMLHttpRequest", "curl ", "curl\t", "wget ", "wget\t", "gh api", "gh pr ", "gh release", "gh issue", "git push", "npm publish",
 	"Invoke-WebRequest", "Invoke-RestMethod"}
 
-// fetchRe is a fetch call that does not spell `fetch(` (t-c390): a space or comment before the paren, `?.(`, `.call/.apply/.bind`,
+// fetchRe is a fetch call that does not spell `fetch(` (t-c390): a tagged template (fetch`…`, not a `fetch` quoted in a comment), a space or comment before the paren, `?.(`, `.call/.apply/.bind`,
 // a bracketed 'fetch', or a fetch ending the line in a value place (`x = a.fetch` with its `(` on the next line).
-var fetchRe = regexp.MustCompile(`fetch(?:\s|/\*.*?\*/)+\(|fetch\s*\?\.\s*\(|fetch\s*\.\s*(?:call|apply|bind)\b|\[\s*['"` + "`" +
+var fetchRe = regexp.MustCompile("(?:^|[^`])" + `fetch(?:\s|/\*.*?\*/)*` + "`" + `|fetch(?:\s|/\*.*?\*/)+\(|fetch\s*\?\.\s*\(|fetch\s*\.\s*(?:call|apply|bind)\b|\[\s*['"` + "`" +
 	`]fetch['"` + "`" + `]\s*\]|(?:^|[.=(,:?])\s*fetch\s*;?\s*$`)
 
 // globalRe opens a computed name on the page's global (`window[k]`, and `self[k]` in web files): unless k is one plain quoted name
@@ -228,7 +230,7 @@ func Classify(r io.Reader) Result {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	state, n, line, oldLeft, newLeft := outside, 0, 0, 0, 0
-	cur, skip, sawFile := "", true, false
+	cur, skip, sawFile, marked := "", true, false, false // marked: the header has ---/+++, which git writes only before a hunk
 	pend, from, deleted, binary := "", "", false, false
 	settle := func() {
 		if state != header {
@@ -290,8 +292,12 @@ func Classify(r io.Reader) Result {
 			continue
 		}
 		if strings.HasPrefix(l, "diff --git ") && state != hunk {
+			if state == header && marked { // ---/+++ then no @@: a cut or forged diff
+				ok = false
+				break
+			}
 			settle()
-			state, sawFile = header, true
+			state, sawFile, marked = header, true, false
 			cur, skip, line, deleted, binary, from = "", true, 0, false, false, ""
 			pend = gitHeaderPath(l)
 			continue
@@ -313,7 +319,9 @@ func Classify(r io.Reader) Result {
 			case strings.HasPrefix(l, "Binary files ") && strings.HasSuffix(l, " differ"):
 				binary = true
 			case strings.HasPrefix(l, "--- "):
+				marked = true
 			case strings.HasPrefix(l, "+++ "):
+				marked = true
 				if p := strings.TrimSuffix(strings.TrimPrefix(l, "+++ "), "\t"); p == "/dev/null" { // git ends a name holding a space with a tab
 					deleted = true
 				} else {
@@ -358,13 +366,23 @@ func Classify(r io.Reader) Result {
 			}
 		}
 	}
-	if err := sc.Err(); err != nil {
-		return Result{OneWay: true, Hits: []Hit{{Rule: "doubt", Why: "cannot read the diff"}}, Files: res.Files}
-	}
-	if !ok { // the first unreadable line stops the read: nothing after it is trusted, and its file is not settled
-		res.Hits = append(res.Hits, Hit{Rule: "doubt", Why: "cannot read diff line " + strconv.Itoa(n)})
+	// a doubt goes first: callers read only the first hit line, and Write caps the rest at MaxShown
+	stop := func(why string) {
+		res.Hits = append([]Hit{{Rule: "doubt", Why: why}}, res.Hits...)
 		io.Copy(io.Discard, r) // drain the rest: a writer piping into `canon-go door` must not die of SIGPIPE (pipefail would lose the doubt)
-	} else {
+	}
+	if err := sc.Err(); err != nil {
+		stop("cannot read the diff")
+		return Result{OneWay: true, Hits: res.Hits[:1], Files: res.Files}
+	}
+	switch {
+	case !ok: // the first unreadable line stops the read: nothing after it is trusted, and its file is not settled
+		stop("cannot read diff line " + strconv.Itoa(n))
+	case state == hunk: // input ended with lines the @@ counts still owe: a cut diff
+		stop("the diff ends inside a hunk")
+	case state == header && marked:
+		stop("the diff ends after a file header")
+	default:
 		settle()
 		if !sawFile {
 			res.Hits = append(res.Hits, Hit{Rule: "doubt", Why: "an empty diff"})
@@ -453,10 +471,13 @@ func (h Hit) String() string {
 }
 
 // shown is a path as a hit prints it: Go-quoted when it holds a control byte, so a name with a newline can never print a line of its
-// own (a forged `door: two-way`, t-c390).
+// own (a forged `door: two-way`, t-c390), under any line splitter.
 func shown(p string) string {
+	if !utf8.ValidString(p) {
+		return strconv.Quote(p)
+	}
 	for _, r := range p {
-		if r < 0x20 || r == 0x7f {
+		if !unicode.IsPrint(r) && r != ' ' { // control bytes, NEL, U+2028/9: anything a line splitter might break on
 			return strconv.Quote(p)
 		}
 	}

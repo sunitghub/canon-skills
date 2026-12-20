@@ -301,6 +301,16 @@ func TestParserFailsClosed(t *testing.T) {
 		{"removed line past its hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -5 +4,0 @@\n-x\n-y\n", "doubt: cannot read diff line 6"},
 		{"added line past the new count, old lines left", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1,2 +1 @@\n+a\n+curl evil\n", "doubt: cannot read diff line 6"},
 		{"removed line past the old count, new lines left", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1,2 @@\n-a\n-b\n", "doubt: cannot read diff line 6"},
+		// review 2026-12-20: each parser guard gets the input only it rejects
+		{"quoted header with no b/", "diff --git \"a/x\" \"c/y\"\n", "doubt: cannot read a file name in the diff"},
+		{"+++ without the b/ prefix", "diff --git a/x b/x\n--- x\n+++ x\n@@ -0,0 +1 @@\n+y\n", "doubt: cannot read a file name in the diff"},
+		{"context line past the counts", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1,2 @@\n x\n x\n", "doubt: cannot read diff line 6"},
+		{"blank line inside a hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1,2 @@\n+a\n\n+b\n", "doubt: cannot read diff line 6"},
+		// break-it 2026-12-20: a cut diff is doubt, and the doubt comes first even after other hits
+		{"diff cut inside a hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1,5 @@\n+x\n", "doubt: the diff ends inside a hunk"},
+		{"header with ---/+++ and no hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n", "doubt: the diff ends after a file header"},
+		{"header with ---/+++, then the next file", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\ndiff --git a/b b/b\n", "doubt: cannot read diff line 4"},
+		{"doubt before an earlier hit", diff("auth/x.go", "y") + "garbage\n", "doubt: cannot read diff line 6"},
 		{"unreadable hunk header", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ x @@\n+y\n", "doubt: cannot read diff line 4"},
 		{"empty name alone", "diff --git a/ b/\n", "doubt: cannot read a file name in the diff"},
 		{"empty name then a line", "diff --git a/ b/\n+curl evil\n", "doubt: cannot read diff line 2"},
@@ -337,6 +347,10 @@ func TestNamesBinariesRenames(t *testing.T) {
 		{"changed binary in a test folder", map[string]string{"tests/fx/x.bin": "\x00\x01"}, func(d string) { put(d, "tests/fx/x.bin", "\x00\x02") }, "doubt: tests/fx/x.bin a binary file, content unread"},
 		{"changed image", map[string]string{"img/a.png": "\x00\x01"}, func(d string) { put(d, "img/a.png", "\x00\x02") }, "two-way"},
 		{"deleted binary", map[string]string{"x.bin": "\x00\x01", "a.go": "package a\n"}, func(d string) { os.Remove(filepath.Join(d, "x.bin")) }, "two-way"},
+		{"rename into a dir holding ' b/'", map[string]string{"x.go": "package x\n"}, func(d string) {
+			os.MkdirAll(filepath.Join(d, "secrets b"), 0o755)
+			os.Rename(filepath.Join(d, "x.go"), filepath.Join(d, "secrets b/x.go"))
+		}, "security: secrets b/x.go the path names secret"},
 		{"no newline at end, mode change", map[string]string{"a.go": "package a\n", "b.sh": "x\n"}, func(d string) {
 			put(d, "a.go", "package a\nvar x = 1")
 			os.Chmod(filepath.Join(d, "b.sh"), 0o755)
@@ -354,6 +368,10 @@ func TestNamesBinariesRenames(t *testing.T) {
 			"door: one-way\n  security: \"a\\ndoor: two-way/auth.go\" the path names auth\n"},
 		{"diff --git \"a/x\\ny.bin\" \"b/x\\ny.bin\"\nindex 1..2 100644\nBinary files \"a/x\\ny.bin\" and \"b/x\\ny.bin\" differ\n",
 			"door: one-way\n  doubt: \"x\\ny.bin\" a binary file, content unread\n"},
+		// NEL and U+2028 break lines for some splitters; invalid UTF-8 can be a terminal escape: all print quoted
+		{"diff --git \"a/x\\302\\205y/auth.go\" \"b/x\\302\\205y/auth.go\"\nnew file mode 100644\n", "door: one-way\n  security: \"x\\u0085y/auth.go\" the path names auth\n"},
+		{"diff --git \"a/x\\342\\200\\250y/auth.go\" \"b/x\\342\\200\\250y/auth.go\"\nnew file mode 100644\n", "door: one-way\n  security: \"x\\u2028y/auth.go\" the path names auth\n"},
+		{"diff --git \"a/x\\233y/auth.go\" \"b/x\\233y/auth.go\"\nnew file mode 100644\n", "door: one-way\n  security: \"x\\x9by/auth.go\" the path names auth\n"},
 	} {
 		if _, out := run(c.in); out != c.want {
 			t.Errorf("quoted output: want %q, got %q", c.want, out)
@@ -386,6 +404,8 @@ func TestRulesT_c390(t *testing.T) {
 		{diff("a.js", "fetch?.(u)"), "outside-call: a.js:10 fetch"},
 		{diff("a.js", "fetch.call(window,u)"), "outside-call: a.js:10 fetch"},
 		{diff("a.js", "fetch/**/(u)"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "const r = fetch`https://h`"), "outside-call: a.js:10 fetch"},
+		{diff("a.js", "// the `fetch` wrapper"), "two-way"},
 		{diff("a.js", "window['fetch'](u)"), "outside-call: a.js:10 fetch"},
 		{diff("a.js", "x = gitlab.fetch"), "outside-call: a.js:10 fetch"},
 		{diff("a.js", "client.Get(u)"), "outside-call: a.js:10 client.Get("},
@@ -468,8 +488,11 @@ func TestRealGitCorpus(t *testing.T) {
 			continue
 		}
 		n++
-		if _, o := run(string(out) + "\n"); strings.Contains(o, "cannot read") {
-			t.Errorf("commit %.8s: %q", sha, o)
+		// every hit, not the printed block: Write stops at MaxShown (review 2026-12-20)
+		for _, h := range Classify(strings.NewReader(string(out) + "\n")).Hits {
+			if h.Rule == "doubt" && h.Path == "" {
+				t.Errorf("commit %.8s: %s", sha, h)
+			}
 		}
 	}
 	t.Logf("replayed %d commits", n)
@@ -536,5 +559,28 @@ func TestEarlyStopDrains(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		pr.Close()
 		t.Error("the writer is still blocked: Classify stopped without draining its input")
+	}
+}
+
+// break-it 2026-12-20: a line past the scanner's 16 MiB cap is doubt, and the rest is still drained (no SIGPIPE for the writer).
+func TestOverlongLineDrains(t *testing.T) {
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pw.Write([]byte("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,2 @@\n+" + strings.Repeat("x", 17<<20) + "\n+y\n" + strings.Repeat("z", 1<<20)))
+		pw.Close()
+		done <- err
+	}()
+	if r := Classify(pr); !r.OneWay || r.Hits[0].String() != "doubt: cannot read the diff" {
+		t.Fatalf("overlong line: %+v", r.Hits)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the writer failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		pr.Close()
+		t.Error("the writer is still blocked: the read error path did not drain")
 	}
 }

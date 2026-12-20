@@ -96,6 +96,12 @@ door --base-ref HEAD~1; assert_eq "door: two-way
 door --history t-cfg1; assert_eq "door: two-way
   1 file(s); no data, outside-call or security change" "$out"
 git config --unset diff.noprefix; git config --unset diff.mnemonicPrefix; git config --unset log.showSignature
+# diff.relative run from a subfolder must not hide a CI workflow outside it (review 2026-12-20: --no-relative)
+git config diff.relative true
+commit .github/workflows/ci.yml 'on: push' "ci: w"$'\n\n'"Closes: t-cfg2"
+mkdir -p lib; (cd lib && door --base-ref HEAD~1; assert_contains "$out" "  security: .github/workflows/ci.yml a CI workflow"
+  door --history t-cfg2; assert_contains "$out" "  security: .github/workflows/ci.yml a CI workflow")
+git config --unset diff.relative
 
 # 7. it writes nothing
 before="$(git status --porcelain; ls -a)"
@@ -164,4 +170,4 @@ for ra in "RA_OUT=rule-audit: 0 0" "RA_RC=1" "RA_OLD=1"; do
 done
 export SPRINT_CHECK_BIN="$real_bin"
 
-echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; test and doc lines never hit, a doc's path does; git prefix/signature config pinned; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"
+echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; test and doc lines never hit, a doc's path does; git prefix/signature/relative config pinned; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"
