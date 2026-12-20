@@ -342,6 +342,13 @@ func TestSameOriginFetchFileTypes(t *testing.T) {
 // TestFetchWordOutsideJS protects t-6e70's void: the word fetch counts only in a JS or TS file, so `git fetch` in a shell
 // script beside a same-origin fetch leaves the diff two-way.
 func TestFetchWordOutsideJS(t *testing.T) {
+	// a test or doc file the door skips still voids: a test's fetch rebind, a served docs page's <base> (upper case too)
+	for _, voider := range []string{diff("static/a.test.js", "window.fetch = evil"), diff("static/a.test.js", "with (gitlab) {"),
+		diff("docs/index.html", `<base href="https://evil.example/">`), diff("web/index.html", `<BASE HREF="https://evil.example/">`)} {
+		if r, out := run(voider + diff("static/a.js", "x = await fetch('/api/x')")); !r.OneWay {
+			t.Errorf("%q: want one-way, got %q", voider, out)
+		}
+	}
 	if r, out := run(diff("tools/up.sh", "git fetch origin") + diff("static/a.js", "x = await fetch('/api/x')")); r.OneWay {
 		t.Errorf("want two-way, got %q", out)
 	}

@@ -134,7 +134,7 @@ func sameOriginFetches(p, l string) bool {
 	if !jsFile(p) {
 		return false
 	}
-	parts := strings.Split(l, "fetch(") // lineHit asks only for a line holding fetch(, so parts has 2 or more
+	parts := strings.Split(l, "fetch(") // no fetch( leaves the loop empty (true); lineHit's Contains then finds nothing
 	for i := range parts[1:] {
 		if !callStart(parts[i]) || !apiLiteral(parts[i+1]) { // a literal holding fetch( never closes in its part: doubt
 			return false
@@ -291,9 +291,9 @@ func Classify(r io.Reader) Result {
 				} else if strings.Contains(l, "fetch(") { // a fetch( no rule hit was spared as same-origin
 					spared = append(spared, Hit{"outside-call", cur, line, "fetch("})
 				}
-				if voidsFetch(cur, l[1:]) {
-					voided = true
-				}
+			}
+			if voidsFetch(cur, l[1:]) { // a test or doc file voids too: a test's fetch mock, a served docs/ page's <base>
+				voided = true
 			}
 			line++
 		case strings.HasPrefix(l, " ") && cur != "":
