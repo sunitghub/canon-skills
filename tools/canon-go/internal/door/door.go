@@ -102,6 +102,15 @@ func isDoc(p string) bool {
 	return strings.HasSuffix(p, ".md") || strings.HasSuffix(p, ".txt")
 }
 
+func hasPrefixAny(s string, list []string) bool {
+	for _, x := range list {
+		if strings.HasPrefix(s, x) {
+			return true
+		}
+	}
+	return false
+}
+
 func hasSuffixAny(s string, list []string) bool {
 	for _, x := range list {
 		if strings.HasSuffix(s, x) {
@@ -128,12 +137,7 @@ func pathHit(p string) (Hit, bool) {
 	if strings.HasPrefix(b, "schema.") {
 		return Hit{"data", p, 0, "a schema file"}, true
 	}
-	for _, pre := range ciPrefixes {
-		if strings.HasPrefix(lp, pre) {
-			return Hit{"security", p, 0, "a CI workflow"}, true
-		}
-	}
-	if lp == ".gitlab-ci.yml" {
+	if hasPrefixAny(lp, ciPrefixes) || lp == ".gitlab-ci.yml" {
 		return Hit{"security", p, 0, "a CI workflow"}, true
 	}
 	if strings.HasPrefix(b, ".env") {
@@ -201,15 +205,6 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 		return Hit{"doubt", p, n, "an ASCII letter written as an escape"}, true
 	}
 	return Hit{}, false
-}
-
-func hasPrefixAny(s string, list []string) bool {
-	for _, x := range list {
-		if strings.HasPrefix(s, x) {
-			return true
-		}
-	}
-	return false
 }
 
 // header lines git writes between `diff --git` and the first @@ that name nothing the door reads
