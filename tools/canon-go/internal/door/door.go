@@ -37,9 +37,9 @@ var dataLines = []string{"os.Remove", "RemoveAll", "rm -rf", "rmdir", "Remove-It
 
 var sqlWords = []string{"DROP TABLE", "ALTER TABLE", "DELETE FROM"}
 
-// truncateRe is SQL's TRUNCATE, any case, followed by a name (t-c390): `class="truncate"` and Go's `truncated` read two-way; a
-// class list (`"truncate text-sm"`) still hits, a false one-way, never a missed lowercase `truncate users`.
-var truncateRe = regexp.MustCompile("(?i)\\btruncate\\s+(?:table\\s+)?[\"'`\\w]")
+// truncateRe is SQL's TRUNCATE (t-c390): upper case anywhere, as before; lower case only before a name, quote or placeholder, so
+// `class="truncate"` and Go's `truncated` read two-way. A class list (`"truncate text-sm"`) still hits: a kept false one-way.
+var truncateRe = regexp.MustCompile("TRUNCATE|(?i:\\btruncate\\s+(?:table\\s+)?[\"'`\\w%$\\[{:@?])")
 
 var outsideLines = []string{"http.Get", "http.Post", "http.Head", "http.NewRequest", "http.DefaultClient", "http.Client{", "client.Get(",
 	"client.Post(", "client.Do(", "fetch(", "useFetch", "axios", "requests.", "httpx.", "urllib", "sendBeacon", "WebSocket",

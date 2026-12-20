@@ -419,6 +419,12 @@ func TestRulesT_c390(t *testing.T) {
 		{diff("a.js", `s.replace(/[\u0000-\u001f\u007f]/g, '')`), "two-way"},
 		{diff("a.html", `<p class="truncate">`), "two-way"},
 		{diff("a.go", "truncate users"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", `q := fmt.Sprintf("TRUNCATE %s", t)`), "data: a.go:10 TRUNCATE"},
+		{diff("a.js", "db.query(`TRUNCATE ${t}`)"), "data: a.js:10 TRUNCATE"},
+		{diff("a.sql.go", "truncate [dbo].[t]"), "data: a.sql.go:10 TRUNCATE"},
+		{diff("a.go", "truncate ? cascade"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", "truncate %s"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", "truncate :t"), "data: a.go:10 TRUNCATE"},
 		{diff("a.html", `<p class="truncate text-sm">`), "data: a.html:10 TRUNCATE"}, // a false one-way, kept: never miss a lowercase truncate users
 		{diff("a.go", "truncated := x"), "two-way"},
 		{diff("app.js", "proxy: { '/api': 'x' }"), "two-way"},
