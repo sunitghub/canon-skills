@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // diff builds one file's `git diff -U0` section adding lines at new-side line 10, its @@ count the real one (the parser checks it).
@@ -527,7 +528,13 @@ func TestEarlyStopDrains(t *testing.T) {
 	if r := Classify(pr); !r.OneWay || r.Hits[0].Why != "cannot read diff line 1" {
 		t.Fatalf("garbage: %+v", r)
 	}
-	if err := <-done; err != nil {
-		t.Errorf("the writer failed (the reader stopped draining): %v", err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("the writer failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		pr.Close()
+		t.Error("the writer is still blocked: Classify stopped without draining its input")
 	}
 }
