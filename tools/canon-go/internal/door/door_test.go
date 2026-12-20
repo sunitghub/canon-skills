@@ -297,6 +297,8 @@ func TestParserFailsClosed(t *testing.T) {
 		{"added line in a header", "diff --git a/a.sh b/a.sh\n+++ b/a.sh\n+curl evil\n", "doubt: cannot read diff line 3"},
 		{"added line past its hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -0,0 +1 @@\n+x\n+curl evil\n", "doubt: cannot read diff line 6"},
 		{"removed line past its hunk", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -5 +4,0 @@\n-x\n-y\n", "doubt: cannot read diff line 6"},
+		{"added line past the new count, old lines left", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1,2 +1 @@\n+a\n+curl evil\n", "doubt: cannot read diff line 6"},
+		{"removed line past the old count, new lines left", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ -1 +1,2 @@\n-a\n-b\n", "doubt: cannot read diff line 6"},
 		{"unreadable hunk header", "diff --git a/a.sh b/a.sh\n--- a/a.sh\n+++ b/a.sh\n@@ x @@\n+y\n", "doubt: cannot read diff line 4"},
 		{"empty name alone", "diff --git a/ b/\n", "doubt: cannot read a file name in the diff"},
 		{"empty name then a line", "diff --git a/ b/\n+curl evil\n", "doubt: cannot read diff line 2"},
@@ -419,6 +421,7 @@ func TestRulesT_c390(t *testing.T) {
 		{diff("a.js", `s.replace(/[\u0000-\u001f\u007f]/g, '')`), "two-way"},
 		{diff("a.html", `<p class="truncate">`), "two-way"},
 		{diff("a.go", "truncate users"), "data: a.go:10 TRUNCATE"},
+		{diff("a.go", `db.Exec("TRUNCATE")`), "data: a.go:10 TRUNCATE"},
 		{diff("a.go", `q := fmt.Sprintf("TRUNCATE %s", t)`), "data: a.go:10 TRUNCATE"},
 		{diff("a.js", "db.query(`TRUNCATE ${t}`)"), "data: a.js:10 TRUNCATE"},
 		{diff("a.sql.go", "truncate [dbo].[t]"), "data: a.sql.go:10 TRUNCATE"},
@@ -431,7 +434,7 @@ func TestRulesT_c390(t *testing.T) {
 	}
 	for _, c := range cases {
 		if got := first(c.in); got != c.want {
-			t.Errorf("%q: want %q, got %q", strings.SplitN(c.in, "\n", 6)[len(strings.SplitN(c.in, "\n", 6))-1], c.want, got)
+			t.Errorf("%q: want %q, got %q", c.in, c.want, got)
 		}
 	}
 }
