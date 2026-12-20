@@ -1,0 +1,3 @@
+- Fixed: the Sprint progress card shows a session switched back to the Plan model (a refused `sprint start --quick`) on the Plan row with the plan's status, not as Build, and no longer dates Build from it (t-beed).
+- Fixed: in the desktop app, Pipeline's "change in Admin" link opens Settings > Model tiers; it did nothing there (t-beed).
+- Changed: the Sprint progress card's Close row no longer shows the change's door (one-way / two-way); `sprint complete` still prints it and records it on the close event (t-beed).

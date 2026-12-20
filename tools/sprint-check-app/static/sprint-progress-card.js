@@ -77,8 +77,10 @@ function rowOf(e, ids, mode, nodes, planWritten) {
   switch (e && e.kind) {
     case 'sprint.started': return planWritten ? 'approve-plan' : 'plan';
     case 'plan.approved': return 'build';
-    case 'build.switch':   // t-3e06: the Close switch keeps the close's own rows; t-beed: a switch back to Plan (a refused --quick start) is the Plan row
-      return d.stage === 'close' ? '' : d.stage === 'plan' ? (planWritten ? 'approve-plan' : 'plan') : 'build';
+    case 'build.switch':
+      if (d.stage === 'close') return '';   // t-3e06: the Close switch keeps the close's own rows
+      if (d.stage === 'plan') return planWritten ? 'approve-plan' : 'plan';   // t-beed: a switch back to Plan (a refused --quick start)
+      return 'build';
     case 'close.started': return firstClosing(nodes, mode);
     case 'gate.started': case 'gate.rejected': return ROLE_NODE[role] || '';
     case 'gate.finished':
