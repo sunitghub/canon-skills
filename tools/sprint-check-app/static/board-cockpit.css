@@ -184,6 +184,10 @@
     #cockpit.rail-collapsed .ck-rail-resize { display: none; }
     #cockpit.rail-collapsed .ck-rail { width: 44px; padding: 12px 0; overflow: hidden; }
     #cockpit.rail-collapsed .ck-rail .ck-rail-full { display: none; }
+    /* t-1d4a: the rail is controls and status, not prose: a drag, a triple-click or Cmd+A must not paint all of it blue. What a person copies stays
+       selectable: the ticket id and title, the branch box and its select, and the lines that say what went wrong. */
+    .ck-rail-full { -webkit-user-select: none; user-select: none; }
+    .ck-rail-full :is(.ck-tc-id, .ck-tc-title, .ck-worktree-warn, .ck-paging-msg, input, textarea, select) { -webkit-user-select: text; user-select: text; }
     .ck-rail-icons { display: none; flex-direction: column; align-items: center; gap: 16px; }
     #cockpit.rail-collapsed .ck-rail-icons { display: flex; }
     .ck-rail-icons .ck-rail-icon { color: var(--text-muted); font-size: 15px; }

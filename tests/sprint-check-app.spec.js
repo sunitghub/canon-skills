@@ -9094,6 +9094,57 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-1d4a: Start, Plan and Build name their model from step.cost once the ticket closed (t-w95l: all Sonnet on the cheap path), and from the
+    // daemon's own session.model while it runs (never Admin's picks); neither moves a row. Protects the rail's card reading GET /api/v1/sprint and /events.
+    test('Start, Plan and Build name the model from step.cost on a closed ticket and from session.model while live (t-1d4a)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '1d4a');
+      const at = mm => `2026-12-15T14:${mm}:00.000Z`;
+      try {
+        await openRail(page, id, { sprint: [
+          ev('sprint.started', {}, at('24'), id), ev('plan.approved', {}, at('25'), id), ev('sprint.completed', {}, at('29'), id),
+          ev('step.cost', { step: 'plan', models: 'claude-sonnet-5-5:2' }, at('30'), id), ev('step.cost', { step: 'build', models: 'claude-opus-5-5:1,claude-sonnet-5-5:19' }, at('31'), id),
+        ], events: [ev('implement.started', { model: 'opus' }, at('26'), id)] });
+        const sub = rid => card(page).locator(`.spc-row[data-spc-row="${rid}"] .spc-sub`);
+        for (const rid of ['start', 'plan', 'build']) await expect(sub(rid)).toHaveText('Sonnet 5.5');   // the measured model, not implement.started's alias
+        await expect(sub('build')).toHaveAttribute('title', 'claude-sonnet-5-5');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+      const live = newTicketId(PROJECT_ROOT, '1d4b');
+      try {
+        await openRail(page, live, { sprint: [
+          ev('sprint.started', {}, at('24'), live), ev('session.model', { stage: 'plan', model: 'claude-opus-5-5', line: 'spawn' }, at('24'), live),
+          ev('plan.approved', {}, at('25'), live), ev('session.model', { stage: 'build', model: 'claude-opus-5-5', line: 'same' }, at('25'), live),
+        ] });
+        const sub = rid => card(page).locator(`.spc-row[data-spc-row="${rid}"] .spc-sub`);
+        for (const rid of ['start', 'plan', 'build']) await expect(sub(rid)).toHaveText('Opus 5.5');
+        await expect(sub('spec-check')).toHaveCount(0);   // no source, no model: never Admin's pick
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');   // session.model moved no row
+      } finally {
+        removeTestTicket(PROJECT_ROOT, live);
+      }
+    });
+
+    // t-1d4a: the rail's labels, rows and hints are not selectable (a drag, a triple-click or Cmd+A painted the whole rail); the ticket id and title,
+    // the branch box and the lines that say what went wrong still are. Protects the Cockpit rail (shared board CSS) in both browsers.
+    test('the rail text is not selectable, but the ticket id, title and inputs are (t-1d4a) @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '1d4c');
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, '2026-12-15T14:24:00.000Z', id)] });
+        const us = sel => page.locator(sel).first().evaluate(el => getComputedStyle(el).userSelect || getComputedStyle(el).webkitUserSelect);
+        for (const sel of ['.ck-rail-full', '#ck-progress .spc-row', '#ck-progress .spc-n', '#ck-worktree .ck-add-hint', '.ck-section-label']) expect(await us(sel), sel).toBe('none');
+        for (const sel of ['#ck-tc-id', '#ck-tc-title', '#ck-worktree input']) expect(await us(sel), sel).toBe('text');
+        // the user's own gesture: a triple-click on a progress row selects nothing, on the title it selects the title
+        await page.locator('#ck-progress .spc-row[data-spc-row="start"] .spc-n').click({ clickCount: 3 });
+        expect(await page.evaluate(() => String(window.getSelection()))).toBe('');
+        await page.locator('#ck-tc-title').click({ clickCount: 3 });
+        expect((await page.evaluate(() => String(window.getSelection()))).trim()).toBe((await page.locator('#ck-tc-title').innerText()).trim());
+        expect((await page.locator('#ck-tc-title').innerText()).trim()).not.toBe('');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-e7f6: the card's setup line (the run's preset and the project's tier, named from sprint.started; t-84b1), the two gate groups with their
     // children indented under them, a running gate's model from its gate.started, and a date on a row from an earlier day. Protects the
     // Cockpit rail's Sprint progress card.
