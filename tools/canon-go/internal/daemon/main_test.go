@@ -778,6 +778,42 @@ func TestClosedPTYReturns410(t *testing.T) {
 	}
 }
 
+// resizeRecPTY records every Resize the daemon makes; the embedded nil Pty panics if anything else is called.
+type resizeRecPTY struct {
+	pty.Pty
+	calls [][2]int
+}
+
+func (p *resizeRecPTY) Resize(cols, rows int) error {
+	p.calls = append(p.calls, [2]int{cols, rows})
+	return nil
+}
+
+// Protects POST /session/<sid>/resize (t-6dad): a size under 10x2 never reaches the PTY, so the agent is never
+// told to redraw one character wide; real sizes still pass.
+func TestResizeFloor(t *testing.T) {
+	s := &server{}
+	for _, c := range []struct {
+		cols, rows, want int
+	}{{2, 16, 400}, {9, 24, 400}, {80, 1, 400}, {0, 0, 400}, {10, 2, 204}, {80, 24, 204}} {
+		rec := &resizeRecPTY{}
+		se := &session{pty: rec, cols: 74, rows: 16}
+		body, _ := json.Marshal(map[string]int{"Cols": c.cols, "Rows": c.rows})
+		w := httptest.NewRecorder()
+		s.handleResize(w, httptest.NewRequest(http.MethodPost, "/session/x/resize", bytes.NewReader(body)), se)
+		if w.Code != c.want {
+			t.Errorf("%dx%d: status %d, want %d", c.cols, c.rows, w.Code, c.want)
+		}
+		if c.want == 400 {
+			if len(rec.calls) != 0 || se.cols != 74 || se.rows != 16 {
+				t.Errorf("%dx%d refused but PTY resized %v, stored %dx%d (want none, 74x16)", c.cols, c.rows, rec.calls, se.cols, se.rows)
+			}
+		} else if len(rec.calls) != 1 || rec.calls[0] != [2]int{c.cols, c.rows} || se.cols != c.cols || se.rows != c.rows {
+			t.Errorf("%dx%d accepted but PTY got %v, stored %dx%d", c.cols, c.rows, rec.calls, se.cols, se.rows)
+		}
+	}
+}
+
 func TestSessionReapedAfterNaturalExitTTL(t *testing.T) {
 	t.Parallel()
 	bin := fakeSprintQuickExit(t)

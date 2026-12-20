@@ -316,7 +316,7 @@ function canonPrefixKeys(emit) {
     var vEl = document.getElementById("fontVal");
     if(vEl) vEl.textContent = String(n);
     try{ localStorage.setItem("ck-term-fontsize", String(n)); }catch(e){}
-    try{ fit.fit(); }catch(e){}
+    try{ resize(); }catch(e){}
   }
   (function wireFontCtl(){
     var dec = document.getElementById("fontDec");
@@ -893,12 +893,18 @@ function canonPrefixKeys(emit) {
     })();
   }
 
+  // t-6dad: a pane squeezed toward 0 px makes the fit addon propose 2 cols; the agent then redraws its whole UI one
+  // character per row into scrollback, which no later widening re-flows. Below the floor keep the last good size
+  // (the daemon refuses it too). Each size change is a SIGWINCH and a full redraw, so window resizes are debounced.
+  var MIN_COLS = 10, MIN_ROWS = 2, resizeTimer = 0;
   function resize(){
+    var d = fit.proposeDimensions();
+    if(!d || !(d.cols >= MIN_COLS) || !(d.rows >= MIN_ROWS)) return;
     fit.fit();
     if(!session) return;
     fetch("/session/"+session+"/resize", { method:"POST", headers: Object.assign({"Content-Type":"application/json"}, authHeaders(sessTok)), body: JSON.stringify({cols:term.cols, rows:term.rows}) }).catch(function(){});
   }
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", function(){ clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 150); });
 
   // A Terminal has no Start button to reopen it. Framed by the board, the board closes the tab; on its own page, say how to get another.
   function termEnded(){ if(MODE === "term" && window.parent === window) term.writeln("\r\n\x1b[38;5;244mTerminal ended. Press the Terminal button (or the prefix, then m) for a new one.\x1b[0m"); }

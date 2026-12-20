@@ -1608,13 +1608,18 @@ func (s *server) handleInput(w http.ResponseWriter, r *http.Request, se *session
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// minPTYCols and minPTYRows are the smallest size handleResize passes to the PTY (t-6dad).
+const minPTYCols, minPTYRows = 10, 2
+
 func (s *server) handleResize(w http.ResponseWriter, r *http.Request, se *session) {
 	if se.isExited() {
 		http.Error(w, "session has exited", http.StatusGone)
 		return
 	}
 	var body struct{ Cols, Rows int }
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body); err != nil || body.Cols <= 0 || body.Rows <= 0 {
+	// t-6dad: a pane squeezed toward 0 px proposes 2 cols, and the agent redraws its whole UI that narrow into
+	// scrollback for good; refuse it before the PTY is touched (cockpit.html's resize() holds the same floor).
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body); err != nil || body.Cols < minPTYCols || body.Rows < minPTYRows {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

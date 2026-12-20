@@ -4465,6 +4465,76 @@ test.describe('cockpit in board (t-ddc8)', () => {
       expect(small.cols).toBeLessThan(big.cols); expect(small.rows).toBeLessThan(big.rows);
     });
 
+    // Protects the Cockpit session pane's PTY size (t-6dad): cockpit.html's own resize(), its window listener and setTermFont,
+    // cut out of the daemon page and run in an iframe beside the vendored xterm, driven only by real iframe resizes.
+    test('session pane (t-6dad): a squeezed pane never tells the PTY 2 cols; resizes are debounced; the font step tells the PTY @webkit', async ({ page }) => {
+      const web = path.join(__dirname, '..', 'tools', 'canon-go', 'internal', 'daemon', 'web');
+      const src = fs.readFileSync(path.join(web, 'cockpit.html'), 'utf8');
+      const r0 = src.indexOf('  // t-6dad: a pane squeezed'), r1 = src.indexOf('\n', src.indexOf('  window.addEventListener("resize", function(){'));
+      const f0 = src.indexOf('  function setTermFont(n){'), f1 = src.indexOf('\n  }\n', f0) + 4;
+      expect(r0).toBeGreaterThan(0); expect(r1).toBeGreaterThan(r0); expect(f0).toBeGreaterThan(0); expect(f1).toBeGreaterThan(f0);
+      await page.route('**/__xt/host', r => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><body style="margin:0">
+        <iframe id="t" src="/__xt/term" style="width:640px;height:320px;border:0;display:block"></iframe></body>` }));
+      await page.route('**/__xt/term', r => r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><link rel="stylesheet" href="/__xt/xterm.css">
+        <style>html,body{margin:0;height:100%} #terminal{height:100%}</style><body><div id="terminal"></div>
+        <script src="/__xt/xterm.js"></script><script src="/__xt/xterm-addon-fit.js"></script><script>
+        var TERM_FONT_MIN = 10, TERM_FONT_MAX = 26, termFont = 14;
+        var term = new Terminal({ fontFamily: "Menlo, monospace", fontSize: termFont, lineHeight: 1.2 });
+        var fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(document.getElementById("terminal")); fit.fit();
+        var session = "s1", sessTok = "k"; function authHeaders(){ return {}; }
+        window.__posts = []; window.__rz = []; window.addEventListener("resize", function(){ __rz.push(performance.now()); });
+        window.fetch = function(u, o){ __posts.push({ url: u, size: JSON.parse(o.body), at: performance.now() }); return Promise.resolve({}); };
+        ${src.slice(f0, f1)}
+        ${src.slice(r0, r1 + 1)}
+        window.term = term; window.setTermFont = setTermFont;
+        </script></body>` }));
+      for (const [f, type] of [['xterm.js', 'application/javascript'], ['xterm-addon-fit.js', 'application/javascript'], ['xterm.css', 'text/css']]) {
+        await page.route('**/__xt/' + f, r => r.fulfill({ status: 200, contentType: type, body: fs.readFileSync(path.join(web, 'vendor', f), 'utf8') }));
+      }
+      await page.goto(BASE + '/__xt/host');
+      const frame = () => page.frames().find(f => f.url().endsWith('/__xt/term'));
+      await expect.poll(() => frame() && frame().evaluate(() => !!(window.term && window.term.element))).toBe(true);
+      const state = () => frame().evaluate(() => ({ cols: term.cols, rows: term.rows, posts: __posts.map(p => ({ url: p.url, size: p.size })) }));
+      const take = () => frame().evaluate(() => { __rz.length = 0; return __posts.splice(0); });
+      const setBox = (w, h) => page.evaluate(([w, h]) => { const t = document.getElementById('t'); t.style.width = w + 'px'; t.style.height = h + 'px'; }, [w, h]);
+      const good = await state();
+      expect(good.cols).toBeGreaterThan(20); expect(good.rows).toBeGreaterThan(5); expect(good.posts).toEqual([]);
+
+      // Criterion 1: squeezed to 0 px and 30 px wide and 0 px tall -> past the debounce, no POST and the last good size kept.
+      for (const [w, h] of [[0, 320], [30, 320], [640, 0]]) {
+        await setBox(w, h); await page.waitForTimeout(300);
+        const s = await state();
+        expect(s.posts, `${w}x${h}`).toEqual([]); expect([s.cols, s.rows], `${w}x${h}`).toEqual([good.cols, good.rows]);
+      }
+      // Criterion 2: a normal size again (wider, so it differs) -> one POST equal to term's new size.
+      await setBox(700, 320); await page.waitForTimeout(300);
+      let s = await state();
+      expect(s.cols).toBeGreaterThan(good.cols);
+      expect(s.posts).toEqual([{ url: '/session/s1/resize', size: { cols: s.cols, rows: s.rows } }]);
+      await take();
+
+      // Criterion 4: 5 widths 20 ms apart (run in the page, timed on the frame's clock) -> exactly one POST, the last size,
+      // sent at least 100 ms after the last resize event (none within 100 ms), and by 300 ms.
+      await take();
+      await page.evaluate(() => new Promise(done => { const t = document.getElementById('t'), ws = [500, 520, 540, 560, 600];
+        (function step(i){ if (i === ws.length) return done(); t.style.width = ws[i] + 'px'; setTimeout(() => step(i + 1), 20); })(0); }));
+      await page.waitForTimeout(400);
+      const burst = await frame().evaluate(() => ({ rz: __rz.slice(), posts: __posts.slice(), cols: term.cols, rows: term.rows }));
+      expect(burst.rz.length).toBeGreaterThan(1);
+      expect(burst.posts.map(p => ({ url: p.url, size: p.size }))).toEqual([{ url: '/session/s1/resize', size: { cols: burst.cols, rows: burst.rows } }]);
+      const lag = burst.posts[0].at - burst.rz[burst.rz.length - 1];
+      expect(lag).toBeGreaterThanOrEqual(100); expect(lag).toBeLessThanOrEqual(300);
+      expect(burst.cols).toBeLessThan(good.cols);
+      await take();
+
+      // Criterion 3: the font step refits and tells the PTY its new size.
+      const before = (await state()).cols;
+      await frame().evaluate(() => setTermFont(20));
+      s = await state();
+      expect(s.cols).toBeLessThan(before);
+      expect(s.posts).toEqual([{ url: '/session/s1/resize', size: { cols: s.cols, rows: s.rows } }]);
+    });
+
     // Protects scrollback in the Cockpit terminal: the wheel over it moves the terminal's scrollback, not the board page around it.
     test('vendored xterm (t-d689): the wheel over the terminal scrolls its scrollback, not the page @webkit', async ({ page }) => {
       const frame = await vendoredTerm(page, { w: 600, h: 288 });
