@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -145,9 +146,17 @@ func sameOriginFetches(p, l string) bool {
 	return true
 }
 
+// fetchContext: a line that changes what a bare fetch( or a relative URL means: it rebinds fetch (fetch =, x.fetch =,
+// as fetch, function fetch, { fetch }, 'fetch'), calls it another way (fetch?.(, fetch.call/.apply/.bind, a line ending in
+// fetch), opens a with ( block, or adds a <base> element. One such added line makes every fetch( in the diff one-way (t-6e70).
+var fetchContext = regexp.MustCompile(`(^|[^\w$])fetch\s*=[^=]|(^|[^\w$])as\s+fetch\b|function\s+fetch\b|[{,]\s*fetch\s*[,}:]|` +
+	`fetch\s*\?\.|fetch\.(call|apply|bind)\b|(^|[^\w$])fetch\s*$|(^|[^\w$.])with\s*\(|(?i:<base[\s>/])|` +
+	"['\"`](fetch|base)['\"`]")
+
 func jsFile(p string) bool {
 	switch path.Ext(strings.ToLower(p)) {
-	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".html", ".htm":
+	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx": // not HTML or a template: an entity (&#46;) or a component
+		// method (Vue's fetch) can stand before or behind a bare-looking fetch(
 		return true
 	}
 	return false
@@ -211,6 +220,8 @@ func Classify(r io.Reader) Result {
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	cur, skip, line, head := "", true, 0, false // head: inside a file's header, where ---/+++ are names, not lines
 	pend, deleted := "", false
+	var spared []Hit // same-origin fetch( lines, one-way after all when the diff also changes fetch's context (voided)
+	voided := false
 	settle := func() {
 		if !head {
 			return
@@ -261,6 +272,11 @@ func Classify(r io.Reader) Result {
 			if !skip {
 				if h, ok := lineHit(cur, line, l[1:]); ok {
 					res.Hits = append(res.Hits, h)
+				} else if strings.Contains(l, "fetch(") { // a fetch( no rule hit was spared as same-origin
+					spared = append(spared, Hit{"outside-call", cur, line, "fetch("})
+				}
+				if fetchContext.MatchString(l[1:]) { // any file: a <base> in HTML moves the JS file's relative fetches
+					voided = true
 				}
 			}
 			line++
@@ -269,6 +285,9 @@ func Classify(r io.Reader) Result {
 		}
 	}
 	settle()
+	if voided {
+		res.Hits = append(res.Hits, spared...)
+	}
 	if err := sc.Err(); err != nil {
 		return Result{OneWay: true, Hits: []Hit{{Rule: "doubt", Why: "cannot read the diff"}}, Files: res.Files}
 	}
