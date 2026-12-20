@@ -599,3 +599,12 @@ func TestOverlongLineDrains(t *testing.T) {
 		t.Error("the writer is still blocked: the read error path did not drain")
 	}
 }
+
+// mutation sweep 2026-12-20: deleted/binary are per file, so a deletion never carries into the next file's binary doubt.
+func TestFlagsResetPerFile(t *testing.T) {
+	in := "diff --git a/db/x.sql b/db/x.sql\ndeleted file mode 100644\nindex 1..0\n" +
+		"diff --git a/y.bin b/y.bin\nindex 1..2 100644\nBinary files a/y.bin and b/y.bin differ\n"
+	if _, out := run(in); out != "door: one-way\n  data: db/x.sql a .sql file (deleted)\n  doubt: y.bin a binary file, content unread\n" {
+		t.Errorf("per-file flags: %q", out)
+	}
+}
