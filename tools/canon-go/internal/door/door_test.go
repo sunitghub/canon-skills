@@ -6,6 +6,7 @@ package door
 import (
 	"bytes"
 	"errors"
+	"io"
 	"math/rand"
 	"os"
 	"os/exec"
@@ -332,6 +333,7 @@ func TestNamesBinariesRenames(t *testing.T) {
 			os.Rename(filepath.Join(d, ".github/workflows/ci.yml"), filepath.Join(d, "ci.yml"))
 		}, "security: .github/workflows/ci.yml a CI workflow (renamed away)"},
 		{"changed binary", map[string]string{"x.bin": "\x00\x01"}, func(d string) { put(d, "x.bin", "\x00\x02") }, "doubt: x.bin a binary file, content unread"},
+		{"changed binary in a test folder", map[string]string{"tests/fx/x.bin": "\x00\x01"}, func(d string) { put(d, "tests/fx/x.bin", "\x00\x02") }, "doubt: tests/fx/x.bin a binary file, content unread"},
 		{"changed image", map[string]string{"img/a.png": "\x00\x01"}, func(d string) { put(d, "img/a.png", "\x00\x02") }, "two-way"},
 		{"deleted binary", map[string]string{"x.bin": "\x00\x01", "a.go": "package a\n"}, func(d string) { os.Remove(filepath.Join(d, "x.bin")) }, "two-way"},
 		{"no newline at end, mode change", map[string]string{"a.go": "package a\n", "b.sh": "x\n"}, func(d string) {
@@ -510,5 +512,22 @@ func TestMalformedNeverPanics(t *testing.T) {
 		if !okTwo && !okOne {
 			t.Fatalf("case %d %q: bad block %q", i, s, out)
 		}
+	}
+}
+
+// t-c390: an early stop drains its input, so `printf … | canon-go door` under pipefail keeps exit 0 (SIGPIPE would read as no door).
+func TestEarlyStopDrains(t *testing.T) {
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := pw.Write([]byte("garbage\n" + strings.Repeat("x", 1<<20) + "\n"))
+		pw.Close()
+		done <- err
+	}()
+	if r := Classify(pr); !r.OneWay || r.Hits[0].Why != "cannot read diff line 1" {
+		t.Fatalf("garbage: %+v", r)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("the writer failed (the reader stopped draining): %v", err)
 	}
 }

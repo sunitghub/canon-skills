@@ -262,7 +262,8 @@ func Classify(r io.Reader) Result {
 				res.Hits = append(res.Hits, h)
 			}
 		}
-		if binary && !deleted && !skip && !hasSuffixAny(strings.ToLower(cur), imageExts) {
+		// a binary is doubt in a test or doc file too: its content is unread either way (the user's call, t-c390)
+		if binary && !deleted && !hasSuffixAny(strings.ToLower(cur), imageExts) {
 			res.Hits = append(res.Hits, Hit{"doubt", cur, 0, "a binary file, content unread"})
 		}
 	}
@@ -367,6 +368,7 @@ func Classify(r io.Reader) Result {
 	}
 	if !ok { // the first unreadable line stops the read: nothing after it is trusted, and its file is not settled
 		res.Hits = append(res.Hits, Hit{Rule: "doubt", Why: "cannot read diff line " + strconv.Itoa(n)})
+		io.Copy(io.Discard, r) // drain the rest: a writer piping into `canon-go door` must not die of SIGPIPE (pipefail would lose the doubt)
 	} else {
 		settle()
 		if !sawFile {
