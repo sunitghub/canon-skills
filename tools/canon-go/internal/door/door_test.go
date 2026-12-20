@@ -418,7 +418,8 @@ func TestRulesT_c390(t *testing.T) {
 		{diff("a.py", "v = self[k]"), "two-way"},
 		{diff("a.js", `s.replace(/[\u0000-\u001f\u007f]/g, '')`), "two-way"},
 		{diff("a.html", `<p class="truncate">`), "two-way"},
-		{diff("a.html", `<p class="truncate text-sm">`), "two-way"},
+		{diff("a.go", "truncate users"), "data: a.go:10 TRUNCATE"},
+		{diff("a.html", `<p class="truncate text-sm">`), "data: a.html:10 TRUNCATE"}, // a false one-way, kept: never miss a lowercase truncate users
 		{diff("a.go", "truncated := x"), "two-way"},
 		{diff("app.js", "proxy: { '/api': 'x' }"), "two-way"},
 	}
