@@ -24742,6 +24742,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     const render = s => { s.text = 'extends: ' + s.tier + '\n' + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
     return page.route('**/api/pipeline**', async r => {
       const u = new URL(r.request().url()), pid = u.searchParams.get('project'), s = of(pid);
+      if (u.pathname === '/api/pipeline/tier') return r.fallback();   // t-1d4a: Admin's check list reads this route, not a project's pipeline
       if (r.request().method() === 'GET') { log.push(['GET', pid]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(view(pid)) }); }
       const body = JSON.parse(r.request().postData() || '{}'); log.push(['POST', pid, body]);
       if (per.conflict) return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false, error: per.conflict }) });   // t-6027
