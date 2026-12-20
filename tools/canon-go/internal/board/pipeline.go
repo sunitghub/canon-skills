@@ -71,6 +71,7 @@ type pipelineNode struct {
 	By      string         `json:"by,omitempty"`       // t-84b1: who fixes the node: locked (the node), tier (the project's tier) or open (a switch); empty for canon's default alone
 	TierOff bool           `json:"tier_off,omitempty"` // t-84b1: the tier's default for this node is off (economy: code-simplifier); on: switches it back on
 	Only    string         `json:"only,omitempty"`     // t-51c6: the node exists for that ticket option alone (manual)
+	About   string         `json:"about,omitempty"`    // t-1d4a: what the check does, one line (pipeline.yaml's about:)
 	Model   *pipelineModel `json:"model,omitempty"`
 }
 
@@ -124,7 +125,7 @@ func pipelineClean(s string) string {
 	return b.String()
 }
 
-// pipelineResolve is `pipeline.sh resolve --full [--project root]`: the nodes in run order (14 columns; this page shows
+// pipelineResolve is `pipeline.sh resolve --full [--project root]`: the nodes in run order (15 columns; this page shows
 // the first 11, the walker reads produces, note and with, t-2bfe, t-a4e8). An empty root is canon's default alone.
 func pipelineResolve(root string) ([]pipelineNode, error) {
 	nodes, _, err := pipelineResolveTier(root)
@@ -191,6 +192,15 @@ func pipelineResolveFull(root string) ([]pipelineNode, error) {
 	if root != "" {
 		args = append(args, "--project", root)
 	}
+	nodes, err := pipelineReadFull(args)
+	if err != nil {
+		return nil, err
+	}
+	return pipelineGate(nodes, root != "")
+}
+
+// pipelineReadFull runs the reader with args (`resolve --full ...`) and parses its 15-column lines, in run order.
+func pipelineReadFull(args []string) ([]pipelineNode, error) {
 	out, err := runPipeline(args...)
 	if err != nil {
 		return nil, err
@@ -202,7 +212,7 @@ func pipelineResolveFull(root string) ([]pipelineNode, error) {
 	for _, line := range strings.Split(strings.TrimRight(out, "\r\n"), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		f := strings.Split(line, "\t")
-		if len(f) != 14 || !pipelineIDRe.MatchString(f[1]) || len(nodes) >= 200 {
+		if len(f) != 15 || !pipelineIDRe.MatchString(f[1]) || len(nodes) >= 200 {
 			return nil, errors.New("pipeline: the reader printed a line this page cannot read")
 		}
 		order, convErr := strconv.Atoi(f[0])
@@ -216,12 +226,17 @@ func pipelineResolveFull(root string) ([]pipelineNode, error) {
 			return pipelineClean(s)
 		}
 		nodes = append(nodes, pipelineNode{ID: f[1], Kind: pipelineClean(f[2]), Order: order, On: f[3] == "on" || f[3] == "all", All: f[3] == "all", Locked: f[4] == "locked",
-			Group: none(f[5]), When: none(f[6]), Prompt: none(f[7]), Reason: none(f[8]), SkipOn: none(f[9]), Only: none(f[10])})
+			Group: none(f[5]), When: none(f[6]), Prompt: none(f[7]), Reason: none(f[8]), SkipOn: none(f[9]), Only: none(f[10]), About: none(f[14])})
 	}
+	return nodes, nil
+}
+
+// pipelineGate marks each tier-gated node (t-1a01) of nodes; fromDefault: the nodes are a project's or a tier's, so canon's default names the gated ones.
+func pipelineGate(nodes []pipelineNode, fromDefault bool) ([]pipelineNode, error) {
 	// t-1a01: a tier-gated node is one canon's default gates by tier. A project's on: drops `normal` from its skip_on, so for a
 	// project the default names the gated nodes; a tier-gated node's switch reads whether the project runs it on every tier.
 	gated := map[string]bool{}
-	if root == "" {
+	if !fromDefault {
 		for _, n := range nodes {
 			gated[n.ID] = strings.Contains(","+n.SkipOn+",", ",normal,")
 		}
@@ -945,4 +960,51 @@ func cheapPathByTier(root string) bool {
 		}
 	}
 	return true
+}
+
+// pipelineResolveAs (t-1d4a) is a tier's nodes as an untouched project gets them (`resolve --full --as`, `tier --as --nodes`): the Admin check
+// list's rows. The reader is the one owner of what a tier fixes; the list never recombines it. A tier-gated node (canon's default skips it on
+// a normal sprint) is on only when the tier runs it on every sprint (All).
+func pipelineResolveAs(tier string) ([]pipelineNode, error) {
+	var (
+		wg        sync.WaitGroup
+		nodes     []pipelineNode
+		by        map[string]string
+		off       map[string]bool
+		err, terr error
+	)
+	wg.Add(2)
+	go func() { defer wg.Done(); nodes, err = pipelineReadFull([]string{"resolve", "--full", "--as", tier}) }()
+	go func() { defer wg.Done(); by, off, terr = pipelineTierTable(tier) }()
+	wg.Wait()
+	if err != nil {
+		return nil, err
+	}
+	if terr != nil {
+		return nil, terr
+	}
+	for i := range nodes {
+		nodes[i].By, nodes[i].TierOff = by[nodes[i].ID], off[nodes[i].ID]
+	}
+	return pipelineGate(nodes, true) // gated as Factory > Pipeline gates a project, so the two views agree on every tier
+}
+
+// handlePipelineTierGet is GET /api/pipeline/tier?as=<tier> (t-1d4a): what that tier runs, for Admin > Model tiers' check list. It runs the
+// reader, so it has handlePipelineGet's cross-site refusal; the tier must be one of the seed's presets.
+func handlePipelineTierGet(w http.ResponseWriter, r *http.Request) {
+	if !originOK(r.Header.Get("Origin")) || pipelineCrossSite(r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	tier := r.URL.Query().Get("as")
+	if !pipelineIsTier(tier) {
+		http.Error(w, "unknown tier", http.StatusBadRequest)
+		return
+	}
+	nodes, err := pipelineResolveAs(tier)
+	if err != nil {
+		sendJSON(w, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	sendJSON(w, map[string]any{"ok": true, "tier": tier, "tier_name": pipelineTierName(tier), "nodes": nodes})
 }

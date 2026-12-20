@@ -632,6 +632,10 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 			handlePipelineGet(w, r)
 			return
 		}
+		if path == "/api/pipeline/tier" { // t-1d4a: the same reader, for a tier with no project
+			handlePipelineTierGet(w, r)
+			return
+		}
 		if m := apiGitHubGetRe.FindStringSubmatch(path); m != nil || path == "/api/github/doctor" || path == "/api/github/intake" {
 			// t-d271: these run git and gh, so a page on another site must not fire them blind.
 			if !originOK(r.Header.Get("Origin")) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {

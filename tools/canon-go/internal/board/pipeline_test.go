@@ -435,7 +435,7 @@ func TestPipelineAFailedProofLeavesTheFileAndNoTempFile(t *testing.T) {
 func TestPipelineRunsTheResolvedTool(t *testing.T) {
 	id, _ := pipelineEnv(t)
 	stub := filepath.Join(t.TempDir(), "stub.sh")
-	os.WriteFile(stub, []byte("#!/usr/bin/env bash\n"+tierStub+"printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tAlways\\t-\\t-\\t-\\t-\\t-\\n20\\tx-gate\\tgate\\toff\\topen\\twrapup\\tw\\tp.md\\t-\\tlite\\t-\\t-\\t-\\t-\\n'\n"), 0o755)
+	os.WriteFile(stub, []byte("#!/usr/bin/env bash\n"+tierStub+"printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tAlways\\t-\\t-\\t-\\t-\\t-\\t-\\n20\\tx-gate\\tgate\\toff\\topen\\twrapup\\tw\\tp.md\\t-\\tlite\\t-\\t-\\t-\\t-\\t-\\n'\n"), 0o755)
 	t.Setenv("PIPELINE_BIN", stub)
 	_, g := pipelineGetReq(id)
 	if strings.Join(nodeIDs(g), " ") != "start x-gate" {
@@ -454,7 +454,7 @@ func TestPipelineRunsTheResolvedTool(t *testing.T) {
 		t.Fatalf("an unreadable line = %v", g)
 	}
 	// a hostile id on a line is refused, not passed to the page
-	os.WriteFile(stub, []byte("#!/usr/bin/env bash\n"+tierStub+"printf '10\\tbad id\\tstep\\ton\\topen\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n'\n"), 0o755)
+	os.WriteFile(stub, []byte("#!/usr/bin/env bash\n"+tierStub+"printf '10\\tbad id\\tstep\\ton\\topen\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n'\n"), 0o755)
 	if _, g := pipelineGetReq(id); g["ok"] != false {
 		t.Fatalf("a hostile id was accepted: %v", g)
 	}
@@ -852,7 +852,7 @@ func TestPipelineReaderOutputIsParsedStrictly(t *testing.T) {
 		_, g := pipelineGetReq(id)
 		return g
 	}
-	g := run("printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tr\\t-\\t-\\t-\\t-\\t-\\r\\n20\\tx\\tgate\\toff\\topen\\twrapup\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\r\\n'\n")
+	g := run("printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tr\\t-\\t-\\t-\\t-\\t-\\t-\\r\\n20\\tx\\tgate\\toff\\topen\\twrapup\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\r\\n'\n")
 	nodes, _ := g["nodes"].([]any)
 	if len(nodes) != 2 {
 		t.Fatalf("CRLF lines = %v", g)
@@ -880,7 +880,7 @@ func TestPipelineReaderOutputIsParsedStrictly(t *testing.T) {
 	}
 	// 200 lines are fine, 201 are refused
 	many := func(n int) string {
-		return "for i in $(seq 1 " + fmt.Sprint(n) + "); do printf '%s\\tn%s\\tstep\\ton\\topen\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n' \"$i\" \"x$i\"; done\n"
+		return "for i in $(seq 1 " + fmt.Sprint(n) + "); do printf '%s\\tn%s\\tstep\\ton\\topen\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n' \"$i\" \"x$i\"; done\n"
 	}
 	if g := run(many(200)); g["ok"] != true {
 		t.Errorf("200 lines = %v", g)
@@ -896,7 +896,7 @@ func TestPipelineReaderOutputIsParsedStrictly(t *testing.T) {
 		t.Errorf("a refusal = %v", g)
 	}
 	// the default failing: no list can be judged against it, and a change is not made
-	if g := run("case \"$*\" in *--project*) printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tr\\t-\\t-\\t-\\t-\\t-\\n';; *) echo 'pipeline: default is missing' >&2; exit 2;; esac\n"); g["ok"] != false || g["error"] != "pipeline: default is missing" {
+	if g := run("case \"$*\" in *--project*) printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tr\\t-\\t-\\t-\\t-\\t-\\t-\\n';; *) echo 'pipeline: default is missing' >&2; exit 2;; esac\n"); g["ok"] != false || g["error"] != "pipeline: default is missing" {
 		t.Errorf("a failing default = %v", g)
 	}
 	code, m := post(id, `{"op":"toggle","id":"start","on":false}`)
@@ -988,7 +988,7 @@ func pipelineSlowStub(t *testing.T, sleep string) (dir, stub, calls string) {
 	}
 	stub, calls = filepath.Join(dir, "tools", "stub.sh"), filepath.Join(dir, "calls")
 	body := "#!/usr/bin/env bash\necho \"$*\" >> '" + calls + "'\nsleep " + sleep + "\n" + tierStub +
-		"printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tAlways\\t-\\t-\\t-\\t-\\t-\\n20\\tx-gate\\tgate\\ton\\topen\\twrapup\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n'\n"
+		"printf '10\\tstart\\tstep\\ton\\tlocked\\t-\\t-\\t-\\tAlways\\t-\\t-\\t-\\t-\\t-\\t-\\n20\\tx-gate\\tgate\\ton\\topen\\twrapup\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\t-\\n'\n"
 	if err := os.WriteFile(stub, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1369,5 +1369,82 @@ func TestPipelineKeepSwitchesFilter(t *testing.T) {
 	gotOff, gotOn, dropped := pipelineKeepSwitches(nodes, by, off)
 	if fmt.Sprint(gotOff) != "[mutation-test]" || fmt.Sprint(gotOn) != "[reviewer]" || fmt.Sprint(dropped) != "[break-it]" {
 		t.Fatalf("off %v on %v dropped %v", gotOff, gotOn, dropped)
+	}
+}
+
+// t-1d4a: GET /api/pipeline/tier?as=<tier> serves, for each tier, the same per-node state as Factory > Pipeline for a project with no file of
+// its own on that tier (on, tier_gated, locked, by, tier_off, about): the Admin check list shows what the Pipeline page would. A cross-site or
+// foreign-origin request, an unknown tier and a missing tier are refused. Protects the route Admin > Model tiers reads and the reader it shares.
+func TestPipelineTierRouteMatchesAnUntouchedProject(t *testing.T) {
+	id, _ := pipelineEnv(t)
+	keys := []string{"id", "on", "tier_gated", "locked", "by", "tier_off", "about", "when", "skip_on"}
+	view := func(m map[string]any) []string {
+		var out []string
+		nodes, _ := m["nodes"].([]any)
+		for _, n := range nodes {
+			node := n.(map[string]any)
+			var f []string
+			for _, k := range keys {
+				f = append(f, k+"="+fmt.Sprint(node[k]))
+			}
+			out = append(out, strings.Join(f, " "))
+		}
+		return out
+	}
+	get := func(path string, hdr ...string) (int, map[string]any) {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Origin", pipelineOrigin)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			req.Header.Set(hdr[i], hdr[i+1])
+		}
+		w := httptest.NewRecorder()
+		handleGet(w, req)
+		var m map[string]any
+		json.Unmarshal(w.Body.Bytes(), &m)
+		return w.Code, m
+	}
+	for _, tier := range []string{"balanced", "economy", "max", "checker-not-builder"} {
+		pinModelTier(t, tier)
+		code, want := pipelineGetReq(id)
+		if code != 200 || want["ok"] != true || want["tier"] != tier || want["untouched"] != true {
+			t.Fatalf("%s: GET /api/pipeline = %d %v, want an untouched project on the tier", tier, code, want)
+		}
+		code, got := get("/api/pipeline/tier?as=" + tier)
+		if code != 200 || got["ok"] != true || got["tier"] != tier {
+			t.Fatalf("%s: GET /api/pipeline/tier = %d %v", tier, code, got)
+		}
+		g, w := view(got), view(want)
+		if len(g) < 16 || len(w) != len(g) { // 18 today: resolve --full also lists the spec check and Your test
+			t.Fatalf("%s: %d nodes from the tier route, %d from the page, want 16 or more and equal", tier, len(g), len(w))
+		}
+		for i := range g {
+			if g[i] != w[i] {
+				t.Errorf("%s: the tier route differs from the Pipeline page:\ntier: %s\npage: %s", tier, g[i], w[i])
+			}
+		}
+		if got["tier_name"] == "" || got["tier_name"] == nil {
+			t.Errorf("%s: no tier_name in %v", tier, got)
+		}
+	}
+	// the tiers differ where the reader says they do, so a route that ignored `as` would fail above
+	_, eco := get("/api/pipeline/tier?as=economy")
+	_, max := get("/api/pipeline/tier?as=max")
+	if strings.Join(view(eco), "\n") == strings.Join(view(max), "\n") {
+		t.Error("economy and max served the same nodes")
+	}
+	for _, c := range []struct {
+		name, path string
+		hdr        []string
+		want       int
+	}{
+		{"cross-site", "/api/pipeline/tier?as=economy", []string{"Sec-Fetch-Site", "cross-site"}, http.StatusForbidden},
+		{"foreign origin", "/api/pipeline/tier?as=economy", []string{"Origin", "https://evil.example"}, http.StatusForbidden},
+		{"unknown tier", "/api/pipeline/tier?as=nope", nil, http.StatusBadRequest},
+		{"no tier", "/api/pipeline/tier", nil, http.StatusBadRequest},
+		{"an option, not a tier", "/api/pipeline/tier?as=--full", nil, http.StatusBadRequest},
+	} {
+		if code, _ := get(c.path, c.hdr...); code != c.want {
+			t.Errorf("%s: GET %s = %d, want %d", c.name, c.path, code, c.want)
+		}
 	}
 }

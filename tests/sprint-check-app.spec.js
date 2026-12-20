@@ -15940,6 +15940,75 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     expect(posts[1].checks_tier).toBe('eco');                                              // a pick edit keeps the Checks
   });
 
+  // t-1d4a: the read-only list of what the Checks tier runs, beside the Checks control. It reads the board's own tier table (GET /api/pipeline/tier,
+  // the reader Factory > Pipeline shares); these expectations are counted by hand from skills/sprint/pipeline.yaml's 12 checks: 2 locked
+  // (Security review, Evaluator), the spec check and reviewer gated to high-risk sprints, Economy's code simplifier off.
+  // A `go run` board has no pipeline.sh beside its executable (the Factory Pipeline cases stub /api/pipeline for the same reason), so the route is
+  // stubbed with the table the reader prints for each tier, written out by hand from tools/pipeline.sh; the real reader's agreement with Factory >
+  // Pipeline is board's TestPipelineTierRouteMatchesAnUntouchedProject and tests/pipeline.sh.
+  const TIER_DEF = [['start', 'step', 1], ['plan', 'step', 1], ['spec-check', 'agent', 0, 1], ['approve-plan', 'you', 1], ['build', 'step', 1], ['your-test', 'you', 1], ['code-simplifier', 'gate'],
+    ['code-reviewer', 'gate'], ['doc-audit', 'gate'], ['skill-eval', 'gate'], ['break-it', 'agent'], ['reviewer', 'agent', 0, 1], ['security-review', 'gate', 1], ['mutation-test', 'gate'],
+    ['fast-evidence', 'step'], ['eval', 'agent', 1], ['test-stamp', 'step'], ['close', 'step', 1]];   // [id, kind, locked, gated to high-risk sprints by canon's default]
+  const TIER_NAMES_ADMIN = { balanced: 'Balanced', economy: 'Economy', max: 'Max quality' };
+  const tierTable = tier => ({ ok: true, tier, tier_name: TIER_NAMES_ADMIN[tier], nodes: TIER_DEF.map(([id, kind, locked, gated], i) => ({
+    id, kind, order: (i + 1) * 10, locked: !!locked, tier_gated: gated ? true : undefined, by: locked ? 'locked' : (tier === 'max' && gated) ? 'tier' : 'open',
+    on: gated ? tier === 'max' : !(tier === 'economy' && id === 'code-simplifier'), tier_off: tier === 'economy' && id === 'code-simplifier' ? true : undefined,
+    about: kind === 'you' || (kind === 'step' && locked) ? undefined : `About ${id}.` })) });
+  async function openChecksList(page, tier) {
+    await page.route('**/api/pipeline/tier?**', route => route.fulfill({ json: tierTable(new URL(route.request().url()).searchParams.get('as')) }));
+    const saved = { presets: OPTIONS.presets, checks_tier: OPTIONS.checks_tier };
+    OPTIONS.presets = [{ id: 'balanced', name: 'Balanced', source: 'canon', default: true, checks_tier: 'balanced', picks: {}, notes: [] },
+      { id: 'economy', name: 'Economy', source: 'canon', checks_tier: 'economy', picks: {}, notes: [] }, { id: 'max', name: 'Max quality', source: 'canon', checks_tier: 'max', picks: {}, notes: [] }];
+    OPTIONS.checks_tier = tier;
+    try { return { posts: await openModelTiers(page), saved }; } finally { OPTIONS.presets = saved.presets; OPTIONS.checks_tier = saved.checks_tier; }
+  }
+  const PILL = { 'spec-check': 'high-risk sprints only', reviewer: 'high-risk sprints only', 'code-simplifier': 'off', 'security-review': 'always on', eval: 'always on' };
+  const CHECK_IDS = ['spec-check', 'code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'reviewer', 'security-review', 'mutation-test', 'fast-evidence', 'eval', 'test-stamp'];
+  test('Model tiers check list: chips, summary, rows, search and the link to Pipeline follow the Checks tier (t-1d4a)', async ({ page }) => {
+    const { posts } = await openChecksList(page, 'economy');
+    const list = page.locator('#mt-checks-list');
+    await expect(list.locator('.mt-cl-chip')).toHaveText(['Spec check (high-risk)', 'Reviewer (high-risk)', 'Code reviewer']);
+    await expect(list.locator('.mt-cl-more')).toHaveText('+9 more');
+    await expect(list.locator('#mt-cl-body')).toBeHidden();
+    await list.locator('#mt-cl-toggle').click();
+    await expect(list.locator('#mt-cl-toggle')).toHaveAttribute('aria-expanded', 'true');
+    await expect(list.locator('#mt-cl-q')).toBeFocused();
+    await expect(list.locator('#mt-cl-sum')).toHaveText('Economy: 7 on \u00b7 2 on high-risk sprints only \u00b7 1 off. Always on: Security review, Evaluator.');
+    expect(await list.locator('.mt-cl-row').evaluateAll(rs => rs.map(r => r.dataset.mtCheck))).toEqual(CHECK_IDS);
+    for (const id of CHECK_IDS) {
+      const row = list.locator(`.mt-cl-row[data-mt-check="${id}"]`);
+      await expect(row.locator('.mt-cl-pill'), id).toHaveText(PILL[id] || 'on when it applies');
+      await expect(row.locator('input[type=checkbox]'), id).toBeDisabled();
+      await expect(row.locator('.setting-d'), `${id} says what it does`).not.toBeEmpty();
+      await expect(row.locator('[data-mt-pipe]'), id).toHaveCount(PILL[id] === 'always on' ? 0 : 1);
+    }
+    await expect(list.locator('.mt-cl-row[data-mt-check="code-simplifier"] input')).not.toBeChecked();
+    await expect(list.locator('.mt-cl-foot')).toHaveText('Read-only here. A project switches a check on Factory > Pipeline.');
+    // search: typing narrows the rows and keeps the box focused; nothing matching says so
+    await list.locator('#mt-cl-q').pressSequentially('mutation');
+    await expect(list.locator('.mt-cl-row')).toHaveCount(1);
+    await expect(list.locator('#mt-cl-q')).toBeFocused();
+    await list.locator('#mt-cl-q').fill('zzz');
+    await expect(list.locator('.mt-cl-none')).toHaveText('No check matches.');
+    await list.locator('#mt-cl-q').fill('');
+    await expect(list.locator('.mt-cl-row')).toHaveCount(12);
+    // a tier change redraws all three at once; nothing in the list is saved
+    posts.length = 0;
+    await page.locator('#mt-checks').selectOption('max');
+    await expect(list.locator('#mt-cl-sum')).toHaveText('Max quality: 10 on \u00b7 0 on high-risk sprints only \u00b7 0 off. Always on: Security review, Evaluator.');
+    await expect(list.locator('.mt-cl-row[data-mt-check="spec-check"] .mt-cl-pill')).toHaveText('on when it applies');
+    await expect(list.locator('.mt-cl-row[data-mt-check="code-simplifier"] .mt-cl-pill')).toHaveText('on when it applies');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].checks_tier).toBe('max');
+    await page.locator('#mt-checks').selectOption('balanced');
+    await expect(page.locator('#mt-cl-sum')).toHaveText('Balanced: 8 on \u00b7 2 on high-risk sprints only \u00b7 0 off. Always on: Security review, Evaluator.');
+    await expect(page.locator('#mt-cl-toggle')).toHaveAttribute('aria-expanded', 'true');   // the open state survives the redraw
+    // the link goes to Factory > Pipeline
+    await page.locator('.mt-cl-row[data-mt-check="reviewer"] [data-mt-pipe]').click();
+    await expect(page.locator('#fac-tab-pipe')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#view-factory')).toHaveClass(/active/);
+  });
+
   test('Model tiers first save stores the checks tier in effect, so a pick edit never changes it (t-525d)', async ({ page }) => {
     const posts = await openModelTiers(page);
     await page.locator('#mt-step-reviewer select').selectOption('m-haiku');

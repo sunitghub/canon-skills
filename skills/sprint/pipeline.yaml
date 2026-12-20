@@ -15,6 +15,7 @@
 #       before_approval: true   optional; the node runs before approve-plan (its order must be lower), so it cannot change after approval and is left out of the pin (t-9b13)
 #       produces: <rule id>     optional; the node's postcondition, an internal/artifact rule (`canon-go walk`; t-2bfe). A node's preconditions are every
 #                               earlier ON node's produces (derived from order, never listed): sprint next names a miss and sprint approve refuses on one
+#       about: "<one line>"    optional; what the check does, in plain words: the Admin > Model tiers check list shows it (t-1d4a; every check has one: tests/pipeline.sh)
 #       note: "<what to do>"    optional; what sprint next prints when the node's produces does not hold
 #       with: <node id>         optional; a later node this one is dispatched beside (t-a4e8: skill-eval and break-it go out in the reviewer's batch),
 #                               so it is not one of that node's preconditions (sprint gate-prompt); it still is one of every node after
@@ -39,6 +40,7 @@ nodes:
     prompt: skills/sprint/reference/start-checklist.md
   - id: spec-check
     kind: agent
+    about: "Checks the plan against the code before you approve it, so a wrong plan is caught before any code."
     order: 25
     locked: false
     before_approval: true
@@ -67,6 +69,7 @@ nodes:
     only: manual
   - id: code-simplifier
     kind: gate
+    about: "Looks over the changed code for needless complexity and trims it before review."
     order: 50
     locked: false
     group: wrapup
@@ -77,6 +80,7 @@ nodes:
     note: "no code-simplifier row: run it, then sprint wrapup-row <id> code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: code-reviewer
     kind: gate
+    about: "A fresh agent reads the diff for bugs and rule breaks and lists what to fix."
     order: 52
     locked: false
     group: wrapup
@@ -87,6 +91,7 @@ nodes:
     note: "no code-reviewer row: run it, then sprint wrapup-row <id> code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: doc-audit
     kind: gate
+    about: "Checks user-facing docs for overstated claims, missing steps and broken links or commands."
     order: 54
     locked: false
     group: wrapup
@@ -97,6 +102,7 @@ nodes:
     note: "no doc-audit row: run it, then sprint wrapup-row <id> doc-audit ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: skill-eval
     kind: gate
+    about: "Re-runs a skill's own eval cases when the skill or a gate agent changed."
     order: 60
     locked: false
     when: "a skill or gate agent changed (tools/skill-eval-scope.sh)"
@@ -107,6 +113,7 @@ nodes:
     with: reviewer
   - id: break-it
     kind: agent
+    about: "Tries to break the change on purpose with hostile and edge-case input."
     order: 62
     locked: false
     when: "high-risk or untrusted-input sprint"
@@ -117,6 +124,7 @@ nodes:
     with: reviewer
   - id: reviewer
     kind: agent
+    about: "A second fresh agent reads the change for quality and scope before the evaluator grades it."
     order: 70
     locked: false
     prompt: skills/sprint/reference/review.md
@@ -125,6 +133,7 @@ nodes:
     note: "no review-notes.md verdict: dispatch canon-reviewer with sprint gate-prompt <id> reviewer (complete-checklist.md step 2)"
   - id: security-review
     kind: gate
+    about: "Reviews the change for security problems before the close."
     order: 80
     locked: true
     reason: "Always runs: it reviews the final diff for input, secrets and trust-boundary problems."
@@ -133,6 +142,7 @@ nodes:
     note: "no security-review row: review the final diff inline, commit its fixes, then sprint wrapup-row <id> security-review ran (complete-checklist.md step 3)"
   - id: mutation-test
     kind: gate
+    about: "Mutates the changed lines and flags tests that still pass, so every test can fail."
     order: 90
     locked: false
     when: "shell, JS, Python or Go logic files changed; needs python3 (skipped with a reason when it is missing)"
@@ -142,6 +152,7 @@ nodes:
     note: "no mutation-test row: run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
   - id: fast-evidence
     kind: step
+    about: "The narrowed test run the evaluator reads, from the project's own test command."
     order: 95
     locked: false
     when: "every close but Manual; off with test-stamp (a project with no test command)"
@@ -151,6 +162,7 @@ nodes:
     note: "no fast evidence for the evaluator: run sprint fast-evidence <id> (the suites the change touches; complete-checklist.md step 3)"
   - id: eval
     kind: agent
+    about: "A fresh agent grades each acceptance criterion against the code; it decides whether the sprint closes."
     order: 100
     locked: true
     reason: "Always runs: the binding evaluator is the floor of every close."
@@ -159,6 +171,7 @@ nodes:
     note: "no eval-report.md verdict: dispatch canon-evaluator with sprint gate-prompt <id> evaluator (complete-checklist.md step 3)"
   - id: test-stamp
     kind: step
+    about: "Runs the full test suite on a clean tree and stamps the result as close evidence."
     order: 105
     locked: false
     when: "every close but Manual; a project with no test command switches it off"

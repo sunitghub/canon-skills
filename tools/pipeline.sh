@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # pipeline.sh — the sprint pipeline's one reader (t-00e0). canon's default is skills/sprint/pipeline.yaml; a project may hold
 # only what differs in <project>/canon-config/pipeline.yaml.
-#   pipeline.sh resolve [--project <dir>] [--full]   one line per node in run order: <order> <id> <kind> <on|off> <locked|open>
-#                                                    (--full: tab separated, order id kind on|off locked|open group when prompt reason skip_on only produces note with; "-" = none;
+#   pipeline.sh resolve [--project <dir>|--as <tier>] [--full]   one line per node in run order: <order> <id> <kind> <on|off> <locked|open>
+#                                                    (--as <tier>: that tier with no project, the table an untouched project gets; t-1d4a)
+#                                                    (--full: tab separated, order id kind on|off locked|open group when prompt reason skip_on only produces note with about; "-" = none;
 #                                                    a node with `only:` (it exists for one ticket option) or `before_approval: true` (it runs before the plan is approved,
 #                                                    so it cannot change after it; t-9b13) is left out of the plain list, so the approve-time pin is unchanged)
 #   pipeline.sh ids                                  the default's node ids, one per line
@@ -73,7 +74,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if (line ~ /^    [a-z_]+: /) {
       if (N == 0) fail(f, ln, "a field before any '- id:'")
       k = line; sub(/^    /, "", k); idx = index(k, ": "); key = substr(k, 1, idx - 1); v = val(f, ln, substr(k, idx + 2))
-      if (key !~ /^(kind|order|locked|reason|group|when|prompt|skip_on|only|before_approval|produces|note|with)$/) fail(f, ln, "unknown field '" key "'")
+      if (key !~ /^(kind|order|locked|reason|group|when|prompt|skip_on|only|before_approval|produces|note|with|about)$/) fail(f, ln, "unknown field '" key "'")
       if ((N, key) in HAVE) fail(f, ln, "field '" key "' twice in node '" ID[N] "'")
       HAVE[N, key] = 1; F[N, key] = v; continue
     }
@@ -234,8 +235,8 @@ BEGIN {
       sk = ((x, "skip_on") in HAVE) ? F[x, "skip_on"] : "-"; ol = ((x, "only") in HAVE) ? F[x, "only"] : "-"
       if (id in ONSET) { sk = ""; m2 = split(F[x, "skip_on"], SK, ","); for (q = 1; q <= m2; q++) if (SK[q] != "normal") sk = sk (sk == "" ? "" : ",") SK[q]; if (sk == "") sk = "-" }
       pd = ((x, "produces") in HAVE) ? F[x, "produces"] : "-"; nt = ((x, "note") in HAVE) ? F[x, "note"] : "-"
-      wt = ((x, "with") in HAVE) ? F[x, "with"] : "-"
-      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", ord, id, F[x, "kind"], on, lk, grp, wh, pr, rs, sk, ol, pd, nt, wt
+      wt = ((x, "with") in HAVE) ? F[x, "with"] : "-"; ab = ((x, "about") in HAVE) ? F[x, "about"] : "-"
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", ord, id, F[x, "kind"], on, lk, grp, wh, pr, rs, sk, ol, pd, nt, wt, ab
     } else printf "%s %s %s %s %s\n", ord, id, F[x, "kind"], on, lk
   }
 }
@@ -306,14 +307,17 @@ cmd="${1:-}"; [[ $# -gt 0 ]] && shift
 project=""; full=""
 case "$cmd" in
   resolve|check)
+    astier=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --project) [[ $# -ge 2 ]] || die "--project needs a folder"; project="$2"; shift 2 ;;
         --full) [[ "$cmd" == resolve ]] || die "--full is for resolve"; full=1; shift ;;
+        --as) [[ "$cmd" == resolve ]] || die "--as is for resolve"; [[ $# -ge 2 ]] || die "--as needs a tier"; astier="$2"; shift 2 ;;   # t-1d4a: the Admin check list's table, no project
         *) die "unknown option $1" ;;
       esac
     done
-    if [[ "$cmd" == resolve ]]; then run_resolve "$project" "$full"
+    if [[ -n "$astier" ]]; then load_tiers; tier_valid "$astier" || die "--as: not a tier: $astier"; [[ -z "$project" ]] || die "--as takes no --project"; fi
+    if [[ "$cmd" == resolve ]]; then run_resolve "$project" "$full" "" "" "$astier"
     else out="$(run_resolve "$project" "")" || exit $?; echo "pipeline: ok ($(printf '%s\n' "$out" | wc -l | tr -d ' ') nodes)"; fi ;;
   light)   # t-7a51: on | off, the project's light check (absent file or line: off)
     while [[ $# -gt 0 ]]; do

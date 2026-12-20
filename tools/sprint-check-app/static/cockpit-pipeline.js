@@ -70,6 +70,12 @@ function renderEmpty() {
   $('fac-pipe-yaml').textContent = '';
 }
 
+// t-1d4a: what a check does on a sprint, one rule for this page's chips and Admin > Model tiers' check list: always (locked), high-risk (tier-gated
+// and not switched on: it runs on high-risk sprints only), on, or off. A check is any node that is neither a You row nor a locked step.
+export const checkState = n => n.locked ? 'always' : n.tier_gated && !n.on ? 'high-risk' : n.on ? 'on' : 'off';
+export const isCheck = n => n.kind !== 'you' && !(n.kind === 'step' && n.locked);
+export const checkName = id => { const l = label(id); return l !== id ? l : id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, ' '); };
+
 // t-1a01: a tier-gated node runs on high-risk sprints by default; a project switches it on for every sprint. The reviewer also says what it is for.
 const REVIEWER_BLURB = 'A second fresh agent reads the change for quality, scope and your standards before the evaluator grades. It never blocks a close and adds a few minutes per sprint. Turn it on for shared or security-sensitive code, or when several people merge cloud work. The evaluator alone checks your acceptance criteria.';
 function TIER_WHY(n) {
@@ -94,7 +100,7 @@ function rowHtml(n, group) {
     : `<button type="button" class="pl-sw" role="switch" data-pl-tg="${escAttr(n.id)}" aria-checked="${n.on}" aria-label="${escAttr(label(n.id))} runs"></button>`;
   const why = n.locked ? n.reason : byTier ? TIER_SET_WHY(n) : n.tier_off ? `The ${tierName} tier turns this off by default. Switch on to run it.` : n.tier_gated ? TIER_WHY(n) : (n.when ? 'Runs only when: ' + n.when : '');
   const sb = skippedBy(n, pipePrev), idle = n.only === 'manual' && !prevManual(), ro = n.id === 'eval' && prevManual();
-  const gated = n.tier_gated && !n.on && !byTier;   // t-4cf5: off here, yet it runs on high-risk sprints: not struck, as the Sprint progress card shows it
+  const gated = checkState(n) === 'high-risk' && !byTier;   // t-4cf5: off here, yet it runs on high-risk sprints: not struck, as the Sprint progress card shows it
   const chips = (gated ? '<span class="pl-sk hr">high-risk only</span>' : '') + (sb ? `<span class="pl-sk${sb === 'Manual' ? ' mn' : ''}">skipped &middot; ${esc(sb)}</span>` : '')
     + (idle ? '<span class="pl-sk mn">Manual tickets only</span>' : '')
     + (ro ? '<span class="pl-sk mn">read-only audit &middot; Manual</span>' : '');

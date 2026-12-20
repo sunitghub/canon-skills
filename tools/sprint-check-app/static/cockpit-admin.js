@@ -10,6 +10,9 @@ import { fetchSessions } from './sessions-api.js';
 import { scratchIcon, TICKET_ID_RE, _projKey, dismissInterrupted, fmtDur, interrupted, intrProj, intrSince, renderSessionSurfaces, resumeInterrupted, sessionTime, sessionView, setLastSessions, ticketTitle } from './cockpit-sessions.js';
 import { openSessionInTab, openTabs } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
+import { checkName, checkState, isCheck } from './cockpit-pipeline.js';
+import { facTab } from './cockpit-factory.js';
+import { showView } from './cockpit-views.js';
 import { canKill, canReap, confirmEnd } from './cockpit-end.js';
 import { safeMd } from './markdown.js';
 
@@ -142,6 +145,7 @@ async function mtLoadOptions(){
 }
 
 async function mtLoad(){
+  mtChecksCache={};   // t-1d4a: the check list is read again on every visit (canon may have updated)
   try{ mtData=await (await fetch('/api/admin/model-tiers')).json(); }
   catch(e){ mtData={defaults:{plan:{},build:{},reviewer:{},evaluator:{},light:{}},models:{anthropic:[],openai:[]}}; }
   try{ mtCopilot=await (await fetch('/api/admin/copilot-models')).json(); }catch(e){}
@@ -328,6 +332,53 @@ function mtPresetNameGuess(){
   if(ch.length>1&&models.size===1) return fit(`${base.name} + ${ch[0].model}`);
   return fit(`${base.name} (edited)`);
 }
+// t-1d4a: the read-only list of what the Checks tier runs, beside the Checks control: GET /api/pipeline/tier?as=<tier> (the reader's own answer for a
+// project with no setting of its own, the table Factory > Pipeline shows), never a copy of the tier's rules. Collapsed: chips; open: search, summary, rows.
+let mtChecksCache={}, mtChecksOpen=false, mtChecksQuery='', mtChecksGen=0;
+const MT_PILL={always:'always on',on:'on when it applies','high-risk':'high-risk sprints only',off:'off'};
+async function mtChecksLoad(tier){
+  if(mtChecksCache[tier]) return mtChecksCache[tier];
+  try{ const r=await fetch('/api/pipeline/tier?as='+encodeURIComponent(tier)); const d=r.ok?await r.json():null; if(d&&d.ok&&Array.isArray(d.nodes)) return mtChecksCache[tier]=d; }catch(e){}
+  return null;
+}
+function mtChecksSummary(name,checks){
+  const n=st=>checks.filter(c=>checkState(c)===st).length, always=checks.filter(c=>checkState(c)==='always').map(c=>checkName(c.id));
+  return `${name}: ${n('on')} on \u00b7 ${n('high-risk')} on high-risk sprints only \u00b7 ${n('off')} off.${always.length?` Always on: ${always.join(', ')}.`:''}`;
+}
+function mtChecksRowsHtml(checks){
+  const q=mtChecksQuery.trim().toLowerCase();
+  const shown=q?checks.filter(c=>(checkName(c.id)+' '+(c.about||'')).toLowerCase().includes(q)):checks;
+  if(!shown.length) return '<li class="mt-cl-none setting-d">No check matches.</li>';
+  return shown.map(c=>{
+    const st=checkState(c), nm=checkName(c.id);
+    return `<li class="mt-cl-row" data-mt-check="${escAttr(c.id)}" data-state="${st}"><input type="checkbox" disabled${st==='off'?'':' checked'} aria-label="${escAttr(nm+': '+MT_PILL[st])}">
+      <div class="mt-cl-main"><b>${esc(nm)}</b><span class="setting-d">${esc(c.about||'')}</span></div>
+      <div class="mt-cl-st"><span class="mt-cl-pill s-${st}">${esc(MT_PILL[st])}</span>${st==='always'?'':'<button type="button" class="mt-cl-sw" data-mt-pipe>switch on Pipeline</button>'}</div></li>`;
+  }).join('');
+}
+function mtChecksDraw(el,d){
+  const checks=d.nodes.filter(isCheck), name=d.tier_name||d.tier;
+  const lead=[...checks.filter(c=>checkState(c)==='high-risk'),...checks.filter(c=>checkState(c)==='on')].slice(0,3);
+  const chip=c=>`<span class="mt-cl-chip">${esc(checkName(c.id))}${checkState(c)==='high-risk'?' (high-risk)':''}</span>`;
+  el.innerHTML=`<button type="button" class="mt-cl-head" id="mt-cl-toggle" aria-expanded="${mtChecksOpen}" aria-controls="mt-cl-body">
+      ${mtChecksOpen?'<span class="setting-k">Hide the checks</span>':`${lead.map(chip).join('')}<span class="mt-cl-more">+${checks.length-lead.length} more</span>`}<span class="mt-cl-car" aria-hidden="true">${mtChecksOpen?'\u25b4':'\u25be'}</span></button>
+    <div class="mt-cl-body" id="mt-cl-body"${mtChecksOpen?'':' hidden'}>
+      <input type="search" id="mt-cl-q" placeholder="Search checks" aria-label="Search checks" autocomplete="off" value="${escAttr(mtChecksQuery)}">
+      <div class="setting-d" id="mt-cl-sum">${esc(mtChecksSummary(name,checks))}</div>
+      <ul class="mt-cl-rows" id="mt-cl-rows">${mtChecksRowsHtml(checks)}</ul>
+      <div class="setting-d mt-cl-foot">Read-only here. A project switches a check on Factory &gt; Pipeline.</div></div>`;
+  el.querySelector('#mt-cl-toggle').onclick=()=>{ mtChecksOpen=!mtChecksOpen; mtChecksDraw(el,d); if(mtChecksOpen){ const q=el.querySelector('#mt-cl-q'); if(q) q.focus(); } else el.querySelector('#mt-cl-toggle').focus(); };
+  // typing redraws only the rows: the box keeps its focus
+  el.querySelector('#mt-cl-q').oninput=e=>{ mtChecksQuery=e.target.value; el.querySelector('#mt-cl-rows').innerHTML=mtChecksRowsHtml(checks); };
+  el.querySelector('#mt-cl-rows').onclick=e=>{ if(e.target.closest('[data-mt-pipe]')){ facTab('pipe'); showView('factory'); } };
+}
+function mtRenderChecks(){
+  const el=document.getElementById('mt-checks-list'); if(!el) return;
+  const tier=mtChecks(), gen=++mtChecksGen;
+  if(mtChecksCache[tier]){ mtChecksDraw(el,mtChecksCache[tier]); return; }
+  el.innerHTML='<div class="setting-d">Reading the checks\u2026</div>';
+  mtChecksLoad(tier).then(d=>{ if(gen!==mtChecksGen||!el.isConnected) return; if(d) mtChecksDraw(el,d); else el.innerHTML='<div class="setting-d">The check list could not be read from the board.</div>'; });
+}
 // t-525d: "<now> \u2192 <to>" when a preset would change the checks tier, else ''
 function mtChecksChange(p){
   const to=p.checks_tier; if(!to||to===mtChecks()) return '';
@@ -353,7 +404,7 @@ function mtRenderPresets(){
   if(mtPresetSaving) h+=`<p class="setting-d mt-preset-where" id="mt-preset-where">Saves the current picks for ${esc(mtAgentsListed().map(mtAgentLabel).join(' and '))}${mtOpts.user_file?` in <code>${esc(mtOpts.user_file)}</code>, your own file for every project`:''}.</p>`;
   if(mtPresetSaving) h+=`<div class="mt-preset-row"><input type="text" id="mt-preset-name" maxlength="40" placeholder="Preset name" aria-label="Preset name" autocomplete="off" value="${escAttr(mtPresetNameGuess())}"><button type="button" class="btn b-primary" id="mt-preset-name-ok">Save</button><button type="button" class="btn b-close" id="mt-preset-name-x">Cancel</button></div>`;
   // t-525d: which checks run is its own setting (stored as checks_tier), set by a preset and editable here; never read off the picks
-  if(mtOpts.checks_tier) h+=`<div class="mt-preset-row"><label class="setting-k" for="mt-checks">Checks</label><select id="mt-checks" aria-describedby="mt-preset-checks">${mtCanonPresets().map(p=>`<option value="${escAttr(p.id)}"${p.id===mtChecks()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div>`;
+  if(mtOpts.checks_tier) h+=`<div class="mt-preset-row"><label class="setting-k" for="mt-checks">Checks</label><select id="mt-checks" aria-describedby="mt-preset-checks">${mtCanonPresets().map(p=>`<option value="${escAttr(p.id)}"${p.id===mtChecks()?' selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="mt-checks-list" id="mt-checks-list"></div>`;
   h+=`<div class="setting-d" id="mt-preset-checks">A project you have not changed on Factory &gt; Pipeline runs the ${esc(mtChecksName())} checks (the Checks setting, not your picks).</div>`;
   const pend=list.find(p=>p.id===mtPresetPend);
   if(pend){
@@ -365,6 +416,7 @@ function mtRenderPresets(){
       <div class="mt-preset-actions"><button type="button" class="btn b-close" id="mt-preset-cancel">Cancel</button><button type="button" class="btn b-primary" id="mt-preset-apply">Apply</button></div></div>`;
   }
   el.innerHTML=h;
+  mtRenderChecks();
   el.querySelector('#mt-preset-sel').onchange=e=>{
     const p=list.find(x=>x.id===e.target.value);
     // t-3a9c: a preset whose picks already match is selected at once; the Apply panel is for a change

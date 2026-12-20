@@ -16,15 +16,15 @@ import (
 	"canon/internal/artifact"
 )
 
-// Node is one row of `pipeline.sh resolve --full`: the 11 original columns, then produces, note and with ("-" = none). With
+// Node is one row of `pipeline.sh resolve --full`: the 11 original columns, then produces, note, with and about ("-" = none; about is the Admin check list's line, t-1d4a: the walk never reads it). With
 // names the later node this one is dispatched beside (t-a4e8: skill-eval and break-it go out in the reviewer's batch), so it is
 // not one of that node's preconditions; it still is one of every node after.
 type Node struct {
-	Order, ID, Kind, On, Locked, Group, When, Prompt, Reason, SkipOn, Only, Produces, Note, With string
+	Order, ID, Kind, On, Locked, Group, When, Prompt, Reason, SkipOn, Only, Produces, Note, With, About string
 }
 
 const (
-	columns  = 14
+	columns  = 15
 	maxNodes = 200 // pipeline.sh's own cap
 	maxLine  = 4096
 )
@@ -51,7 +51,7 @@ func Parse(r io.Reader) ([]Node, error) {
 		if len(f) != columns {
 			return nil, fmt.Errorf("pipeline line %d: %d columns, want %d (pipeline.sh resolve --full)", n, len(f), columns)
 		}
-		nd := Node{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13]}
+		nd := Node{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13], f[14]}
 		switch {
 		case !orderRe.MatchString(nd.Order):
 			return nil, fmt.Errorf("pipeline line %d: order %q is not a number", n, nd.Order)

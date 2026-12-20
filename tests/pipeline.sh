@@ -153,8 +153,8 @@ refuse_default "more than 200 nodes" "nodes:\n$(for n in $(seq 1 201); do printf
 fakedef "${N1}  - id: b\n    kind: step\n    order: 2\n    locked: false\n" resolve --full
 [[ "$FRC" == 0 ]] || fail "pipeline: a valid two-node default was refused: $FOUT"
 fakedef 'nodes:\n  - id: late\n    kind: gate\n    order: 20\n    locked: true\n    reason: "r"\n  - id: early\n    kind: "step"\n    order: 5\n    locked: false\n    group: wrapup\n    when: "w"\n    prompt: p.md\n' resolve --full
-assert_eq "5	early	step	on	open	wrapup	w	p.md	-	-	-	-	-	-
-20	late	gate	on	locked	-	-	-	r	-	-	-	-	-" "$FOUT"
+assert_eq "5	early	step	on	open	wrapup	w	p.md	-	-	-	-	-	-	-
+20	late	gate	on	locked	-	-	-	r	-	-	-	-	-	-" "$FOUT"
 # t-2bfe: produces/note are --full columns 12-13 (after the 11 that readers cut by position), and they never change the plain list,
 # which is the approve-time Pipeline pin: canon's own default resolves the same with every produces/note line removed
 fakedef "${N1}    produces: spec.verdict\n    note: \"run <id>\"\n" resolve --full
@@ -209,7 +209,7 @@ cli "ids takes no arguments" ids x
 cli "pipeline.sh resolve" bogus
 cli "pipeline.sh resolve"
 out="$("$P" --help)"; [[ "$out" == *"the sprint pipeline's one reader"* && "$out" == *"pipeline.sh check"* ]] || fail "pipeline: --help did not print the usage header: $out"
-out="$("$P" resolve --project "$T" --full | sed -n 4p)"; [[ "$(printf '%s' "$out" | tr -cd '\t' | wc -c | tr -d ' ')" == 13 ]] || fail "pipeline: resolve --full lines do not carry 14 tab-separated fields: $out"
+out="$("$P" resolve --project "$T" --full | sed -n 4p)"; [[ "$(printf '%s' "$out" | tr -cd '\t' | wc -c | tr -d ' ')" == 14 ]] || fail "pipeline: resolve --full lines do not carry 15 tab-separated fields (t-1d4a: the last is about): $out"
 
 # ── t-51c6: skip_on and only. The Pipeline tab and Sprint progress read what each ticket option skips from here (one list) ──
 [[ "$("$P" resolve)" != *your-test* ]] || fail "pipeline: the Manual-only node is in the plain list, so every approve-time pin would change"
@@ -462,4 +462,21 @@ assert_eq "$("$P" resolve --project "$(mkproj 'extends: balanced\noff: [mutation
 assert_eq "test5" "$("$P" tier --as test5)"
 unset PIPELINE_SEED
 refuse "extends must be balanced, economy, max or checker-not-builder" 'extends: test5\n'          # without the seed's fifth preset, it is refused again
+# ── t-1d4a: `resolve --as <tier>` is the table an untouched project gets on that tier (the Admin check list reads it, so it never holds its own copy
+# of what a tier runs), and every check says what it does. Protects the Admin > Model tiers check list and Factory > Pipeline, which must agree ──
+mkdir -p "$T/nofile"
+for tier in $("$P" tiers); do
+  assert_eq "$(CANON_USER_TIER="$tier" "$P" resolve --full --project "$T/nofile")" "$("$P" resolve --full --as "$tier")"                      # no file
+  assert_eq "$(CANON_USER_TIER="$tier" "$P" resolve --full --project "$(mkproj 'extends: balanced\n')")" "$("$P" resolve --full --as "$tier")"  # extends: alone
+done
+col() { awk -F'\t' -v id="$1" -v c="$2" '$2 == id { print $c }'; }
+assert_eq "off" "$("$P" resolve --full --as economy | col code-simplifier 4)"; assert_eq "on" "$("$P" resolve --full --as balanced | col code-simplifier 4)"
+assert_eq "normal" "$("$P" resolve --full --as economy | col spec-check 10)"; assert_eq "all -" "$("$P" resolve --full --as max | col spec-check 4) $("$P" resolve --full --as max | col spec-check 10)"
+rc=0; out="$("$P" resolve --as nope 2>&1)" || rc=$?; [[ $rc == 2 && "$out" == *"not a tier: nope"* ]] || fail "pipeline: resolve --as nope exited $rc: $out"
+rc=0; out="$("$P" resolve --as economy --project "$T/nofile" 2>&1)" || rc=$?; [[ $rc == 2 && "$out" == *"--as takes no --project"* ]] || fail "pipeline: resolve --as with --project exited $rc: $out"
+rc=0; out="$("$P" check --as economy 2>&1)" || rc=$?; [[ $rc == 2 ]] || fail "pipeline: check --as exited $rc: $out"
+while IFS=$'\t' read -r _ id kind _ lk _ _ _ _ _ _ _ _ _ about; do                       # a check: not a You row, not a locked step
+  [[ "$kind" == you || ( "$kind" == step && "$lk" == locked ) ]] && continue
+  [[ -n "$about" && "$about" != "-" ]] || fail "pipeline: check $id has no about: line"
+done < <("$P" resolve --full)
 echo "PASS: pipeline ($CASES fuzz cases)"

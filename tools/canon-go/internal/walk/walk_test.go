@@ -20,7 +20,7 @@ func row(order, id, kind, on, skip, only, produces, note string) string {
 }
 
 func rowWith(order, id, kind, on, skip, only, produces, note, with string) string {
-	return strings.Join([]string{order, id, kind, on, "open", "-", "-", "p/" + id + ".md", "-", skip, only, produces, note, with}, "\t")
+	return strings.Join([]string{order, id, kind, on, "open", "-", "-", "p/" + id + ".md", "-", skip, only, produces, note, with, "-"}, "\t")
 }
 
 // gate is a close node whose output is its own Wrapup Gates row.
@@ -251,7 +251,7 @@ func TestUnreadableIsExit2(t *testing.T) {
 		{"--evidence trailing junk", pipe("on"), ok, []string{"--evidence", "test-sh;x"}},
 		{"--evidence over the cap", pipe("on"), ok, []string{"--evidence", strings.Repeat("a", 4097)}},
 		{"unknown flag", pipe("on"), ok, []string{"--bogus", "test-sh"}},
-		{"bad with", strings.Replace(pipe("on"), "\treviewer\n", "\tReviewer\n", 1), ok, nil},
+		{"bad with", strings.Replace(pipe("on"), "\treviewer\t-\n", "\tReviewer\t-\n", 1), ok, nil},
 	}
 	for _, c := range cases {
 		runs := [][]string{nil, {"--at", "approve-plan"}}

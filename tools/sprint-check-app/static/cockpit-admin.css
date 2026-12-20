@@ -11,6 +11,27 @@
   .setting-d.mt-preset-where{max-width:none;margin:0 0 8px}   /* t-96f1: its own line under the Save button row */
   .mt-preset-row input{border:1px solid var(--border-muted);border-radius:8px;padding:6px 9px;background:var(--bg);color:var(--text);min-width:200px}
   .mt-preset-box{border:1px solid var(--accent);border-radius:12px;padding:12px;background:var(--panel)}
+  /* t-1d4a: the read-only list of what the Checks tier runs */
+  .mt-checks-list{margin:0 0 10px}
+  .mt-cl-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%;text-align:left;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);padding:6px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+  .mt-cl-head:hover{background:var(--surface-hover)}
+  .mt-cl-chip{border:1px solid var(--border-muted);border-radius:999px;padding:1px 9px;font-size:12px;color:var(--text-body)}
+  .mt-cl-more{color:var(--text-muted);font-size:12px}
+  .mt-cl-car{margin-left:auto;color:var(--text-muted)}
+  .mt-cl-body{border:1px solid var(--border);border-radius:10px;margin-top:6px;padding:10px 12px}
+  .mt-cl-body[hidden]{display:none}
+  .mt-cl-body input[type=search]{width:100%;box-sizing:border-box;border:1px solid var(--border-muted);border-radius:8px;padding:6px 9px;background:var(--bg);color:var(--text);margin-bottom:8px}
+  .mt-cl-rows{list-style:none;margin:8px 0;padding:0}
+  .mt-cl-row{display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-top:1px solid var(--border)}
+  .mt-cl-row:first-child{border-top:0}
+  .mt-cl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .mt-cl-main .setting-d{margin:0}
+  .mt-cl-st{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
+  .mt-cl-pill{border:1px solid var(--border-muted);border-radius:999px;padding:0 8px;font-size:11px;font-weight:600;color:var(--text-body);white-space:nowrap}
+  .mt-cl-pill.s-high-risk{border-color:var(--amber);color:var(--amber)}
+  .mt-cl-pill.s-off{color:var(--text-muted)}
+  .mt-cl-sw{border:0;background:none;padding:0;font:inherit;font-size:11.5px;color:var(--accent);cursor:pointer;text-decoration:underline}
+  .mt-cl-foot{margin:6px 0 0}
   .mt-preset-rows,.mt-preset-notes{margin:8px 0;padding-left:18px;font-size:12.5px;color:var(--text-body)}
   .mt-preset-rows b{color:var(--text);font-weight:600}
   .mt-preset-notes{color:var(--warn)}
