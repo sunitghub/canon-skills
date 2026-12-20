@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-20-2026 10:14
+learnings-sweep last run: 12-20-2026 13:16
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-20 | [t-6e70](.tickets/t-6e70/learnings.md) | A line-at-a-time rule could not prove a `fetch('/api/…')` call was same-origin: every close gate (reviewer, break-it twice, two evaluators) found a new shape that faked it, so the exemption was withdrawn after 2 binding fails. Prove a gate-reducing rule against adversarial input before building it out. | UNPROMOTED |
 | 2026-12-20 | [t-beed](.tickets/t-beed/learnings.md) | A ticket's code change can push the release zip over its cap with no file added: t-beed's 477-byte card fix put the zip at 4390 of 4390 KB and `tests/release-zip-slim.sh`'s 200-byte filler check failed the next commit (it builds from HEAD), so the margin is under 1 KB; also `--grep` board-spec stamps need `--browsers chromium` when no matched test is `@webkit`, or WebKit runs 0 tests and the guard refuses | UNPROMOTED |
 | 2026-12-20 | [t-1d4a](.tickets/t-1d4a/learnings.md) | B5 [manual] (Admin list vs mockup) closed partial: the user checked the dark theme only, light theme and the link click n/a; the criterion text was narrowed to what was checked. | UNPROMOTED |
 | 2026-12-19 | [t-d4e3](.tickets/t-d4e3/learnings.md) | A Playwright `page.evaluate` that calls `document.querySelector` returns null for an element rendered after the board's report: `waitFor({state:'attached'})` on the locator first, so a missing element times out naming its selector, not a null-node TypeError (WebKit flake, 1 in 4 runs). | UNPROMOTED |
