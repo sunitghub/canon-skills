@@ -115,7 +115,7 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 		}
 	}
 	for _, w := range outsideLines {
-		if w == "fetch(" && sameOriginFetches(l) {
+		if w == "fetch(" && sameOriginFetches(p, l) {
 			continue
 		}
 		if strings.Contains(l, w) {
@@ -125,28 +125,80 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 	return Hit{}, false
 }
 
-// sameOriginFetches: every fetch( on the line is the bare global and opens with a quote then /api/, a call to the page's own
-// server (t-6e70). A prefixed call (client.fetch, $fetch, prefetch: its base URL is unseen), a variable URL, another origin
-// ('//host', '/\host') or anything but a quote right after the paren is doubt; a line with no fetch( is false.
-func sameOriginFetches(l string) bool {
+// sameOriginFetches: p is a JS, TS or HTML-family file and every fetch( on line l is the bare global called with one quoted
+// '/api/...' literal as its whole URL, a call to the page's own server (t-6e70). Anything else is doubt: a variable URL, another
+// origin ('//host', '/\host'), a member or longer name (client.fetch, gitlab. fetch, $c->fetch, prefetch), a fetch( that starts
+// the line (it may continue 'gitlab.' above), a literal followed by more than ) , or +, a non-JS file, or no fetch( at all.
+func sameOriginFetches(p, l string) bool {
+	if !jsFile(p) {
+		return false
+	}
 	parts := strings.Split(l, "fetch(")
 	if len(parts) < 2 {
 		return false
 	}
-	for i, rest := range parts[1:] {
-		if before := parts[i]; before != "" && nameByte(before[len(before)-1]) {
-			return false
-		}
-		if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
+	for i := range parts[1:] {
+		if !callStart(parts[i]) || !apiLiteral(strings.Join(parts[i+1:], "fetch(")) {
 			return false
 		}
 	}
 	return true
 }
 
-// nameByte: b can end a name or a member access before fetch(: a letter, digit, _, $, '.', or any non-ASCII byte (a Unicode name).
-func nameByte(b byte) bool {
-	return b >= 0x80 || b == '_' || b == '$' || b == '.' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+func jsFile(p string) bool {
+	switch path.Ext(strings.ToLower(p)) {
+	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte", ".html", ".htm":
+		return true
+	}
+	return false
+}
+
+// callStart: the text before a fetch( ends, after spaces, where an expression starts: one of ( [ { , ; = ! & | + ?, a lone ':',
+// an arrow '=>', or the word await or return. The line's start is not one (see sameOriginFetches).
+func callStart(before string) bool {
+	b := strings.TrimRight(before, " \t")
+	switch {
+	case b == "":
+		return false
+	case strings.HasSuffix(b, "=>"):
+		return true
+	case strings.HasSuffix(b, "::"):
+		return false
+	}
+	for _, kw := range []string{"await", "return"} {
+		if strings.HasSuffix(b, kw) {
+			return !nameByte(b[:len(b)-len(kw)])
+		}
+	}
+	return strings.ContainsRune("([{,;=!&|+?:", rune(b[len(b)-1]))
+}
+
+// nameByte: s ends in a byte that continues a name or member access (a letter, digit, _, $, '.', '#' or any non-ASCII byte).
+func nameByte(s string) bool {
+	if s == "" {
+		return false
+	}
+	c := s[len(s)-1]
+	return c >= 0x80 || c == '_' || c == '$' || c == '.' || c == '#' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+// apiLiteral: rest (the text after fetch() opens with a quote, then /api/, and the literal closes on this line followed, after
+// spaces, by ) , or +: the literal is the whole URL or its start.
+func apiLiteral(rest string) bool {
+	if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
+		return false
+	}
+	q := rest[0]
+	for k := 1; k < len(rest); k++ {
+		switch rest[k] {
+		case '\\':
+			k++
+		case q:
+			after := strings.TrimLeft(rest[k+1:], " \t")
+			return after != "" && strings.ContainsRune("),+", rune(after[0]))
+		}
+	}
+	return false
 }
 
 // Classify reads a unified diff (`git diff -U0`, any number of files) and returns its door. A read error is one-way doubt.
