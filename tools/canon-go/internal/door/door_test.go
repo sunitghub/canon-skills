@@ -78,6 +78,7 @@ func TestRules(t *testing.T) {
 		{"window fetch", diff("static/a.js", "window.fetch('/api/x')"), "outside-call: static/a.js:10 fetch("},
 		{"dollar fetch", diff("static/a.js", "$fetch('/api/x')"), "outside-call: static/a.js:10 fetch("},
 		{"prefetch", diff("static/a.js", "prefetch('/api/x')"), "outside-call: static/a.js:10 fetch("},
+		{"unicode name ending in fetch", diff("static/a.js", "éfetch('/api/x')"), "outside-call: static/a.js:10 fetch("},
 		{"same-origin fetch after an await and a paren", diff("static/a.js", "x=(await fetch('/api/a')).json(); y=!fetch('/api/b')"), ""},
 		{"second fetch on the line is a method call", diff("static/a.js", "fetch('/api/x').then(()=>c.fetch('/api/y'))"), "outside-call: static/a.js:10 fetch("},
 		{"second fetch on the line is a variable", diff("static/a.js", "fetch('/api/x').then(()=>fetch(u))"), "outside-call: static/a.js:10 fetch("},

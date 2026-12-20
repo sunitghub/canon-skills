@@ -134,7 +134,7 @@ func sameOriginFetches(l string) bool {
 		return false
 	}
 	for i, rest := range parts[1:] {
-		if before := parts[i]; before != "" && strings.ContainsAny(before[len(before)-1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$.") {
+		if before := parts[i]; before != "" && nameByte(before[len(before)-1]) {
 			return false
 		}
 		if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
@@ -142,6 +142,11 @@ func sameOriginFetches(l string) bool {
 		}
 	}
 	return true
+}
+
+// nameByte: b can end a name or a member access before fetch(: a letter, digit, _, $, '.', or any non-ASCII byte (a Unicode name).
+func nameByte(b byte) bool {
+	return b >= 0x80 || b == '_' || b == '$' || b == '.' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
 }
 
 // Classify reads a unified diff (`git diff -U0`, any number of files) and returns its door. A read error is one-way doubt.
