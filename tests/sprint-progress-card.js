@@ -52,7 +52,11 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     // t-15e9: the daemon is about to type the stage's /model and continue line: the status line says so until an outcome lands
     ['switch pending (build)', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }]], {}, 'build', 'blue', ['Switching to Sonnet for Build\u2026']],
     ['switch pending (close)', [['plan.approved'], ['close.started'], ['build.switch', { stage: 'close', line: 'switch', outcome: 'pending', model: 'claude-opus-5.5' }]], {}, '', 'blue', ['Switching to Opus 5.5 for the close\u2026']],
-    ['switch pending (back to plan)', [['sprint.started'], ['build.switch', { stage: 'plan', line: 'switch', outcome: 'pending', model: 'opus' }]], {}, 'build', 'blue', ['Switching to Opus for Plan\u2026']],
+    // t-beed: a switch back to Plan (a refused --quick start) is the Plan row, never Build (this row expected build before)
+    ['switch pending (back to plan)', [['sprint.started'], ['build.switch', { stage: 'plan', line: 'switch', outcome: 'pending', model: 'opus' }]], {}, 'plan', 'blue', ['Switching to Opus for Plan\u2026']],
+    ['back to plan, started', [['sprint.started'], ['build.switch', { stage: 'plan', line: 'continue', outcome: 'started' }]], {}, 'plan', 'blue', ['Writing the plan']],
+    ['back to plan, started, plan written', [['sprint.started'], ['build.switch', { stage: 'plan', line: 'continue', outcome: 'started' }]], { planWritten: true }, 'approve-plan', 'red', ['Waiting on you: approve the plan']],
+    ['back to plan, not taken', [['sprint.started'], ['build.switch', { stage: 'plan', line: 'continue', outcome: 'not_taken', attempts: '3' }]], {}, 'plan', 'red', ['Plan switch: the continue line was not taken (3 tries); type continue']],
     ['pending, then started', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }], ['build.switch', { stage: 'build', line: 'continue', outcome: 'started' }]], {}, 'build', 'blue', ['Implementing']],
     ['pending, then not taken', [['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }], ['build.switch', { stage: 'build', line: 'continue', outcome: 'not_taken', attempts: '3' }]], {}, 'build', 'red', ['Build switch: the continue line was not taken (3 tries); type continue']],
     ['a restore record never moves the card', [['plan.approved'], ['build.switch', { outcome: 'started' }], ['model.default', { outcome: 'restore_failed', reason: 'not_saved' }]], {}, 'build', 'blue', ['Implementing']],
@@ -193,6 +197,9 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('no Cockpit switch: Build starts at the approval', stepStartTimes(NODES, evs.filter(e => e.kind !== 'implement.started')).build === Date.parse(at('05')));
     ok('a started switch is Build\'s start; a failed one is not', stepStartTimes(NODES, [{ kind: 'build.switch', ts: at('07'), data: { outcome: 'started' } }]).build === Date.parse(at('07'))
       && stepStartTimes(NODES, [{ kind: 'build.switch', ts: at('07'), data: { outcome: 'not_taken' } }]).build === undefined);
+    // t-beed: a switch back to Plan never dates Build; a stage-build one and an old one with no stage still do
+    ok('a started switch back to Plan is not Build\'s start', stepStartTimes(NODES, [{ kind: 'build.switch', ts: at('07'), data: { stage: 'plan', outcome: 'started' } }]).build === undefined
+      && stepStartTimes(NODES, [{ kind: 'build.switch', ts: at('07'), data: { stage: 'build', outcome: 'started' } }]).build === Date.parse(at('07')));
     ok('a wrapup row with its own start event', stepStartTimes(NODES, [{ kind: 'wrapup.gate_started', ts: at('21'), data: { gate: 'doc-audit' } }])['doc-audit'] === Date.parse(at('21')));
     // t-e7f6: now is the same day, so each time is the clock alone; a row is its own <li> (a group's parent holds its children)
     const html = progressCardHtml(NODES, 'normal+light', { ...sprintProgress(NODES, evs, { mode: 'normal+light' }), times: stepStartTimes(NODES, evs, 'normal+light'), now: Date.parse(at('50')) });

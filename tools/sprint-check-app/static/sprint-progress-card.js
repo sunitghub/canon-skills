@@ -77,7 +77,8 @@ function rowOf(e, ids, mode, nodes, planWritten) {
   switch (e && e.kind) {
     case 'sprint.started': return planWritten ? 'approve-plan' : 'plan';
     case 'plan.approved': return 'build';
-    case 'build.switch': return d.stage === 'close' ? '' : 'build';   // t-3e06: the Close switch keeps the close's own rows
+    case 'build.switch':   // t-3e06: the Close switch keeps the close's own rows; t-beed: a switch back to Plan (a refused --quick start) is the Plan row
+      return d.stage === 'close' ? '' : d.stage === 'plan' ? (planWritten ? 'approve-plan' : 'plan') : 'build';
     case 'close.started': return firstClosing(nodes, mode);
     case 'gate.started': case 'gate.rejected': return ROLE_NODE[role] || '';
     case 'gate.finished':
@@ -123,7 +124,10 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
         r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
-      r = SWITCH_FAIL[d.outcome] ? { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : 'Build') } : { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
+      const plan = d.stage === 'plan';
+      if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : plan ? 'Plan' : 'Build') };
+      else if (plan) r = planWritten ? { cur, tone: 'red', status: 'Waiting on you: approve the plan' } : { cur, tone: 'blue', status: 'Writing the plan' };   // t-beed: as sprint.started
+      else r = { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
     }
     case 'wrapup.gate_started': case 'wrapup.gate_finished': r = { cur, tone: 'blue', status: 'Closing' }; break;   // t-e371: never the kind
@@ -301,7 +305,7 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
       case 'sprint.started': put('start', e); put('plan', e); break;
       case 'plan.approved': put('approve-plan', e); break;
       case 'implement.started': put('build', e); break;
-      case 'build.switch': if (d.outcome === 'started' && d.stage !== 'close') put('build', e); break;
+      case 'build.switch': if (d.outcome === 'started' && d.stage !== 'close' && d.stage !== 'plan') put('build', e); break;   // t-beed: a switch back to Plan never dates Build
       case 'close.started': put(firstClosing(nodes, mode), e); break;
       case 'wrapup.gate_started': put(String(d.gate || ''), e); break;
       case 'gate.started': put(ROLE_NODE[String(d.role || '')], e); break;
