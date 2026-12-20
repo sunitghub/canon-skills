@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.131] - 2026-12-20
+
 - Fixed: the door no longer calls a change one-way because a path holds `session` (the Cockpit's terminal sessions, such as `cockpit-sessions.js`), so such a change keeps the light check at close; the other security words (auth, secret, token, credential, permission, crypto) still match anywhere in a path (t-6e70).
 
 ## [0.91.130] - 2026-12-20
