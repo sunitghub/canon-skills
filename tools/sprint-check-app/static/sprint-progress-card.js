@@ -169,6 +169,16 @@ const GATE_ROLE = { 'spec-check': 'speccheck', reviewer: 'reviewer', eval: 'eval
 // t-749b: the log names that end each stamp row: the evaluator's fast evidence (or a full suite, which serves it), the full suite after it
 const STAMP_LOGS = { 'fast-evidence': ['test-sh-fast', 'test-sh'], 'test-stamp': ['test-sh'] };
 
+// t-1d4a: step.cost's `models` ("model:calls,model:calls") -> the model with the most calls, the first listed on a tie; '' for none. Pure.
+export function topModel(models) {
+  let best = '', most = 0;
+  for (const part of String(models || '').split(',')) {
+    const i = part.lastIndexOf(':'), id = part.slice(0, i).trim(), n = Number(part.slice(i + 1));
+    if (i > 0 && id && n > most) { best = id; most = n; }
+  }
+  return best;
+}
+
 // t-bcc1: each row's state from its own end event, never its position (t-pnu4): id -> { state: done|skipped|notrun|failed|'', runs:
 // its role's gate.started count }. Events may repeat (snapshot + window): deduplicated by id. Pure.
 export function rowStates(nodes, events, artifacts = {}) {
@@ -198,7 +208,12 @@ export function rowStates(nodes, events, artifacts = {}) {
       if (s && d(s).model && (!e || tsOf(s) > tsOf(e))) return String(d(s).model);   // t-e7f6: the running gate's model, from its gate.started
       return (e && d(e).model) || (byReport(role) || {}).model || '';
     }
-    if (id === 'build') { const e = last('implement.started'); return (e && d(e).model) || ''; }
+    // t-1d4a: Start and Plan name what the plan step ran on, Build what the build did: the measured step.cost once the ticket closed, else the
+    // daemon's own record while it runs (session.model for Plan, implement.started or session.model for Build); never Admin's picks
+    const measured = step => { const e = last('step.cost', x => String(x.step || '') === step); return e ? topModel(d(e).models) : ''; };
+    const recorded = stage => { const e = last('session.model', x => String(x.stage || '') === stage); return (e && d(e).model) || ''; };
+    if (id === 'start' || id === 'plan') return measured('plan') || recorded('plan');
+    if (id === 'build') { const e = last('implement.started'); return measured('build') || (e && d(e).model) || recorded('build'); }
     if (id === 'close') { const e = last('build.switch', x => x.stage === 'close' && x.outcome === 'started'); return (e && d(e).model) || ''; }
     return '';
   };

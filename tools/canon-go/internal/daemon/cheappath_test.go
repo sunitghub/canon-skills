@@ -68,6 +68,25 @@ func TestCheapLaunchOnBuildModel(t *testing.T) {
 	if strings.Contains(todaysEvents(t), `"kind":"implement.started"`) {
 		t.Fatalf("implement.started at the cheap launch: %s", todaysEvents(t))
 	}
+	// t-1d4a: the launch model is the Sprint progress card's only source for Start and Plan until step.cost exists
+	if line := eventLine(t, "session.model"); !strings.Contains(line, `"stage":"plan"`) || !strings.Contains(line, `"model":"sonnet"`) || !strings.Contains(line, `"line":"spawn"`) {
+		t.Fatalf("session.model at the cheap launch = %q, want stage plan, model sonnet, line spawn", line)
+	}
+}
+
+// eventLine is the one of today's events of that kind (t-1d4a); more or fewer than one fails the test.
+func eventLine(t *testing.T, kind string) string {
+	t.Helper()
+	var found []string
+	for _, l := range strings.Split(todaysEvents(t), "\n") {
+		if strings.Contains(l, `"kind":"`+kind+`"`) {
+			found = append(found, l)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%d %s events, want 1: %q", len(found), kind, found)
+	}
+	return found[0]
 }
 
 // t-17be (C1/C12): sessionModel answers the Build model while quick: true holds and the plan is unapproved, whatever spawn this is (a resume

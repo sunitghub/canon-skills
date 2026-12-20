@@ -857,3 +857,30 @@ func TestAPIv1SprintKeepsOnePerRoleAndGateBackToTheSprintStart(t *testing.T) {
 		t.Errorf("want sprint.started, the evaluator's pass, both wrapup rows and the latest reviewer, in log order; got %s", got)
 	}
 }
+
+// t-1d4a: the sprint snapshot keeps the kinds the card names a row's model from, one per step.cost step and per session.model stage, so a
+// closed ticket's card still has them once 500 newer events pushed them out of the events window. Protects GET /api/v1/sprint/<id>.
+func TestAPIv1SprintKeepsTheModelKindsPerStepAndStage(t *testing.T) {
+	root := setupTestProject(t)
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	proj := resolvedOrAbs(root)
+	ev := func(id, ts, kind, extra string) string {
+		return `{"schema":1,"id":"` + id + `","ts":"` + ts + `","kind":"` + kind + `","source":"daemon","project":"` + proj + `","data":{"ticket":"t-aaaa"` + extra + `}}` + "\n"
+	}
+	writeFile(t, filepath.Join(home, "events", "2026-11-02.jsonl"), ev("00000000000000d1", "2026-11-02T09:00:00.000Z", "sprint.started", "")+
+		ev("00000000000000d2", "2026-11-02T09:01:00.000Z", "session.model", `,"stage":"plan","model":"opus","line":"spawn"`)+
+		ev("00000000000000d3", "2026-11-02T09:30:00.000Z", "session.model", `,"stage":"build","model":"opus","line":"same"`)+
+		ev("00000000000000d4", "2026-11-02T09:40:00.000Z", "implement.started", `,"model":"sonnet","tier":"build"`)+
+		ev("00000000000000d5", "2026-11-02T10:00:00.000Z", "step.cost", `,"step":"plan","models":"claude-opus-5-5:2"`)+
+		ev("00000000000000d6", "2026-11-02T10:00:00.000Z", "step.cost", `,"step":"build","models":"claude-sonnet-5-5:19"`))
+	v1SprintCache = map[string][]map[string]any{}
+	w := v1Get(t, "GET", "/api/v1/sprint/t-aaaa", "")
+	ids := []string{}
+	for _, e := range v1Body(t, w)["events"].([]any) {
+		ids = append(ids, e.(map[string]any)["id"].(string))
+	}
+	if got := strings.Join(ids, " "); got != "00000000000000d1 00000000000000d2 00000000000000d3 00000000000000d4 00000000000000d5 00000000000000d6" {
+		t.Errorf("want sprint.started, both stages' session.model, implement.started and both steps' step.cost, in log order; got %s", got)
+	}
+}

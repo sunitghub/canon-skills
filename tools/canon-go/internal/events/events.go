@@ -82,6 +82,9 @@ var kinds = map[string][]field{
 	"session.github": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"state", 16}},
 	// t-9c10: a claude session started with Remote Control on (state on), or the daemon refused its settings.local.json (refused-tracked: git tracks it; refused-unknown: git or a symlinked .canon would not let it be verified); t-94ca: accepted | not-accepted, once per session, from Claude's own transcript (never its URL or ids)
 	"session.remote_control": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"state", 16}},
+	// t-1d4a: the model a Cockpit session runs a stage on: line spawn (the launch model; stage plan|build|close) or same (the stage kept the previous
+	// stage's model, so no implement.started was written). The Sprint progress card names Start, Plan and Build from it while no step.cost exists; it never moves a row.
+	"session.model": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"stage", 8}, {"model", 80}, {"line", 8}},
 	// t-4c09: audit kinds. Ids, numbers and names of non-secret settings only: a sealed day cannot be edited, and a
 	// reader treats the log as untrusted input. No PR or issue title, no imported result text, no token or URL.
 	"plan.approved": {{"ticket", 64}, {"tier", 16}},

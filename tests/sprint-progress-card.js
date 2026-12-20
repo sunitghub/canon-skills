@@ -7,7 +7,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -292,6 +292,28 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('the Close switch never moves the card back to Build', sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['build.switch', { stage: 'close', outcome: 'started' }]])).status === 'Closing'
       && sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['build.switch', { stage: 'close', outcome: 'not_taken', attempts: '3' }]])).status.startsWith('Close switch:'));
     ok('a Close switch is not Build\'s start time', stepStartTimes(NODES, events([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'started' }]])).build === stepStartTimes(NODES, events([['plan.approved']])).build);
+    // t-1d4a: Start, Plan and Build name the model the step ran on: step.cost's measured one, else the daemon's own record (never Admin's picks).
+    // Hand-computed from t-w95l's events (cheap path, closed 12-15): step.cost plan claude-sonnet-5-5:2 and build claude-sonnet-5-5:19.
+    const w95l = [['sprint.started'], ['plan.approved'], ['implement.started', { model: 'sonnet' }], ['sprint.completed'],
+      ['step.cost', { step: 'plan', models: 'claude-sonnet-5-5:2' }], ['step.cost', { step: 'build', models: 'claude-sonnet-5-5:19' }], ['step.cost', { step: 'close', models: 'claude-sonnet-5-5:8' }]];
+    const mw = rowStates(NODES, events(w95l));
+    ok('a closed ticket names Sonnet on Start, Plan and Build from step.cost (t-w95l)', ['start', 'plan', 'build'].every(id => mw[id].model === 'claude-sonnet-5-5'), ['start', 'plan', 'build'].map(id => mw[id].model));
+    const drawn = draw2(w95l);
+    ok('the card draws it on the Start, Plan and Build rows', ['start', 'plan', 'build'].every(id => li2(drawn, id).includes('>Sonnet 5.5</span>')), ['start', 'plan', 'build'].map(id => li2(drawn, id)));
+    ok('topModel: most calls wins (1 Opus + 80 Sonnet is Sonnet)', topModel('claude-opus-5-5:1,claude-sonnet-5-5:80') === 'claude-sonnet-5-5');
+    ok('topModel: a tie names the first listed', topModel('claude-opus-5-5:3,claude-sonnet-5-5:3') === 'claude-opus-5-5');
+    ok('topModel: nothing readable is no model', topModel('') === '' && topModel(undefined) === '' && topModel('garbage') === '' && topModel('claude-opus-5-5:0') === '');
+    ok('step.cost beats the daemon\'s record', rowStates(NODES, events([['session.model', { stage: 'plan', model: 'opus', line: 'spawn' }], ['step.cost', { step: 'plan', models: 'claude-sonnet-5-5:4' }]])).plan.model === 'claude-sonnet-5-5');
+    const liveEv = [['sprint.started'], ['session.model', { stage: 'plan', model: 'claude-opus-5-5', line: 'spawn' }], ['plan.approved'], ['session.model', { stage: 'build', model: 'claude-opus-5-5', line: 'same' }]];
+    const ml = rowStates(NODES, events(liveEv));
+    ok('live: Plan and Build keeping one model name it from session.model (no implement.started)', ml.start.model === 'claude-opus-5-5' && ml.plan.model === 'claude-opus-5-5' && ml.build.model === 'claude-opus-5-5', [ml.start.model, ml.plan.model, ml.build.model]);
+    ok('live: Build prefers implement.started over session.model', rowStates(NODES, events([['session.model', { stage: 'build', model: 'opus', line: 'same' }], ['implement.started', { model: 'sonnet' }]])).build.model === 'sonnet');
+    const withSM = events(liveEv), noSM = withSM.filter(e => e.kind !== 'session.model');   // same timestamps either way
+    ok('session.model changes no state, status or Build start time', JSON.stringify(sprintProgress(NODES, withSM)) === JSON.stringify(sprintProgress(NODES, noSM))
+      && stepStartTimes(NODES, withSM).build === stepStartTimes(NODES, noSM).build && stepStartTimes(NODES, noSM).build != null
+      && JSON.stringify(Object.values(rowStates(NODES, withSM)).map(r => r.state)) === JSON.stringify(Object.values(rowStates(NODES, noSM)).map(r => r.state)));
+    const none = rowStates(NODES, events([['sprint.started'], ['plan.approved']]));
+    ok('no step.cost and no record: no model (never a guess)', none.start.model === '' && none.plan.model === '' && none.build.model === '', [none.start.model, none.plan.model, none.build.model]);
     // reports stand in for a missing gate.finished
     const facts = reportFacts('# Spec check\n\nModel: sonnet (Admin Spec check default, claude)\n\n## Verdict\nGAPS — two.\n');
     ok('reportFacts reads the verdict word and the Model line', facts.verdict === 'gaps' && facts.model === 'sonnet', facts);

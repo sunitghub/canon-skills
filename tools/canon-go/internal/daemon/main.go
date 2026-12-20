@@ -1219,6 +1219,9 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	if remoteEvent != "" { // t-9c10: the exposure is on the record, after the spawn succeeded
 		se.emit("session.remote_control", map[string]string{"state": remoteEvent})
 	}
+	if se.model != "" { // t-1d4a: the launch model, for the Sprint progress card's Start and Plan rows: a plan-stage spawn has no other event that names it
+		se.emit("session.model", map[string]string{"stage": stage, "model": se.model, "line": "spawn"})
+	}
 	if stage == "build" && se.model != "" { // t-3425: a Start on an approved plan begins the build on its model
 		se.emit("implement.started", map[string]string{"model": se.model, "tier": stage, "source": source})
 	}
@@ -5005,6 +5008,9 @@ func (s *server) switchStage(se *session) {
 		}
 		se.mu.Unlock()
 		se.debugf("%s switch: no stop, %s -> %s (%s)", stage, from, model, source)
+		if model != "" { // t-1d4a: the stage keeps the model and writes no implement.started (above), so this is the card's only record of it; never a build.switch, which moves Build
+			se.emit("session.model", map[string]string{"stage": stage, "model": model, "line": "same"})
+		}
 		return
 	}
 	// t-15e9: the card shows "Switching to <model>…" from here until one of the outcomes below ends it; the cheap path's keep-building

@@ -59,7 +59,7 @@ var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "a
 var v1PipelineNode = []string{"id", "kind", "order", "on", "skip_on", "only", "group"}
 
 // v1SprintKinds are the lifecycle kinds the sprint snapshot keeps the latest of. Folding them into steps is t-5ef8's.
-var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "sprint.completed"} // t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*
+var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "sprint.completed", "implement.started", "step.cost", "session.model"} // t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from
 
 // v1SprintKey (t-bcc1): the snapshot keeps the latest event per kind and per gate role (gate.*) or wrapup gate (wrapup.*), so a later
 // reviewer event no longer hides the evaluator's and each wrapup row keeps its own result.
@@ -69,6 +69,12 @@ func v1SprintKey(ev events.Event) string {
 	}
 	if strings.HasPrefix(ev.Kind, "wrapup.") {
 		return ev.Kind + "|" + fmt.Sprint(ev.Data["gate"])
+	}
+	if ev.Kind == "step.cost" { // t-1d4a: one per main-session step
+		return ev.Kind + "|" + fmt.Sprint(ev.Data["step"])
+	}
+	if ev.Kind == "session.model" { // t-1d4a: the newest per stage, so Plan's survives Build's
+		return ev.Kind + "|" + fmt.Sprint(ev.Data["stage"])
 	}
 	return ev.Kind
 }

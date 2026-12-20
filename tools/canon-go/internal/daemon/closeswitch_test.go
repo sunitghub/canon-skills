@@ -208,9 +208,25 @@ func TestBuildSwitchSameModelTypesNothing(t *testing.T) {
 	if strings.Contains(todaysEvents(t), `"kind":"implement.started"`) {
 		t.Error("a no-stop approval recorded implement.started")
 	}
+	// t-1d4a: the kept model is the card's only record of Build's (line same), written once, and never a build.switch (which would start Build)
+	same := 0
+	for _, l := range strings.Split(todaysEvents(t), "\n") {
+		if strings.Contains(l, `"kind":"session.model"`) && strings.Contains(l, `"stage":"build"`) {
+			same++
+			if !strings.Contains(l, `"line":"same"`) || !strings.Contains(l, `"model":"sonnet"`) {
+				t.Errorf("Build's session.model = %q, want line same on sonnet", l)
+			}
+		}
+	}
+	if same != 1 {
+		t.Errorf("%d session.model stage=build events after a no-stop approval, want 1", same)
+	}
 	atPrompt(s, se)
 	if out := typedAfter(se); strings.Contains(out, "/model") {
 		t.Fatalf("a second turn end typed: %q", out)
+	}
+	if n := strings.Count(todaysEvents(t), `"kind":"session.model"`); n != 2 { // the Plan launch and Build's keep
+		t.Errorf("%d session.model events after a second turn end, want 2", n)
 	}
 
 	// moved by hand to another model: the one /model, no continue line
