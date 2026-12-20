@@ -16026,6 +16026,12 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect(list.locator('#mt-cl-q')).toBeFocused();
     await expect(list.locator('#mt-cl-sum')).toHaveText('Economy: 7 on \u00b7 2 on high-risk sprints only \u00b7 1 off. Always on: Security review, Evaluator.');
     expect(await list.locator('.mt-cl-row').evaluateAll(rs => rs.map(r => r.dataset.mtCheck))).toEqual(CHECK_IDS);
+    // the tree of Factory > Pipeline's card: the spec check stands alone, the wrapup and close gates sit under their headings, each row tagged by kind
+    await expect(list.locator('.mt-cl-grp')).toHaveText(['Wrapup gates', 'Close gates']);
+    expect(await list.locator('.mt-cl-row').evaluateAll(rs => rs.filter(r => r.classList.contains('sub')).map(r => r.dataset.mtCheck))).toEqual(CHECK_IDS.slice(1));
+    await expect(list.locator('.mt-cl-row[data-mt-check="spec-check"] .pl-k')).toHaveText('Agent');
+    await expect(list.locator('.mt-cl-row[data-mt-check="code-simplifier"] .pl-k')).toHaveText('Gate');
+    await expect(list.locator('.mt-cl-row[data-mt-check="test-stamp"] .pl-k')).toHaveText('Step');
     for (const id of CHECK_IDS) {
       const row = list.locator(`.mt-cl-row[data-mt-check="${id}"]`);
       await expect(row.locator('.mt-cl-pill'), id).toHaveText(PILL[id] || 'on when it applies');
@@ -16038,6 +16044,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     // search: typing narrows the rows and keeps the box focused; nothing matching says so
     await list.locator('#mt-cl-q').pressSequentially('mutation');
     await expect(list.locator('.mt-cl-row')).toHaveCount(1);
+    await expect(list.locator('.mt-cl-grp')).toHaveText(['Close gates']);   // a heading with no match goes with its rows
     await expect(list.locator('#mt-cl-q')).toBeFocused();
     await list.locator('#mt-cl-q').fill('zzz');
     await expect(list.locator('.mt-cl-none')).toHaveText('No check matches.');
@@ -16058,6 +16065,24 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await page.locator('.mt-cl-row[data-mt-check="reviewer"] [data-mt-pipe]').click();
     await expect(page.locator('#fac-tab-pipe')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#view-factory')).toHaveClass(/active/);
+  });
+
+  // t-1d4a (user, Mac app): Model tiers and Pipeline are Settings pages there, so the link asks the shell to open Settings > Pipeline
+  // (canon-open-settings, what the GitHub setup link sends) instead of showing the Factory view, which the desktop shell does not use.
+  test('Model tiers check list: in the desktop app the link opens Settings > Pipeline (t-1d4a)', async ({ page }) => {
+    await page.route('**/api/pipeline/tier?**', route => route.fulfill({ json: tierTable(new URL(route.request().url()).searchParams.get('as')) }));
+    await page.route('**/api/admin/model-tiers/options', route => route.fulfill({ json: { ...OPTIONS, presets: [{ id: 'balanced', name: 'Balanced', source: 'canon', default: true, checks_tier: 'balanced', picks: {}, notes: [] }], checks_tier: 'balanced' } }));
+    await page.route('**/api/admin/copilot-models', route => route.fulfill({ json: { ok: true, source: 'fallback', read_at: '', models: [] } }));
+    await page.route('**/api/admin/model-tiers', route => route.fulfill({ json: FIXTURE }));
+    await page.route('**/api/projects', r => r.fulfill({ json: [{ id: 'proj-a', path: '/tmp/proj-a', name: 'proj-a', description: '', added: '2026-09-26' }] }));   // Settings > Pipeline needs a project to draw
+    await page.goto(BASE + '/desktop?app=0.1.4');
+    await expect(page.locator('html')).toHaveClass(/\bdesktop\b/);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('canon-open-settings', { detail: { page: 'tiers' } })));
+    await page.locator('#mt-cl-toggle').click();
+    await expect(page.locator('#fac-pipe')).toBeHidden();
+    await page.locator('.mt-cl-row[data-mt-check="reviewer"] [data-mt-pipe]').click();
+    await expect(page.locator('#fac-pipe')).toBeVisible();
+    await expect(page.locator('#mt-checks-list')).toBeHidden();
   });
 
   test('Model tiers first save stores the checks tier in effect, so a pick edit never changes it (t-525d)', async ({ page }) => {

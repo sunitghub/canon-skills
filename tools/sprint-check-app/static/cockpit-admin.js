@@ -1,6 +1,6 @@
 // t-565f: the Cockpit shell's admin code (was part of cockpit.html's one script). Declarations only: the
 // load-time code is initAdmin(), which cockpit-main.js runs in order once every module has loaded.
-import { cockpitConfirm, esc, escAttr, fillVersions, toast as coreToast } from './cockpit-core.js';
+import { cockpitConfirm, esc, escAttr, fillVersions, IS_DESKTOP, toast as coreToast } from './cockpit-core.js';
 // t-3a9c: a save that dropped duplicate presets says so in the toast that follows it (one toast element: a second would hide the
 // first); with no toast after the save, the note shows alone
 let mtDedupeNote='';
@@ -12,6 +12,7 @@ import { openSessionInTab, openTabs } from './cockpit-tabs.js';
 import { getProjects } from './cockpit-projects.js';
 import { checkName, checkState, isCheck } from './cockpit-pipeline.js';
 import { facTab } from './cockpit-factory.js';
+import { GROUPS, TAG, groupRows } from './sprint-progress-card.js';
 import { showView } from './cockpit-views.js';
 import { canKill, canReap, confirmEnd } from './cockpit-end.js';
 import { safeMd } from './markdown.js';
@@ -345,16 +346,32 @@ function mtChecksSummary(name,checks){
   const n=st=>checks.filter(c=>checkState(c)===st).length, always=checks.filter(c=>checkState(c)==='always').map(c=>checkName(c.id));
   return `${name}: ${n('on')} on \u00b7 ${n('high-risk')} on high-risk sprints only \u00b7 ${n('off')} off.${always.length?` Always on: ${always.join(', ')}.`:''}`;
 }
-function mtChecksRowsHtml(checks){
+// The checks as Factory > Pipeline's card groups them (groupRows, the card's own split): a check outside the two groups (the spec check) stays a
+// row of its own; each group is a heading over its indented checks. Locked steps and You rows are not checks, so they are not listed.
+function mtChecksTree(nodes){
+  return groupRows(nodes).map(e=>e.kids?{...e,kids:e.kids.filter(isCheck)}:e).filter(e=>e.kids?e.kids.length:isCheck(e));
+}
+function mtChecksRowsHtml(nodes){
   const q=mtChecksQuery.trim().toLowerCase();
-  const shown=q?checks.filter(c=>(checkName(c.id)+' '+(c.about||'')).toLowerCase().includes(q)):checks;
-  if(!shown.length) return '<li class="mt-cl-none setting-d">No check matches.</li>';
-  return shown.map(c=>{
+  const hit=c=>!q||(checkName(c.id)+' '+(c.about||'')).toLowerCase().includes(q);
+  const row=(c,sub)=>{
     const st=checkState(c), nm=checkName(c.id);
-    return `<li class="mt-cl-row" data-mt-check="${escAttr(c.id)}" data-state="${st}"><input type="checkbox" disabled${st==='off'?'':' checked'} aria-label="${escAttr(nm+': '+MT_PILL[st])}">
+    return `<li class="mt-cl-row${sub?' sub':''}" data-mt-check="${escAttr(c.id)}" data-state="${st}"><span class="mt-cl-tag"><span class="pl-k ${c.kind==='agent'?'agent':''}">${esc(TAG[c.kind]||c.kind)}</span></span><input type="checkbox" disabled${st==='off'?'':' checked'} aria-label="${escAttr(nm+': '+MT_PILL[st])}">
       <div class="mt-cl-main"><b>${esc(nm)}</b><span class="setting-d">${esc(c.about||'')}</span></div>
       <div class="mt-cl-st"><span class="mt-cl-pill s-${st}">${esc(MT_PILL[st])}</span>${st==='always'?'':'<button type="button" class="mt-cl-sw" data-mt-pipe>switch on Pipeline</button>'}</div></li>`;
+  };
+  const html=mtChecksTree(nodes).map(e=>{
+    if(!e.kids) return hit(e)?row(e,false):'';
+    const kids=e.kids.filter(hit);
+    return kids.length?`<li class="mt-cl-grp" data-mt-group="${escAttr(e.group)}">${esc(GROUPS[e.group]||e.label)}</li>`+kids.map(c=>row(c,true)).join(''):'';
   }).join('');
+  return html||'<li class="mt-cl-none setting-d">No check matches.</li>';
+}
+// The desktop app keeps Factory's Pipeline as a Settings page (it listens for canon-open-settings, no import: it imports this file); the browser
+// Cockpit has the Factory view.
+function mtOpenPipeline(){
+  if(IS_DESKTOP) document.dispatchEvent(new CustomEvent('canon-open-settings',{detail:{page:'pipeline'}}));
+  else { facTab('pipe'); showView('factory'); }
 }
 function mtChecksDraw(el,d){
   const checks=d.nodes.filter(isCheck), name=d.tier_name||d.tier;
@@ -365,12 +382,12 @@ function mtChecksDraw(el,d){
     <div class="mt-cl-body" id="mt-cl-body"${mtChecksOpen?'':' hidden'}>
       <input type="search" id="mt-cl-q" placeholder="Search checks" aria-label="Search checks" autocomplete="off" value="${escAttr(mtChecksQuery)}">
       <div class="setting-d" id="mt-cl-sum">${esc(mtChecksSummary(name,checks))}</div>
-      <ul class="mt-cl-rows" id="mt-cl-rows">${mtChecksRowsHtml(checks)}</ul>
+      <ul class="mt-cl-rows" id="mt-cl-rows">${mtChecksRowsHtml(d.nodes)}</ul>
       <div class="setting-d mt-cl-foot">Read-only here. A project switches a check on Factory &gt; Pipeline.</div></div>`;
   el.querySelector('#mt-cl-toggle').onclick=()=>{ mtChecksOpen=!mtChecksOpen; mtChecksDraw(el,d); if(mtChecksOpen){ const q=el.querySelector('#mt-cl-q'); if(q) q.focus(); } else el.querySelector('#mt-cl-toggle').focus(); };
   // typing redraws only the rows: the box keeps its focus
-  el.querySelector('#mt-cl-q').oninput=e=>{ mtChecksQuery=e.target.value; el.querySelector('#mt-cl-rows').innerHTML=mtChecksRowsHtml(checks); };
-  el.querySelector('#mt-cl-rows').onclick=e=>{ if(e.target.closest('[data-mt-pipe]')){ facTab('pipe'); showView('factory'); } };
+  el.querySelector('#mt-cl-q').oninput=e=>{ mtChecksQuery=e.target.value; el.querySelector('#mt-cl-rows').innerHTML=mtChecksRowsHtml(d.nodes); };
+  el.querySelector('#mt-cl-rows').onclick=e=>{ if(e.target.closest('[data-mt-pipe]')) mtOpenPipeline(); };
 }
 function mtRenderChecks(){
   const el=document.getElementById('mt-checks-list'); if(!el) return;

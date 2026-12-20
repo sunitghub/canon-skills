@@ -24,6 +24,10 @@
   .mt-cl-rows{list-style:none;margin:8px 0;padding:0}
   .mt-cl-row{display:flex;align-items:flex-start;gap:10px;padding:7px 0;border-top:1px solid var(--border)}
   .mt-cl-row:first-child{border-top:0}
+  .mt-cl-row.sub{padding-left:22px}
+  .mt-cl-tag{flex:none;width:50px;padding-top:1px}
+  .mt-cl-grp{padding:10px 0 2px;border-top:1px solid var(--border);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--text-muted)}
+  .mt-cl-grp + .mt-cl-row{border-top:0}
   .mt-cl-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
   .mt-cl-main .setting-d{margin:0}
   .mt-cl-st{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
