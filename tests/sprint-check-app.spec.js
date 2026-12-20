@@ -24828,6 +24828,32 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code: Claude Sonnet 5 \u00b7 Copilot CLI: Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
     await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).not.toContainText('Lite');   // t-f38f: the Lite evaluator pick is gone
+  // t-beed (was t-e874): the models are Admin's, and in the desktop app Model tiers is a Settings page with no Admin view, so the link asks the
+  // shell to open Settings > Model tiers (canon-open-settings), as the Model tiers check list's link does the other way (t-1d4a).
+  // Protects desktop Settings > Pipeline's "change in Admin" link.
+  test('Pipeline: in the desktop app "change in Admin" opens Settings > Model tiers (t-beed)', async ({ page }) => {
+    await board(page);
+    await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
+    await page.addInitScript(() => { try { localStorage.setItem('canon-pipeline-steps-open', '1'); } catch {} });
+    await page.goto(BASE + '/desktop?app=0.1.4');
+    await expect(page.locator('html')).toHaveClass(/\bdesktop\b/);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('canon-open-settings', { detail: { page: 'pipeline' } })));
+    await expect(page.locator('#mt-checks-list')).toBeHidden();
+    await page.locator('[data-pl-row="reviewer"] [data-pl-admin]').click();
+    await expect(page.locator('#mt-checks-list')).toBeVisible();
+    await expect(page.locator('#fac-pipe')).toBeHidden();
+  });
+
+  // t-beed: the browser board keeps its Admin view; the link sends no desktop event there (P-168). Protects Factory > Pipeline's link in /cockpit.
+  test('Pipeline: in the browser "change in Admin" shows the Admin view, no Settings event (t-beed)', async ({ page }) => {
+    await board(page);
+    await open(page);
+    await page.evaluate(() => { window.__openSettings = 0; document.addEventListener('canon-open-settings', () => { window.__openSettings++; }); });
+    await page.locator('[data-pl-row="reviewer"] [data-pl-admin]').click();
+    await expect(page.locator('#view-admin')).toBeVisible();
+    expect(await page.evaluate(() => window.__openSettings)).toBe(0);
+  });
+
   });
 
   // t-4cf5: a tier-gated node switched off still runs on high-risk sprints, so its row is not struck (the Sprint progress card says the same);

@@ -3,7 +3,7 @@
 // page never builds the file: it sends an op and the board writes canon-config/pipeline.yaml from the ids the reader listed.
 // t-84b1: the project file names a Model tier (extends: <tier>); the page follows it and says, per row, what the tier fixed.
 // Declarations only; initPipeline() is run by cockpit-main.js with the other modules' load-time code.
-import { esc, escAttr, toast, cockpitConfirm } from './cockpit-core.js';
+import { esc, escAttr, toast, cockpitConfirm, IS_DESKTOP } from './cockpit-core.js';
 import { withBusy } from './busy.js';
 import { getProjects } from './cockpit-projects.js';
 import { showView } from './cockpit-views.js';
@@ -217,7 +217,12 @@ export function initPipeline() {
       if (pipeData && pipeData.ok) render(pipeData);
     });
     $('fac-pipe-rows').addEventListener('click', e => {
-      if (e.target.closest('[data-pl-admin]')) { showView('admin'); return; }   // the models are Admin's: this page only shows them
+      if (e.target.closest('[data-pl-admin]')) {   // the models are Admin's: this page only shows them
+        // t-beed: the desktop app keeps Model tiers as a Settings page and shows no Admin view (the shell listens; no import: it imports this file)
+        if (IS_DESKTOP) document.dispatchEvent(new CustomEvent('canon-open-settings', { detail: { page: 'tiers' } }));
+        else showView('admin');
+        return;
+      }
       const tg = e.target.closest('[data-pl-tg]');
       if (tg && pipeData && pipeData.nodes) {
         const id = tg.dataset.plTg, n = pipeData.nodes.find(x => x.id === id);
