@@ -125,14 +125,18 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 	return Hit{}, false
 }
 
-// sameOriginFetches: every fetch( on the line opens with a quote then /api/, a call to the page's own server (t-6e70). A variable
-// URL, another origin ('//host', '/\host') or anything but a quote right after the paren is doubt; a line with no fetch( is false.
+// sameOriginFetches: every fetch( on the line is the bare global and opens with a quote then /api/, a call to the page's own
+// server (t-6e70). A prefixed call (client.fetch, $fetch, prefetch: its base URL is unseen), a variable URL, another origin
+// ('//host', '/\host') or anything but a quote right after the paren is doubt; a line with no fetch( is false.
 func sameOriginFetches(l string) bool {
 	parts := strings.Split(l, "fetch(")
 	if len(parts) < 2 {
 		return false
 	}
-	for _, rest := range parts[1:] {
+	for i, rest := range parts[1:] {
+		if before := parts[i]; before != "" && strings.ContainsAny(before[len(before)-1:], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$.") {
+			return false
+		}
 		if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
 			return false
 		}
