@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.129] - 2026-12-20
+
+- Added: the Sprint progress card names the model on Start, Plan and Build (from the usage record once a ticket closes, from a new `session.model` event while it runs), and Admin > Model tiers lists what the chosen Checks tier runs, grouped like Factory > Pipeline (Wrapup gates and Close gates, each check tagged), with a link to the Pipeline page (in the desktop app it opens Settings > Pipeline); the Cockpit rail's labels and progress rows no longer select as one blue block (t-1d4a).
+- Changed: the Cockpit daemon changed (it writes `session.model`): after `canon update`, restart it (Admin's **Restart Daemon** button) so a running ticket's card shows its models.
+
 ## [0.91.128] - 2026-12-19
 
 - Fixed: the board spec's no-web-view-menu test (t-df0a) waits for each element to render before selecting it, so the WebKit run no longer fails once in a few runs on a strip tab it read too early (t-d4e3).
