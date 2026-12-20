@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.130] - 2026-12-20
+
+- Fixed: the Sprint progress card shows a session switched back to the Plan model (a refused `sprint start --quick`) on the Plan row with the plan's status, not as Build, and no longer dates Build from it (t-beed).
+- Fixed: in the desktop app, Pipeline's "change in Admin" link opens Settings > Model tiers; it did nothing there (t-beed).
+- Changed: the Sprint progress card's Close row no longer shows the change's door (one-way / two-way); `sprint complete` still prints it and records it on the close event (t-beed).
+
 ## [0.91.129] - 2026-12-20
 
 - Added: the Sprint progress card names the model on Start, Plan and Build (from the usage record once a ticket closes, from a new `session.model` event while it runs), and Admin > Model tiers lists what the chosen Checks tier runs, grouped like Factory > Pipeline (Wrapup gates and Close gates, each check tagged), with a link to the Pipeline page (in the desktop app it opens Settings > Pipeline); the Cockpit rail's labels and progress rows no longer select as one blue block (t-1d4a).
