@@ -63,6 +63,31 @@ func TestRules(t *testing.T) {
 		{"_spec.rb file", diff("lib/x_spec.rb", "curl x"), ""},
 		{"docs folder inside a package", diff("pkg/docs/x.go", "http.Get(u)"), ""},
 		{"migrate folder", diff("db/migrate/0002_add.rb", "x"), "data: db/migrate/0002_add.rb a migration"},
+		// t-6e70: a fetch to the page's own /api/ is two-way only when every fetch( on the line opens with a quote then /api/
+		{"same-origin fetch, quote", diff("static/a.js", "const r=await fetch('/api/pipeline/tier?as='+encodeURIComponent(tier));"), ""},
+		{"same-origin fetch, backtick", diff("static/a.js", "fetch(`/api/doc/${id}`)"), ""},
+		{"same-origin fetch, double quote", diff("static/a.js", `fetch("/api/settings")`), ""},
+		{"fetch variable url", diff("static/a.js", "fetch(u)"), "outside-call: static/a.js:10 fetch("},
+		{"fetch https", diff("static/a.js", "fetch('https://x.io/api/')"), "outside-call: static/a.js:10 fetch("},
+		{"fetch protocol-relative", diff("static/a.js", "fetch('//evil.io/api/')"), "outside-call: static/a.js:10 fetch("},
+		{"fetch slash-backslash", diff("static/a.js", `fetch('/\\evil.io/api/')`), "outside-call: static/a.js:10 fetch("},
+		{"fetch template from a variable", diff("static/a.js", "fetch(`${base}/api/x`)"), "outside-call: static/a.js:10 fetch("},
+		{"fetch space before quote", diff("static/a.js", "fetch( '/api/x')"), "outside-call: static/a.js:10 fetch("},
+		{"fetch /apix", diff("static/a.js", "fetch('/apix')"), "outside-call: static/a.js:10 fetch("},
+		{"second fetch on the line is a variable", diff("static/a.js", "fetch('/api/x').then(()=>fetch(u))"), "outside-call: static/a.js:10 fetch("},
+		{"same-origin fetch beside curl", diff("static/a.js", "fetch('/api/x'); exec('curl -s h')"), "outside-call: static/a.js:10 curl"},
+		{"same-origin fetch beside axios", diff("static/a.js", "fetch('/api/x'); axios.get(u)"), "outside-call: static/a.js:10 axios"},
+		{"same-origin fetch beside gh api", diff("static/a.js", "fetch('/api/x'); run('gh api x')"), "outside-call: static/a.js:10 gh api"},
+		{"same-origin fetch beside http.Get", diff("x/a.go", "fetch('/api/x'); http.Get(u)"), "outside-call: x/a.go:10 http.Get"},
+		// t-6e70: session is not a security word; the others still match inside a run-together name
+		{"cockpit sessions", diff("tools/sprint-check-app/static/cockpit-sessions.js", "x"), ""},
+		{"sessions api", diff("tools/sprint-check-app/static/sessions-api.js", "x"), ""},
+		{"authhandler", diff("internal/authhandler.go", "x"), "security: internal/authhandler.go the path names auth"},
+		{"oauth", diff("src/oauth.go", "x"), "security: src/oauth.go the path names auth"},
+		{"tokenstore", diff("pkg/tokenstore.go", "x"), "security: pkg/tokenstore.go the path names token"},
+		{"credentials", diff("pkg/credentials.go", "x"), "security: pkg/credentials.go the path names credential"},
+		{"permissions", diff("lib/permissions.rb", "x"), "security: lib/permissions.rb the path names permission"},
+		{"cryptography", diff("x/cryptography.py", "x"), "security: x/cryptography.py the path names crypto"},
 	}
 	for _, c := range cases {
 		r, out := run(c.in)

@@ -39,7 +39,9 @@ var sqlWords = []string{"DROP TABLE", "ALTER TABLE", "DELETE FROM", "TRUNCATE"}
 var outsideLines = []string{"http.Get", "http.Post", "http.NewRequest", "fetch(", "axios", "requests.", "urllib", "curl ", "wget ",
 	"gh api", "gh pr ", "gh release", "gh issue", "git push", "npm publish", "Invoke-WebRequest"}
 
-var securityWords = []string{"auth", "secret", "credential", "token", "permission", "crypto", "session"}
+// securityWords match as substrings of a path segment, so a run-together name (authhandler.go, tokenstore.go) still hits. No
+// "session": it named the board's terminal sessions far more than login ones (t-6e70, the user's call).
+var securityWords = []string{"auth", "secret", "credential", "token", "permission", "crypto"}
 
 // isTest is suggest-tier's _st_is_test (tools/sprint): a test source file.
 func isTest(p string) bool {
@@ -113,11 +115,29 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 		}
 	}
 	for _, w := range outsideLines {
+		if w == "fetch(" && sameOriginFetches(l) {
+			continue
+		}
 		if strings.Contains(l, w) {
 			return Hit{"outside-call", p, n, strings.TrimSpace(w)}, true
 		}
 	}
 	return Hit{}, false
+}
+
+// sameOriginFetches: every fetch( on the line opens with a quote then /api/, a call to the page's own server (t-6e70). A variable
+// URL, another origin ('//host', '/\host') or anything but a quote right after the paren is doubt; a line with no fetch( is false.
+func sameOriginFetches(l string) bool {
+	parts := strings.Split(l, "fetch(")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, rest := range parts[1:] {
+		if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
+			return false
+		}
+	}
+	return true
 }
 
 // Classify reads a unified diff (`git diff -U0`, any number of files) and returns its door. A read error is one-way doubt.
