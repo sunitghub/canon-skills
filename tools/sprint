@@ -3454,7 +3454,8 @@ cmd_eval_verdict() {
 # --- door: one-way | two-way from the diff alone (t-7932) ---
 # _door_block [--base-ref <ref>] [--history <id>] [--ticket <id>] — prints the door block (t-7a51: --ticket diffs from the commit the
 # ticket's sprint started from, canon-go ticket-base, when it is an ancestor of HEAD; else gate_base) (`door: one-way|two-way`, then its lines) from canon-go door on
-# `git diff -U0`. Doubt is one-way and printed here, without the binary: no base, a failed diff, an empty diff, no `Closes:` commit.
+# `git diff -U0` (t-c390: a/ b/ prefixes and no signature lines pinned, so a user's git config cannot make the fail-closed parser
+# doubt). Doubt is one-way and printed here, without the binary: no base, a failed diff, an empty diff, no `Closes:` commit.
 # Returns 2 (and says so) only when this install's canon-go has no door. Writes nothing.
 _door_block() {
   local base="" hist="" tid="" b out sha shas short tb
@@ -3468,12 +3469,12 @@ _door_block() {
   done
   b="$(board_has '  door   ')" || { echo "sprint door: this install's canon-go has no door (run canon update)" >&2; return 2; }
   if [[ -n "$hist" ]]; then
-    shas="$(git log --format=%H -F --grep="Closes: $hist" 2>/dev/null)" || shas=""
+    shas="$(git log --no-show-signature --format=%H -F --grep="Closes: $hist" 2>/dev/null)" || shas=""
     [[ -n "$shas" ]] || { printf 'door: one-way\n  doubt: no commit says Closes: %s\n' "$hist"; return 0; }
     out=""
     for sha in $shas; do
       # a merge is read against its first parent (the change it brought in), never as a combined diff the classifier cannot parse
-      out+="$(git show -U0 --no-color --no-ext-diff -m --first-parent --format= "$sha" 2>/dev/null)"$'\n' || { printf 'door: one-way\n  doubt: cannot read commit %s\n' "${sha:0:8}"; return 0; }
+      out+="$(git show -U0 --no-color --no-ext-diff --no-show-signature --src-prefix=a/ --dst-prefix=b/ -m --first-parent --format= "$sha" 2>/dev/null)"$'\n' || { printf 'door: one-way\n  doubt: cannot read commit %s\n' "${sha:0:8}"; return 0; }
     done
     [[ -n "${out//$'\n'/}" ]] || { printf 'door: one-way\n  doubt: the Closes: %s commits change no file\n' "$hist"; return 0; }
   else
@@ -3491,7 +3492,7 @@ _door_block() {
         printf 'door: one-way\n  doubt: %s\n' "$gb"; return 0
       fi
     fi
-    out="$(git diff -U0 --no-color --no-ext-diff "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
+    out="$(git diff -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$base" HEAD 2>/dev/null)" || { printf 'door: one-way\n  doubt: cannot diff against %s\n' "$base"; return 0; }
     short="$(git rev-parse --short "$base" 2>/dev/null)" || short="$base"
     [[ -n "$out" ]] || { printf 'door: one-way\n  doubt: no commits past %s\n' "$short"; return 0; }
   fi

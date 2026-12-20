@@ -88,6 +88,15 @@ git merge -q --no-ff side -m "merge side"$'\n\n'"Closes: t-merg"
 door --history t-merg; assert_contains "$out" "  outside-call: lib/side.sh:1 npm publish"
 [[ "$out" != *lib/mainline.sh* ]] || fail "--history read a merge against its second parent too: $out"
 
+# 6b. t-c390: the user's git config cannot make the fail-closed parser doubt: prefixes and signature lines are pinned
+git config diff.noprefix true; git config diff.mnemonicPrefix true; git config log.showSignature true
+commit lib/d.js 'y' "fix: d"$'\n\n'"Closes: t-cfg1"
+door --base-ref HEAD~1; assert_eq "door: two-way
+  1 file(s); no data, outside-call or security change" "$out"
+door --history t-cfg1; assert_eq "door: two-way
+  1 file(s); no data, outside-call or security change" "$out"
+git config --unset diff.noprefix; git config --unset diff.mnemonicPrefix; git config --unset log.showSignature
+
 # 7. it writes nothing
 before="$(git status --porcelain; ls -a)"
 door; door --history t-abcd
@@ -155,4 +164,4 @@ for ra in "RA_OUT=rule-audit: 0 0" "RA_RC=1" "RA_OLD=1"; do
 done
 export SPRINT_CHECK_BIN="$real_bin"
 
-echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; test and doc lines never hit, a doc's path does; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"
+echo "sprint-door: ok (empty diff, base failures and missing Closes: commits are one-way doubt; each rule family one-way; test and doc lines never hit, a doc's path does; git prefix/signature config pinned; --base-ref and --history; writes nothing; older canon-go exit 2; sprint complete prints and records the door; the close's Rule audit line)"
