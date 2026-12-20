@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-19-2026 16:07
+learnings-sweep last run: 12-20-2026 08:00
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-20 | [t-1d4a](.tickets/t-1d4a/learnings.md) | B5 [manual] (Admin list vs mockup) closed partial: the user checked the dark theme only, light theme and the link click n/a; the criterion text was narrowed to what was checked. | UNPROMOTED |
 | 2026-12-19 | [t-d4e3](.tickets/t-d4e3/learnings.md) | A Playwright `page.evaluate` that calls `document.querySelector` returns null for an element rendered after the board's report: `waitFor({state:'attached'})` on the locator first, so a missing element times out naming its selector, not a null-node TypeError (WebKit flake, 1 in 4 runs). | UNPROMOTED |
 | 2026-12-19 | [t-e69e](.tickets/t-e69e/learnings.md) | A fixture-git env pin has three config channels (`GIT_CONFIG_COUNT/KEY/VALUE`, `GIT_CONFIG_PARAMETERS`, the global file) and each needs its own hostile run and its own mutant; `GIT_CONFIG_NOSYSTEM` is a hermeticity pin no test here can catch (a mutant removing it still passed). | UNPROMOTED |
 | 2026-12-18 | [t-b47f](.tickets/t-b47f/learnings.md) | A keyword regex run on every keystroke over unbounded text is quadratic on long hyphenated or single-word input (14 s on 60k characters): cap what it reads, and time the handler inside the page, since a Playwright poll on the result passes on a frozen page once it unfreezes | UNPROMOTED |
