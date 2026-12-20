@@ -83,6 +83,10 @@ func TestRules(t *testing.T) {
 		{"diff calls fetch.call", diff("static/a.js", "y = fetch.call(window, u)", "x = fetch('/api/x')"), "outside-call: static/a.js:11 fetch("},
 		{"diff names 'fetch' as a key", diff("static/a.js", "const f = window['fetch']", "x = fetch('/api/x')"), "outside-call: static/a.js:11 fetch("},
 		{"diff ends a line in fetch", diff("static/a.js", "const f = gitlab.fetch", "x = fetch('/api/x')"), "outside-call: static/a.js:11 fetch("},
+		{"fetch( inside the literal", diff("static/a.js", "await fetch('/api/fetch(x)')"), "outside-call: static/a.js:10 fetch("},
+		{"unquoted url that happens to hold /api/", diff("static/a.js", "await fetch(x/api/x)"), "outside-call: static/a.js:10 fetch("},
+		{"escaped quote leaves the literal open", diff("static/a.js", `await fetch('/api/a\', u)`), "outside-call: static/a.js:10 fetch("},
+		{"space before the + after the literal", diff("static/a.js", "await fetch('/api/x' + id)"), ""},
 		{"a comment naming fetch voids nothing", diff("static/a.js", "// fetch the data first", "x = await fetch('/api/x')"), ""},
 		{"fetch variable url", diff("static/a.js", `await fetch(u)`), "outside-call: static/a.js:10 fetch("},
 		{"fetch https", diff("static/a.js", `await fetch('https://x.io/api/')`), "outside-call: static/a.js:10 fetch("},
@@ -316,5 +320,31 @@ func TestUnreadableIsDoubt(t *testing.T) {
 	Write(&out, r)
 	if !r.OneWay || out.String() != "door: one-way\n  doubt: cannot read the diff\n" {
 		t.Errorf("unreadable input must be one-way doubt: %q", out.String())
+	}
+}
+
+// TestSameOriginFetchFileTypes protects t-6e70's exemption list: each JS or TS extension passes a same-origin fetch.
+func TestSameOriginFetchFileTypes(t *testing.T) {
+	for _, ext := range []string{".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"} {
+		if r, out := run(diff("static/a"+ext, "x = await fetch('/api/x')")); r.OneWay {
+			t.Errorf("%s: want two-way, got %q", ext, out)
+		}
+	}
+}
+
+// TestKeywordAfterName protects t-6e70's callStart: await or return ending a longer name (x_await, Ѐawait) is not the keyword,
+// so the fetch( after it stays one-way. Each byte class nameByte lists, at its range ends, is one case.
+func TestKeywordAfterName(t *testing.T) {
+	for _, pre := range []string{"_", "$", ".", "#", "0", "9", "a", "z", "A", "Z", "Ѐ"} { // Ѐ is D0 80: a last byte of 0x80
+		for _, kw := range []string{"await", "return"} {
+			if r, out := run(diff("static/a.js", "x = "+pre+kw+" fetch('/api/x')")); !r.OneWay {
+				t.Errorf("%q: want one-way, got %q", pre+kw, out)
+			}
+		}
+	}
+	for _, l := range []string{"x = (await fetch('/api/x'))", "x=await fetch('/api/x')", "{await fetch('/api/x')}"} { // ( = { are not name bytes
+		if r, out := run(diff("static/a.js", l)); r.OneWay {
+			t.Errorf("%q: want two-way, got %q", l, out)
+		}
 	}
 }

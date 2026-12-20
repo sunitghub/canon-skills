@@ -129,17 +129,14 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 // sameOriginFetches: p is a JS, TS or HTML-family file and every fetch( on line l is the bare global called with one quoted
 // '/api/...' literal as its whole URL, a call to the page's own server (t-6e70). Anything else is doubt: a variable URL, another
 // origin ('//host', '/\host'), a member or longer name (client.fetch, gitlab. fetch, $c->fetch, prefetch), a fetch( that starts
-// the line (it may continue 'gitlab.' above), a literal followed by more than ) , or +, a non-JS file, or no fetch( at all.
+// the line (it may continue 'gitlab.' above), a literal followed by more than ) , or +, or a non-JS file.
 func sameOriginFetches(p, l string) bool {
 	if !jsFile(p) {
 		return false
 	}
-	parts := strings.Split(l, "fetch(")
-	if len(parts) < 2 {
-		return false
-	}
+	parts := strings.Split(l, "fetch(") // lineHit asks only for a line holding fetch(, so parts has 2 or more
 	for i := range parts[1:] {
-		if !callStart(parts[i]) || !apiLiteral(strings.Join(parts[i+1:], "fetch(")) {
+		if !callStart(parts[i]) || !apiLiteral(parts[i+1]) { // a literal holding fetch( never closes in its part: doubt
 			return false
 		}
 	}
