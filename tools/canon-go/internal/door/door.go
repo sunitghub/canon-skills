@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -116,114 +115,11 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 		}
 	}
 	for _, w := range outsideLines {
-		if w == "fetch(" && sameOriginFetches(p, l) {
-			continue
-		}
 		if strings.Contains(l, w) {
 			return Hit{"outside-call", p, n, strings.TrimSpace(w)}, true
 		}
 	}
 	return Hit{}, false
-}
-
-// sameOriginFetches: p is a JS or TS file and every fetch( on line l is the bare global called with one quoted
-// '/api/...' literal as its whole URL, a call to the page's own server (t-6e70). Anything else is doubt: a variable URL, another
-// origin ('//host', '/\host'), a member or longer name (client.fetch, gitlab. fetch, $c->fetch, prefetch), a fetch( that starts
-// the line (it may continue 'gitlab.' above), a literal followed by more than ) , or +, or a non-JS file.
-func sameOriginFetches(p, l string) bool {
-	if !jsFile(p) {
-		return false
-	}
-	parts := strings.Split(l, "fetch(") // no fetch( leaves the loop empty (true); lineHit's Contains then finds nothing
-	for i := range parts[1:] {
-		if !callStart(parts[i]) || !apiLiteral(parts[i+1]) { // a literal holding fetch( never closes in its part: doubt
-			return false
-		}
-	}
-	return true
-}
-
-// fetchWord: the word fetch (not prefetch or fetchData) not directly followed by "(": an import, a parameter, an assignment,
-// fetch?., fetch.call, ['fetch'] or a line break, anything that may rebind fetch or call it unseen (t-6e70: an allowlist,
-// since each list of rebinding shapes leaked another). withBlock and baseElement change what a bare fetch or a relative URL
-// means. One such added line voids every same-origin fetch( in the diff.
-var (
-	fetchWord   = regexp.MustCompile(`(^|[^\w$])fetch($|[^\w$(])`)
-	withBlock   = regexp.MustCompile(`(^|[^\w$.])with\s*\(`)
-	baseElement = regexp.MustCompile(`(?i)<base[\s>/]` + "|['\"`]base['\"`]")
-)
-
-// voidsFetch: line l of file p changes fetch's context (see fetchWord). The words count only in a JS or TS file's code: a line
-// that is wholly a comment (// …, or * / /* … with no */) is skipped; a <base> counts in any file (HTML moves JS's URLs).
-func voidsFetch(p, l string) bool {
-	if baseElement.MatchString(l) {
-		return true
-	}
-	if !jsFile(p) {
-		return false
-	}
-	t := strings.TrimSpace(l)
-	if strings.HasPrefix(t, "//") || (strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/*")) && !strings.Contains(t, "*/") {
-		return false
-	}
-	return fetchWord.MatchString(l) || withBlock.MatchString(l)
-}
-
-func jsFile(p string) bool {
-	switch path.Ext(strings.ToLower(p)) {
-	case ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx": // not HTML or a template: an entity (&#46;) or a component
-		// method (Vue's fetch) can stand before or behind a bare-looking fetch(
-		return true
-	}
-	return false
-}
-
-// callStart: the text before a fetch( ends, after spaces, where an expression starts: one of ( [ { , ; = ! & | + ?, a lone ':',
-// an arrow '=>', or the word await or return. The line's start is not one (see sameOriginFetches).
-func callStart(before string) bool {
-	b := strings.TrimRight(before, " \t")
-	switch {
-	case b == "":
-		return false
-	case strings.HasSuffix(b, "=>"):
-		return true
-	case strings.HasSuffix(b, "::"):
-		return false
-	}
-	for _, kw := range []string{"await", "return"} {
-		if strings.HasSuffix(b, kw) {
-			return !nameByte(b[:len(b)-len(kw)])
-		}
-	}
-	return strings.ContainsRune("([{,;=!&|+?:", rune(b[len(b)-1]))
-}
-
-// nameByte: s ends in a byte that continues a name or member access (a letter, digit, _, $, '.', '#' or any non-ASCII byte).
-func nameByte(s string) bool {
-	if s == "" {
-		return false
-	}
-	c := s[len(s)-1]
-	return c >= 0x80 || c == '_' || c == '$' || c == '.' || c == '#' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
-}
-
-// apiLiteral: rest (the text after fetch() opens with a quote, then /api/, and the literal closes on this line followed, after
-// spaces, by ) , or +: the literal is the whole URL or its start.
-func apiLiteral(rest string) bool {
-	if rest == "" || !strings.ContainsRune("'\"`", rune(rest[0])) || !strings.HasPrefix(rest[1:], "/api/") {
-		return false
-	}
-	q := rest[0]
-	for k := 1; k < len(rest); k++ {
-		switch rest[k] {
-		case '\\':
-			k++
-		case q:
-			after := strings.TrimLeft(rest[k+1:], " \t")
-			return after != "" && strings.ContainsRune("),+", rune(after[0]))
-		}
-	}
-	return false
 }
 
 // Classify reads a unified diff (`git diff -U0`, any number of files) and returns its door. A read error is one-way doubt.
@@ -236,8 +132,6 @@ func Classify(r io.Reader) Result {
 	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	cur, skip, line, head := "", true, 0, false // head: inside a file's header, where ---/+++ are names, not lines
 	pend, deleted := "", false
-	var spared []Hit // same-origin fetch( lines, one-way after all when the diff also changes fetch's context (voided)
-	voided := false
 	settle := func() {
 		if !head {
 			return
@@ -288,12 +182,7 @@ func Classify(r io.Reader) Result {
 			if !skip {
 				if h, ok := lineHit(cur, line, l[1:]); ok {
 					res.Hits = append(res.Hits, h)
-				} else if strings.Contains(l, "fetch(") { // a fetch( no rule hit was spared as same-origin
-					spared = append(spared, Hit{"outside-call", cur, line, "fetch("})
 				}
-			}
-			if voidsFetch(cur, l[1:]) { // a test or doc file voids too: a test's fetch mock, a served docs/ page's <base>
-				voided = true
 			}
 			line++
 		case strings.HasPrefix(l, " ") && cur != "":
@@ -301,9 +190,6 @@ func Classify(r io.Reader) Result {
 		}
 	}
 	settle()
-	if voided {
-		res.Hits = append(res.Hits, spared...)
-	}
 	if err := sc.Err(); err != nil {
 		return Result{OneWay: true, Hits: []Hit{{Rule: "doubt", Why: "cannot read the diff"}}, Files: res.Files}
 	}
