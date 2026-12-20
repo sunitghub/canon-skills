@@ -126,7 +126,7 @@ func lineHit(p string, n int, l string) (Hit, bool) {
 	return Hit{}, false
 }
 
-// sameOriginFetches: p is a JS, TS or HTML-family file and every fetch( on line l is the bare global called with one quoted
+// sameOriginFetches: p is a JS or TS file and every fetch( on line l is the bare global called with one quoted
 // '/api/...' literal as its whole URL, a call to the page's own server (t-6e70). Anything else is doubt: a variable URL, another
 // origin ('//host', '/\host'), a member or longer name (client.fetch, gitlab. fetch, $c->fetch, prefetch), a fetch( that starts
 // the line (it may continue 'gitlab.' above), a literal followed by more than ) , or +, or a non-JS file.
@@ -143,12 +143,31 @@ func sameOriginFetches(p, l string) bool {
 	return true
 }
 
-// fetchContext: a line that changes what a bare fetch( or a relative URL means: it rebinds fetch (fetch =, x.fetch =,
-// as fetch, function fetch, { fetch }, 'fetch'), calls it another way (fetch?.(, fetch.call/.apply/.bind, a line ending in
-// fetch), opens a with ( block, or adds a <base> element. One such added line makes every fetch( in the diff one-way (t-6e70).
-var fetchContext = regexp.MustCompile(`(^|[^\w$])fetch\s*=[^=]|(^|[^\w$])as\s+fetch\b|function\s+fetch\b|[{,]\s*fetch\s*[,}:]|` +
-	`fetch\s*\?\.|fetch\.(call|apply|bind)\b|(^|[^\w$])fetch\s*$|(^|[^\w$.])with\s*\(|(?i:<base[\s>/])|` +
-	"['\"`](fetch|base)['\"`]")
+// fetchWord: the word fetch (not prefetch or fetchData) not directly followed by "(": an import, a parameter, an assignment,
+// fetch?., fetch.call, ['fetch'] or a line break, anything that may rebind fetch or call it unseen (t-6e70: an allowlist,
+// since each list of rebinding shapes leaked another). withBlock and baseElement change what a bare fetch or a relative URL
+// means. One such added line voids every same-origin fetch( in the diff.
+var (
+	fetchWord   = regexp.MustCompile(`(^|[^\w$])fetch($|[^\w$(])`)
+	withBlock   = regexp.MustCompile(`(^|[^\w$.])with\s*\(`)
+	baseElement = regexp.MustCompile(`(?i)<base[\s>/]` + "|['\"`]base['\"`]")
+)
+
+// voidsFetch: line l of file p changes fetch's context (see fetchWord). The words count only in a JS or TS file's code: a line
+// that is wholly a comment (// …, or * / /* … with no */) is skipped; a <base> counts in any file (HTML moves JS's URLs).
+func voidsFetch(p, l string) bool {
+	if baseElement.MatchString(l) {
+		return true
+	}
+	if !jsFile(p) {
+		return false
+	}
+	t := strings.TrimSpace(l)
+	if strings.HasPrefix(t, "//") || (strings.HasPrefix(t, "*") || strings.HasPrefix(t, "/*")) && !strings.Contains(t, "*/") {
+		return false
+	}
+	return fetchWord.MatchString(l) || withBlock.MatchString(l)
+}
 
 func jsFile(p string) bool {
 	switch path.Ext(strings.ToLower(p)) {
@@ -272,7 +291,7 @@ func Classify(r io.Reader) Result {
 				} else if strings.Contains(l, "fetch(") { // a fetch( no rule hit was spared as same-origin
 					spared = append(spared, Hit{"outside-call", cur, line, "fetch("})
 				}
-				if fetchContext.MatchString(l[1:]) { // any file: a <base> in HTML moves the JS file's relative fetches
+				if voidsFetch(cur, l[1:]) {
 					voided = true
 				}
 			}
