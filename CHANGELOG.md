@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+- Fixed: the door (`sprint door`, and the light check at close) now fails closed: it says two-way only when it has read every line of the diff, so a diff it cannot read (no `diff --git` line, a cut or forged hunk, an empty name, empty input) is one-way doubt instead of "no change". Security path rules now apply to test and doc files too (`tests/auth.sh`, `docs/auth.md`), a changed binary that is not an image is doubt, renames read the old path, and more outside calls and security paths are caught (fetch without `fetch(`, `window[...]` names, dev-server proxies, HTTP clients, sockets, `.env*`, `*.key`, `*.pem`, CI config folders, `password`). `class="truncate"` no longer reads as SQL. Restart the daemon after updating (Admin's **Restart Daemon**) (t-c390).
+
 ## [0.91.131] - 2026-12-20
 
 - Fixed: the door no longer calls a change one-way because a path holds `session` (the Cockpit's terminal sessions, such as `cockpit-sessions.js`), so such a change keeps the light check at close; the other security words (auth, secret, token, credential, permission, crypto) still match anywhere in a path (t-6e70).
