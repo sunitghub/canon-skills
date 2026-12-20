@@ -250,9 +250,8 @@ export function rowStates(nodes, events, artifacts = {}) {
       const r = e ? String(d(e).result || '') : String(wrap[id] || '');   // t-e371: else the Wrapup Gates row in acceptance.md
       state = r === 'ran' ? 'done' : r === 'skipped' ? 'skipped' : '';
     }
-    // t-7932: a one-way door (sprint.completed's door, from the diff) is said on the Close row; two-way or none says nothing
-    const ce = id === 'close' ? last('sprint.completed') : null, door = ce && d(ce).door === 'one-way' ? `one-way · ${d(ce).door_why || ''}` : '';
-    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id), door };
+    // t-beed: the door (sprint.completed's, t-7932) is not shown: it decides the light check before the close, and a closed card offers nothing to act on
+    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id) };
   }
   return out;
 }
@@ -401,7 +400,6 @@ export function progressCardHtml(nodes, mode, live) {
       + (sub.length ? `<span class="spc-sub"${rs.model ? ` title="${esc(rs.model)}"` : ''}>${esc(sub.join(' · '))}</span>` : '')
       + (n.id === 'close' && isManual(mode) ? '<span class="spc-line">Your sign-off closes: the question reads your record back.</span>' : '')
       + (n.id === 'close' && isLight(mode) && live && !gone ? '<span class="spc-line" data-spc-light>light check · two-way</span>' : '')
-      + (rs.door && live && !gone ? `<span class="spc-line" data-spc-door>${esc(rs.door)}</span>` : '')
       + '</li>';
   };
   // t-e7f6: a group's parent row: n of m (m = children that run for this ticket, n = those done or skipped), the worst child state, and

@@ -258,6 +258,10 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
       fe({ name: 'test-sh-fast', exit: '0' }) === 'done' && fe({ name: 'test-sh', exit: '0' }) === 'done' && fe({ name: 'test-sh-fast', exit: '1' }) === 'failed'
       && fe({ name: 'test-sh-only', exit: '0' }) === '' && ts({ name: 'test-sh-fast', exit: '0' }) === '');
     ok('a sprint.completed closes the Close row', rowStates(NODES, evts([['sprint.completed']])).close.state === 'done');
+    // t-beed: the door (sprint.completed's, t-7932) is never on the card: no row field, no line under the Close row
+    const oneWay = evts([['sprint.completed', { door: 'one-way', door_why: 'outside-call: tools/tkt:42 gh api' }]]), doorRows = rowStates(NODES, oneWay);
+    const doorHtml = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, oneWay), rows: doorRows });
+    ok('a one-way door gives the Close row no door field and the card no door line', !('door' in doorRows.close) && !doorHtml.includes('data-spc-door') && !doorHtml.includes('gh api'), doorRows.close);
     ok('a started spec check that has not finished is neither done nor "not run"', rowStates(NODES, evts([['gate.started', { role: 'speccheck' }], ['plan.approved']]))['spec-check'].state === '');
     ok('Build from each close signal alone: close.started, a reviewer gate, an evaluator2 gate; not a speccheck gate',
       ['close.started', 'gate.started:reviewer', 'gate.finished:evaluator2'].every(k => { const [kind, r] = k.split(':'); return rowStates(NODES, evts([[kind, r ? { role: r } : {}]])).build.state === 'done'; })

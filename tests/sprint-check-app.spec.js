@@ -9235,22 +9235,20 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-7932: sprint complete records the diff's door on sprint.completed; the Close row says a one-way one (the person merged it), else nothing
-    test('the Close row says a one-way door from sprint.completed; two-way and none say nothing (t-7932)', async ({ page }) => {
+    // t-7932: sprint complete records the diff's door on sprint.completed. t-beed: the card no longer says it (it decides the light check before
+    // the close; a closed card offers nothing to act on). Protects the ticket rail's Close row.
+    test('the Close row says no door, even a one-way one from sprint.completed (t-7932, t-beed)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '7932');
       const at = ss => `2026-11-30T09:00:${ss}.000Z`;
       const done = door => [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id), ev('close.started', {}, at('03'), id),
         ev('gate.finished', { role: 'evaluator', verdict: 'pass' }, at('04'), id), ev('sprint.completed', door, at('05'), id)];
-      const line = () => card(page).locator('.spc-row[data-spc-row="close"] [data-spc-door]');
+      const row = () => card(page).locator('.spc-row[data-spc-row="close"]');
       try {
         await openRail(page, id, { sprint: done({ door: 'one-way', door_why: 'outside-call: tools/tkt:42 gh api' }) });
-        await expect(line()).toHaveText('one-way · outside-call: tools/tkt:42 gh api');
-        await openRail(page, id, { sprint: done({ door: 'two-way' }) });
-        await expect(card(page).locator('.spc-row[data-spc-row="close"]')).toHaveClass(/\bdone\b/);
-        await expect(line()).toHaveCount(0);
-        await openRail(page, id, { sprint: done({}) });
-        await expect(card(page).locator('.spc-row[data-spc-row="close"]')).toHaveClass(/\bdone\b/);
-        await expect(line()).toHaveCount(0);
+        await expect(row()).toHaveClass(/\bdone\b/);
+        await expect(row().locator('[data-spc-door]')).toHaveCount(0);
+        await expect(row()).not.toContainText('gh api');
+        await expect(row()).not.toContainText('one-way');
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -24828,6 +24826,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(page.locator('[data-pl-row="eval"] .pl-md')).toHaveText('model \u00b7 Claude Code: Claude Sonnet 5 \u00b7 Copilot CLI: Claude Sonnet 5');
     await expect(page.locator('[data-pl-row="reviewer"] .pl-md')).toHaveAttribute('title', 'Admin > Model tiers > Reviewer default');
     await expect(page.locator('[data-pl-row="eval"] .pl-w').last()).not.toContainText('Lite');   // t-f38f: the Lite evaluator pick is gone
+  });
+
   // t-beed (was t-e874): the models are Admin's, and in the desktop app Model tiers is a Settings page with no Admin view, so the link asks the
   // shell to open Settings > Model tiers (canon-open-settings), as the Model tiers check list's link does the other way (t-1d4a).
   // Protects desktop Settings > Pipeline's "change in Admin" link.
@@ -24852,8 +24852,6 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await page.locator('[data-pl-row="reviewer"] [data-pl-admin]').click();
     await expect(page.locator('#view-admin')).toBeVisible();
     expect(await page.evaluate(() => window.__openSettings)).toBe(0);
-  });
-
   });
 
   // t-4cf5: a tier-gated node switched off still runs on high-risk sprints, so its row is not struck (the Sprint progress card says the same);
