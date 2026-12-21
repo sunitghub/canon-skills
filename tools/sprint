@@ -3081,7 +3081,7 @@ cmd_gate_done() {
     rid="$(sed -n '1s/^evaluator-run-id: *//p' "$report")"
     [[ "$rid" =~ ^([0-9]{10})-[0-9]+$ ]] || { echo "gate-done: eval-report.md line 1 has no evaluator-run-id" >&2; exit 1; }
     age=$(( $(date +%s) - BASH_REMATCH[1] ))
-    (( age <= 300 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 300 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
+    (( age <= 400 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 400 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
     aid="$rid"
     # t-2f0b (c), t-87bd: the close's own transcript and graded-head checks, so a report no run backs, or a short or ambiguous graded-head,
     # is refused now, not at the close

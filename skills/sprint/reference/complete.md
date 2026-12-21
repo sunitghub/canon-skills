@@ -408,7 +408,7 @@ built, tested, graded by a fresh evaluator and stamped in the cloud. The Mac run
 change that needs a release (the daemon, the Go board, the headless helper), a high-risk ticket, or a PR head that differs from the graded head.
 `tkt import-results` prints which apply. The gates are unchanged; the evaluator stays binding.
 
-**A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage, since a final notice that arrives after waiting on the person ages the run-id past 300 s (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
+**A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage, since a final notice that arrives after waiting on the person ages the run-id past 400 s (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
 
 2. **Reviewer gate (normal+ tier).** Skip only if `plan.md`'s `## Sign-off` section's `Tier:`
    field value itself is `trivial` **or** `bugfix` (anchored to that field, so the word appearing
@@ -572,13 +572,13 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    *finished its work and handed back*, not its total grading duration. A thorough evaluation
    (re-running tests, rendering visuals) can legitimately take many minutes; this diff should
    not, regardless — it is only message-delivery/orchestrator-turnaround latency. If the
-   difference still exceeds 5 minutes (300s), do not log or trust the report — the run-id is
+   difference still exceeds 400 s (t-95c1), do not log or trust the report — the run-id is
    either fabricated (a model composing a plausible number instead of executing the real
    command) or the subagent's clock is broken; discard the report and re-dispatch a fresh
    evaluator instead (`t-7ec6`, live-reproduced: a dispatch's reported run-id was ~2 years off
    real time, caught only because the skew happened to be large — this check catches a smaller,
    plausible-looking fabrication too, which the after-the-fact ±60min jsonl-window check below
-   cannot; the 300s threshold value itself is unchanged by t-a29b, only what it measures). Once
+   cannot; t-a29b kept the old five-minute threshold and changed only what it measures; t-95c1 raised it to 400 s, user decision). Once
    verified, run
    `sprint subagent-log --agent-id <evaluator-run-id> --agent-type evaluator <cost flags, (5)>`. `sprint complete`'s close gate (`_gate_eval_report`)
    hard-fails if `.claude/subagent-runs.jsonl` doesn't exist, or exists but has no entry within

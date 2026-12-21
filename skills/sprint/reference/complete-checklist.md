@@ -36,7 +36,7 @@ A broad "continue"/"finish" is not approval.
    - **Fast evidence**: `sprint fast-evidence <id>`.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
    `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
-   `sprint gate-done <id> evaluator`: post, the run-id skew check (over 300 s: discard,
+   `sprint gate-done <id> evaluator`: post, the run-id skew check (over 400 s: discard,
    re-dispatch; nothing logged), the transcript and graded-head checks (refused, with the cause), subagent-log, eval-verdict, the row.
    - `fail`, `partial` or `not-run`: surface it, stop. A tracked change after grading needs a fresh
      evaluator (`graded-head:`), except the late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF).

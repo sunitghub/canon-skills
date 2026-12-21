@@ -85,19 +85,19 @@ gd reviewer "${TOK[@]}"; [[ "$code" != 0 ]] || fail "gate-done: a malformed revi
 assert_contains "$out$err" 'no line for the "Dead code" concern'
 assert_eq "$before" "$(row reviewer)"
 
-# 5. evaluator: a stale run-id (over 300 s) refuses before subagent-log; a fresh one logs under the run-id and writes the eval row
+# 5. evaluator: a stale run-id (over 400 s) refuses before subagent-log; a fresh one logs under the run-id and writes the eval row
 eval_report() {   # $1 = the run-id epoch
   printf 'evaluator-run-id: %s-123\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Verdict\npass: every criterion met\n' \
     "$1" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 }
-gp evaluator; eval_report "$(( $(date +%s) - 400 ))"
+gp evaluator; eval_report "$(( $(date +%s) - 500 ))"
 r0="$(runs)"
 gd evaluator "${TOK[@]}"; assert_eq 1 "$code"
-assert_contains "$err" "s old (over 300 s): do not log or trust this report; re-dispatch the evaluator"
+assert_contains "$err" "s old (over 400 s): do not log or trust this report; re-dispatch the evaluator"
 assert_eq "$r0" "$(runs)"; assert_eq "" "$(row eval | grep -F 'every criterion met' || true)"
-gp evaluator; now="$(date +%s)"; eval_report "$now"
+gp evaluator; now="$(date +%s)"; eval_report "$(( now - 390 ))"   # t-95c1: 390 s old is inside the 400 s limit (410 s is refused below)
 gd evaluator "${TOK[@]}"
-assert_contains "$(tail -1 .claude/subagent-runs.jsonl 2>/dev/null)" "\"$now-123\""
+assert_contains "$(tail -1 .claude/subagent-runs.jsonl 2>/dev/null)" "\"$(( now - 390 ))-123\""
 assert_eq 0 "$code"
 assert_eq "gate-done: evaluator pass" "$(tail -1 <<< "$out")"
 assert_eq "| eval | ran | verdict: pass — every criterion met (model: sonnet — Admin Evaluator default, claude; 3m) |" "$(row eval)"
@@ -226,8 +226,8 @@ mkdir -p "$CANON_HOME/events"; cc_on; gd evaluator; cc_off; assert_eq 0 "$code" 
 assert_contains "$out" "usage from $TXD/agent-e1.jsonl"; assert_contains "$(row eval)" "; 1.5m)"
 ev="$(event_line gate.finished "$id")"; assert_contains "$ev" '"agent":"canon-evaluator"'; assert_contains "$ev" '"usage":"transcript"'; assert_contains "$ev" '"tokens"'
 assert_not_contains "$(cat "$CANON_HOME/events/emit-errors.log" 2>/dev/null)" 'gate.finished'
-r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 400 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
-cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 300 s"; assert_eq "$r0" "$(runs)"
+r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 500 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 400 s"; assert_eq "$r0" "$(runs)"
 # t-87bd: no transcript at all backs the report: refused at hand-back, with the cause and the next step, before anything is logged
 rm -f "$TXD"/*; gp evaluator; now="$(date +%s)"
 printf 'evaluator-run-id: %s-8\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: no record\n' "$now" "$(git rev-parse HEAD)" > "$t/eval-report.md"
@@ -269,7 +269,7 @@ cc_on; er check "$id"; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "eval-r
 cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "$(( r0 + 1 ))" "$(runs)"
 # the order: the run-id age check first, the transcript check before the graded-head check
 rm -f "$TXD"/*; r0="$(runs)"; before="$(row eval)"; gp evaluator
-hand "$(( now - 400 ))" "graded-head: $head"; refused "over 300 s"; assert_not_contains "$out$err" "Likely cause"
+hand "$(( now - 410 ))" "graded-head: $head"; refused "over 400 s"; assert_not_contains "$out$err" "Likely cause"
 hand "$(date +%s)" "graded-head: ${head:0:7}"; refused "Likely cause: no evaluator run for $id"; assert_not_contains "$out$err" "graded-head"
 # Copilot's relay copies the report from the session record, so gate-done keeps only the graded-head check there
 rm -f "$TXD"/*; hand "$(date +%s)" "graded-head: ${head:0:7}"; gp evaluator; hand "$(date +%s)" "graded-head: ${head:0:7}"
