@@ -644,6 +644,45 @@ EOF
 # JSONL absent entirely → must fail closed, not silently skip verification
 rm -f .claude/subagent-runs.jsonl
 jsonl_absent_output="$(confirm_active; run_fail "$SPRINT" complete)"
+co_dir="$(mktemp -d)"
+# t-9cc4: the close attempt starts once and ends once: here by the gate's own gate.rejected
+co_seq() { cat "$CANON_HOME"/events/*.jsonl | grep -F "\"ticket\":\"$fresh_id\"" | grep -oE '"kind":"(complete\.(started|refused)|gate\.rejected|sprint\.completed)"' | sed 's/.*:"//;s/"//' | tail -"$1" | tr '\n' ' '; }
+assert_eq "complete.started gate.rejected " "$(co_seq 2)" "a refusal with a reason"
+# a gate with no event of its own (an unchecked item): complete.refused; exit code as before
+cp ".tickets/$fresh_id/acceptance.md" "$co_dir/co-acc.md"; printf '\n- [ ] left\n' >> ".tickets/$fresh_id/acceptance.md"
+rc=0; "$SPRINT" complete >/dev/null 2>&1 || rc=$?; assert_eq 1 "$rc"
+assert_eq "complete.started complete.refused " "$(co_seq 2)" "a refusal with no event of its own"
+cp "$co_dir/co-acc.md" ".tickets/$fresh_id/acceptance.md"
+# an older board binary (no transcript-model) and a log that cannot be written: the same refusal, exit code and output, nothing recorded
+co_out="$("$SPRINT" complete 2>&1)" || true; co_bin="$(source "$ROOT/tools/platform-lib.sh"; board_bin)"
+printf '#!/usr/bin/env bash\nif [[ "${1:-}" == --help ]]; then "%s" --help | grep -v transcript-model; else exec "%s" "$@"; fi\n' "$co_bin" "$co_bin" > "$co_dir/old-board"; chmod +x "$co_dir/old-board"
+co_lines() { cat "$CANON_HOME"/events/*.jsonl | grep -cE '"kind":"complete\.'; }; co_n="$(co_lines)"
+rc=0; out="$(SPRINT_CHECK_BIN="$co_dir/old-board" "$SPRINT" complete 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_eq "$co_out" "$out" "an old board: the close says the same"; assert_eq "$co_n" "$(co_lines)" "an old board is sent no complete.* event"
+chmod a-w "$CANON_HOME"/events/*.jsonl; rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?; chmod u+w "$CANON_HOME"/events/*.jsonl
+assert_eq 1 "$rc"; assert_eq "$co_out" "$out" "an unwritable log: the close says the same"; assert_eq "$co_n" "$(co_lines)" "the log really was unwritable"
+# TERM and Ctrl-C (INT to the group, as a terminal sends it) inside the attempt: a git that hangs once complete.started is out
+for co_sig in TERM INT; do
+  co_n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"complete.started"')"; mkdir -p "$co_dir/hang"; rm -f "$co_dir/hang/up"
+  cat > "$co_dir/hang/git" <<SH
+#!/usr/bin/env bash
+if (( \$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"complete.started"') > $co_n )); then touch "$co_dir/hang/up"; exec sleep 30; fi
+exec "$(command -v git)" "\$@"
+SH
+  chmod +x "$co_dir/hang/git"
+  assert_eq "$([[ $co_sig == TERM ]] && echo 143 || echo 130)" "$(PATH="$co_dir/hang:$PATH" python3 - "$SPRINT" "$co_dir/hang/up" "$co_sig" <<'PY'
+import os, signal, subprocess, sys, time
+p = subprocess.Popen([sys.argv[1], "complete"], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+end = time.time() + 30
+while not os.path.exists(sys.argv[2]) and time.time() < end: time.sleep(0.05)
+os.killpg(p.pid, getattr(signal, "SIG" + sys.argv[3]))
+rc = p.wait(20); print(128 - rc if rc < 0 else rc)
+PY
+)" "t-9cc4: a close ended by $co_sig: exit code"
+  assert_eq "complete.started complete.refused " "$(co_seq 2)" "a close ended by $co_sig"
+done
+rm -rf "$co_dir"
 assert_contains "$jsonl_absent_output" "subagent-runs.jsonl not found"
 assert_gate_notice "$jsonl_absent_output" eval-report.md evaluator
 
@@ -679,6 +718,7 @@ assert_contains "$(event_line sprint.cost "$fresh_id")" '"implementation":"50"'
 rm -rf "$cc_cfg"
 cc="$(event_line close.confirmed "$fresh_id")"   # t-4c09/t-c9fb: confirm-close's line: the plan's tier, no actor (a command cannot know)
 assert_contains "$cc" '"source":"sprint"'; assert_contains "$cc" '"tier":"normal"'; [[ "$cc" != *'"actor"'* ]] || fail "a CLI close claimed an actor: $cc"
+assert_eq "complete.started sprint.completed " "$(co_seq 2)" "t-9cc4: a close that succeeds"
 assert_contains "$(event_line sprint.completed "$fresh_id")" '"source":"sprint"'   # t-f182: after the close, never before
 assert_grep "· $fresh_id · sprint completed$" HANDOFF.md   # t-2db7: the close refreshes the main checkout's Recent activity
 assert_grep "^status: closed$" ".tickets/$fresh_id/ticket.md"

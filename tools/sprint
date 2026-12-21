@@ -1644,6 +1644,7 @@ _gate_eval_report_fresh() {
 # _gate_reject <id> <ticket dir> <role> <reason> [<check>] — a gate.rejected event (t-8854) for a refusal just printed; t-0517: check
 # names the red or stale log (no .log) behind a check_red. Observer-only.
 _gate_reject() {
+  COMPLETE_OPEN=""   # t-9cc4: this refusal ends the close attempt
   canon_event gate.rejected sprint "$(dirname "$(dirname "$2")")" "ticket=$1" "role=$3" "reason=$4" ${5:+"check=$5"}
 }
 
@@ -2064,6 +2065,15 @@ _gate_close_confirmed() {
   return 1
 }
 
+# _complete_not_done — t-9cc4: complete.refused for a close attempt whose complete.started is out and that ended with neither
+# sprint.completed nor gate.rejected (a gate with no event of its own, Ctrl-C, TERM), from the EXIT trap; keeps the exit code.
+COMPLETE_OPEN="" COMPLETE_ROOT=""
+_complete_not_done() {
+  [[ -n "$COMPLETE_OPEN" ]] || return 0
+  local id="$COMPLETE_OPEN"; COMPLETE_OPEN=""
+  canon_event complete.refused sprint "$COMPLETE_ROOT" "ticket=$id"
+}
+
 cmd_complete() {
   local id tdir acceptance want="${1:-}"
   local current_out current_rc strays
@@ -2103,6 +2113,10 @@ cmd_complete() {
 
   _gate_ctrl_chars          "$id" "$tdir" "sprint complete" || exit 1   # t-7d5a: first, before any gate writes an event
   _gate_close_confirmed     "$id" "$tdir"                || exit 1
+  if canon_run_events; then   # t-9cc4: the card's Move to Done row runs from here
+    COMPLETE_ROOT="$(dirname "$(dirname "$tdir")")"; COMPLETE_OPEN="$id"; trap _complete_not_done EXIT
+    canon_event complete.started sprint "$COMPLETE_ROOT" "ticket=$id"
+  fi
   _gate_light               "$id" "$tdir"                || exit 1
   _gate_integrity           "$id" "$tdir"                || exit 1
   _gate_caps                "$id" "$tdir"                || exit 1
@@ -2131,6 +2145,7 @@ cmd_complete() {
   [[ -z "$PIPELINE_ADDED_NODES" ]] || _door_kv+=("pipeline_added=$PIPELINE_ADDED_NODES")   # t-4025: canon-added nodes the close accepted
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
   canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
+  COMPLETE_OPEN=""
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close
   _rule_audit_line "$id"   # t-8bf0: bulk-read misses, recorded; advice only
   local _tier; _tier="$(_signoff_tier "$tdir/plan.md")"
@@ -2521,14 +2536,12 @@ cmd_fast_evidence() {
 }
 
 # _is_heavy_log <log> — t-749b: a heavy stamp the close runs once, after the evaluator's pass: the full suite (test-sh.log), a full
-# board spec (tests/run-board-spec.sh with no --grep) or a guard over one (board-spec-guard.js with no --partial). Judged from the file.
+# board spec or a guard over one (heavy_kind, platform-lib.sh, the one rule). Judged from the file.
 _is_heavy_log() {
-  local l2
+  local l2 n="${1##*/}"
   [[ -f "$1" && ! -L "$1" ]] || return 1
-  [[ "${1##*/}" != test-sh.log ]] || return 0
   l2="$(head -c 16384 -- "$1" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r')" || return 1
-  [[ "$l2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $l2 " != *" --grep "* ]] && return 0
-  [[ "$l2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $l2 " != *" --partial "* ]]
+  heavy_kind "${n%.log}" "$l2" >/dev/null
 }
 
 # _ce_o <line> — t-f096: check-evidence buffers its lines, so the one `Next:` line can lead them on a refusal.

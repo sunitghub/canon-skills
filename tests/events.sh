@@ -388,7 +388,7 @@ assert_contains "$(event_line evidence.stamped "$aid")" "\"project\":\"$A\""
 atree="$(git -C "$A" rev-parse 'HEAD^{tree}')"; atmp="$(git -C "$A" -c user.email=t@t -c user.name=t commit-tree "$atree" -p HEAD -m tmp)"; mkdir -p "$A/.git/canon/full-suite"
 printf 'HEAD %s 2026-12-01T00:00:00Z\n$ scripts/test.sh\n# on x\nok\nexit 0\n' "$atmp" > "$A/.git/canon/full-suite/$atree.log"
 rc=0; (cd "$A" && "$ROOT/tools/evidence.sh" stamp "$aid" test-sh -- scripts/test.sh >/dev/null 2>&1) || rc=$?; assert_eq 0 "$rc"
-assert_contains "$(event_line evidence.stamped "$aid")" '"data":{"exit":"0","name":"test-sh","reused":"1","seconds":"0","ticket":"'"$aid"'"}'
+assert_contains "$(event_line evidence.stamped "$aid")" '"data":{"exit":"0","heavy":"suite","name":"test-sh","reused":"1","seconds":"0","ticket":"'"$aid"'"}'
 assert_eq 4 "$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')"
 
 # 9. t-985c: the Sprint progress card's close.started (the first `sprint pre-gate-check` of a sprint only: a re-run must not move the
@@ -510,7 +510,8 @@ STUB="$W/old-board"; cat > "$STUB" <<SH
 case "\$1" in
   --help) echo "usage: canon-go event <kind> [--actor x]" ;;
   api) echo '{"events":{"kinds":{"evidence.stamped":[]}}}' ;;
-  event) echo "\$2" >> "$W/old-board.calls" ;;
+  event) echo "\$2" >> "$W/old-board.calls"; echo "\$*" >> "$W/old-board.args" ;;
+  transcript-model) echo claude-opus-5-6 ;;
 esac
 exit 0
 SH
@@ -518,5 +519,61 @@ chmod +x "$STUB"
 rc=0; err="$(cd "$FE" && SPRINT_CHECK_BIN="$STUB" "$ROOT/tools/evidence.sh" stamp "$feid" suite-old -- bash fake-suite.sh 3 2>&1 >/dev/null)" || rc=$?
 assert_eq 3 "$rc"; assert_contains "$err" "scripts/build-zip.sh"
 assert_eq "evidence.stamped" "$(cat "$W/old-board.calls")" "an old binary: no test.run or test.suite sent to it"
+
+# 10. t-9cc4: a stamp says when its command starts and, when no log is written, that it ended: the card's running row in a close. Protects
+# `sprint evidence stamp` on every path. ste: "<kind suffix>:<name>:<heavy>" per evidence event of the ticket, in order.
+ST="$W/st"; mkproj "$ST"; stid="$(cd "$ST" && "$TKT" create "Starts")"; mkdir -p "$ST/tests"
+printf '#!/usr/bin/env bash\nexit "${RB_RC:-0}"\n' > "$ST/tests/run-board-spec.sh"; printf 'process.exit(0)\n' > "$ST/tests/board-spec-guard.js"; echo a > "$ST/f"
+chmod +x "$ST/tests/run-board-spec.sh"; git -C "$ST" add f tests; git -C "$ST" -c user.email=t@t -c user.name=t commit -qm st
+ste() { python3 - "$EV" "$stid" <<'PY'
+import glob, json, os, sys
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.jsonl"))):
+    for l in open(f):
+        e = json.loads(l); d = e["data"]
+        if e["kind"].startswith("evidence.") and d.get("ticket") == sys.argv[2]: print("%s:%s:%s" % (e["kind"][9:], d["name"], d.get("heavy", "")), end=" ")
+PY
+}
+st_n=""; stamp() { rc=0; (cd "$ST" && "$ROOT/tools/evidence.sh" stamp "$stid" "$@" >/dev/null 2>&1) || rc=$?; }
+want_new() { local all; all="$(ste)"; assert_eq "$1" "${all#"$st_n"}" "$2"; st_n="$all"; }
+stamp plain -- true; assert_eq 0 "$rc"; want_new "started:plain: stamped:plain: " "a plain stamp"
+stamp fast --clean-copy -- true; assert_eq 0 "$rc"; want_new "started:fast: stamped:fast: " "a clean-copy stamp starts once"
+stamp any-name -- tests/run-board-spec.sh --out x; want_new "started:any-name:board stamped:any-name:board " "a full board spec by its command"
+stamp board-spec -- bash tests/run-board-spec.sh --grep rail; want_new "started:board-spec: stamped:board-spec: " "a --grep run is no full spec, whatever its name"
+stamp guard -- node tests/board-spec-guard.js r.json; want_new "started:guard:board stamped:guard:board " "the guard over a full run"
+stamp guard2 -- node tests/board-spec-guard.js --partial r.json; want_new "started:guard2: stamped:guard2: " "a partial guard"
+stamp test-sh -- true; want_new "started:test-sh:suite stamped:test-sh:suite " "the full suite"
+stamp test-sh-fast -- true; want_new "started:test-sh-fast: stamped:test-sh-fast: " "the fast suite"
+stamp moved -- bash -c "echo b > '$ST/f'"; assert_eq 125 "$rc"; want_new "started:moved: refused:moved: " "the tree changed while it ran"
+stamp early -- true; assert_eq 125 "$rc"; want_new "" "refused before the run"
+git -C "$ST" checkout -q -- f
+# TERM and Ctrl-C (INT, to the process group as a terminal sends it): the end is recorded and the exit code is the signal's
+for sig in TERM INT; do
+  rm -f "$W/st-up"
+  assert_eq "$([[ $sig == TERM ]] && echo 143 || echo 130)" "$(cd "$ST" && python3 - "$sig" "$W/st-up" "$ROOT/tools/evidence.sh" "$stid" <<'PY'
+import os, signal, subprocess, sys, time
+sig, up, ev, tid = sys.argv[1:]
+p = subprocess.Popen([ev, "stamp", tid, "cut", "--", "bash", "-c", "touch '%s'; exec sleep 30" % up], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
+end = time.time() + 20
+while not os.path.exists(up) and time.time() < end: time.sleep(0.05)
+os.killpg(p.pid, getattr(signal, "SIG" + sig))
+rc = p.wait(20); print(128 - rc if rc < 0 else rc)
+PY
+)" "$sig: exit code"
+  want_new "started:cut: refused:cut: " "$sig during the command"
+  [[ ! -e "$ST/.tickets/$stid/evidence/cut.log" ]] || fail "t-9cc4: an interrupted stamp left a log"
+done
+# an older board binary takes none of this: it gets the stamp's end as before; an unwritable log changes nothing
+: > "$W/old-board.calls"; rc=0; (cd "$ST" && SPRINT_CHECK_BIN="$STUB" "$ROOT/tools/evidence.sh" stamp "$stid" test-sh -- true >/dev/null 2>&1) || rc=$?
+assert_eq 0 "$rc"; assert_eq "evidence.stamped" "$(cat "$W/old-board.calls")" "an old binary: no started, no refused"
+rc=0; (cd "$ST" && CANON_HOME="$W/not-a-dir/home" "$ROOT/tools/evidence.sh" stamp "$stid" quiet -- bash -c 'exit 4' >/dev/null 2>&1) || rc=$?; assert_eq 4 "$rc"
+assert_eq "exit 4" "$(tail -1 "$ST/.tickets/$stid/evidence/quiet.log")"
+printf '{"type":"assistant","message":{"id":"m","model":"claude-opus-5-6"}}\n' > "$W/st-tx.jsonl"; : > "$W/old-board.args"
+(cd "$ST" && SPRINT_CHECK_BIN="$STUB" "$ROOT/tools/subagent-log.sh" --agent-id st-1 --agent-type reviewer --model opus --transcript "$W/st-tx.jsonl" --ticket "$stid" >/dev/null) || fail "t-9cc4: subagent-log failed with an old board"
+assert_contains "$(cat "$W/old-board.args")" "event gate.finished"; [[ "$(cat "$W/old-board.args")" != *model_id* ]] || fail "t-9cc4: an old board was sent model_id"
+# one writer each
+for k in evidence.started evidence.refused complete.started complete.refused; do
+  assert_eq 1 "$(git -C "$ROOT" grep -hE "canon_event $k( |\$)" -- tools ':!tools/canon-go' | grep -c .)" "writers of $k"
+done
 
 echo "events: ok (tkt, sprint and board writers; parity; 60 KB body kept out; observer-only; 16 writers; day files; close.started once per sprint, the Close model line, manual_qa.recorded; test.run/test.suite from evidence.sh)"

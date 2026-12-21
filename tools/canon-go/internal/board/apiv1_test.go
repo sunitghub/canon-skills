@@ -885,6 +885,37 @@ func TestAPIv1SprintKeepsTheModelKindsPerStepAndStage(t *testing.T) {
 	}
 }
 
+// t-9cc4: the snapshot keeps what says a step is running: each stamp name's start and end (another stamp never hides them), the close's own
+// start and refusal, and a stage's transcript model beside a later alias record. Protects GET /api/v1/sprint/<id> for the card's running row.
+func TestAPIv1SprintKeepsRunningStepsAndSeenModels(t *testing.T) {
+	root := setupTestProject(t)
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	proj := resolvedOrAbs(root)
+	n := 0
+	ev := func(kind, extra string) string {
+		n++
+		return fmt.Sprintf(`{"schema":1,"id":"%016d","ts":"2026-11-02T09:%02d:00.000Z","kind":"%s","source":"sprint","project":"%s","data":{"ticket":"t-aaaa"%s}}`+"\n", n, n, kind, proj, extra)
+	}
+	writeFile(t, filepath.Join(home, "events", "2026-11-02.jsonl"), ev("sprint.started", "")+
+		ev("session.model", `,"stage":"build","model":"claude-opus-5-6","line":"seen"`)+
+		ev("session.model", `,"stage":"build","model":"opus","line":"same"`)+
+		ev("evidence.started", `,"name":"pre-gate"`)+ // 4: replaced by 6
+		ev("evidence.started", `,"name":"full","heavy":"board"`)+
+		ev("evidence.started", `,"name":"pre-gate"`)+
+		ev("evidence.stamped", `,"name":"pre-gate","exit":"0"`)+
+		ev("evidence.refused", `,"name":"full","heavy":"board"`)+
+		ev("complete.started", "")+ev("complete.refused", ""))
+	v1SprintCache = map[string][]map[string]any{}
+	ids := []string{}
+	for _, e := range v1Body(t, v1Get(t, "GET", "/api/v1/sprint/t-aaaa", ""))["events"].([]any) {
+		ids = append(ids, strings.TrimLeft(e.(map[string]any)["id"].(string), "0"))
+	}
+	if got := strings.Join(ids, " "); got != "1 2 3 5 6 7 8 9 10" {
+		t.Errorf("snapshot kept %s", got)
+	}
+}
+
 // t-fdab: the sprint snapshot keeps the close question (close.asked) and the person's no (close.declined), the Confirm close row's
 // inputs, beside close.confirmed. Protects GET /api/v1/sprint/<id> for the card and the desktop sidebar.
 func TestAPIv1SprintKeepsTheCloseAskAndDecline(t *testing.T) {

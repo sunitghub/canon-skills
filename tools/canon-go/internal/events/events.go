@@ -64,10 +64,12 @@ var kinds = map[string][]field{
 		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"user_turns", 6}, {"models", 120}, {"minutes", 8}, {"cost_usd", 12},
 		{"unpriced", 120}, {"denied_tools", 200}},
 	// t-8854: close gates and Cockpit sessions
-	"gate.started":     {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
-	"gate.finished":    {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"usage", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}}, // t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items; t-9f75: usage = transcript | typed, with tokens
-	"gate.rejected":    {{"ticket", 64}, {"role", 16}, {"reason", 32}, {"check", 32}},                                                                              // t-0517: check = the red or stale log (no .log) behind reason check_red
-	"evidence.stamped": {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}, {"reused", 1}},                                                                 // t-9113: one per stamp, so reruns can be counted; t-e398: reused=1 copied the pre-commit run
+	"gate.started":     {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                                                 // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
+	"gate.finished":    {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"usage", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}, {"model_id", 80}}, // t-9cc4: model_id = the full id the gate's own transcript names; t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items; t-9f75: usage = transcript | typed, with tokens
+	"gate.rejected":    {{"ticket", 64}, {"role", 16}, {"reason", 32}, {"check", 32}},                                                                                                               // t-0517: check = the red or stale log (no .log) behind reason check_red
+	"evidence.started": {{"ticket", 64}, {"name", 32}, {"heavy", 8}},                                                                                                                                // t-9cc4: a stamp's command started; heavy = suite | board
+	"evidence.refused": {{"ticket", 64}, {"name", 32}, {"heavy", 8}},                                                                                                                                // t-9cc4: its end when no stamp was written (refused after the run, or interrupted)
+	"evidence.stamped": {{"ticket", 64}, {"name", 32}, {"exit", 4}, {"seconds", 8}, {"reused", 1}, {"heavy", 8}},                                                                                    // t-9113: one per stamp, so reruns can be counted; t-e398: reused=1 copied the pre-commit run
 	// t-fe6e: one test.run per scripts/test.sh run that evidence.sh wraps (the pre-commit hook, a stamp), from the log's own suite-times block;
 	// trigger = pre-commit | pre-commit-in-place | stamp | manual, scope = full | only, tree = the clean tree it ran (empty when the working tree
 	// was not clean), seconds = the log's own total, failed = the count of failed suites. One test.suite per suite line: failed is 0 or 1.
@@ -84,6 +86,7 @@ var kinds = map[string][]field{
 	"session.remote_control": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"state", 16}},
 	// t-1d4a: the model a Cockpit session runs a stage on: line spawn (the launch model; stage plan|build|close) or same (the stage kept the previous
 	// stage's model, so no implement.started was written). The Sprint progress card names Start, Plan and Build from it while no step.cost exists; it never moves a row.
+	// t-9cc4: line seen = the full id Claude's main transcript names for a message of that stage.
 	"session.model": {{"session", 64}, {"ticket", 64}, {"agent", 16}, {"stage", 8}, {"model", 80}, {"line", 8}},
 	// t-4c09: audit kinds. Ids, numbers and names of non-secret settings only: a sealed day cannot be edited, and a
 	// reader treats the log as untrusted input. No PR or issue title, no imported result text, no token or URL.
@@ -91,6 +94,8 @@ var kinds = map[string][]field{
 	// t-985c: the close began (the first sprint pre-gate-check of a sprint), and the person's manual QA was recorded (result pass|fail|waived;
 	// by: the name the record carries, t-a238, the same one manual-qa.md holds; local log only)
 	"close.started":           {{"ticket", 64}},
+	"complete.started":        {{"ticket", 64}}, // t-9cc4: sprint complete passed its confirmation check; it ends at sprint.completed, gate.rejected or
+	"complete.refused":        {{"ticket", 64}}, // this one (a refusal or an interrupt that wrote no gate.rejected)
 	"manual_qa.recorded":      {{"ticket", 64}, {"result", 8}, {"by", 80}},
 	"close.confirmed":         {{"ticket", 64}, {"tier", 16}, {"check", 8}}, // t-7a51: check = light | full (absent when the light check is off)
 	"close.asked":             {{"ticket", 64}},                             // t-fdab: sprint ask-close, the close question was put to the person (the card's Confirm close row)

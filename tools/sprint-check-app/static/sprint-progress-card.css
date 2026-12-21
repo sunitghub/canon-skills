@@ -14,7 +14,7 @@
 .spc-live .spc-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spc-t{margin-left:auto;padding-left:8px;font-size:11px;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .spc-note + .spc-t{margin-left:0}
-.spc-dot{position:absolute;left:-5px;top:11px;width:9px;height:9px;border-radius:50%;border:1px solid var(--border);background:var(--bg)}
+.spc-dot{position:absolute;left:-5px;top:11px;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--text-muted);background:var(--spc-bg, var(--surface-raised));box-sizing:border-box}   /* t-9cc4: a step to come is a hollow ring (3:1 on the card in both themes) */
 .spc-n{color:var(--text)}
 .spc-row.gone > .spc-n{text-decoration:line-through;color:var(--text-muted)}
 .spc-k{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;border:1px solid var(--border);color:var(--text-muted);border-radius:6px;padding:0 6px}
@@ -22,6 +22,7 @@
 .spc-k.agent{border-color:var(--accent);color:var(--accent)}
 .spc-note{margin-left:auto;font-size:11px;font-weight:600;color:var(--text-muted)}
 .spc-note.skip{color:var(--amber)}
+.spc-note.skip.quiet{color:var(--text-muted)}   /* t-9cc4: a gate the agent skipped is no warning (a spec check that never ran is) */
 .spc-row.gone > .spc-note{color:var(--text-muted)}   /* t-d282: an intended Off or Skipped is not a warning */
 .spc-note[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .spc-note.wait,.spc-note.ro{color:var(--accent)}
@@ -43,14 +44,15 @@
 .spc-live .spc-row.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
 .spc-live .spc-row.cur > .spc-n{font-weight:700;color:var(--text)}
 .spc-live .spc-row.cur > .spc-dot{background:var(--spc-tone);border-color:var(--spc-tone)}
+/* t-9cc4: one pulse at a time: the current row's dot, else Closing's (grp-pulse), and neither while the status line pulses (data-still) */
 /* the pulse exists only for a person who has not asked for less motion: nothing to override under reduce */
 @media (prefers-reduced-motion: no-preference){
-.spc-live[data-tone="blue"] .spc-row.cur > .spc-dot,.spc-live[data-tone="amber"] .spc-row.cur > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
-.spc-live[data-tone="red"] .spc-row.cur > .spc-dot{animation:spc-pulse 2.6s ease-in-out infinite}   /* t-985c: needs you pulses too, slower */
+.spc-live:is([data-tone="blue"],[data-tone="amber"]):not([data-still]) :is(.spc-row.cur,.spc-grp.grp-pulse) > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
+.spc-live[data-tone="red"]:not([data-still]) :is(.spc-row.cur,.spc-grp.grp-pulse) > .spc-dot{animation:spc-pulse 2.6s ease-in-out infinite}   /* t-985c: needs you pulses too, slower */
 }
 @keyframes spc-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(1.35)}}
 .spc-live .spc-grp.grp-fail > .spc-dot{background:var(--th-bad-ink, var(--col-discarded));border-color:var(--th-bad-ink, var(--col-discarded))}
-/* t-e7f6: a group's parent row (Wrapup gates, Close gates) holds its gates as an indented list under its name; the parent keeps its own
+/* t-e7f6: a group's parent row (Wrapup gates, Final checks) holds its gates as an indented list under its name; the parent keeps its own
    dot, count and time on line 1 */
 .spc-grp.grp-gone > .spc-n{text-decoration:line-through;color:var(--text-muted)}
 .spc-live .spc-grp:not(.grp-cur) > .spc-n{color:var(--text-muted)}

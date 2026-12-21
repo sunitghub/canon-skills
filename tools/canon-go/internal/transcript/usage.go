@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -241,4 +242,23 @@ func SubagentUsage(path string) (tokens int64, toolUses int, durationMS int64, e
 		}
 	}
 	return tokens, toolUses, durationMS, nil
+}
+
+// ClaudeID is m when it is a full Claude model id (t-9cc4), else "": Claude Code writes `<synthetic>` on lines no model wrote, and an alias
+// names no version.
+func ClaudeID(m string) string {
+	if strings.HasPrefix(m, "claude-") {
+		return m
+	}
+	return ""
+}
+
+// LastModel is the full Claude id of the last assistant message in path that names one (t-9cc4), "" when none does.
+func LastModel(path string) (model string) {
+	EachLine(path, func(line []byte) {
+		if a, ok := ParseAssistant(line); ok && ClaudeID(a.Model) != "" {
+			model = a.Model
+		}
+	})
+	return model
 }

@@ -150,6 +150,10 @@ type session struct {
 	cheap        bool      // t-17be: launched on the Build model for a ticket marked quick (Economy's mark), plan not yet approved (guarded by mu)
 	model        string    // t-3425: the model it runs on (passed as --model, or typed with /model at the switch)
 	started      time.Time // t-391a: spawn time for the /sessions listing
+	// t-9cc4: what seenModelEvent recorded from the transcript (guarded by mu): the stage and model pairs, the message last looked at, and when
+	seenSaid  map[string]bool
+	seenAt    time.Time
+	seenCheck time.Time
 	// copilotResumeAttempt is true iff this spawn used copilot's --resume=<id>
 	// (t-6ce0) — read-only after spawn(), same convention as agent/cwd above.
 	// handleStart uses it to grace-check for a dead-resume failure and retry
@@ -1362,6 +1366,7 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		if out[i].Agent == "claude" && out[i].convID != "" {
 			out[i].Meter = meterFor(out[i].convID) // t-b1c8: by claude's conversation id, not the daemon's session id; reads transcripts, so outside the locks
 			live[out[i].convID] = true
+			s.seenModelEvent(out[i].Session, out[i].Meter) // t-9cc4
 		}
 	}
 	for i := range out {
@@ -5294,24 +5299,22 @@ func (s *server) sprintCompletedIn(root, ticket string) bool {
 	return s.lastSprintEventIn(root, ticket, "sprint.completed") == "sprint.completed"
 }
 
-// lastSprintEventIn is the newest of sprint.started and kind in the activity log for the ticket (""), by closeBeganIn's rules above.
-func (s *server) lastSprintEventIn(root, ticket, kind string) string {
+// sprintFolders are the folders a ticket's events are written from: the session's project, and the worktree its sprint is bound to.
+func (s *server) sprintFolders(root, ticket string) []string {
 	folders := []string{root}
 	if wt := s.boundWorktreeIn(root, ticket); wt != "" {
 		folders = append(folders, wt)
 	}
-	ours := func(project string) bool {
-		for _, f := range folders {
-			if common.SamePath(project, f) {
-				return true
-			}
-		}
-		return false
-	}
+	return folders
+}
+
+// lastSprintEventIn is the newest of sprint.started and kind in the activity log for the ticket (""), by closeBeganIn's rules above.
+func (s *server) lastSprintEventIn(root, ticket, kind string) string {
+	folders := s.sprintFolders(root, ticket)
 	for _, path := range events.DayFiles(events.Home()) {
 		last := ""
 		_ = events.EachIn(path, func(ev events.Event) {
-			if (ev.Kind == "sprint.started" || ev.Kind == kind) && ev.Data["ticket"] == ticket && ours(ev.Project) {
+			if (ev.Kind == "sprint.started" || ev.Kind == kind) && ev.Data["ticket"] == ticket && inFolders(folders, ev.Project) {
 				last = ev.Kind
 			}
 		})

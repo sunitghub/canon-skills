@@ -402,6 +402,24 @@ func TestHelperLinkWorktreeUsage(t *testing.T) {
 	}
 }
 
+// Protects: `sprint gate-done`'s model_id (t-9cc4): transcript-model prints the last full Claude id; `<synthetic>` and an alias are none.
+func TestTranscriptModelHelper(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "g.jsonl")
+	line := func(m string) string { return `{"type":"assistant","message":{"id":"m","model":"` + m + `"}}` + "\n" }
+	run := func(body string) (int, string) {
+		os.WriteFile(f, []byte(body), 0o600)
+		var out, errb bytes.Buffer
+		code, _ := runHelper([]string{"transcript-model", f}, nil, &out, &errb)
+		return code, out.String()
+	}
+	if code, out := run(line("claude-opus-5-5") + line("claude-opus-5-6") + line("<synthetic>")); code != 0 || out != "claude-opus-5-6\n" {
+		t.Fatalf("code %d out %q", code, out)
+	}
+	if code, out := run(line("<synthetic>") + line("opus")); code != 1 || out != "" {
+		t.Fatalf("no full id: code %d out %q", code, out)
+	}
+}
+
 // Protects: `sprint gate-done`'s derived usage (t-2f0b): the transcript-usage helper prints one tab line, and a file with no usage
 // exits 1 with the reason and prints nothing, so the shell logs no number.
 func TestTranscriptUsageHelper(t *testing.T) {

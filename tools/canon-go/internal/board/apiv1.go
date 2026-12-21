@@ -59,7 +59,7 @@ var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "a
 var v1PipelineNode = []string{"id", "kind", "order", "on", "skip_on", "only", "group"}
 
 // v1SprintKinds are the lifecycle kinds the sprint snapshot keeps the latest of. Folding them into steps is t-5ef8's.
-var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "close.asked", "close.declined", "sprint.completed", "implement.started", "step.cost", "session.model"} // t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from; t-fdab: + close.asked, close.declined
+var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "close.asked", "close.declined", "sprint.completed", "implement.started", "step.cost", "session.model", "evidence.started", "evidence.stamped", "evidence.refused", "complete.started", "complete.refused"} // t-9cc4: + evidence.*, complete.*; t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from; t-fdab: + close.asked, close.declined
 
 // v1SprintKey (t-bcc1): the snapshot keeps the latest event per kind and per gate role (gate.*) or wrapup gate (wrapup.*), so a later
 // reviewer event no longer hides the evaluator's and each wrapup row keeps its own result.
@@ -74,7 +74,13 @@ func v1SprintKey(ev events.Event) string {
 		return ev.Kind + "|" + fmt.Sprint(ev.Data["step"])
 	}
 	if ev.Kind == "session.model" { // t-1d4a: the newest per stage, so Plan's survives Build's
+		if ev.Data["line"] == "seen" { // t-9cc4: the full id read from the transcript: a later alias record never hides it
+			return ev.Kind + "|" + fmt.Sprint(ev.Data["stage"]) + "|seen"
+		}
 		return ev.Kind + "|" + fmt.Sprint(ev.Data["stage"])
+	}
+	if strings.HasPrefix(ev.Kind, "evidence.") { // t-9cc4: per stamp name, so one stamp's start never hides another's end
+		return ev.Kind + "|" + fmt.Sprint(ev.Data["name"])
 	}
 	return ev.Kind
 }

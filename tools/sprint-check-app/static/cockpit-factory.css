@@ -86,7 +86,7 @@
   .pl-sk.mn{border-color:var(--accent);color:var(--accent)}
   /* t-2755: the Sprint progress card beside the list: a sticky second column on a wide page, under the chips on a narrow one */
   .pl-split{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
-  .spc{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--bg-subtle, var(--bg));align-self:start}
+  .spc{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--spc-bg);--spc-bg:var(--bg-subtle, var(--bg));align-self:start}   /* t-9cc4: --spc-bg also fills a hollow dot */
   .spc:empty{display:none}
   @media (min-width:1100px){.pl-split{grid-template-columns:minmax(0,1fr) 300px}.spc{position:sticky;top:12px}}
   .pl-prev{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 6px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg)}

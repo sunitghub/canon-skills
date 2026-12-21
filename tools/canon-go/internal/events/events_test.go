@@ -178,7 +178,7 @@ func TestHomeAndKinds(t *testing.T) {
 	if got := Home(); got != "/pinned" {
 		t.Errorf("Home() with CANON_HOME = %q", got)
 	}
-	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started context.threshold eval.compared evidence.stamped gate.cost gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.github session.model session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
+	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started complete.refused complete.started context.threshold eval.compared evidence.refused evidence.stamped evidence.started gate.cost gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.github session.model session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
 	if got := strings.Join(Kinds(), " "); got != want {
 		t.Errorf("kinds %q, want %q", got, want)
 	}
@@ -211,8 +211,12 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"sprint.started":        {"ticket", "gate_agents", "run_preset", "run_agent", "run_pipeline", "base"}, // t-7a51 base
 		"sprint.completed":      {"ticket", "door", "door_why", "pipeline_added"},                             // t-7932
 		"gate.started":          {"ticket", "role", "attempt", "docs", "model"},                               // t-e7f6
-		"gate.finished":         {"ticket", "role", "verdict", "model", "tokens", "usage", "minutes", "tier", "agent", "act_on"},
-		"evidence.stamped":      {"ticket", "name", "exit", "seconds"},                                                                      // t-9113
+		"gate.finished":         {"ticket", "role", "verdict", "model", "tokens", "usage", "minutes", "tier", "agent", "act_on", "model_id"},
+		"evidence.started":      {"ticket", "name", "heavy"}, // t-9cc4
+		"evidence.refused":      {"ticket", "name", "heavy"},
+		"complete.started":      {"ticket"},
+		"complete.refused":      {"ticket"},
+		"evidence.stamped":      {"ticket", "name", "exit", "seconds", "heavy"},                                                             // t-9113
 		"test.run":              {"run_id", "trigger", "name", "ticket", "tree", "version", "scope", "suites", "failed", "exit", "seconds"}, // t-fe6e
 		"test.suite":            {"run_id", "label", "seconds", "failed"},                                                                   // t-fe6e
 		"rule.deviation":        {"ticket", "rule", "file", "lines", "tool_use"},                                                            // t-8bf0

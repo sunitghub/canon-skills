@@ -25,6 +25,9 @@ type sessionMeter struct {
 	SubAgents int `json:"sub_agents"`
 	// t-94ca: never sent. The stamp of the newest bridge_status line (Claude accepted Remote Control); its URL is never kept.
 	bridgeAt time.Time
+	// t-9cc4: never sent. The newest message of the MAIN transcript (no sub-agent) that names a full Claude id, and when it was sent.
+	mainModel string
+	mainAt    time.Time
 }
 
 // meterEntry is one session's running count (t-c21a): /sessions is polled every 5 s while the transcript grows, so each file
@@ -106,7 +109,7 @@ func meterFor(sid string) *sessionMeter {
 			continue
 		}
 		f := e.files[files[i]]
-		e.files[files[i]] = meterFile{st, meterScan(files[i], f.off, e)}
+		e.files[files[i]] = meterFile{st, meterScan(files[i], f.off, e, i == 0)}
 	}
 	if e.fresh+e.cread > 0 { // the sums only grow within one count, and a new count starts at 0
 		e.m.CachePct = int(e.cread * 100 / (e.fresh + e.cread))
@@ -151,7 +154,7 @@ func meterPrune(live map[string]bool) {
 
 // meterScan counts the complete lines of path after off and returns the offset after the last newline it read; a last line
 // still being written is left for the next read.
-func meterScan(path string, off int64, e *meterEntry) int64 {
+func meterScan(path string, off int64, e *meterEntry, main bool) int64 {
 	f, err := os.Open(path)
 	if err != nil {
 		return off
@@ -169,13 +172,13 @@ func meterScan(path string, off int64, e *meterEntry) int64 {
 		}
 		meterReadBytes.Add(int64(len(raw)))
 		off += int64(len(raw))
-		meterLine(raw, e)
+		meterLine(raw, e, main)
 	}
 }
 
 var bridgeStatusMark = []byte(`"subtype":"bridge_status"`)
 
-func meterLine(raw []byte, e *meterEntry) {
+func meterLine(raw []byte, e *meterEntry, main bool) {
 	if bytes.Contains(raw, bridgeStatusMark) { // t-94ca: only the stamp is read; the line carries the session URL and ids
 		var l struct {
 			Type, Subtype, Timestamp string
@@ -190,6 +193,11 @@ func meterLine(raw []byte, e *meterEntry) {
 	a, ok := transcript.ParseAssistant(raw)
 	if !ok || a.ID == "" { // synthetic turns have no msg_ id
 		return
+	}
+	if main && transcript.ClaudeID(a.Model) != "" {
+		if t, err := time.Parse(time.RFC3339, a.TS); err == nil && !t.Before(e.m.mainAt) {
+			e.m.mainModel, e.m.mainAt = a.Model, t
+		}
 	}
 	// Claude Code writes each content block of one API message as its own line, all with the message's id and usage: the call
 	// and its tokens count once per message id, each tool_use once per block id (the t-d00c review: by message id, 74% were lost).

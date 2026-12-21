@@ -21,6 +21,7 @@
 //	sprint-check token-spend --project <root> [--worktree <path>]... [--last N] [--ticket <id> [--record]]   per-phase and per-gate token cost (t-0829)
 //	sprint-check rule-audit --project <root> [--worktree <path>]... (--ticket <id> | --last N) [--record] [--skill <file>]   bulk-read misses (t-8bf0)
 //	sprint-check transcript-usage <transcript>   a gate's tokens, tool uses and duration_ms (tab-separated) from its subagent transcript (t-2f0b)
+//	sprint-check transcript-model <transcript>   the full Claude model id a gate ran on
 //	sprint-check copilot-report [--second] [--record] [--from N] [--to N] <copilot-home> <agent> <ticket> <protocol> <prefix>   the same from Copilot's session record (t-4084)
 //	sprint-check recent --project <root> [--n N] [--handoff <file>] | recent --strip   a project's recent stage events (t-2db7)
 //	sprint-check machine [--json]                  this machine's OS, chip, cores and RAM in one line, no hostname (t-c542; evidence.sh)
@@ -198,6 +199,18 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 			return 1, true
 		}
 		fmt.Fprintf(stdout, "%d\t%d\t%d\n", tok, uses, ms)
+		return 0, true
+	case "transcript-model": // t-9cc4: the full model id a gate ran on, from its own transcript
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "usage: sprint-check transcript-model <agent-transcript.jsonl>")
+			return 2, true
+		}
+		m := transcript.LastModel(args[1])
+		if m == "" {
+			fmt.Fprintln(stderr, "transcript-model: no assistant line names a claude- model")
+			return 1, true
+		}
+		fmt.Fprintln(stdout, m)
 		return 0, true
 	case "copilot-report":
 		return copilotReportCLI(args[1:], stdout, stderr), true

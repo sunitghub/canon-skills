@@ -151,5 +151,8 @@ fi
 # t-9b13: so is the spec check's at sprint start (spec-review.md, READY or GAPS). t-e371: not when Copilot's relay-report already logged
 # this run (its gate.finished is the newest for the role).
 if [[ $SEEN -eq 0 && -n "$TICKET" ]] && gate_role_ok "$AGENT_TYPE" && ! gate_finished_relayed "$TICKET" "$AGENT_TYPE"; then
-  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$TRANSCRIPT" "$SOURCE"
+  # t-9cc4: the full model id the gate ran on, from its own transcript (never the dispatched --model); absent when it cannot be read
+  MODEL_ID=""
+  if [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]] && B="$(board_has 'transcript-model')"; then MODEL_ID="$("$B" transcript-model "$TRANSCRIPT" 2>/dev/null)" || MODEL_ID=""; fi
+  gate_finished_event subagent-log "$REPO_ROOT" "$TICKET" "$AGENT_TYPE" "$MODEL" "$TOKENS" "$MINUTES" "$TRANSCRIPT" "$SOURCE" "$MODEL_ID"
 fi

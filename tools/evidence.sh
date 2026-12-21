@@ -50,6 +50,14 @@ die() { echo "evidence: $*" >&2; exit 2; }
 
 id_re='^t-[a-z0-9]{4}$'
 stamp_re='^HEAD ([0-9a-f]{7,40}) ([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?Z?)$'
+STAMP_OPEN=0 HEAVY=""
+# stamp_not_written — t-9cc4: evidence.refused for a stamp whose evidence.started is out and whose log was not written (the tree changed while
+# it ran, or Ctrl-C or TERM ended it), from write_log's EXIT trap; without it the card would show the step as running. Keeps the exit code.
+stamp_not_written() {
+  (( STAMP_OPEN )) || return 0
+  STAMP_OPEN=0
+  canon_event evidence.refused evidence "$proj" "ticket=$id" "name=$name" ${HEAVY:+"heavy=$HEAVY"}
+}
 exit_re='^exit (0|[1-9][0-9]{0,2})$'
 line2_of() { head -c 16384 -- "$1" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r'; }   # a longer line 2 is cut, so it parses as nothing
 LATE_STAMPS="mutant-sweep test-sh board-spec"   # t-c923: the costly stamps; one taken before the reviewer is stale once its fixes land (t-07b9 measured 6.2 h of 18.8 h)
@@ -251,7 +259,7 @@ if [[ "$mode" == scope-audit ]]; then scope_audit; exit $?; fi
 write_log() {
   local log="$1" head_sha os tmp t0; shift
   head_sha="$(git -C "$root" rev-parse HEAD)"
-  tmp="$(mktemp "$(dirname "$log")/.stamp.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
+  tmp="$(mktemp "$(dirname "$log")/.stamp.XXXXXX")"; trap 'rm -f "$tmp"; stamp_not_written' EXIT
   os="$(machine_line)" && [[ -n "$os" ]] || os="$(uname -srm 2>/dev/null)" || os=unknown   # t-c542: canon-go machine, else uname
   printf 'HEAD %s %s\n$ %s\n# on %s; bash %s.%s.%s\n' "$head_sha" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$cmd_text" "${os:-unknown}" \
     "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}" > "$tmp"
@@ -389,7 +397,8 @@ if [[ "$mode" == stamp ]]; then
       tmp="$(mktemp "$edir/.stamp.XXXXXX")"; trap 'rm -f "$tmp"' EXIT
       cp -- "$f" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$log"; trap - EXIT
       echo "evidence: reused the pre-commit full run of tree ${f##*/} (commit ${full:0:7}, same content as HEAD $(git -C "$root" rev-parse --short HEAD)); wrote $log" >&2
-      canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=0" "seconds=0" "reused=1"
+      ! canon_run_events || HEAVY=suite   # only test-sh is reused
+      canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=0" "seconds=0" "reused=1" ${HEAVY:+"heavy=$HEAVY"}
       exit 0
     done < <(ls -t -- "$cdir"/*.log 2>/dev/null)
   fi
@@ -401,10 +410,17 @@ if [[ "$mode" == stamp ]]; then
     echo "evidence: stamping $name before the reviewer: its fixes will make this log stale; run the reviewer first unless this tier skips it" >&2 || true   # a closed stderr must not stop the stamp under set -e
   fi
   mkdir -p "$edir"
+  # t-9cc4: the step's start, here only: a reuse, a refusal before the run and the --clean-copy hand-off (it stamps inside the copy) never reach it
+  if canon_run_events; then
+    HEAVY="$(heavy_kind "$name" "\$ $cmd_text")" || HEAVY=""
+    STAMP_OPEN=1
+    canon_event evidence.started evidence "$proj" "ticket=$id" "name=$name" ${HEAVY:+"heavy=$HEAVY"}
+  fi
   write_log "$log" "$@"
+  STAMP_OPEN=0
   echo "evidence: wrote $log (HEAD ${HEAD_SHA:0:7}, exit $RC)" >&2
   # t-9113: one event per written stamp (the command ran, whatever its exit), so the activity log can count reruns; observer-only.
-  canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$RC" "seconds=$SECS"
+  canon_event evidence.stamped evidence "$proj" "ticket=$id" "name=$name" "exit=$RC" "seconds=$SECS" ${HEAVY:+"heavy=$HEAVY"}
   scope=full; [[ " $cmd_text " != *" --only "* ]] || scope=only
   emit_test_run stamp "$log" "$RC" "$(git -C "$root" rev-parse "$HEAD_SHA^{tree}" 2>/dev/null || true)" "$proj" "$scope" "$id" "$name" || true   # t-fe6e
   exit "$RC"

@@ -250,6 +250,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   github on | off | status [<dir>]   restricted GitHub access for the project's Cockpit claude sessions (canon github)
   transcript-report <agent-transcript.jsonl> <first-line-prefix>
   transcript-usage <agent-transcript.jsonl>   a gate's tokens, tool uses and duration_ms, tab-separated (t-2f0b)
+  transcript-model <agent-transcript.jsonl>   the full Claude model id a gate ran on (t-9cc4)
   copilot-report [--second] [--record] [--from N] [--to N] <copilot-home> <agent> <ticket> <protocol-file> <first-line-prefix>
   token-spend --project <root> [--worktree <path>]... [--last N] [--ticket <id> [--record]]   per-phase and per-gate token cost (t-0829)
   rule-audit --project <root> [--worktree <path>]... (--ticket <id> | --last N) [--record] [--skill <file>]   in-session rule misses (t-8bf0)

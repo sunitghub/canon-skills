@@ -237,11 +237,11 @@ gate_verdict() {
   esac
 }
 
-# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<transcript path>] [<usage source: transcript|typed>] — the one gate.finished writer (t-e371: subagent-log and
+# gate_finished_event <source> <root> <ticket> <role> <model> <tokens> <minutes> [<transcript path>] [<usage source: transcript|typed>] [<model id>] — the one gate.finished writer (t-e371: subagent-log and
 # Copilot's relay-report): the verdict its report states (unknown if none yet), the reviewer's Act On count, and under Claude Code which
 # agent really ran the evaluator. Observer-only, like canon_event.
 gate_finished_event() {
-  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" tx="${8:-}" usage="${9:-}" tdir rep verdict=unknown acts act="" agent=""
+  local src="$1" root="$2" t="$3" role="$4" model="$5" tokens="$6" minutes="$7" tx="${8:-}" usage="${9:-}" mid="${10:-}" tdir rep verdict=unknown acts act="" agent=""
   tdir="$root/.tickets/$t"; rep="$tdir/$(gate_report "$role")"
   [ -f "$rep" ] && verdict="$(gate_verdict "$role" "$rep" 2>/dev/null)"
   [[ "$verdict" =~ ^(YES|NO|pass|fail|partial|not-run|READY|GAPS)$ ]] || verdict=unknown
@@ -257,7 +257,7 @@ gate_finished_event() {
     agent="$(sed -nE '/"agentType"/{s/.*"agentType"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]{1,32})".*/\1/p;q;}' "${tx%.jsonl}.meta.json")"
   fi
   canon_event gate.finished "$src" "$root" "ticket=$t" "role=$role" "verdict=$verdict" \
-    ${model:+"model=$model"} ${tokens:+"tokens=$tokens"} ${tokens:+${usage:+"usage=$usage"}} ${minutes:+"minutes=$minutes"} ${agent:+"agent=$agent"} ${act:+"act_on=$act"}
+    ${model:+"model=$model"} ${tokens:+"tokens=$tokens"} ${tokens:+${usage:+"usage=$usage"}} ${minutes:+"minutes=$minutes"} ${agent:+"agent=$agent"} ${act:+"act_on=$act"} ${mid:+"model_id=$mid"}
   return 0
 }
 
@@ -337,6 +337,18 @@ board_has() {
   local b h; b="$(board_bin)"; h="$("$b" --help 2>/dev/null)" || h=""
   case "$h" in *"$1"*) echo "$b" ;; *) return 1 ;; esac
 }
+# heavy_kind <stamp name> <its `$ <command>` line> — t-9cc4: the one rule for a heavy stamp (t-749b: the close runs it once, after the
+# evaluator's pass): `suite` for the full suite's stamp (test-sh), `board` for a full board spec (tests/run-board-spec.sh with no --grep) or a
+# guard over one (board-spec-guard.js with no --partial), whatever the stamp is called; exit 1 for any other.
+heavy_kind() {
+  [[ "$1" != test-sh ]] || { echo suite; return 0; }
+  if [[ "$2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $2 " != *" --grep "* ]]; then echo board; return 0; fi
+  if [[ "$2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $2 " != *" --partial "* ]]; then echo board; return 0; fi
+  return 1
+}
+# canon_run_events — t-9cc4: 0 when the board binary takes the started/refused events and their fields (it has transcript-model, added with
+# them); an older one refuses a whole event for one unknown field, so the callers then write what they wrote before.
+canon_run_events() { board_has 'transcript-model' >/dev/null; }
 # class_table — this install's tools/finding-classes.tsv (t-70f2), the one table of finding classes.
 class_table() { echo "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/finding-classes.tsv"; }
 # canon_usage <table> — print a CLI's help from its usage table (t-ffa8: tools/sprint-usage.tsv, tools/tkt-usage.tsv, the one owner

@@ -3,7 +3,7 @@
 // string from the nodes it is given, escapes every value, and sends nothing.
 import { esc } from './html-escape.js';
 
-const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Close' };
+const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Move to Done', 'board-spec': 'Board spec' };
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['manual', 'Manual']];   // t-f38f: Lite and its Manual + Lite, and the cheap-path preview, are gone
 export const label = id => LABEL[id] || id;
@@ -102,6 +102,48 @@ export function waitingOn(events, { planWritten = false, planTier = '', specRuns
   return after.some(e => e.kind === 'close.confirmed' || e.kind === 'close.declined') || closeBeganIn(after) ? '' : 'confirm-close';
 }
 
+// t-9cc4: a start with no end after this long (killed, a slept machine) is not running; a full board spec can take about 2 hours at worst
+const START_MAX_MS = 2 * 3600e3, BOARD_MAX_MS = 4 * 3600e3;
+// t-9cc4: when the run's close began: the person's yes, or the close's first own event; null before it, or once a no came after both
+const closeStep = e => e.kind === 'close.confirmed' || closeBeganIn([e]);
+function closingFrom(run) {
+  const from = run.findIndex(closeStep), no = run.map(e => e.kind).lastIndexOf('close.declined');
+  return from < 0 || (no >= 0 && !run.slice(no).some(closeStep)) ? null : tsOf(run[from]);
+}
+// t-9cc4: the row an evidence.* event belongs to in a close: a full board spec (heavy, from its command) the card's own row; the full suite
+// Test stamp once the Evaluator passed, fast evidence before (sprint fast-evidence may run the full suite); '' for any other stamp
+function stampRow(e, run) {
+  const d = e.data || {}, name = String(d.name || '');
+  if (d.heavy === 'board') return BOARD_ROW.id;
+  if (name === 'test-sh-fast') return 'fast-evidence';
+  if (name !== 'test-sh') return '';
+  const ev = run.filter(x => ['gate.started', 'gate.finished'].includes(x.kind) && (x.data || {}).role === 'evaluator' && tsOf(x) <= tsOf(e)).pop();
+  return ev && ev.kind === 'gate.finished' && ev.data.verdict === 'pass' ? 'test-stamp' : 'fast-evidence';
+}
+// t-9cc4: the close's steps that started and have not ended, oldest first: { e, row }. Ends: a gate's own finish or refusal, a stamp's
+// evidence.stamped or .refused of its name, and for sprint complete its completion or any refusal.
+function openStarts(run, now) {
+  const from = closingFrom(run), out = [];
+  if (from === null) return out;
+  run.forEach((e, i) => {
+    const d = e.data || {}, later = ok => run.slice(i + 1).some(ok), same = k => x => String((x.data || {})[k] || '') === String(d[k] || '');
+    let row = '', ended = false, max = START_MAX_MS;
+    if (e.kind === 'gate.started' && d.role !== 'speccheck') {
+      row = ROLE_NODE[d.role] || '';
+      ended = later(x => ['gate.started', 'gate.finished', 'gate.rejected'].includes(x.kind) && (same('role')(x) || (x.kind === 'gate.rejected' && x.data.role === 'sprint')));
+    } else if (e.kind === 'evidence.started') {
+      row = stampRow(e, run);
+      if (d.heavy === 'board') max = BOARD_MAX_MS;
+      ended = later(x => x.kind.startsWith('evidence.') && same('name')(x));
+    } else if (e.kind === 'complete.started') {
+      row = 'close';
+      ended = later(x => ['complete.started', 'complete.refused', 'gate.rejected', 'sprint.completed'].includes(x.kind));
+    }
+    if (row && !ended && tsOf(e) >= from && now - tsOf(e) < max) out.push({ e, row });
+  });
+  return out;
+}
+
 // the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached. plan: the plan stretch's
 // row once the plan is done (t-fdab: Spec check while it is pending, else Approve plan), 'plan' before.
 function rowOf(e, ids, mode, nodes, plan) {
@@ -118,7 +160,7 @@ function rowOf(e, ids, mode, nodes, plan) {
     case 'gate.finished':
       if (role === 'speccheck') return 'approve-plan';
       if (role === 'reviewer') return ids[ids.indexOf('reviewer') + 1] || '';
-      return d.verdict === 'pass' ? 'close' : ROLE_NODE[role] || '';
+      return d.verdict === 'pass' ? '' : ROLE_NODE[role] || '';   // t-9cc4: Move to Done waits for sprint complete
     case 'close.confirmed': return '';   // t-37c7: the yes (sprint confirm-close, before the close) moves no row
     case 'close.asked': return 'confirm-close';   // t-fdab: sprint ask-close
     case 'close.declined': return 'build';   // t-fdab: the person said no: the build goes on
@@ -135,9 +177,10 @@ const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch',
 // decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet), the ticket's planTier and specRuns
 // (t-fdab, served by the board), reports (spec-review.md's verdict) and needsYou (the session waits on the person) refine it; waitingOn
 // decides every "Waiting on you". Returns { cur: node id or '', reached: the last row reached when cur is '', tone: idle|blue|amber|red|green,
-// status, closed, pulse (t-15e9: true only while a stage switch is pending), waiting (waitingOn's step) }. versions: familyVersions of the
-// ticket's events, for model names. Pure: no fetch, no DOM.
-export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, reports = {}, versions = {} } = {}) {
+// status, closed, pulse (t-15e9: true only while a stage switch is pending), waiting (waitingOn's step), closing (t-9cc4: from the yes until
+// Done: the Closing parent is active), closePulse (its dot pulses: the session works, passed in as working, and no row is current) }.
+// During the close the newest start with no end is the current row (openStarts, against now). Pure: no fetch, no DOM.
+export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, reports = {}, working = false, now = Date.now() } = {}) {
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
   const run = sinceStart(evs), planDone = !!(planWritten || planTier || specVerdictIn(run, reports)), specPend = planDone && specPendingIn(run, specRuns, reports);
@@ -151,9 +194,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   // t-985c: a status with no row of its own (a manual_qa refusal, the QA record) keeps the rows already passed done
   const reachedEv = [...evs].reverse().find(e => rowOf(e, ids, mode, nodes, plan));
   const reached = reachedEv ? rowOf(reachedEv, ids, mode, nodes, plan) : '';
-  // t-fdab: the yes ends Confirm close (drawn done): the row the build reached before the ask stays current, as before t-fdab (t-37c7)
-  const beforeAskEv = [...evs].reverse().find(e => e.kind !== 'close.asked' && rowOf(e, ids, mode, nodes, plan));
-  const beforeAsk = beforeAskEv ? rowOf(beforeAskEv, ids, mode, nodes, plan) : '';
+  const all = sinceStart(sortedEvents(events)), closing = closingFrom(all) !== null;
   const cur = latest ? rowOf(latest, ids, mode, nodes, plan) : '';
   // the plan stretch's own status (waitingOn below turns it red once the plan waits on you)
   const planStatus = c => ({ cur: c, tone: 'blue', status: !planDone ? 'Writing the plan' : specPend ? 'Plan written: spec check next' : 'Plan written' });
@@ -165,7 +206,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'build.switch': {
       const close = d.stage === 'close', toPlan = d.stage === 'plan';
       if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
-        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model, versions) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
+        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
       if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build') };
@@ -175,11 +216,13 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     }
     case 'wrapup.gate_started': case 'wrapup.gate_finished': r = { cur, tone: 'blue', status: 'Closing' }; break;   // t-e371: never the kind
     case 'close.started': r = { cur, tone: 'blue', status: 'Closing' }; break;
-    case 'gate.started': r = { cur, tone: 'amber', status: `Running${attemptOf(d)}` }; break;   // the row names the step (user, t-985c)
+    case 'gate.started':
+      if (now - tsOf(latest) >= START_MAX_MS) { r = { cur: '', tone: 'blue', status: 'A gate started and never reported back' }; break; }   // t-9cc4
+      r = { cur, tone: 'amber', status: `Running${attemptOf(d)}` }; break;   // the row names the step (user, t-985c)
     case 'gate.rejected': {
       // t-37c7: a premature sprint complete (role sprint, before any close event) keeps the row it reached, red; after the close
       // began, and for manual_qa, it stays on no row with the head line (t-985c)
-      const keep = String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closeBeganIn(evs);
+      const keep = String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closing && !closeBeganIn(evs);   // t-9cc4: from the yes on, Build is done
       // manual_qa comes from check-evidence (role evaluator) and sprint complete (role sprint): either way the next step is the person's
       r = { cur: keep ? reached : cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
       break;
@@ -196,17 +239,32 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       else if (d.verdict === 'pass') r = { cur, tone: 'blue', status: 'Ready to close' };
       else r = { cur, tone: 'red', status: `${d.verdict || 'no verdict'}` };
       break;
-    case 'close.confirmed': r = { cur: reached === 'confirm-close' ? beforeAsk : reached, tone: 'blue', status: 'Close confirmed' }; break;   // t-37c7: the row already reached stays current
+    case 'close.confirmed': {   // t-9cc4 (amends t-37c7): Build ends at the yes and Closing is active; a yes given again once the close runs keeps its row
+      const before = evs.slice(0, -1), at = before.filter(e => !e.kind.startsWith('close.') || e.kind === 'close.started').pop();   // not the ask itself
+      r = { cur: closeBeganIn(before) ? rowOf(at, ids, mode, nodes, plan) : '', tone: 'blue', status: 'Close confirmed' };
+      break;
+    }
     case 'close.asked': r = { cur, tone: 'blue', status: 'Asked to close' }; break;   // t-fdab: waitingOn makes it red until an answer
     case 'close.declined': r = { cur, tone: 'blue', status: 'Implementing' }; break;   // t-fdab: a no: the build goes on
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
+  }
+  // t-9cc4: a step that started and has not ended is what runs, unless something the person must read came after it (a refusal, a pending switch)
+  const open = openStarts(all, now).pop(), said = latest ? tsOf(latest) : -Infinity;
+  const runs = id => id === BOARD_ROW.id || (nodes || []).some(n => n.id === id && n.on !== false && !skippedBy(n, mode));
+  if (open && !(tsOf(open.e) < said && (r.tone === 'red' || r.pulse))) {
+    const g = open.e.kind === 'gate.started';
+    r = { cur: runs(open.row) ? open.row : '', tone: g ? 'amber' : 'blue', status: g ? `Running${attemptOf(open.e.data || {})}` : open.row === 'close' ? 'Moving to Done' : 'Running' };
+  } else {
+    // a close refused with no reason of its own; a gate.rejected of the same attempt has already said why
+    const at = k => all.map(e => e.kind).lastIndexOf(k), no = at('complete.refused');
+    if (no >= 0 && no > at('complete.started') && at('gate.rejected') < at('complete.started') && tsOf(all[no]) >= said) r = { cur: '', tone: 'red', status: 'Close refused: the session says why' };
   }
   // t-fdab: waitingOn is the one "waiting on you" rule. A refused close (other than the unconfirmed one) and a Build switch that failed or
   // is pending keep their own status: they say what to do first.
   const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || SWITCH_FAIL[d.outcome])));
   if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
-  return { ...r, reached: r.cur ? '' : reached, closed: false, waiting };
+  return { ...r, reached: r.cur ? '' : reached, closed: false, waiting, closing, closePulse: closing && working && !r.cur && !r.pulse };
 }
 
 // t-bcc1: inline close gates, ended by `sprint wrapup-row`'s wrapup.gate_finished
@@ -214,7 +272,7 @@ export const INLINE_GATES = ['code-simplifier', 'code-reviewer', 'doc-audit', 's
 // t-bcc1: the kinds that end each row; tests/pipeline-events.sh checks every node has one and that it is emitted
 export const ROW_END = {
   start: ['sprint.started'], plan: ['plan.approved'], 'spec-check': ['gate.finished'], 'approve-plan': ['plan.approved'],
-  build: ['close.started', 'wrapup.gate_finished', 'gate.started', 'gate.finished'], 'your-test': ['manual_qa.recorded'],
+  build: ['close.confirmed', 'close.started', 'wrapup.gate_finished', 'gate.started', 'gate.finished'], 'your-test': ['manual_qa.recorded'],
   reviewer: ['gate.finished'], eval: ['gate.finished'], close: ['sprint.completed'], 'confirm-close': ['close.confirmed'], 'test-stamp': ['evidence.stamped'], 'fast-evidence': ['evidence.stamped'],
   ...Object.fromEntries(INLINE_GATES.map(g => [g, ['wrapup.gate_finished']])),
 };
@@ -247,7 +305,10 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
   const last = (kind, ok = () => true) => { for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === kind && ok(d(evs[i]))) return evs[i]; return null; };
   const count = (kind, ok) => evs.filter(e => e.kind === kind && ok(d(e))).length;
   const role = r => x => String(x.role || '') === r;
-  const closeBegan = closeBeganIn(evs);
+  const closeBegan = closeBeganIn(evs), run = sinceStart(evs), from = closingFrom(run);
+  // t-9cc4: a stamp row's newest event in this close: started (running, or never ended), stamped or refused
+  const stampOf = id => run.filter(e => e.kind.startsWith('evidence.') && from !== null && tsOf(e) >= from && stampRow(e, run) === id).pop();
+  const seenModel = stage => { const e = run.filter(x => x.kind === 'session.model' && d(x).line === 'seen' && d(x).stage === stage).pop(); return (e && d(e).model) || ''; };
   const out = {};
   const rep = (artifacts && artifacts.reports) || {}, wrap = (artifacts && artifacts.wrapup) || {};
   // t-e371: a gate whose report holds a verdict ran, even when the session never logged it (Copilot relays write no event)
@@ -260,15 +321,15 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
     if (role) {
       const e = last('gate.finished', x => String(x.role || '') === role), s = last('gate.started', x => String(x.role || '') === role);
       if (s && d(s).model && (!e || tsOf(s) > tsOf(e))) return String(d(s).model);   // t-e7f6: the running gate's model, from its gate.started
-      return (e && d(e).model) || (byReport(role) || {}).model || '';
+      return (e && (d(e).model_id || d(e).model)) || (byReport(role) || {}).model || '';
     }
     // t-1d4a: Start and Plan name what the plan step ran on, Build what the build did: the measured step.cost once the ticket closed, else the
     // daemon's own record while it runs (session.model for Plan, implement.started or session.model for Build); never Admin's picks
     const measured = step => { const e = last('step.cost', x => String(x.step || '') === step); return e ? topModel(d(e).models) : ''; };
     const recorded = stage => { const e = last('session.model', x => String(x.stage || '') === stage); return (e && d(e).model) || ''; };
-    if (id === 'start' || id === 'plan') return measured('plan') || recorded('plan');
-    if (id === 'build') { const e = last('implement.started'); return measured('build') || (e && d(e).model) || recorded('build'); }
-    if (id === 'close') { const e = last('build.switch', x => x.stage === 'close' && x.outcome === 'started'); return (e && d(e).model) || ''; }
+    if (id === 'start' || id === 'plan') return measured('plan') || seenModel('plan') || recorded('plan');   // t-9cc4: seen = the full id the session's transcript names
+    if (id === 'build') { const e = last('implement.started'); return measured('build') || seenModel('build') || (e && d(e).model) || recorded('build'); }
+    if (id === 'close') { const e = last('build.switch', x => x.stage === 'close' && x.outcome === 'started'); return seenModel('close') || (e && d(e).model) || ''; }
     return '';
   };
   // t-e7f6: when a row ended, from the event that ended it (a group's end time); undefined when no event did
@@ -287,7 +348,7 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
     else if (id === 'approve-plan') state = last('plan.approved') ? 'done' : '';
     else if (GATE_ROLE[id] && running(GATE_ROLE[id])) state = '';
     else if (id === 'spec-check') state = last('gate.finished', role('speccheck')) || byReport('speccheck') ? 'done' : (last('plan.approved') && !last('gate.started', role('speccheck')) ? 'notrun' : '');
-    else if (id === 'build') state = closeBegan ? 'done' : '';
+    else if (id === 'build') state = closeBegan || from !== null ? 'done' : '';
     else if (id === 'your-test') { const e = last('manual_qa.recorded'); state = !e ? '' : d(e).result === 'fail' ? 'failed' : 'done'; }
     else if (id === 'reviewer') state = last('gate.finished', role('reviewer')) || byReport('reviewer') ? 'done' : '';
     else if (id === 'eval') {
@@ -295,7 +356,7 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
       state = !v && !e ? '' : v === 'pass' ? 'done' : 'failed';
     }
     else if (id === 'close') state = last('sprint.completed') ? 'done' : '';
-    else if (STAMP_LOGS[id]) { const e = last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || ''))); state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed'; }   // t-a4e8, t-749b
+    else if (STAMP_LOGS[id]) { const e = last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || ''))); state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed'; const s = stampOf(id); if (s && s.kind !== 'evidence.stamped') state = s.kind === 'evidence.refused' ? 'failed' : ''; }   // t-a4e8, t-749b, t-9cc4
     else if (INLINE_GATES.includes(id)) {
       const e = last('wrapup.gate_finished', x => String(x.gate || '') === id);
       const r = e ? String(d(e).result || '') : String(wrap[id] || '');   // t-e371: else the Wrapup Gates row in acceptance.md
@@ -304,6 +365,9 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
     // t-beed: the door (sprint.completed's, t-7932) is not shown: it decides the light check before the close, and a closed card offers nothing to act on
     out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id) };
   }
+  // t-9cc4: the Board spec row exists only once a full board spec was stamped in this close
+  const bs = stampOf(BOARD_ROW.id);
+  if (bs) out[BOARD_ROW.id] = { state: bs.kind === 'evidence.started' ? '' : bs.kind === 'evidence.stamped' && String(d(bs).exit) === '0' ? 'done' : 'failed', runs: 0, model: '', end: bs.kind === 'evidence.started' ? undefined : tsOf(bs) };
   // t-fdab: the yes to the close since the newest start (an older sprint run's yes does not count)
   const yes = last('close.confirmed'), st = last('sprint.started');
   out[CONFIRM_ROW.id] = { state: yes && (!st || evs.indexOf(yes) > evs.indexOf(st)) ? 'done' : '', runs: 0, model: '', end: yes ? tsOf(yes) : undefined };
@@ -336,42 +400,22 @@ export function wrapupRows(text) {
   return out;
 }
 
-// t-fdab: family -> its one version among the full Claude ids a ticket's events name (claude-opus-5-5 -> opus: '5.5'); a family named with
-// two versions maps to '' (an alias could be either). Reads each string in each event's data, and strings in a list one level down (gate
-// models, step.cost's models list): never nested data, which the log does not bound.
-export function familyVersions(events) {
-  const seen = new Map();
-  for (const e of (Array.isArray(events) ? events : [])) {
-    const vals = Object.values((e && typeof e.data === 'object' && e.data) || {}).flatMap(v => (Array.isArray(v) ? v : [v])).filter(v => typeof v === 'string');
-    for (const v of vals) {
-      // major and minor are 1-2 digits: a date (claude-opus-20250514, claude-opus-4-20250514's suffix) is no version
-      for (const m of v.toLowerCase().matchAll(/claude-([a-z]+)-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)/g)) {
-        const ver = m[3] ? `${m[2]}.${m[3]}` : m[2];
-        if (!seen.has(m[1])) seen.set(m[1], new Set());
-        seen.get(m[1]).add(ver);
-      }
-    }
-  }
-  return Object.fromEntries([...seen].map(([f, s]) => [f, s.size === 1 ? [...s][0] : '']));
-}
-
 // t-3df9: a model's short name for the card's second line: family + version (Sonnet 5.5, Haiku 4.5), GPT models as GPT-6 Luna; an alias
-// (sonnet) is its family alone, or (t-fdab) family + the one version versions (familyVersions) names for it. The full value stays in the line's title.
-export function shortModel(m, versions = {}) {
+// (sonnet) is its family alone (t-9cc4: never a version another row's record names). The full value stays in the line's title.
+export function shortModel(m) {
   const v = String(m || '').trim();
   if (!v) return '';
   const p = v.toLowerCase().replace(/^claude[-\s]/, '').split(/[-\s]+/).filter(Boolean);
   if (p[0] === 'gpt') return ['GPT-' + (p[1] || ''), ...p.slice(2).map(w => w[0].toUpperCase() + w.slice(1))].join(' ').replace(/^GPT- /, 'GPT ');
   const ver = [];
   for (const x of p.slice(1)) { if (!/^\d+(\.\d+)?$/.test(x) || x.length >= 8) break; ver.push(x); }
-  if (!ver.length && p.length === 1 && versions && Object.hasOwn(versions, p[0]) && typeof versions[p[0]] === 'string' && versions[p[0]]) ver.push(versions[p[0]]);   // t-fdab: an alias, one known version
   return (p[0][0].toUpperCase() + p[0].slice(1)) + (ver.length ? ' ' + ver.join('.') : '');
 }
 
 // t-985c (user: "only event_start"): each step's start time, epoch ms by node id, from the ticket's events (the newest of each source).
 export function stepStartTimes(nodes, events, mode = 'normal') {
   const out = {}, put = (id, e) => { const t = tsOf(e); if (id && Number.isFinite(t) && !(out[id] >= t)) out[id] = t; };
-  const evs = (Array.isArray(events) ? events : []).filter(e => e && typeof e.kind === 'string');
+  const evs = sortedEvents(events), run = sinceStart(evs), from = closingFrom(run);
   for (const e of evs) {
     const d = e.data || {};
     switch (e.kind) {
@@ -383,7 +427,8 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
       case 'close.started': put(firstClosing(nodes, mode), e); break;
       case 'wrapup.gate_started': put(String(d.gate || ''), e); break;
       case 'gate.started': put(ROLE_NODE[String(d.role || '')], e); break;
-      case 'sprint.completed': put('close', e); break;   // t-37c7: Close is dated by its end, never by the yes (close.confirmed)
+      case 'evidence.started': if (from !== null && tsOf(e) >= from) put(stampRow(e, run), e); break;   // t-9cc4
+      case 'complete.started': case 'sprint.completed': put('close', e); break;   // t-37c7: Close is dated by its end, never by the yes (close.confirmed)
       default: break;
     }
   }
@@ -407,9 +452,9 @@ export function when(t, now = Date.now(), start) {
 export const fullWhen = t => { const d = new Date(t); return `${d.toLocaleDateString('en-US', { dateStyle: 'medium' })}, ${clock(d)}`; };
 
 // t-e7f6: the card's two groups, by position so they keep the pipeline's order (a project's wrapup order moves the children): Wrapup
-// gates = after Build (Your test stays its own row) and before the Reviewer; Close gates = the Reviewer to the row before Close. Returns
+// gates = after Build (Your test stays its own row) and before the Reviewer; Final checks = the Reviewer to the row before Move to Done. Returns
 // the shown list with each group's run of nodes replaced by { group, label, kids } (kids marks it: a node has a group field too); flat when Build or Close is missing.
-export const GROUPS = { wrapup: 'Wrapup gates', close: 'Close gates' };
+export const GROUPS = { wrapup: 'Wrapup gates', close: 'Final checks' };
 export function groupRows(shown) {
   const ids = shown.map(n => n.id), b = ids.indexOf('build'), c = ids.indexOf('close');
   if (b < 0 || c < b) return shown;
@@ -423,6 +468,8 @@ export function groupRows(shown) {
 
 // t-fdab: the person's yes to the close, a row the card draws (not a pipeline node: sprint complete's own gate enforces the yes)
 export const CONFIRM_ROW = { id: 'confirm-close', kind: 'you' };
+// t-9cc4: a full board spec stamped in the close, a row the card draws after Test stamp (not a node: other projects have no board spec)
+export const BOARD_ROW = { id: 'board-spec', kind: 'step', on: true };
 // t-fdab: the close as one parent row (Closing, t-7163: not Close, the last step's name, nor Finish, the board's post-close step) in run order: Confirm close, the Wrapup and Close gate groups, then Close. Takes groupRows' list (which
 // Admin's check list also reads, unchanged) and returns it with that run (from the first gate group, or Close when there is none, through
 // Close) wrapped as { group: 'closeall', label: 'Closing', kids }; unchanged when the list has no Close row.
@@ -455,6 +502,10 @@ export function progressCardHtml(nodes, mode, live) {
   const title = (MODES.find(m => m[0] === mode) || MODES[0])[1];
   const list = nodes || [];
   const shown = list.filter(n => !(n.only === 'manual' && !isManual(mode)));
+  if (live && live.rows && live.rows[BOARD_ROW.id]) {
+    const t = shown.findIndex(n => n.id === 'test-stamp'), c = shown.findIndex(n => n.id === 'close');
+    if (c >= 0) shown.splice(t >= 0 ? t + 1 : c, 0, BOARD_ROW);
+  }
   const times = (live && live.times) || {}, now = (live && live.now) || Date.now();
   const at = t => Number.isFinite(t) ? when(t, now, times.start) : '';
   const timeSpan = (text, tip) => text ? `<span class="spc-t" title="${esc(tip)}">${esc(text)}</span>` : '';
@@ -470,7 +521,7 @@ export function progressCardHtml(nodes, mode, live) {
   const row = n => {
     const { cls, text, why, gone, cur, rs, done } = facts(n);
     const [ncls, ntext] = cls === 'wait' && rs.state === 'done' ? ['', ''] : text || !live || gone ? [cls, text]
-      : rs.state === 'skipped' ? ['skip', 'skipped'] : rs.state === 'notrun' && !cur ? ['skip', 'not run'] : rs.state === 'failed' && !cur ? ['fail', 'failed']
+      : rs.state === 'skipped' ? ['skip quiet', 'skipped'] : rs.state === 'notrun' && !cur ? ['skip', 'not run'] : rs.state === 'failed' && !cur ? ['fail', 'failed']
       : ['', ''];
     const t = live && !gone && rs.state !== 'skipped' ? times[n.id] : undefined, hm = at(t);   // t-323f: a skipped row ran at no time
     // t-985c: the current step's status is its tooltip and accessible name, not a line under it (user: pulse only, no box)
@@ -478,7 +529,7 @@ export function progressCardHtml(nodes, mode, live) {
     const tip = cur ? ` title="${say}" aria-label="${say}"` : '';
     // t-3df9 (user 11-23): line 2, muted and indented under the name: the model the row ran on, and the run count from run 2 (never a guess);
     // t-e7f6: Close's model is the session's, said so it never reads as the Evaluator's
-    const m = shortModel(rs.model, (live && live.versions) || {});
+    const m = shortModel(rs.model);
     const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : ''].filter(Boolean);
     return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(label(n.id))}</span><span class="spc-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`
@@ -501,6 +552,8 @@ export function progressCardHtml(nodes, mode, live) {
     const gone = counted.length === 0;
     let state = '';
     if (live && !gone) state = failed ? ' grp-fail' : cur ? ' grp-cur' : all ? ' grp-done' : '';
+    // t-9cc4: Closing is active from the yes until Done, whatever its steps' states; its dot pulses only when no row under it does
+    if (live && parent && live.closing) state = ' grp-cur' + (live.closePulse ? ' grp-pulse' : '');
     let tm = '', tip = '';
     if (live && !gone && !parent) {
       const ran = counted.filter(f => f.rs.state !== 'skipped');   // t-323f: skipped rows date nothing (all skipped: no range)
@@ -508,7 +561,7 @@ export function progressCardHtml(nodes, mode, live) {
       if (starts.length) {
         const s0 = Math.min(...starts), e0 = ends.length ? Math.max(...ends) : NaN;
         tm = at(s0); tip = fullWhen(s0);
-        if (Number.isFinite(e0)) { tm += '–' + (sameDay(new Date(s0), new Date(e0)) ? clock(new Date(e0)) : at(e0)); tip += ' – ' + fullWhen(e0); }
+        if (Number.isFinite(e0)) { const te = sameDay(new Date(s0), new Date(e0)) ? clock(new Date(e0)) : at(e0); if (te !== clock(new Date(s0)) || !sameDay(new Date(s0), new Date(e0))) tm += '–' + te; tip += ' – ' + fullWhen(e0); }
       }
     }
     const count = live && !gone && !parent ? `<span class="spc-note spc-count">${through.length} of ${counted.length}</span>` : '';
@@ -522,7 +575,7 @@ export function progressCardHtml(nodes, mode, live) {
   const curShown = live.cur === CONFIRM_ROW.id || shown.some(n => n.id === live.cur);   // t-fdab: Confirm close is drawn, not a node
   const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
-  return `<div class="spc-live" data-tone="${esc(live.tone)}">${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
+  return `<div class="spc-live" data-tone="${esc(live.tone)}"${live.pulse ? ' data-still="1"' : ''}>${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
     + (curShown && !live.pulse ? '' : `<div class="spc-status"${live.pulse ? ' data-pulse="1"' : ''}>${esc(live.status)}</div>`)   // t-15e9: a pending switch is the one status a current row does not carry in its tooltip alone
     + `<ol class="spc-rail">${rows}</ol></div>`;
 }

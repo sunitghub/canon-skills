@@ -141,6 +141,11 @@ export function sessionNeedsYou() {
   const row = cockpitState.daemonRow || null;
   return cockpitState.status === 'needs-you' || (row ? ckRowState(row) : 'running') === 'needs-you';
 }
+// t-9cc4: the daemon says the agent works right now; false when idle, done or needing you, with no live session, or from a daemon with no state
+export function sessionWorking() {
+  if (!cockpitState || !sessionIsLive() || sessionNeedsYou()) return false;
+  return !!cockpitState.daemonRow && ckRowState(cockpitState.daemonRow) === 'working';
+}
 export function renderSessionStateChip() {
   const chip = document.getElementById('ck-state-chip');
   // A Terminal is not an agent: no working state.

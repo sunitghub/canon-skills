@@ -7,7 +7,9 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+// t-9cc4: a start with no end is running only for some hours: the fixtures' own days are now
+Date.now = () => Date.parse('2026-11-19T00:00:00.000Z');
+import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -38,8 +40,8 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     ['evaluator other verdict', [['gate.finished', { role: 'evaluator', verdict: 'error' }]], {}, 'eval', 'red', ['Evaluator: error']],
     ['reviewer refused', [['gate.rejected', { role: 'reviewer', reason: 'stale' }]], {}, 'reviewer', 'red', ['Close refused', 'stale']],
     ['evaluator refused', [['gate.rejected', { role: 'evaluator', reason: 'stale' }]], {}, 'eval', 'red', ['Close refused', 'stale']],
-    ['evaluator passed', [['gate.finished', { role: 'evaluator', verdict: 'pass' }]], {}, 'close', 'blue', ['Ready to close']],
-    ['close confirmed (t-37c7: the yes keeps Build)', [['plan.approved'], ['close.confirmed']], {}, 'build', 'blue', ['Close confirmed']],
+    ['evaluator passed', [['gate.finished', { role: 'evaluator', verdict: 'pass' }]], {}, '', 'blue', ['Ready to close']],
+    ['close confirmed (t-9cc4: Build ends, Closing is active)', [['plan.approved'], ['close.confirmed']], {}, '', 'blue', ['Close confirmed']],
     ['closed', [['plan.approved'], ['sprint.completed']], {}, '', 'green', ['Closed']],
     ['needs you while building', [['plan.approved']], { needsYou: true }, 'build', 'red', ['Needs you', 'Implementing']],
     ['needs you does not wake an idle card', [], { needsYou: true }, '', 'idle', ['Not started']],
@@ -148,7 +150,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     // t-37c7 (user 11-29, amends t-985c before the close only): a premature sprint complete keeps Build current, red
     ok('a role=sprint refusal before the close keeps Build current: Close refused + reason', other.cur === 'build' && other.tone === 'red' && other.status === 'Close refused: integrity', other);
     const conf = sprintProgress(NODES, events([['plan.approved'], ['close.confirmed'], ['gate.rejected', { role: 'sprint', reason: 'missed: pre-gate' }]]));
-    ok('t-37c7: the yes, then a premature complete: Build current, red', conf.cur === 'build' && conf.tone === 'red' && conf.status === 'Close refused: missed: pre-gate', conf);
+    ok('t-37c7: the yes, then a premature complete: red, no row (t-9cc4: Build ended at the yes)', conf.cur === '' && conf.tone === 'red' && conf.status === 'Close refused: missed: pre-gate', conf);
     const late = sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['gate.rejected', { role: 'sprint', reason: 'integrity' }]]));
     ok('t-37c7: a role=sprint refusal after the close began stays on no row (t-985c)', late.cur === '' && late.status === 'Close refused: integrity', late);
     const began = sprintProgress(NODES, events([['plan.approved'], ['close.confirmed'], ['close.started']]));
@@ -156,7 +158,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const mid = sprintProgress(NODES, events([['plan.approved'], ['close.started'], ['close.confirmed']]));
     ok('t-37c7: the yes during the close keeps the closing row', mid.cur === firstClosing(NODES, 'normal') && mid.status === 'Close confirmed', mid);
     const evp = sprintProgress(NODES, events([['gate.started', { role: 'evaluator' }], ['gate.finished', { role: 'evaluator', verdict: 'pass' }], ['close.confirmed']]));
-    ok('t-37c7: the yes after an evaluator pass keeps Close current', evp.cur === 'close' && evp.status === 'Close confirmed', evp);
+    ok('t-37c7: the yes after an evaluator pass leaves Move to Done alone (t-9cc4)', evp.cur === '' && evp.status === 'Close confirmed', evp);
     // t-37c7 (reviewer + sweep): each way the close begins ends the pre-close rule; manual_qa and other roles never take it
     for (const [why, ev] of [['a wrapup gate', ['wrapup.gate_started', { gate: 'doc-audit' }]], ['a reviewer gate', ['gate.started', { role: 'reviewer' }]], ['an evaluator gate', ['gate.finished', { role: 'evaluator', verdict: 'fail' }]], ['a second eval', ['gate.started', { role: 'evaluator2' }]]]) {
       const x = sprintProgress(NODES, events([['plan.approved'], ev, ['gate.rejected', { role: 'sprint', reason: 'integrity' }]]));
@@ -239,7 +241,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     ok('the current row is never also done, though its own end event exists (the re-run reviewer)', !/ done\b/.test(li(h, 'reviewer').slice(0, 60)), li(h, 'reviewer'));
     ok('...the Reviewer is current and says run 3', / cur\b/.test(li(h, 'reviewer').slice(0, 60)) && /title="Reviewer: Running/.test(li(h, 'reviewer')), li(h, 'reviewer'));
     ok('a wrapup row that ran is done; one skipped is "skipped", not done; one with no event is neither', / done\b/.test(li(h, 'code-simplifier').slice(0, 60))
-      && !/ done\b/.test(li(h, 'doc-audit').slice(0, 60)) && li(h, 'doc-audit').includes('<span class="spc-note skip">skipped</span>')
+      && !/ done\b/.test(li(h, 'doc-audit').slice(0, 60)) && li(h, 'doc-audit').includes('<span class="spc-note skip quiet">skipped</span>')
       && !/ done\b/.test(li(h, 'code-reviewer').slice(0, 60)) && !li(h, 'code-reviewer').includes('spc-note'), [li(h, 'doc-audit'), li(h, 'code-reviewer')]);
     ok('security-review done from its own event, after the reviewer', / done\b/.test(li(h, 'security-review').slice(0, 60)));
     const rs = rowStates(NODES, evts(close));
@@ -403,14 +405,14 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
   // t-e7f6 (2a): two groups by position, in pipeline order; Your test stays its own row; a reordered wrapup moves the children
   {
     const shape = list => groupRows(list).map(x => x.kids ? `${x.group}[${x.kids.map(k => k.id).join(',')}]` : x.id).join(' ');
-    ok('Wrapup gates before the Reviewer, Close gates from it to Close', shape(NODES) === 'start plan spec-check approve-plan build your-test wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it] close[reviewer,security-review,mutation-test,fast-evidence,eval,test-stamp] close', shape(NODES));
+    ok('Wrapup gates before the Reviewer, Final checks from it to Close', shape(NODES) === 'start plan spec-check approve-plan build your-test wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it] close[reviewer,security-review,mutation-test,fast-evidence,eval,test-stamp] close', shape(NODES));
     const swapped = NODES.slice(); const i = swapped.findIndex(n => n.id === 'code-simplifier'), j = swapped.findIndex(n => n.id === 'doc-audit');
     [swapped[i], swapped[j]] = [swapped[j], swapped[i]];
     ok('a project\'s wrapup order moves the children', shape(swapped).includes('wrapup[doc-audit,code-reviewer,code-simplifier,skill-eval,break-it]'), shape(swapped));
     ok('no Build or Close: flat', shape(NODES.filter(n => n.id !== 'close')) === NODES.filter(n => n.id !== 'close').map(n => n.id).join(' '));
     ok('no Reviewer node: every gate is a Wrapup gate', shape(NODES.filter(n => n.id !== 'reviewer')).includes('wrapup[code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test,fast-evidence,eval,test-stamp] close'), shape(NODES.filter(n => n.id !== 'reviewer')));
     const pl = progressCardHtml(NODES, 'normal');
-    ok('the parents are named Wrapup gates and Close gates', /data-spc-grp="wrapup"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Wrapup gates<\/span>/.test(pl) && /data-spc-grp="close"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close gates<\/span>/.test(pl));
+    ok('the parents are named Wrapup gates and Final checks', /data-spc-grp="wrapup"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Wrapup gates<\/span>/.test(pl) && /data-spc-grp="close"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Final checks<\/span>/.test(pl));
     const off = NODES.map(n => n.id === 'doc-audit' ? { ...n, on: false } : n);
     const pv = progressCardHtml(off, 'normal');
     ok('the preview draws both parents with their children nested, an off child struck through', /data-spc-grp="wrapup"[^]*?<ol class="spc-rail spc-kids">[^]*?data-spc-row="doc-audit"/.test(pv)
@@ -439,14 +441,14 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const failed = [...rev, ev('gate.finished', 31, { role: 'reviewer', verdict: 'YES' }), ev('gate.started', 32, { role: 'evaluator' }), ev('gate.finished', 40, { role: 'evaluator', verdict: 'fail' })];
     [, cls] = grp(draw(failed), 'close');
     ok('a failed child makes its parent failed', / grp-fail/.test(cls), cls);
-    // Close gates' end: the latest of its children's end events, whichever kind ends it (a gate's finish, the test-sh stamp)
+    // Final checks' end: the latest of its children's end events, whichever kind ends it (a gate's finish, the test-sh stamp)
     const hm = m => new Date(T(m)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     const closeDone = last => [...rev, ev('gate.finished', 31, { role: 'reviewer', verdict: 'YES' }), ev('wrapup.gate_finished', 33, { gate: 'security-review', result: 'ran' }),
       ev('wrapup.gate_finished', 34, { gate: 'mutation-test', result: 'skipped' }), ev('gate.started', 40, { role: 'evaluator' }),
       ev('evidence.stamped', last === 'stamp' ? 55 : 38, { name: 'test-sh', exit: '0' }), ev('evidence.stamped', 57, { name: 'board-spec', exit: '0' }),
       ev('gate.finished', last === 'stamp' ? 45 : 50, { role: 'evaluator', verdict: 'pass' })];
     [g, cls] = grp(draw(closeDone('eval')), 'close');
-    ok('Close gates all through: ends at the evaluator\'s finish', / grp-done/.test(cls) && g.includes(`–${hm(50)}</span>`), g);
+    ok('Final checks all through: ends at the evaluator\'s finish', / grp-done/.test(cls) && g.includes(`–${hm(50)}</span>`), g);
     [g] = grp(draw(closeDone('stamp')), 'close');
     ok('a later test-sh stamp is the end; another stamp is not', g.includes(`–${hm(55)}</span>`), g);
     const art = { wrapup: Object.fromEntries(wrap.map(id => [id, 'skipped'])) };
@@ -528,7 +530,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const r2 = rowStates(NODES, rerun).eval;
     ok('an evaluator re-run after a fail is running, run 2', r2.state === '' && r2.runs === 2, r2);
     const g2 = grpCls(draw(rerun), 'close');
-    ok('...and its Close gates group is current, not failed', / grp-cur\b/.test(g2) && !/ grp-fail\b/.test(g2), g2);
+    ok('...and its Final checks group is current, not failed', / grp-cur\b/.test(g2) && !/ grp-fail\b/.test(g2), g2);
     ok('...its pass then ends it done', rowStates(NODES, [...rerun, ev('gate.finished', 30, { role: 'evaluator', verdict: 'pass' })]).eval.state === 'done');
     ok('a fail report never ends a started run with no finish', rowStates(NODES, [ev('plan.approved', 0), ev('gate.started', 20, { role: 'evaluator' })], { reports: { evaluator: { verdict: 'fail' } } }).eval.state === '');
     ok('a pass report with no gate event still reads done (t-e371)', rowStates(NODES, [ev('plan.approved', 0)], { reports: { evaluator: { verdict: 'pass' } } }).eval.state === 'done');
@@ -552,7 +554,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const st = evs => rowStates(NODES, events(evs)).build.state;
     ok('Build done on the Close switch', st([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'started' }]]) === 'done', st([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'started' }]]));
     ok('Build not done on the Build switch', st([['plan.approved'], ['build.switch', { stage: 'build', outcome: 'started' }]]) !== 'done');
-    ok('Build not done on close.confirmed alone', st([['plan.approved'], ['close.confirmed', { check: 'full' }]]) !== 'done');
+    ok('Build done at the yes (t-9cc4)', st([['plan.approved'], ['close.confirmed', { check: 'full' }]]) === 'done');
     ok('Build done on a reviewer gate event', st([['plan.approved'], ['gate.started', { role: 'reviewer' }]]) === 'done');
     ok('Build not done on a spec check gate event', st([['plan.approved'], ['gate.finished', { role: 'speccheck' }]]) !== 'done');
   }
@@ -596,11 +598,11 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const ASK = [['sprint.started'], ['plan.approved'], ['close.asked']];
     c = card(ASK, {});
     ok('t-fdab C8: close.asked: Confirm close current, red, waiting on you', c.st.cur === 'confirm-close' && c.st.tone === 'red' && c.st.status === 'Waiting on you: confirm the close' && / cur\b/.test(c.cls('confirm-close')), c.st);
-    ok('t-fdab C8, t-7163: the Closing parent holds Confirm close, Wrapup gates, Close gates, Close in that order',
+    ok('t-fdab C8, t-7163: the Closing parent holds Confirm close, Wrapup gates, Final checks, Move to Done in that order',
       /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Closing<\/span><ol class="spc-rail spc-kids"><li class="spc-row[^"]*" data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"[^]*?data-spc-row="close"[^]*<\/ol><\/li><\/ol><\/div>$/.test(c.html), c.html.slice(-600));
     ok('t-fdab C8: Confirm close carries the You tag', /data-spc-row="confirm-close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Confirm close<\/span><span class="spc-k you">You<\/span>/.test(c.html), null);
     c = card([...ASK, ['close.confirmed', { check: 'full' }]], {});
-    ok('t-fdab C8: after the yes Confirm close is done and Build stays current (t-37c7)', / done\b/.test(c.cls('confirm-close')) && c.st.cur === 'build' && c.st.waiting === '', [c.cls('confirm-close'), c.st]);
+    ok('t-fdab C8: after the yes Confirm close is done and Build too, no row current (t-9cc4)', / done\b/.test(c.cls('confirm-close')) && / done\b/.test(c.cls('build')) && c.st.cur === '' && c.st.waiting === '', [c.cls('confirm-close'), c.st]);
     c = card([...ASK, ['close.declined']], {});
     ok('t-fdab C8: a no ends the ask: Build current, Confirm close not done, no wait', c.st.cur === 'build' && c.st.tone === 'blue' && !/ done\b/.test(c.cls('confirm-close')) && c.st.waiting === '', c.st);
     ok('t-fdab C8: the close beginning ends the ask', waitingOn(events([...ASK, ['close.started']])) === '' && waitingOn(events(ASK)) === 'confirm-close');
@@ -626,34 +628,143 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     ok('t-fdab C8: a started switch after the ask still waits on you (only pending or failed keep their own)', resumed.status === 'Waiting on you: confirm the close', resumed);
     ok('t-fdab C8: Confirm close starts when the question is put', stepStartTimes(NODES, events(ASK))['confirm-close'] === Date.parse(events(ASK)[2].ts), stepStartTimes(NODES, events(ASK)));
     const onlyClose = closeParent([{ id: 'build' }, { group: 'close', kids: [{ id: 'eval' }] }, { id: 'close' }]);
-    ok('t-fdab C9: closeParent wraps a Close gates group with no Wrapup group', onlyClose.length === 2 && onlyClose[1].group === 'closeall' && onlyClose[1].kids.map(k => k.id || k.group).join() === 'confirm-close,close,close', onlyClose);
+    ok('t-fdab C9: closeParent wraps a Final checks group with no Wrapup group', onlyClose.length === 2 && onlyClose[1].group === 'closeall' && onlyClose[1].kids.map(k => k.id || k.group).join() === 'confirm-close,close,close', onlyClose);
     ok('t-fdab C9: a list whose Close row comes before its groups is left alone', closeParent([{ id: 'close' }, { group: 'wrapup', kids: [] }]).length === 2);
     const live = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, events(ASK), {}), rows: rowStates(NODES, events(ASK)), times: stepStartTimes(NODES, events(ASK)) });
     ok('t-fdab C9: the Closing parent carries no count or time of its own (its groups do)', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Closing<\/span><ol/.test(live) && /data-spc-grp="wrapup"[^>]*>[^]*?spc-count/.test(live), live.slice(live.indexOf('closeall') - 40, live.indexOf('closeall') + 200));
     // break-it: event text is data: prototype names, dates and nested data never throw or become a version
-    ok('t-fdab C12: a prototype name in event text is no family and never throws', JSON.stringify(familyVersions(events([['x', { model: 'claude-constructor-5', reason: 'see claude-__proto__-1' }]]))) === '{"constructor":"5"}');
-    ok('t-fdab C12: an alias that is a prototype name gets no version', shortModel('constructor', {}) === 'Constructor' && shortModel('opus', Object.create({ opus: '9' })) === 'Opus');
-    ok('t-fdab C12: a date is never a version', JSON.stringify(familyVersions(events([['x', { model: 'claude-opus-20250514' }], ['y', { model: 'claude-sonnet-4-20250514' }]]))) === '{"sonnet":"4"}');
-    let deep = []; for (let i = 0; i < 100000; i++) deep = [deep];
-    ok('t-fdab C12: nested event data is not read (no stack overflow)', JSON.stringify(familyVersions([{ kind: 'x', data: { x: deep, m: 'claude-opus-5-5' } }])) === '{"opus":"5.5"}');
+    ok('t-fdab C12: an alias that is a prototype name gets no version', shortModel('constructor') === 'Constructor');
     ok('t-fdab C5: the wait wording has one copy', WAIT_LABEL['approve-plan'] === 'approve the plan' && WAIT_LABEL['confirm-close'] === 'confirm the close');
     // C9: the Pipeline preview draws the same Closing parent; groupRows (Admin's check list) keeps its two groups
     const pv = progressCardHtml(NODES, 'normal');
-    ok('t-fdab C9: the preview draws the Closing parent with Confirm close, Wrapup gates, Close gates', /data-spc-grp="closeall"[^]*?data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"/.test(pv), null);
-    ok('t-7163: the preview\'s parent reads Closing and its last row, the Close step, still reads Close', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Closing<\/span>/.test(pv) && /data-spc-row="close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span>/.test(pv), pv.slice(pv.indexOf('closeall') - 40, pv.indexOf('closeall') + 160));
+    ok('t-fdab C9: the preview draws the Closing parent with Confirm close, Wrapup gates, Final checks', /data-spc-grp="closeall"[^]*?data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"/.test(pv), null);
+    ok('t-7163: the preview\'s parent reads Closing and its last row, the close step, reads Move to Done (t-9cc4)', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Closing<\/span>/.test(pv) && /data-spc-row="close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Move to Done<\/span>/.test(pv), pv.slice(pv.indexOf('closeall') - 40, pv.indexOf('closeall') + 160));
     ok('t-fdab C9: groupRows is unchanged (no closeall for Admin)', !groupRows(NODES.filter(n => n.only !== 'manual')).some(x => x.group === 'closeall'));
     ok('t-fdab: closeParent leaves a list with no Close row alone', JSON.stringify(closeParent([{ id: 'start' }])) === JSON.stringify([{ id: 'start' }]));
-    // C12: an alias takes the one version the ticket's events name for its family, else the family alone
-    const one = familyVersions(events([['step.cost', { models: 'claude-opus-5-5:50' }], ['gate.finished', { role: 'evaluator', model: 'opus' }]]));
-    const two = familyVersions(events([['step.cost', { models: 'claude-opus-5-5:50,claude-opus-4-1:2' }]]));
-    ok('t-fdab C12: opus with claude-opus-5-5 in the events reads Opus 5.5', shortModel('opus', one) === 'Opus 5.5', shortModel('opus', one));
-    ok('t-fdab C12: opus with two Opus versions reads Opus', shortModel('opus', two) === 'Opus', shortModel('opus', two));
-    ok('t-fdab C12: opus with none reads Opus; full ids keep their version', shortModel('opus', {}) === 'Opus' && shortModel('claude-sonnet-5-5', two) === 'Sonnet 5.5' && shortModel('sonnet', familyVersions(events([['x', { model: 'claude-sonnet-5-5' }]]))) === 'Sonnet 5.5');
-    const ev12 = events([['sprint.started'], ['plan.approved'], ['step.cost', { step: 'plan', models: 'claude-opus-5-5:9' }], ['gate.finished', { role: 'evaluator', verdict: 'pass', model: 'opus' }]]);
-    const h12 = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, ev12, {}), rows: rowStates(NODES, ev12), versions: familyVersions(ev12) });
-    ok('t-fdab C12: the Evaluator row (alias) and the Plan row (full id) both read Opus 5.5', /data-spc-row="eval"[^]*?<span class="spc-sub" title="opus">Opus 5\.5<\/span>/.test(h12) && /data-spc-row="plan"[^]*?<span class="spc-sub"[^>]*>Opus 5\.5<\/span>/.test(h12), null);
-    const sw = sprintProgress(NODES, events([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'pending', model: 'opus' }]]), { versions: one });
-    ok('t-fdab C12: the Switching status names the version too', sw.status.includes('Switching to Opus 5.5'), sw.status);
+  }
+
+  // t-9cc4: what runs during the close. T(min) is minutes after the t-77b4 sprint's start; draw() reads the card the way the CSS does:
+  // pulses = the elements that would animate (a current row's or a pulsing Closing dot unless the status line pulses, or that line).
+  {
+    const T = m => new Date(Date.parse('2026-12-21T19:47:00.000Z') + m * 60e3).toISOString();
+    const E = (m, kind, data) => ({ kind, ts: T(m), data: { ticket: 't-1', ...(data || {}) } });
+    const draw = (evs, now, o = {}) => {
+      const opts = { working: true, now: Date.parse(T(now)), planWritten: true, ...o };
+      const st = sprintProgress(NODES, evs, opts), own = rowStates(NODES, evs, {}, opts);
+      const html = progressCardHtml(NODES, 'normal', { ...st, rows: own, times: stepStartTimes(NODES, evs), now: opts.now });
+      const still = html.includes('data-still="1"'), cur = rows(html).filter(r => / cur\b/.test(r.cls)).map(r => r.id);
+      const grp = g => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(html) || [])[1] || '';
+      const pulses = [...(still ? [] : cur), ...(!still && /grp-pulse/.test(html) ? ['Closing'] : []), ...(html.includes('data-pulse="1"') ? ['status'] : [])];
+      return { st, own, html, cur: cur.join(), pulses: pulses.join(), closing: grp('closeall'), cls: id => (rows(html).find(r => r.id === id) || { cls: null }).cls,
+        sub: id => (new RegExp(`data-spc-row="${id}"[^]*?</li>`).exec(html) || [''])[0].replace(/^[^]*?class="spc-sub"[^>]*>([^<]*)<[^]*$|^[^]*$/, '$1') };
+    };
+    // the t-77b4 close with the events this ticket adds, and the one thing that pulses after each (hand-worked from the ticket's Expected)
+    const R = [
+      [0, 'sprint.started', {}], [13, 'plan.approved', {}], [28, 'close.asked', {}],
+      [41, 'close.confirmed', {}, 'Closing'],
+      [41.1, 'evidence.started', { name: 'pre-gate' }, 'Closing'], [41.3, 'evidence.stamped', { name: 'pre-gate', exit: '0' }, 'Closing'],
+      [41.4, 'close.started', {}, 'code-simplifier'], [41.5, 'wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, 'Closing'],
+      [42, 'gate.started', { role: 'reviewer', model: 'opus' }, 'reviewer'], [44, 'wrapup.gate_finished', { gate: 'doc-audit', result: 'skipped' }, 'reviewer'],
+      [49, 'gate.finished', { role: 'reviewer', verdict: 'NO', model: 'opus', model_id: 'claude-opus-5-6' }, 'security-review'],
+      [58, 'wrapup.gate_finished', { gate: 'security-review', result: 'ran' }, 'Closing'],
+      [59, 'evidence.started', { name: 'test-sh-fast' }, 'fast-evidence'], [61, 'evidence.stamped', { name: 'test-sh-fast', exit: '0' }, 'Closing'],
+      [62, 'gate.started', { role: 'evaluator', model: 'opus' }, 'eval'], [66, 'gate.finished', { role: 'evaluator', verdict: 'pass', model: 'opus', model_id: 'claude-opus-5-5' }, 'Closing'],
+      [66.1, 'evidence.started', { name: 'test-sh', heavy: 'suite' }, 'test-stamp'], [70, 'evidence.stamped', { name: 'test-sh', exit: '0', heavy: 'suite' }, 'Closing'],
+      [70.1, 'evidence.started', { name: 'full', heavy: 'board' }, 'board-spec'], [107, 'evidence.stamped', { name: 'full', exit: '0', heavy: 'board' }, 'Closing'],
+      [108, 'complete.started', {}, 'close'], [108.1, 'sprint.completed', {}, ''],
+    ];
+    const upTo = i => R.slice(0, i + 1).map(([m, k, d]) => E(m, k, d));
+    R.forEach(([m, k, d, want], i) => {
+      const c = draw(upTo(i), m + 0.01), name = `t-9cc4 replay ${m} ${k} ${d.name || d.role || d.gate || ''}`;
+      ok(`${name}: at most one pulse`, !c.pulses.includes(','), c.pulses);
+      if (want === undefined) return;
+      ok(`${name}: ${want || 'nothing'} pulses`, c.pulses === want, [c.pulses, c.st]);
+      ok(`${name}: Closing is ${k === 'sprint.completed' ? 'done' : 'active'}`, (k === 'sprint.completed' ? / grp-done/ : / grp-cur/).test(c.closing), c.closing);
+      ok(`${name}: Build is done`, / done\b/.test(c.cls('build')), c.cls('build'));
+      const idle = draw(upTo(i), m + 0.01, { working: false });
+      ok(`${name}: an idle session never pulses Closing`, !/grp-pulse/.test(idle.html), idle.pulses);
+    });
+    const at = (n, now, o) => draw(upTo(R.findIndex(r => r[1] === n[0] && (!n[1] || r[2].name === n[1] || r[2].role === n[1]))), now, o);
+    const ids = html => rows(html).map(r => r.id);
+    let c = at(['evidence.started', 'full'], 105);
+    ok('t-9cc4 C3: 35 minutes in, Board spec is still current, after test-stamp and before the last row', c.cur === 'board-spec' && ids(c.html).slice(-3).join() === 'test-stamp,board-spec,close', ids(c.html));
+    ok('t-9cc4 C6: Move to Done is neither current nor done while it runs', c.cls('close') === '', c.cls('close'));
+    ok('t-9cc4 C3: no full board spec, no row', !ids(at(['evidence.stamped', 'test-sh'], 71).html).includes('board-spec'));
+    ok('t-9cc4 C3: stamped 0 is done', / done\b/.test(at(['evidence.stamped', 'full'], 107.5).cls('board-spec')));
+    const base = upTo(R.findIndex(r => r[1] === 'evidence.stamped' && r[2].name === 'test-sh')), board = E(70.1, 'evidence.started', { name: 'full', heavy: 'board' });
+    c = draw([...base, board, E(107, 'evidence.stamped', { name: 'full', exit: '1', heavy: 'board' })], 108);
+    ok('t-9cc4 C3: stamped 1 reads failed', c.html.includes('data-spc-row="board-spec"') && /data-spc-row="board-spec"[^]*?spc-note fail">failed/.test(c.html) && c.cur === '');
+    c = draw([...base, board, E(90, 'evidence.refused', { name: 'full', heavy: 'board' })], 91);
+    ok('t-9cc4 C3: refused: not current, reads failed', c.cur === '' && c.own['board-spec'].state === 'failed' && c.pulses === 'Closing', [c.cur, c.own['board-spec']]);
+    c = draw([...base, board, E(90, 'evidence.refused', { name: 'full', heavy: 'board' }), E(92, 'evidence.started', { name: 'full', heavy: 'board' })], 93);
+    ok('t-9cc4 C3: run again: current, no longer failed', c.cur === 'board-spec' && c.own['board-spec'].state === '', c.own['board-spec']);
+    // C4: refused suites; a full suite before the pass is the fast evidence
+    const pass = upTo(R.findIndex(r => r[1] === 'gate.finished' && r[2].role === 'evaluator')), pre = upTo(R.findIndex(r => r[2].gate === 'security-review'));
+    c = draw([...pass, E(67, 'evidence.started', { name: 'test-sh', heavy: 'suite' }), E(68, 'evidence.refused', { name: 'test-sh', heavy: 'suite' })], 69);
+    ok('t-9cc4 C4: a refused full suite: test-stamp failed, not current', c.cur === '' && c.own['test-stamp'].state === 'failed' && c.own['fast-evidence'].state === 'done', c.own['test-stamp']);
+    c = draw([...pre, E(59, 'evidence.started', { name: 'test-sh', heavy: 'suite' })], 60);
+    ok('t-9cc4 C4: the full suite before the pass is on fast-evidence', c.cur === 'fast-evidence', c.cur);
+    c = draw([...pre, E(59, 'evidence.started', { name: 'test-sh-fast' }), E(60, 'evidence.refused', { name: 'test-sh-fast' })], 60.5);
+    ok('t-9cc4 C4: refused fast evidence reads failed', c.cur === '' && c.own['fast-evidence'].state === 'failed');
+    c = draw([E(0, 'sprint.started'), E(1, 'plan.approved'), E(5, 'evidence.started', { name: 'test-sh-fast' }), E(6, 'evidence.started', { name: 'b', heavy: 'board' })], 7);
+    ok('t-9cc4 C4: stamps before the yes move no row and draw none', c.cur === 'build' && c.own['board-spec'] === undefined && !/grp-cur|grp-pulse/.test(c.closing), [c.cur, c.closing]);
+    c = draw([E(0, 'sprint.started'), E(1, 'plan.approved'), E(5, 'evidence.started', { name: 'test-sh-fast' }), E(6, 'close.confirmed')], 7);
+    ok('t-9cc4 C4: a stamp begun before the yes stays off the card after it', c.cur === '' && c.pulses === 'Closing', c.st);
+    // C6: a refused close, with no reason of its own and with one
+    const go = upTo(R.findIndex(r => r[1] === 'complete.started'));
+    c = draw([...go, E(108.1, 'complete.refused')], 109);
+    ok('t-9cc4 C6: complete.refused: red, Close refused, no row current', c.cur === '' && c.st.tone === 'red' && c.st.status.startsWith('Close refused') && c.html.includes('Close refused'), c.st);
+    c = draw([...go, E(108.1, 'gate.rejected', { role: 'sprint', reason: 'caps' })], 109);
+    ok('t-9cc4 C6: a reason is shown', c.st.status === 'Close refused: caps' && c.cur === '', c.st);
+    c = draw([...go, E(108.1, 'gate.rejected', { role: 'sprint', reason: 'caps' }), E(108.2, 'complete.refused')], 109);
+    ok('t-9cc4 C6: ...and kept when the same attempt also wrote complete.refused', c.st.status === 'Close refused: caps', c.st);
+    c = draw([...go, E(108.1, 'gate.rejected', { role: 'sprint', reason: 'caps' }), E(110, 'complete.started')], 111);
+    ok('t-9cc4 C6: the next attempt runs again', c.cur === 'close' && c.st.tone === 'blue', c.st);
+    c = draw([...go, E(108.1, 'gate.rejected', { role: 'sprint', reason: 'caps' }), E(110, 'complete.started'), E(110.1, 'complete.refused')], 111);
+    ok('t-9cc4 C6: an older attempt\'s reason is not this one\'s', c.st.status === 'Close refused: the session says why', c.st);
+    // C7: from the yes, not before; a no takes it back; needs you is steady
+    ok('t-9cc4 C7: the ask alone is no active close', at(['close.asked'], 29).st.closing === false);
+    c = draw([...upTo(2), E(30, 'close.confirmed'), E(31, 'close.declined')], 32);
+    ok('t-9cc4 C7: a no after the yes ends it', c.st.closing === false && c.cur === 'build', c.st);
+    c = at(['close.confirmed'], 41.05, { needsYou: true, working: false });
+    ok('t-9cc4 C7: needs you: active, steady', / grp-cur/.test(c.closing) && c.pulses === '', c.closing);
+    // a second yes while the close runs (its ask comes first, always): the row the close was on, never Confirm close
+    for (const [step, row] of [[E(41.4, 'close.started'), firstClosing(NODES, 'normal')], [E(49, 'gate.finished', { role: 'reviewer', verdict: 'YES' }), 'security-review']]) {
+      c = draw([...upTo(3), step, E(50, 'close.asked'), E(51, 'close.confirmed')], 52);
+      ok(`t-9cc4: a second yes after ${step.kind} keeps ${row} current`, c.cur === row && c.pulses === row, [c.cur, c.pulses]);
+    }
+    // a close that began, then a no: a refused close stays on no row (t-985c), Build is long done
+    c = draw([...upTo(1), E(30, 'close.started'), E(31, 'close.asked'), E(32, 'close.declined'), E(33, 'gate.rejected', { role: 'sprint', reason: 'integrity' })], 34);
+    ok('t-9cc4: a refusal after a close that began and a no stays on no row', c.cur === '', c.st);
+    // C8: starts with no end; a pending switch is the one pulse
+    ok('t-9cc4 C8: a board spec runs for up to 4 hours', at(['evidence.started', 'full'], 70 + 239).cur === 'board-spec' && at(['evidence.started', 'full'], 70 + 241).pulses === 'Closing');
+    ok('t-9cc4 C8: another stamp for up to 2', at(['evidence.started', 'test-sh'], 66 + 119).cur === 'test-stamp' && at(['evidence.started', 'test-sh'], 66 + 121).cur === '');
+    ok('t-9cc4 C8: a gate for up to 2', at(['gate.started', 'evaluator'], 62 + 119).cur === 'eval' && at(['gate.started', 'evaluator'], 62 + 121).cur === '');
+    ok('t-9cc4 C8: sprint complete for up to 2', at(['complete.started'], 108 + 119).cur === 'close' && at(['complete.started'], 108 + 121).cur === '');
+    c = at(['plan.approved'], 13 + 180);
+    ok('t-9cc4 C8: a 3-hour Build is still current', c.pulses === 'build', c.pulses);
+    for (const stage of ['build', 'close']) {
+      c = draw([...(stage === 'close' ? upTo(6) : upTo(1)), E(43, 'build.switch', { stage, line: 'switch', outcome: 'pending', model: 'opus' })], 43.1);
+      ok(`t-9cc4 C8: a pending ${stage} switch: only the status line pulses`, c.pulses === 'status' && c.st.status === `Switching to Opus for ${stage === 'close' ? 'the close' : 'Build'}…`, [c.pulses, c.st]);
+    }
+    // C12: each row from its own record; an alias stays an alias whatever versions the ticket names
+    const seen = (m, stage, model) => E(m, 'session.model', { stage, model, line: 'seen' }), alias = (m, stage) => E(m, 'session.model', { stage, model: 'opus', line: 'same' });
+    const V = [...upTo(R.findIndex(r => r[1] === 'gate.finished' && r[2].role === 'evaluator')), seen(1, 'plan', 'claude-opus-5-6'), seen(14, 'build', 'claude-sonnet-5-6'), alias(20, 'build'),
+      E(13.5, 'implement.started', { model: 'opus' }), seen(43, 'close', 'claude-fable-5-2'), E(43.5, 'build.switch', { stage: 'close', line: 'continue', outcome: 'started', model: 'opus' })];
+    c = draw(V, 67);
+    ok('t-9cc4 C12: Start and Plan, Build, Move to Done: their own stage\'s transcript', ['start', 'plan', 'build', 'close'].map(c.sub).join('|') === 'Opus 5.6|Opus 5.6|Sonnet 5.6|Session: Fable 5.2', ['start', 'plan', 'build', 'close'].map(c.sub));
+    ok('t-9cc4 C12: Reviewer Opus 5.6, Evaluator Opus 5.5: each gate\'s own', c.sub('reviewer') === 'Opus 5.6' && c.sub('eval') === 'Opus 5.5', [c.sub('reviewer'), c.sub('eval')]);
+    c = draw([...V, E(68, 'gate.started', { role: 'evaluator', model: 'opus' })], 69);
+    ok('t-9cc4 C12: a running gate reads the alias alone', c.sub('eval') === 'Opus · Run 2', c.sub('eval'));
+    c = draw([seen(-90, 'plan', 'claude-opus-5-5'), E(0, 'sprint.started'), alias(1, 'plan')], 2);
+    ok('t-9cc4 C12: an older run\'s transcript record is not this run\'s', c.sub('plan') === 'Opus', c.sub('plan'));
+    ok('t-9cc4 C12: gates run inline and scripts name no model', ['code-simplifier', 'security-review', 'test-stamp', 'fast-evidence'].every(id => c.sub(id) === ''));
+    // C13: one time when start and end read the same
+    const w = progressCardHtml(NODES, 'normal', { cur: '', tone: 'blue', status: '', now: Date.parse(T(60)), times: { 'code-simplifier': Date.parse(T(41.1)) }, rows: Object.fromEntries(INLINE_GATES.map(g => [g, { state: 'done', runs: 0, end: Date.parse(T(41.5)) }])) });
+    const wt = (/data-spc-grp="wrapup"[^]*?class="spc-t"[^>]*>([^<]*)</.exec(w) || [])[1];
+    ok('t-9cc4 C13: a group that starts and ends in one minute shows the time once', !!wt && !wt.includes('–'), wt);
+    // C9
+    ok('t-9cc4 C9: the names', ['Closing', 'Confirm close', 'Wrapup gates', 'Final checks', 'Move to Done'].every(n => c.html.includes(`<span class="spc-n">${n}</span>`)) && !/>Close( gates)?</.test(c.html));
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

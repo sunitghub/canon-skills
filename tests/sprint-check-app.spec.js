@@ -9055,7 +9055,9 @@ test.describe('cockpit in board (t-ddc8)', () => {
     const json = body => r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     // served: fields the board adds to the ticket in /api/tickets (t-fdab: spec_check, which the spec's `go run` board cannot compute:
     // its pipeline reader sits beside the binary, a temp folder there; the Go test TestTicketsServePlanTierAndSpecCheck pins the real field)
-    async function openRail(page, id, { sprint = [], events = [], opts = {}, files = {}, served = null } = {}) {
+    // now (t-9cc4): the page's clock, for a gate or stamp that runs: a start hours old with no end is not running
+    async function openRail(page, id, { sprint = [], events = [], opts = {}, files = {}, served = null, now = null } = {}) {
+      if (now) await page.clock.setFixedTime(new Date(now));
       writeTicket(id, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'], ...opts });
       for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(PROJECT_ROOT, '.tickets', id, name), text);   // t-e371: gate reports
       await stubCockpit(page);
@@ -9078,7 +9080,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
     test('the rail shows the card for an open ticket, after Worktree, with no STATUS section', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '5ef8');
       try {
-        await openRail(page, id, { sprint: [ev('sprint.started', {}, '2026-11-19T10:00:00.000Z', id), ev('gate.started', { role: 'reviewer', attempt: '1' }, '2026-11-19T10:05:00.000Z', id)] });
+        await openRail(page, id, { now: '2026-11-19T10:06:00.000Z', sprint: [ev('sprint.started', {}, '2026-11-19T10:00:00.000Z', id), ev('gate.started', { role: 'reviewer', attempt: '1' }, '2026-11-19T10:05:00.000Z', id)] });
         await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'reviewer');
         await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'amber');
         // t-985c: no box and no line under the row: the status is the row's tooltip and accessible name, without the step's name repeated
@@ -9147,7 +9149,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const id = newTicketId(PROJECT_ROOT, 'bcc1');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
-        await openRail(page, id, { sprint: [
+        await openRail(page, id, { now: at('46'), sprint: [
           ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
           ev('wrapup.gate_finished', { gate: 'doc-audit', result: 'skipped' }, at('21'), id), ev('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, at('22'), id),
           ev('gate.finished', { role: 'evaluator', verdict: 'pass' }, at('40'), id), ev('gate.started', { role: 'reviewer', attempt: '1' }, at('45'), id),
@@ -9173,7 +9175,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const id = newTicketId(PROJECT_ROOT, '3df9');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
-        await openRail(page, id, { sprint: [
+        await openRail(page, id, { now: at('46'), sprint: [
           ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
           ev('gate.finished', { role: 'evaluator', verdict: 'pass', model: 'claude-opus-5-5' }, at('42'), id), ev('gate.started', { role: 'reviewer', attempt: '1' }, at('45'), id),
         ], events: [
@@ -9262,15 +9264,15 @@ test.describe('cockpit in board (t-ddc8)', () => {
     // t-e7f6: the card's setup line (the run's preset and the project's tier, named from sprint.started; t-84b1), the two gate groups with their
     // children indented under them, a running gate's model from its gate.started, and a date on a row from an earlier day. Protects the
     // Cockpit rail's Sprint progress card.
-    test('the setup line, the Wrapup and Close gates groups, a running gate\'s model and an earlier day\'s date (t-e7f6) @webkit', async ({ page }) => {
+    test('the setup line, the Wrapup gates and Final checks groups, a running gate\'s model and an earlier day\'s date (t-e7f6) @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'e7f6');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
         await page.route('**/api/admin/model-tiers/options', json({ presets: [{ id: 'economy', name: 'Economy' }] }));
         await page.route('**/api/pipeline**', json({ ok: true, digest: 'abcdef012345', changed: false, tier: 'economy', tier_name: 'Economy' }));
-        await openRail(page, id, { sprint: [
+        await openRail(page, id, { now: '2026-11-20T10:40:00.000Z', sprint: [
           ev('sprint.started', { run_preset: 'economy', run_pipeline: 'abcdef012345' }, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
-          ev('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, at('22'), id), ev('gate.started', { role: 'reviewer', attempt: '1', model: 'sonnet' }, at('30'), id),
+          ev('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, at('22'), id), ev('gate.started', { role: 'reviewer', attempt: '1', model: 'sonnet' }, '2026-11-20T10:30:00.000Z', id),
         ] });
         const live = card(page).locator('.spc-live');
         await expect(live.locator('> .spc-setup')).toHaveText('Economy · Economy checks');
@@ -9374,7 +9376,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const id = newTicketId(PROJECT_ROOT, '7a51');
       const at = ss => `2026-11-30T09:00:${ss}.000Z`;
       try {
-        await openRail(page, id, { opts: { light: true }, sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
+        await openRail(page, id, { now: at('30'), opts: { light: true }, sprint: [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id),
           ev('close.started', {}, at('03'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('04'), id)] });   // in the close: a skipped row keeps its note
         for (const n of ['reviewer', 'mutation-test']) {   // the wrapup gates, all skipped, fold into their struck group row
           const note = card(page).locator(`[data-spc-row="${n}"] .spc-note`);
@@ -9405,7 +9407,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const base = [ev('sprint.started', {}, at('01'), id), ev('plan.approved', {}, at('02'), id), ev('close.confirmed', { check: 'light' }, at('03'), id),
         ev('close.started', {}, at('04'), id), ev('gate.started', { role: 'evaluator', attempt: '1' }, at('05'), id)];
       try {
-        await openRail(page, id, { sprint: base });   // no light: true in ticket.md
+        await openRail(page, id, { now: at('30'), sprint: base });   // no light: true in ticket.md
         await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveText('Skipped');
         await expect(card(page).locator('[data-spc-row="reviewer"] .spc-note')).toHaveAttribute('title', 'Skipped by the light check');
         await expect(card(page).locator('.spc-row[data-spc-row="close"] [data-spc-light]')).toHaveText('light check · two-way');
@@ -9414,7 +9416,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
       const id2 = newTicketId(PROJECT_ROOT, '323f');
       try {
-        await openRail(page, id2, { opts: { light: true }, sprint: [...base.map(e => ({ ...e, ticket: id2 })),
+        await openRail(page, id2, { now: at('30'), opts: { light: true }, sprint: [...base.map(e => ({ ...e, ticket: id2 })),
           ev('close.confirmed', { check: 'full' }, at('06'), id2)] });   // a later full confirmation: every gate runs
         await expect(card(page).locator('[data-spc-row="reviewer"]')).not.toContainText('light check');
       } finally {
@@ -9544,7 +9546,9 @@ test.describe('cockpit in board (t-ddc8)', () => {
         expect(await cur.locator('.spc-dot').evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
         await snap([...base, ev('close.confirmed', { check: 'full' }, at('31'), id)])();
         await expect(card(page).locator('[data-spc-row="confirm-close"]')).toHaveClass(/\bdone\b/, { timeout: 15000 });
-        await expect(cur).toHaveAttribute('data-spc-row', 'build');
+        await expect(cur).toHaveCount(0);   // t-9cc4: the yes ends Build; the Closing parent is active
+        await expect(parent).toHaveClass(/\bgrp-cur\b/);
+        await expect(card(page).locator('[data-spc-row="build"]')).toHaveClass(/\bdone\b/);
         await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'blue');
         await snap([...base, ev('close.declined', {}, at('31'), id)])();
         await expect(card(page).locator('[data-spc-row="confirm-close"]')).not.toHaveClass(/\bdone\b/, { timeout: 15000 });
@@ -9555,16 +9559,108 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-fdab: a gate's alias (opus) reads with the version the ticket's own events name (claude-opus-5-5), as the steps' full ids do
-    test('an alias model reads with the ticket\'s one version: Opus 5.5 on the Evaluator and the Plan rows (t-fdab)', async ({ page }) => {
-      const id = newTicketId(PROJECT_ROOT, 'fdab');
+    // t-9cc4: each row names the model its own record holds: a gate its transcript's id, Build and Move to Done what their session ran, a
+    // running gate the alias alone, whatever versions the ticket's other rows name. Protects the Cockpit rail's Sprint progress card.
+    test('each row shows its own model version, and a running gate the plain name (t-9cc4)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '9cc4');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const seen = (mm, stage, model) => ev('session.model', { stage, model, line: 'seen' }, at(mm), id);
+      try {
+        await openRail(page, id, { now: at('46'), sprint: [ev('sprint.started', {}, at('00'), id), seen('01', 'plan', 'claude-opus-5-6'), ev('plan.approved', {}, at('05'), id),
+          seen('06', 'build', 'claude-sonnet-5-6'), ev('close.confirmed', {}, at('30'), id), seen('31', 'close', 'claude-fable-5-2'),
+          ev('gate.finished', { role: 'reviewer', verdict: 'YES', model: 'opus', model_id: 'claude-opus-5-5' }, at('40'), id), ev('gate.started', { role: 'evaluator', model: 'opus' }, at('45'), id)],
+        events: [ev('implement.started', { model: 'opus' }, at('05'), id)] });
+        const sub = rid => card(page).locator(`[data-spc-row="${rid}"] .spc-sub`);
+        await expect(sub('eval')).toHaveText('Opus');
+        await expect(sub('reviewer')).toHaveText('Opus 5.5');
+        for (const rid of ['start', 'plan']) await expect(sub(rid)).toHaveText('Opus 5.6');
+        await expect(sub('build')).toHaveText('Sonnet 5.6');
+        await expect(sub('close')).toHaveText('Session: Fable 5.2');
+        await expect(sub('security-review')).toHaveCount(0);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-9cc4 (user 12-21: "nothing pulsed for 40 minutes"): from the yes to Done the Closing parent is active; its dot pulses only while the
+    // daemon says the session works and no row under it is current, so one element at most moves. Protects the Cockpit rail's card.
+    test('the close: Closing pulses while the session works between steps, a running step takes the pulse, Board spec has its row (t-9cc4) @webkit', async ({ page }) => {
+      test.setTimeout(90000);   // it waits out several 5 s rail ticks
+      const id = newTicketId(PROJECT_ROOT, '9cc4');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      let session = 'working';
+      const row = () => ({ session: 's-' + id, ticket: id, agent: 'claude', status: 'running', state: session, idle_secs: 0 });
+      await page.route('**/api/v1/sessions', r => r.fulfill({ status: 200, contentType: 'application/json', body: v1SessionsBody([row()]) }));
+      const base = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.confirmed', {}, at('30'), id)];
+      const snap = async list => { await page.unroute(`**/api/v1/sprint/${id}`); await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: list })); };
+      // the elements that really animate, by the row or group they belong to
+      const moving = () => page.evaluate(() => [...document.querySelectorAll('#ck-progress .spc-dot, #ck-progress .spc-status')].filter(e => e.getAnimations().length)
+        .map(e => (e.closest('li') ? e.closest('li').dataset.spcRow || e.closest('li').dataset.spcGrp : 'status')).join());
+      const wait = { timeout: 20000 };
+      try {
+        await openRail(page, id, { now: at('50'), sprint: base });
+        await page.evaluate(async () => { (await import('/static/board-cockpit.js')).cockpitState.status = 'running'; });
+        const closing = card(page).locator('[data-spc-grp="closeall"]');
+        await expect.poll(moving, wait).toBe('closeall');
+        await expect(closing).toHaveClass(/\bgrp-cur\b/);
+        await expect(card(page).locator('[data-spc-row="build"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('[data-spc-row="board-spec"]')).toHaveCount(0);
+        const pulse = () => closing.locator('> .spc-dot').evaluate(e => getComputedStyle(e).animationName);
+        expect(await pulse()).toBe('spc-pulse');
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect.poll(pulse).toBe('none');
+        await expect(closing).toHaveClass(/\bgrp-cur\b/);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        session = 'idle';
+        await expect.poll(moving, wait).toBe('');
+        await expect(closing).toHaveClass(/\bgrp-cur\b/);   // steady, still active
+        const lit = await closing.locator('> .spc-dot').evaluate(e => getComputedStyle(e).backgroundColor);
+        expect(lit).toBe(await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--col-progress)'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
+        session = 'working';
+        const passed = [...base, ev('gate.finished', { role: 'evaluator', verdict: 'pass' }, at('40'), id), ev('evidence.started', { name: 'full', heavy: 'board' }, at('45'), id)];
+        await snap(passed);
+        await expect.poll(moving, wait).toBe('board-spec');
+        await expect(card(page).locator('.spc-row.cur > .spc-n')).toHaveText('Board spec');
+        expect(await card(page).locator('[data-spc-grp="close"] > .spc-kids > .spc-row').evaluateAll(r => r.map(e => e.dataset.spcRow).slice(-2))).toEqual(['test-stamp', 'board-spec']);
+        await expect(card(page).locator('.spc-row[data-spc-row="close"]')).not.toHaveClass(/\b(cur|done)\b/);
+        const stamped = [...passed.slice(0, -1), ev('evidence.stamped', { name: 'full', exit: '0', heavy: 'board' }, at('46'), id), ev('complete.started', {}, at('47'), id)];
+        await snap(stamped);
+        await expect.poll(moving, wait).toBe('close');
+        await expect(card(page).locator('.spc-row.cur > .spc-n')).toHaveText('Move to Done');
+        await expect(card(page).locator('[data-spc-row="board-spec"]')).toHaveClass(/\bdone\b/);
+        await snap([...stamped, ev('complete.refused', {}, at('48'), id)]);
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red', wait);
+        await expect(card(page).locator('.spc-status')).toContainText('Close refused');
+        await expect(card(page).locator('.spc-row.cur')).toHaveCount(0);
+        await snap([...stamped, ev('build.switch', { stage: 'close', line: 'switch', outcome: 'pending', model: 'opus' }, at('48'), id)]);
+        await expect.poll(moving, wait).toBe('status');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-9cc4: a step to come is a hollow ring that can be seen (3:1, WCAG 1.4.11), and a gate the agent skipped is muted, not amber, in both
+    // Canon themes. Protects the Cockpit rail's Sprint progress card.
+    test('a pending dot is a visible hollow ring and a skipped gate is muted, in Canon Dark and Light (t-9cc4)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '9cc4');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
-        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id),
-          ev('step.cost', { step: 'plan', models: 'claude-opus-5-5:9' }, at('06'), id), ev('gate.finished', { role: 'evaluator', verdict: 'pass', model: 'opus' }, at('40'), id)] });
-        await expect(card(page).locator('[data-spc-row="eval"] .spc-sub')).toHaveText('Opus 5.5');
-        await expect(card(page).locator('[data-spc-row="eval"] .spc-sub')).toHaveAttribute('title', 'opus');
-        await expect(card(page).locator('[data-spc-row="plan"] .spc-sub')).toHaveText('Opus 5.5');
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.confirmed', {}, at('30'), id),
+          ev('wrapup.gate_finished', { gate: 'doc-audit', result: 'skipped' }, at('31'), id)] });
+        await expect(card(page).locator('[data-spc-row="doc-audit"] .spc-note')).toHaveText('skipped');
+        for (const theme of ['dark', 'light']) {
+          await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+          await page.waitForFunction(() => document.getAnimations().every(a => a.effect.getComputedTiming().endTime === Infinity || a.playState !== 'running'));
+          const m = await card(page).evaluate(c => {
+            const css = v => { const p = document.createElement('i'); p.style.color = `var(${v})`; document.body.appendChild(p); const x = getComputedStyle(p).color; p.remove(); return x; };
+            const dot = getComputedStyle(c.querySelector('[data-spc-row="eval"] > .spc-dot'));
+            return { ring: dot.borderTopColor, fill: dot.backgroundColor, card: getComputedStyle(c).backgroundColor, note: getComputedStyle(c.querySelector('[data-spc-row="doc-audit"] .spc-note')).color, muted: css('--text-muted') };
+          });
+          const lum = c => { const [r, g, b] = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          expect((Math.max(lum(m.ring), lum(m.card)) + 0.05) / (Math.min(lum(m.ring), lum(m.card)) + 0.05), `${theme}: ring ${m.ring} on ${m.card}`).toBeGreaterThanOrEqual(3);
+          expect(m.fill, `${theme}: hollow`).toBe(m.card);
+          expect(m.note, `${theme}: skipped is muted`).toBe(m.muted);
+        }
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -9627,6 +9723,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       try {
         await openRail(page, id, {
+          now: at(31),
           opts: { light: true },   // t-f38f: the light check skips the same rows Lite did
           sprint: [ev('gate.started', { role: 'evaluator', attempt: '1' }, at(30), id)],
           events: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at(20), id),
@@ -9735,6 +9832,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       try {
         writeTicket(a, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'] });
         writeTicket(b, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'] });
+        await page.clock.setFixedTime(new Date('2026-11-19T10:01:00.000Z'));
         await stubCockpit(page);
         await page.route(`**/api/v1/sprint/${a}`, async r => { aHeld = true; await gateA; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: a, events: [ev('plan.approved', {}, undefined, a)] }) }); });
         await page.route(`**/api/v1/sprint/${b}`, json({ schema: 1, ticket: b, events: [ev('gate.started', { role: 'evaluator', attempt: '1' }, undefined, b)] }));
@@ -9770,7 +9868,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       test(`the current dot pulses while work runs or waits on you: ${tone} @webkit`, async ({ page }) => {
         const id = newTicketId(PROJECT_ROOT, '5ef8');
         try {
-          await openRail(page, id, { sprint: sprint.map(([k, d]) => ev(k, d, undefined, id)) });
+          await openRail(page, id, { now: '2026-11-19T10:01:00.000Z', sprint: sprint.map(([k, d]) => ev(k, d, undefined, id)) });
           await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', tone);
           const anims = () => page.evaluate(() => [...document.querySelectorAll('#ck-progress .spc-dot')].reduce((n, d) => n + d.getAnimations().length, 0));
           expect(await anims()).toBe(animated ? 1 : 0);
@@ -16217,7 +16315,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     await expect(list.locator('#mt-cl-sum')).toHaveText('Economy: 7 on \u00b7 2 on high-risk sprints only \u00b7 1 off. Always on: Security review, Evaluator.');
     expect(await list.locator('.mt-cl-row').evaluateAll(rs => rs.map(r => r.dataset.mtCheck))).toEqual(CHECK_IDS);
     // the tree of Factory > Pipeline's card: the spec check stands alone, the wrapup and close gates sit under their headings, each row tagged by kind
-    await expect(list.locator('.mt-cl-grp')).toHaveText(['Wrapup gates', 'Close gates']);
+    await expect(list.locator('.mt-cl-grp')).toHaveText(['Wrapup gates', 'Final checks']);
     expect(await list.locator('.mt-cl-row').evaluateAll(rs => rs.filter(r => r.classList.contains('sub')).map(r => r.dataset.mtCheck))).toEqual(CHECK_IDS.slice(1));
     await expect(list.locator('.mt-cl-row[data-mt-check="spec-check"] .pl-k')).toHaveText('Agent');
     await expect(list.locator('.mt-cl-row[data-mt-check="code-simplifier"] .pl-k')).toHaveText('Gate');
@@ -16234,7 +16332,7 @@ test.describe('Canon Cockpit Admin > Model Tiers editing (t-294b)', () => {
     // search: typing narrows the rows and keeps the box focused; nothing matching says so
     await list.locator('#mt-cl-q').pressSequentially('mutation');
     await expect(list.locator('.mt-cl-row')).toHaveCount(1);
-    await expect(list.locator('.mt-cl-grp')).toHaveText(['Close gates']);   // a heading with no match goes with its rows
+    await expect(list.locator('.mt-cl-grp')).toHaveText(['Final checks']);   // a heading with no match goes with its rows
     await expect(list.locator('#mt-cl-q')).toBeFocused();
     await list.locator('#mt-cl-q').fill('zzz');
     await expect(list.locator('.mt-cl-none')).toHaveText('No check matches.');
@@ -25152,11 +25250,15 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     await expect(row('spec-check').locator('.spc-n')).toHaveText('Spec check');
     await expect(row('spec-check')).not.toHaveClass(/gone/);
     expect(await card.locator('.spc-row').evaluateAll(r => r.map(x => x.dataset.spcRow).slice(1, 4))).toEqual(['plan', 'spec-check', 'approve-plan']);
-    // t-fdab: the close is one parent row: Confirm close (You), Wrapup gates, Close gates, Close, as the live card draws it
+    // t-fdab: the close is one parent row: Confirm close (You), Wrapup gates, Final checks, Move to Done, as the live card draws it
     expect(await card.locator('[data-spc-grp="closeall"] > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
     await expect(row('confirm-close').locator('.spc-k')).toHaveText('You');
     await expect(card.locator('[data-spc-grp="closeall"] > .spc-n')).toHaveText('Closing');   // t-7163: the parent is not named after its last step
-    await expect(row('close').locator('.spc-n')).toHaveText('Close');
+    await expect(row('close').locator('.spc-n')).toHaveText('Move to Done');
+    await expect(card.locator('[data-spc-grp="wrapup"] > .spc-n')).toHaveText('Wrapup gates');
+    await expect(card.locator('[data-spc-grp="close"] > .spc-n')).toHaveText('Final checks');
+    expect(await card.evaluate(c => getComputedStyle(c.querySelector('.spc-dot')).backgroundColor === getComputedStyle(c.closest('.spc')).backgroundColor)).toBe(true);   // t-9cc4: hollow on this page's own card colour
+    await expect(row('board-spec')).toHaveCount(0);   // t-9cc4: only a close that stamped one shows it
     await expect(card.locator('.spc-row.gone')).toHaveCount(0);
     await expect(card.locator('.spc-line')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
