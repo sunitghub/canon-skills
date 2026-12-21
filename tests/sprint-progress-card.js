@@ -596,8 +596,8 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const ASK = [['sprint.started'], ['plan.approved'], ['close.asked']];
     c = card(ASK, {});
     ok('t-fdab C8: close.asked: Confirm close current, red, waiting on you', c.st.cur === 'confirm-close' && c.st.tone === 'red' && c.st.status === 'Waiting on you: confirm the close' && / cur\b/.test(c.cls('confirm-close')), c.st);
-    ok('t-fdab C8: the Close parent holds Confirm close, Wrapup gates, Close gates, Close in that order',
-      /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span><ol class="spc-rail spc-kids"><li class="spc-row[^"]*" data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"[^]*?data-spc-row="close"[^]*<\/ol><\/li><\/ol><\/div>$/.test(c.html), c.html.slice(-600));
+    ok('t-fdab C8, t-7163: the Finish parent holds Confirm close, Wrapup gates, Close gates, Close in that order',
+      /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Finish<\/span><ol class="spc-rail spc-kids"><li class="spc-row[^"]*" data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"[^]*?data-spc-row="close"[^]*<\/ol><\/li><\/ol><\/div>$/.test(c.html), c.html.slice(-600));
     ok('t-fdab C8: Confirm close carries the You tag', /data-spc-row="confirm-close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Confirm close<\/span><span class="spc-k you">You<\/span>/.test(c.html), null);
     c = card([...ASK, ['close.confirmed', { check: 'full' }]], {});
     ok('t-fdab C8: after the yes Confirm close is done and Build stays current (t-37c7)', / done\b/.test(c.cls('confirm-close')) && c.st.cur === 'build' && c.st.waiting === '', [c.cls('confirm-close'), c.st]);
@@ -629,7 +629,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     ok('t-fdab C9: closeParent wraps a Close gates group with no Wrapup group', onlyClose.length === 2 && onlyClose[1].group === 'closeall' && onlyClose[1].kids.map(k => k.id || k.group).join() === 'confirm-close,close,close', onlyClose);
     ok('t-fdab C9: a list whose Close row comes before its groups is left alone', closeParent([{ id: 'close' }, { group: 'wrapup', kids: [] }]).length === 2);
     const live = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, events(ASK), {}), rows: rowStates(NODES, events(ASK)), times: stepStartTimes(NODES, events(ASK)) });
-    ok('t-fdab C9: the Close parent carries no count or time of its own (its groups do)', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span><ol/.test(live) && /data-spc-grp="wrapup"[^>]*>[^]*?spc-count/.test(live), live.slice(live.indexOf('closeall') - 40, live.indexOf('closeall') + 200));
+    ok('t-fdab C9: the Finish parent carries no count or time of its own (its groups do)', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Finish<\/span><ol/.test(live) && /data-spc-grp="wrapup"[^>]*>[^]*?spc-count/.test(live), live.slice(live.indexOf('closeall') - 40, live.indexOf('closeall') + 200));
     // break-it: event text is data: prototype names, dates and nested data never throw or become a version
     ok('t-fdab C12: a prototype name in event text is no family and never throws', JSON.stringify(familyVersions(events([['x', { model: 'claude-constructor-5', reason: 'see claude-__proto__-1' }]]))) === '{"constructor":"5"}');
     ok('t-fdab C12: an alias that is a prototype name gets no version', shortModel('constructor', {}) === 'Constructor' && shortModel('opus', Object.create({ opus: '9' })) === 'Opus');
@@ -637,9 +637,10 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     let deep = []; for (let i = 0; i < 100000; i++) deep = [deep];
     ok('t-fdab C12: nested event data is not read (no stack overflow)', JSON.stringify(familyVersions([{ kind: 'x', data: { x: deep, m: 'claude-opus-5-5' } }])) === '{"opus":"5.5"}');
     ok('t-fdab C5: the wait wording has one copy', WAIT_LABEL['approve-plan'] === 'approve the plan' && WAIT_LABEL['confirm-close'] === 'confirm the close');
-    // C9: the Pipeline preview draws the same Close parent; groupRows (Admin's check list) keeps its two groups
+    // C9: the Pipeline preview draws the same Finish parent; groupRows (Admin's check list) keeps its two groups
     const pv = progressCardHtml(NODES, 'normal');
-    ok('t-fdab C9: the preview draws the Close parent with Confirm close, Wrapup gates, Close gates', /data-spc-grp="closeall"[^]*?data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"/.test(pv), null);
+    ok('t-fdab C9: the preview draws the Finish parent with Confirm close, Wrapup gates, Close gates', /data-spc-grp="closeall"[^]*?data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"/.test(pv), null);
+    ok('t-7163: the preview\'s parent reads Finish and its last row, the Close step, still reads Close', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Finish<\/span>/.test(pv) && /data-spc-row="close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span>/.test(pv), pv.slice(pv.indexOf('closeall') - 40, pv.indexOf('closeall') + 160));
     ok('t-fdab C9: groupRows is unchanged (no closeall for Admin)', !groupRows(NODES.filter(n => n.only !== 'manual')).some(x => x.group === 'closeall'));
     ok('t-fdab: closeParent leaves a list with no Close row alone', JSON.stringify(closeParent([{ id: 'start' }])) === JSON.stringify([{ id: 'start' }]));
     // C12: an alias takes the one version the ticket's events name for its family, else the family alone

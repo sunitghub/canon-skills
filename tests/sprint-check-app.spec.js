@@ -9520,7 +9520,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
         await expect(cur).toHaveAttribute('title', /^Confirm close: Waiting on you: confirm the close/);
         await expect(cur.locator('.spc-k')).toHaveText('You');
-        await expect(parent.locator(':scope > .spc-n')).toHaveText('Close');
+        await expect(parent.locator(':scope > .spc-n')).toHaveText('Finish');   // t-7163: not Close, the last step's name
         expect(await parent.locator(':scope > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
         // indented under the parent: each child starts right of the parent's name
         const left = async sel => (await card(page).locator(sel).first().boundingBox()).x;
@@ -25153,6 +25153,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     // t-fdab: the close is one parent row: Confirm close (You), Wrapup gates, Close gates, Close, as the live card draws it
     expect(await card.locator('[data-spc-grp="closeall"] > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
     await expect(row('confirm-close').locator('.spc-k')).toHaveText('You');
+    await expect(card.locator('[data-spc-grp="closeall"] > .spc-n')).toHaveText('Finish');   // t-7163: the parent is not named after its last step
+    await expect(row('close').locator('.spc-n')).toHaveText('Close');
     await expect(card.locator('.spc-row.gone')).toHaveCount(0);
     await expect(card.locator('.spc-line')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
