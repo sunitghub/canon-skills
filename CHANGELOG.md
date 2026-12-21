@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.133] - 2026-12-21
+
 - Fixed: a Cockpit session pane squeezed to almost no width no longer tells the agent's terminal it has 2 columns, which made Claude Code redraw its history one character per row; the pane and the daemon now refuse any size under 10 x 2, and window resizes wait 150 ms so a drag sends one size instead of many (each size change leaves another copy of the screen in the history, the reply seen twice). The font size buttons now resize the terminal too. Restart the daemon after updating (Admin > Restart Daemon) to get the daemon side (t-6dad).
 
 ## [0.91.132] - 2026-12-20
