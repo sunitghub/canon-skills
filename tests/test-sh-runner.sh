@@ -116,8 +116,10 @@ for mode in "--jobs 2" "--jobs 1" "--only tests/a.sh"; do
   set +e; out="$(COCKPIT_SESSION=s-ab12-9 COCKPIT_FUTURE_X=7 CANON_BOARD_WAIT_SECS=3 CANON_NO_BROWSER=1 KEEP_ME=1 PATH="$WORK/bin" \
     bash "$V/scripts/test.sh" $mode 2>&1)"; rc=$?; set -e
   assert_eq 0 "$rc"
-  assert_eq 1 "$(printf '%s\n' "$out" | grep -cx 'probe unset unset unset unset 1')"   # every session variable dropped, KEEP_ME kept
-  assert_eq 1 "$(printf '%s\n' "$out" | grep -cxF '# setup: dropped session env: CANON_BOARD_WAIT_SECS CANON_NO_BROWSER COCKPIT_FUTURE_X COCKPIT_SESSION')"
+  # every session variable dropped, KEEP_ME kept; the dropped names (sorted) in one setup line
+  [[ "$(printf '%s\n' "$out" | grep -cx 'probe unset unset unset unset 1')" == 1 ]] || fail "t-f869: a suite saw a session variable ($mode): $(grep '^probe ' <<< "$out")"
+  [[ "$(printf '%s\n' "$out" | grep -cxF '# setup: dropped session env: CANON_BOARD_WAIT_SECS CANON_NO_BROWSER COCKPIT_FUTURE_X COCKPIT_SESSION')" == 1 ]] \
+    || fail "t-f869: no single dropped-env line naming the four ($mode): $(grep 'dropped session env' <<< "$out" || echo none)"
   [[ "$out" != *"s-ab12-9"* ]] || fail "test.sh printed a dropped variable's value ($mode): $out"
 done
 set +e; out="$(KEEP_ME=1 PATH="$WORK/bin" bash "$V/scripts/test.sh" --jobs 2 2>&1)"; rc=$?; set -e   # none set: no line
