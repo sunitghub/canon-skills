@@ -9037,10 +9037,17 @@ test.describe('cockpit in board (t-ddc8)', () => {
     const PLAN_WRITTEN = ['# Plan', '', '## Sign-off', 'Tier: normal', '', '- [ ] Plan approved', '', '## Approach', 'Build the thing.', ''];
     const ev = (kind, data = {}, ts = '2026-11-19T10:00:00.000Z', ticket) => ({ schema: 1, id: kind + ts, ts, kind, source: 'sprint', project: '/p', data: { ticket, ...data } });
     const json = body => r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-    async function openRail(page, id, { sprint = [], events = [], opts = {}, files = {} } = {}) {
+    // served: fields the board adds to the ticket in /api/tickets (t-fdab: spec_check, which the spec's `go run` board cannot compute:
+    // its pipeline reader sits beside the binary, a temp folder there; the Go test TestTicketsServePlanTierAndSpecCheck pins the real field)
+    async function openRail(page, id, { sprint = [], events = [], opts = {}, files = {}, served = null } = {}) {
       writeTicket(id, 'in_progress', { acceptanceCriteria: ['- [ ] a criterion'], ...opts });
       for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(PROJECT_ROOT, '.tickets', id, name), text);   // t-e371: gate reports
       await stubCockpit(page);
+      if (served) await page.route(u => u.pathname === '/api/tickets', async route => {
+        const res = await fetchFull(route); const list = await res.json();
+        for (const t of list) if (t.id === id) Object.assign(t, served);
+        await route.fulfill({ response: res, json: list });
+      });
       await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: sprint }));
       await page.route('**/api/v1/events?**', json({ schema: 1, events, cursor: '' }));
       await page.goto(BASE);
@@ -9455,6 +9462,97 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-fdab: the plan stretch. With the board's spec_check on (plan.md's Sign-off Tier: high-risk, walk.Active), Spec check is current and
+    // blue once the plan is written, Plan is done and Approve plan is not; the verdict makes Approve plan current and red, and the approval
+    // moves the card to Build with nothing red (good-then-bad, each from a new snapshot). Protects the Cockpit rail's Sprint progress card.
+    test('Spec check is current until its verdict, then Approve plan waits on you; Plan is done once written (t-fdab)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'fdab');
+      const PLAN_HR = PLAN_WRITTEN.map(l => (l === 'Tier: normal' ? 'Tier: high-risk' : l));
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const snap = list => async () => { await page.unroute(`**/api/v1/sprint/${id}`); await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: list })); };
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('00'), id)], opts: { plan: PLAN_HR }, served: { spec_check: 'on' } });
+        const cur = card(page).locator('.spc-row.cur');
+        await expect(cur).toHaveAttribute('data-spc-row', 'spec-check');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'blue');
+        await expect(card(page).locator('[data-spc-row="plan"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('[data-spc-row="start"]')).toHaveClass(/\bdone\b/);
+        await expect(card(page).locator('[data-spc-row="approve-plan"]')).not.toHaveClass(/\bcur\b/);
+        await snap([ev('sprint.started', {}, at('00'), id), ev('gate.finished', { role: 'speccheck', verdict: 'READY' }, at('10'), id)])();
+        await expect(cur).toHaveAttribute('data-spc-row', 'approve-plan', { timeout: 15000 });
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
+        await expect(cur).toHaveAttribute('title', /^Approve plan: Waiting on you: approve the plan/);
+        await expect(card(page).locator('[data-spc-row="spec-check"]')).toHaveClass(/\bdone\b/);
+        await snap([ev('sprint.started', {}, at('00'), id), ev('gate.finished', { role: 'speccheck', verdict: 'READY' }, at('10'), id), ev('plan.approved', {}, at('20'), id)])();
+        await expect(cur).toHaveAttribute('data-spc-row', 'build', { timeout: 15000 });
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'blue');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-fdab: Tier: normal makes the board's spec_check off: the written plan waits on you at once (as before t-fdab). Protects the same card.
+    test('with the spec check off for the ticket, Approve plan is current and red once the plan is written (t-fdab)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'fdab');
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, undefined, id)], opts: { plan: PLAN_WRITTEN }, served: { spec_check: 'off' } });
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'approve-plan');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
+        await expect(card(page).locator('[data-spc-row="plan"]')).toHaveClass(/\bdone\b/);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-fdab: the close question. close.asked (sprint ask-close) makes Confirm close, the first row under the Close parent, current and red;
+    // the yes marks it done and Build stays current (t-37c7); a no (close.declined) ends the wait without marking it done. Rendered in the rail,
+    // its rows in run order under the parent. Protects the Cockpit rail's Sprint progress card.
+    test('Confirm close waits on you under the Close parent from the ask until a yes or a no (t-fdab)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'fdab');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const base = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.asked', {}, at('30'), id)];
+      const snap = list => async () => { await page.unroute(`**/api/v1/sprint/${id}`); await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: list })); };
+      try {
+        await openRail(page, id, { sprint: base });
+        const cur = card(page).locator('.spc-row.cur'), parent = card(page).locator('.spc-grp[data-spc-grp="closeall"]');
+        await expect(cur).toHaveAttribute('data-spc-row', 'confirm-close');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
+        await expect(cur).toHaveAttribute('title', /^Confirm close: Waiting on you: confirm the close/);
+        await expect(cur.locator('.spc-k')).toHaveText('You');
+        await expect(parent.locator(':scope > .spc-n')).toHaveText('Close');
+        expect(await parent.locator(':scope > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
+        // indented under the parent: each child starts right of the parent's name
+        const left = async sel => (await card(page).locator(sel).first().boundingBox()).x;
+        expect(await left('[data-spc-row="confirm-close"] .spc-n')).toBeGreaterThan(await left('[data-spc-grp="closeall"] > .spc-n'));
+        expect(await cur.locator('.spc-dot').evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+        await snap([...base, ev('close.confirmed', { check: 'full' }, at('31'), id)])();
+        await expect(card(page).locator('[data-spc-row="confirm-close"]')).toHaveClass(/\bdone\b/, { timeout: 15000 });
+        await expect(cur).toHaveAttribute('data-spc-row', 'build');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'blue');
+        await snap([...base, ev('close.declined', {}, at('31'), id)])();
+        await expect(card(page).locator('[data-spc-row="confirm-close"]')).not.toHaveClass(/\bdone\b/, { timeout: 15000 });
+        await expect(cur).toHaveAttribute('data-spc-row', 'build');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'blue');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-fdab: a gate's alias (opus) reads with the version the ticket's own events name (claude-opus-5-5), as the steps' full ids do
+    test('an alias model reads with the ticket\'s one version: Opus 5.5 on the Evaluator and the Plan rows (t-fdab)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'fdab');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('step.cost', { step: 'plan', models: 'claude-opus-5-5:9' }, at('06'), id), ev('gate.finished', { role: 'evaluator', verdict: 'pass', model: 'opus' }, at('40'), id)] });
+        await expect(card(page).locator('[data-spc-row="eval"] .spc-sub')).toHaveText('Opus 5.5');
+        await expect(card(page).locator('[data-spc-row="eval"] .spc-sub')).toHaveAttribute('title', 'opus');
+        await expect(card(page).locator('[data-spc-row="plan"] .spc-sub')).toHaveText('Opus 5.5');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-985c (reviewer Act On): the live rows do not wrap, so a long name ends in an ellipsis beside its time; the Manual Close row, which
     // carries its sign-off sentence, wraps instead, its name whole. Protects the Cockpit rail's card at the rail's real width.
     test('names stay whole or end in an ellipsis; the Manual Close sentence goes under its row', async ({ page }) => {
@@ -9493,7 +9591,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
             await expect(card(page).locator('.spc-head')).toHaveText(head);
             await expect(card(page).locator(`[data-spc-row="${struck}"]`)).toHaveClass(/gone/);
           } else {
-            await expect(card(page).locator('.spc-row')).toHaveCount(SPC_NODES.filter(n => n.only !== 'manual').length);   // a Manual-only node is not drawn
+            await expect(card(page).locator('.spc-row')).toHaveCount(SPC_NODES.filter(n => n.only !== 'manual').length + 1);   // a Manual-only node is not drawn; t-fdab: + Confirm close, drawn by the card
             await expect(card(page).locator('.spc-head')).toHaveCount(0);   // the section label already says Sprint progress
             await expect(card(page).locator('.spc-row.gone')).toHaveCount(0);
           }
@@ -25045,17 +25143,20 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     const gets = b.log.length;
     // Normal: every node but the Manual-only one, nothing skipped or waiting
     await expect(card.locator('.spc-head')).toHaveText('Sprint progress \u00b7 a Normal ticket');
-    await expect(card.locator('.spc-row')).toHaveCount(17);
+    await expect(card.locator('.spc-row')).toHaveCount(18);   // t-fdab: 17 nodes + Confirm close, drawn by the card
     await expect(row('your-test')).toHaveCount(0);
     // t-9b13: Spec check runs for Normal and Manual tickets, between Plan and Approve plan
     await expect(row('spec-check').locator('.spc-n')).toHaveText('Spec check');
     await expect(row('spec-check')).not.toHaveClass(/gone/);
     expect(await card.locator('.spc-row').evaluateAll(r => r.map(x => x.dataset.spcRow).slice(1, 4))).toEqual(['plan', 'spec-check', 'approve-plan']);
+    // t-fdab: the close is one parent row: Confirm close (You), Wrapup gates, Close gates, Close, as the live card draws it
+    expect(await card.locator('[data-spc-grp="closeall"] > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
+    await expect(row('confirm-close').locator('.spc-k')).toHaveText('You');
     await expect(card.locator('.spc-row.gone')).toHaveCount(0);
     await expect(card.locator('.spc-line')).toHaveCount(0);
     // Manual: Your test waits, Reviewer and mutation-test are skipped, the Evaluator is a read-only audit, and Close says what the yes is
     await page.locator('#fac-pipe-prev [data-pl-prev="manual"]').click();
-    await expect(card.locator('.spc-row')).toHaveCount(18);
+    await expect(card.locator('.spc-row')).toHaveCount(19);
     await expect(note('your-test')).toHaveText('waiting for your test');
     await expect(note('test-stamp')).toHaveText('Skipped');
     await expect(note('test-stamp')).toHaveAttribute('title', 'Skipped by Manual');   // t-a4e8: Manual closes on the user's testing, no full-suite stamp
@@ -25577,7 +25678,7 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true, health = {} } = {}) {
+  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true, health = {}, sprints = {} } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
@@ -25594,6 +25695,8 @@ test.describe('desktop shell (t-ac13)', () => {
     });
     await page.route(/\/api\/v1\/week(\?|$)/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(weekEcho ? { ...week, project: new URL(r.request().url()).searchParams.get('project') || '' } : { ...week, closed: new URL(r.request().url()).searchParams.has('project') ? 5 : week.closed }) }));   // weekEcho false: a core older than ?project= (no echo; 5 marks the answer to a project ask)
     await page.route('**/api/cockpit-interrupted', r => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }));
+    // t-fdab: a done ticket session's sprint snapshot (the sidebar's waiting-on-you read); `sprints` maps a ticket id to its events, read per request
+    await page.route(/\/api\/v1\/sprint\/t-[a-z0-9]{4}\?project=/, r => { const id = new URL(r.request().url()).pathname.split('/').pop(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: id, events: sprints[id] || [] }) }); });
     await page.route('**/api/cockpit', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ running: true, addr: FAKE_DAEMON_ADDR, launched: true, shell_uptime_secs: 11520 }) }));
     await page.route(/\/api\/doc\/t-[a-z0-9]{4}\/ticket\.md\?project=/, r => r.fulfill({ status: 404, body: '' }));
     // The two projects are not real: their boards read this repo's own data.
@@ -25632,6 +25735,35 @@ test.describe('desktop shell (t-ac13)', () => {
     for (const id of ['t-bt02', 't-bt03']) await expect(row(id).locator('.dk-pause')).toHaveCount(0);
     await expect(row('t-ps05').locator('.dk-pause')).toHaveAttribute('title', 'Paused: needs resume');
     await expect(row('t-ps05').locator('.dk-spin')).toHaveCount(0);
+  });
+
+  // t-fdab: a ticket session that is done while its sprint waits on the person shows Needs you (the card's waitingOn, from the sprint snapshot
+  // and the ticket's plan_tier / spec_check): at Approve plan after the spec verdict, and at Confirm close after close.asked; a done session
+  // whose sprint waits on nothing shows nothing; after plan.approved the pill goes (good-then-bad). Protects the desktop sidebar.
+  test('a done ticket session shows Needs you while its sprint waits on you, and not after (t-fdab)', async ({ page }) => {
+    const ev = (kind, data = {}, mm = '00') => ({ schema: 1, id: kind + mm, ts: `2026-12-01T10:${mm}:00.000Z`, kind, source: 'sprint', project: '/p', data });
+    const done = (session, ticket) => ({ session, ticket, project_root: PA.path, agent: 'claude', status: 'running', state: 'done', state_secs: 30 });
+    const sprints = {
+      't-ap01': [ev('sprint.started', { ticket: 't-ap01' }), ev('gate.finished', { ticket: 't-ap01', role: 'speccheck', verdict: 'READY' }, '10')],
+      't-cc02': [ev('sprint.started', { ticket: 't-cc02' }), ev('plan.approved', { ticket: 't-cc02' }, '05'), ev('close.asked', { ticket: 't-cc02' }, '30')],
+      't-bd03': [ev('sprint.started', { ticket: 't-bd03' }), ev('plan.approved', { ticket: 't-bd03' }, '05')],
+    };
+    await openDesktop(page, { realBoardTickets: false, sprints, sessions: [done('s1', 't-ap01'), done('s2', 't-cc02'), done('s3', 't-bd03')], boardTickets: [
+      v1t('t-ap01', 'in_progress', { created: ago(1), plan_tier: 'high-risk', spec_check: 'on' }),
+      v1t('t-cc02', 'in_progress', { created: ago(2), plan_tier: 'normal' }),
+      v1t('t-bd03', 'in_progress', { created: ago(3), plan_tier: 'normal' }),
+    ] });
+    const row = id => page.locator(`.dk-tk[data-id="${id}"]`);
+    await expect(row('t-ap01').locator('.dk-need')).toHaveText('Needs you');
+    await expect(row('t-ap01').locator('.dk-need')).toHaveAttribute('title', 'Waiting on you: approve the plan');
+    await expect(row('t-cc02').locator('.dk-need')).toHaveAttribute('title', 'Waiting on you: confirm the close');
+    await expect(row('t-bd03')).toBeVisible();
+    await expect(row('t-bd03').locator('.dk-need')).toHaveCount(0);
+    await expect(row('t-bd03').locator('.dk-spin')).toHaveCount(0);
+    // the plan is approved: the next read (at most 10 s later) clears the pill
+    sprints['t-ap01'] = [...sprints['t-ap01'], ev('plan.approved', { ticket: 't-ap01' }, '20')];
+    await expect(row('t-ap01').locator('.dk-need')).toHaveCount(0, { timeout: 25000 });
+    await expect(row('t-cc02').locator('.dk-need')).toHaveCount(1);
   });
 
   // the beat ticket is listed once: under the five-row cap a second copy in the paused group would show (evaluator, t-e7b9)

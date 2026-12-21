@@ -60,6 +60,11 @@
 .spc-live .spc-grp.grp-cur > .spc-dot{background:var(--spc-tone);border-color:var(--spc-tone)}
 .spc-kids{order:3;flex-basis:100%;min-width:0;margin:2px 0 0 2px}   /* min-width: the nowrap rows inside may not widen it past the rail */
 .spc-kids .spc-row{font-size:12.5px}
+/* t-fdab: the Close parent holds the two gate groups. Its children indent their names 10px past a top-level row's; each
+   gate group's list is shifted back (and widened) to where it stood, so a gate row has the width and right edge it had before the parent */
+.spc-grp[data-spc-grp="closeall"] > .spc-kids{margin-left:0;padding-left:0;border-left:0}
+.spc-grp[data-spc-grp="closeall"] > .spc-kids > li{padding-left:10px}
+.spc-grp[data-spc-grp="closeall"] > .spc-kids > .spc-grp > .spc-kids{margin-left:-8px;flex-basis:calc(100% + 10px)}
 .spc-count{font-variant-numeric:tabular-nums}
 .spc-setup{margin:0 0 6px;font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spc-ev-empty{margin-top:10px;font-size:11.5px;color:var(--text-muted)}
