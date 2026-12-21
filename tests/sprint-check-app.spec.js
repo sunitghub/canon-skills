@@ -9446,7 +9446,8 @@ test.describe('cockpit in board (t-ddc8)', () => {
     test('Approve plan is current once plan.md has an Approach, and Plan before it', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '5ef8');
       try {
-        await openRail(page, id, { sprint: [ev('sprint.started', {}, undefined, id)], opts: { plan: PLAN_WRITTEN } });
+        // t-fdab: the board serves spec_check off for this Tier: normal plan; the spec's go-run board cannot, and a missing one reads as runs
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, undefined, id)], opts: { plan: PLAN_WRITTEN }, served: { spec_check: 'off' } });
         await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'approve-plan');
         await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
       } finally {
