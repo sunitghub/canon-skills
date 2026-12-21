@@ -215,7 +215,7 @@ assert_contains "$out" "no usage logged for the reviewer: no reviewer transcript
 assert_not_contains "$(last)" '"tokens"'; assert_not_contains "$(last)" '"source"'
 cc_off; gp reviewer; review "Not Claude Code."; gd reviewer; assert_eq 0 "$code"; assert_contains "$out" "no usage logged for the reviewer: not running under Claude Code"
 
-# 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run past 300 s refuses
+# 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run past 400 s refuses
 now="$(date +%s)"; rid="$now-777"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
 tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1 "pass: derived"
