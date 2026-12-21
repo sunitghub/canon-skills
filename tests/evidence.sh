@@ -1140,4 +1140,35 @@ assert_eq 0 "$code"; assert_contains "$out" "the full suite is the fast evidence
 rm -rf "$RC" "$ED"
 echo "evidence: sprint fast-evidence reuses it too (t-e398)"
 
+# ── t-4c25: sprint fast-evidence reuses a fresh exit-0 test-sh.log when only the full suite will do (the cloud has no pre-commit cache) ──
+# Prod path: `sprint fast-evidence` at the close. evidence.sh check owns freshness; a reuse runs nothing, writes nothing, logs no event.
+fe() { set +e; out="$(cd "$REPO" && CANON_HOME="$WORK/canon-home" SPRINT_CHECK_BIN="$WORK/evboard" bash "$ROOT/tools/sprint" fast-evidence "$ID" 2>&1)"; code=$?; set -e; }
+stamp_log() {   # stamp_log <line 2 command> <exit>: a test-sh.log stamped at HEAD
+  rm -rf "$ED"; mkdir -p "$ED"; SH="$(git rev-parse HEAD)"
+  printf 'HEAD %s %s\n$ %s\n# on fixture\nsuite\nexit %s\n' "$SH" "$T" "$1" "$2" > "$ED/test-sh.log"
+}
+reuse_line() { echo "sprint fast-evidence: reusing test-sh.log (fresh, stamped at ${SH:0:7}, exit 0); no new run"; }
+rm -f "$WORK/suite-ran" "$WORK/events.txt"; rm -rf "$RC"; stamp_log scripts/test.sh 0; sum="$(cksum < "$ED/test-sh.log")"
+fe; assert_eq 0 "$code"; assert_eq "$(reuse_line)" "$out"
+! ran || fail "evidence: t-4c25: fast-evidence re-ran the suite over a fresh test-sh.log: $out"
+assert_eq "$sum" "$(cksum < "$ED/test-sh.log")"; assert_eq "test-sh.log" "$(ls -A "$ED")"
+[[ ! -e "$WORK/events.txt" ]] || fail "evidence: t-4c25: a reuse logged an event: $(cat "$WORK/events.txt")"
+# a neutral-only commit after the stamp: the line names the log's own HEAD, not HEAD's, and is the whole output
+echo row >> LEARNINGS.md; git add LEARNINGS.md; git commit -qm learnings
+[[ "$SH" != "$(git rev-parse HEAD)" ]] || fail "evidence: t-4c25: the neutral commit did not move HEAD"
+fe; assert_eq 0 "$code"; assert_eq "$(reuse_line)" "$out"; ! ran || fail "evidence: t-4c25: a LEARNINGS-only commit stopped the reuse: $out"
+# positive control: the stub board records a real test-sh stamp
+rm -f "$WORK/events.txt"; evb stamp "$ID" test-sh -- scripts/test.sh; assert_eq 0 "$code"; assert_contains "$(cat "$WORK/events.txt")" "name=test-sh"
+rm -f "$WORK/suite-ran" "$WORK/events.txt"
+# must-run: each falls through to today's full stamp
+mustrun() { rm -f "$WORK/suite-ran"; fe; ran || fail "evidence: t-4c25: $MSG was reused: $out"; [[ "$out" != *reusing* ]] || fail "evidence: t-4c25: $MSG printed reusing: $out"; }
+stamp_log scripts/test.sh 0; echo tracked >> src/a.txt; git commit -qam tracked; MSG="a log before a tracked change"; mustrun
+stamp_log scripts/test.sh 1; MSG="a failing log"; mustrun
+stamp_log "scripts/test.sh --only tests/a.sh" 0; MSG="an --only re-run"; mustrun
+# a project with no scripts/test.sh: a fresh full log from its own command is reused (today: exit 1 asking for the command)
+git rm -q scripts/test.sh; git commit -qm "no runner"; rm -f "$WORK/suite-ran"
+stamp_log "make test" 0; fe; assert_eq 0 "$code"; assert_eq "$(reuse_line)" "$out"
+rm -rf "$ED"; rm -f "$WORK/suite-ran"
+echo "evidence: sprint fast-evidence reuses a fresh exit-0 test-sh.log instead of re-running the full suite (t-4c25)"
+
 echo "evidence: ok"
