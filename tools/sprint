@@ -1954,6 +1954,8 @@ cmd_ask_close() {
   cur="$(awk '{print $1}' <<< "$cur")"
   [[ "$cur" == "$id" ]] || { echo "sprint ask-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
   canon_event "$kind" sprint "$(project_root)" "ticket=$id"
+  # canon_event never fails a caller: read the record back, as confirm-close does, so a dropped write never reads as recorded
+  event_since_start "$id" "$kind" || { echo "sprint ask-close: not recorded: no $kind in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
   if [[ "$kind" == close.declined ]]; then
     echo "Recorded: the person said no to the close of $id. Keep building; run sprint ask-close $id again before asking next time."
   else

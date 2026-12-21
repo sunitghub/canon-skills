@@ -8,7 +8,7 @@ hidden: true
 
 # Sprint Complete — checklist
 
-**First** run `sprint ask-close <id>` and ask the "Ready to close" question it prints.
+**First** run `sprint ask-close <id>`, then ask "Ready to close sprint `<id>`? This will run wrapup and move the ticket to Done. Confirm to proceed."
 On yes, or a request naming the close ("then sprint complete"): commit the build (specific paths), then `sprint confirm-close <id>`. On a no: `sprint ask-close <id> --no`.
 A broad "continue"/"finish" is not approval.
 
@@ -23,10 +23,10 @@ A broad "continue"/"finish" is not approval.
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
    - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, several triples in one call); `reviewer` and
      `code-reviewer` are separate.
-   - Do not push `origin/main` until reviewer and evaluator both report.
+   - No push to `origin/main` until reviewer and evaluator report.
 2. **Reviewer** (advisory; high-risk always, normal if switched on). `sprint gate-prompt <id> reviewer`;
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit):
-   `sprint gate-done <id> reviewer` (it reads tokens, tool uses and minutes from the gate's own transcript; never type them, t-2f0b): post, subagent-log,
+   `sprint gate-done <id> reviewer` (usage from its transcript; never type it, t-2f0b): post, subagent-log,
    check-review-notes, the row. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
@@ -57,9 +57,9 @@ A broad "continue"/"finish" is not approval.
 ## Gate dispatch inputs
 
 - **Prompt and model:** `sprint gate-prompt <id> <reviewer|evaluator|evaluator2>` prints the whole prompt, or refuses
-  (`missed:` lines) until the earlier steps are done; stderr names the `model` to pass
+  (`missed:` lines) until earlier steps are done; stderr names the `model` to pass
   (none: omit it). Pass the prompt verbatim; add no report shape, verdict line, run-id or changed-files list.
-- `Plan` fallback, Copilot gates: `sprint relay-report <id> [reviewer]` writes the report (it takes no input);
+- `Plan` fallback, Copilot gates: `sprint relay-report <id> [reviewer]` writes the report (takes no input);
   session never types one. Copilot's `task` call needs `name`.
 
 ## Read the detail when

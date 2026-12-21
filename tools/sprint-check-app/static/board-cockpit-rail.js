@@ -671,7 +671,8 @@ export async function renderCockpitProgress(t) {
   // t-985c: start times from the ticket's events, the snapshot's (one per kind) filling what the events window no longer holds
   const times = { ...stepStartTimes(nodes, snap, mode), ...stepStartTimes(nodes, p.events || [], mode) };
   // t-fdab: the board's plan_tier and spec_check (walk.PlanTier / walk.Active, the rules sprint approve reads) for the plan stretch
-  const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check === 'on' };
+  // a missing spec_check (a failed read, an older board) counts as runs, as a missing Tier does for walk.Active: never a false red
+  const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' };
   const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) }, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
   const setup = setupLine(snap.find(e => e && e.kind === 'sprint.started'), src.presets, src.pipe);
   const versions = familyVersions([...snap, ...(p.events || [])]);   // t-fdab: an alias (opus) named with its one version (Opus 5.5)

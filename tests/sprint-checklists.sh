@@ -81,6 +81,7 @@ done
 # board reads it before approval). Protects the close and start protocols the card's Confirm close and Spec check rows depend on.
 first="$(awk '/^\*\*First\*\*/{f=1} f{print} f && /^$/{exit}' "$ROOT/skills/sprint/reference/complete-checklist.md")"
 grep -qF 'run `sprint ask-close <id>`' <<<"$first" || fail "sprint-checklists: complete-checklist's first line does not run sprint ask-close <id> (t-fdab)"
+grep -qF 'This will run wrapup and move the ticket to Done. Confirm to proceed.' <<<"$first" || fail "sprint-checklists: complete-checklist's first line lost the close question's wording (t-fdab skill eval)"
 grep -qF '`sprint ask-close <id> --no`' <<<"$first" || fail "sprint-checklists: complete-checklist's first line does not record a no with sprint ask-close <id> --no (t-fdab)"
 conf="$(grep -F '**Confirmation required.**' "$ROOT/skills/sprint/reference/complete.md")"
 grep -qF 'run `sprint ask-close <id>`' <<<"$conf" || fail "sprint-checklists: complete.md's Confirmation does not run sprint ask-close <id> first (t-fdab)"

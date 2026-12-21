@@ -576,8 +576,13 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     c = card([['sprint.started'], ['gate.finished', { role: 'speccheck', verdict: 'READY' }]], HR);
     ok('t-fdab C2: after the spec verdict Approve plan is current, red, waiting on you', c.st.cur === 'approve-plan' && c.st.tone === 'red' && c.st.status === 'Waiting on you: approve the plan' && c.st.waiting === 'approve-plan', c.st);
     ok('t-fdab C2: Start, Plan, Spec check done', ['start', 'plan', 'spec-check'].every(id => / done\b/.test(c.cls(id))), ['start', 'plan', 'spec-check'].map(c.cls));
-    c = card([['sprint.started']], { ...HR, reports: { speccheck: { verdict: 'ready' } } });
+    c = card([['sprint.started'], ['gate.started', { role: 'speccheck' }]], { ...HR, reports: { speccheck: { verdict: 'ready' } } });
     ok('t-fdab C2: a report verdict (Copilot relay) ends the spec check too', c.st.cur === 'approve-plan' && c.st.tone === 'red', c.st);
+    // reviewer: sprint start keeps an older run's spec-review.md: with no spec check dispatched in this run its verdict is not this run's
+    c = card([['sprint.started']], { reports: { speccheck: { verdict: 'ready' } }, specRuns: true });
+    ok('t-fdab C1: an older run\'s spec report alone does not mark the plan written or wait on you', c.st.cur === 'plan' && c.st.tone === 'blue' && c.st.waiting === '', c.st);
+    c = card([['sprint.started']], { ...HR, reports: { speccheck: { verdict: 'ready' } } });
+    ok('t-fdab C1: an older run\'s spec report does not end this run\'s spec check', c.st.cur === 'spec-check' && c.st.waiting === '', c.st);
     c = card([['gate.finished', { role: 'speccheck', verdict: 'READY' }], ['sprint.started']], HR);
     ok('t-fdab C1: a verdict from before the newest start does not count', c.st.cur === 'spec-check' && c.st.waiting === '', c.st);
     c = card([['sprint.started']], { planWritten: true, planTier: 'normal', specRuns: false });
@@ -603,6 +608,21 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     ok('t-fdab C8: the unconfirmed close refusal after the ask still says confirm the close',
       sprintProgress(NODES, events([...ASK, ['gate.rejected', { role: 'sprint', reason: 'close_confirm' }]]), {}).status === 'Waiting on you: confirm the close');
     ok('t-fdab C8: lightFromEvents ignores the ask', lightFromEvents('normal', events(ASK)) === 'normal');
+    // reviewer mutants: the newest run's yes only; a refused close or a pending switch keeps its own status; a completed sprint waits on no one
+    c = card([['sprint.started'], ['plan.approved'], ['close.asked'], ['close.confirmed'], ['sprint.started']], {});
+    ok('t-fdab C8: an older run\'s yes does not mark Confirm close done', !/ done\b/.test(c.cls('confirm-close')) && c.own['confirm-close'].state === '', c.own['confirm-close']);
+    // (events that do not begin the close, so the ask still stands: only the own-status rule decides)
+    const refused = sprintProgress(NODES, events([...ASK, ['gate.rejected', { role: 'sprint', reason: 'acceptance' }]]), {});
+    ok('t-fdab C8: a refused close after the ask keeps its own status', refused.waiting === 'confirm-close' && refused.status.includes('Close refused'), refused);
+    const pend = sprintProgress(NODES, events([...ASK, ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'opus' }]]), {});
+    ok('t-fdab C8: a pending switch after the ask keeps its own status', pend.status.startsWith('Switching to') && pend.pulse === true, pend);
+    ok('t-fdab C8: a completed sprint waits on no one', waitingOn(events([...ASK, ['sprint.completed']])) === '');
+    // break-it: event text is data: prototype names, dates and nested data never throw or become a version
+    ok('t-fdab C12: a prototype name in event text is no family and never throws', JSON.stringify(familyVersions(events([['x', { model: 'claude-constructor-5', reason: 'see claude-__proto__-1' }]]))) === '{"constructor":"5"}');
+    ok('t-fdab C12: an alias that is a prototype name gets no version', shortModel('constructor', {}) === 'Constructor' && shortModel('opus', Object.create({ opus: '9' })) === 'Opus');
+    ok('t-fdab C12: a date is never a version', JSON.stringify(familyVersions(events([['x', { model: 'claude-opus-20250514' }], ['y', { model: 'claude-sonnet-4-20250514' }]]))) === '{"sonnet":"4"}');
+    let deep = []; for (let i = 0; i < 100000; i++) deep = [deep];
+    ok('t-fdab C12: nested event data is not read (no stack overflow)', JSON.stringify(familyVersions([{ kind: 'x', data: { x: deep, m: 'claude-opus-5-5' } }])) === '{"opus":"5.5"}');
     ok('t-fdab C5: the wait wording has one copy', WAIT_LABEL['approve-plan'] === 'approve the plan' && WAIT_LABEL['confirm-close'] === 'confirm the close');
     // C9: the Pipeline preview draws the same Close parent; groupRows (Admin's check list) keeps its two groups
     const pv = progressCardHtml(NODES, 'normal');

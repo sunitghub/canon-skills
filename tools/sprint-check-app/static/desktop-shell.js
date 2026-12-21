@@ -136,7 +136,7 @@ function waitStep(pid, t) {
   if (!w || now - w.at >= 10e3) {
     waits.set(k, { at: now, step: w ? w.step : '' });
     getJSON(`/api/v1/sprint/${encodeURIComponent(t.id)}?project=${encodeURIComponent(pid)}`).then(d => {
-      const step = waitingOn(d.events || [], { planTier: String(t.plan_tier || ''), specRuns: t.spec_check === 'on' });
+      const step = waitingOn(d.events || [], { planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' });   // missing: runs (the rail's rule)
       const was = (waits.get(k) || {}).step;
       waits.set(k, { at: now, step });
       if (was !== step) renderSidebar();

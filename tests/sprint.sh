@@ -583,6 +583,10 @@ rc=0; ak_out="$("$SPRINT" ask-close "$id" 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || f
 assert_contains "$ak_out" "$id is not the active sprint ($fresh_id is; nothing recorded)"
 rc=0; ak_out="$("$SPRINT" ask-close "$id" --no 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || fail "t-fdab: ask-close --no of a non-active ticket exited $rc"
 [[ "$(ak_all)" == "$ak_n" ]] || fail "t-fdab: a refused ask-close wrote an event"
+# break-it: a dropped write (no board binary) is never "Recorded"; before any close.asked for $fresh_id, so the read-back sees none
+rc=0; ak_out="$(SPRINT_CHECK_BIN="$outside/t-fdab-no-board" "$SPRINT" ask-close "$fresh_id" --no 2>&1)" || rc=$?
+[[ "$rc" == 1 ]] || fail "t-fdab: ask-close --no with no board binary exited $rc: $ak_out"; assert_contains "$ak_out" "not recorded: no close.declined"
+[[ "$ak_out" != *Recorded* ]] || fail "t-fdab: ask-close said Recorded with no board binary"
 ak_out="$("$SPRINT" ask-close "$fresh_id")"
 assert_contains "$ak_out" "Ready to close sprint \`$fresh_id\`?"
 assert_contains "$ak_out" "sprint ask-close $fresh_id --no"

@@ -79,9 +79,11 @@ function sinceStart(evs) {
   for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === 'sprint.started') return evs.slice(i);
   return evs;
 }
-// a spec check verdict in the run: an event, or a gate report holding a verdict (a Copilot relay logs no event, t-e371)
-const specVerdictIn = (run, reports) => run.some(e => e.kind === 'gate.finished' && String((e.data || {}).role || '') === 'speccheck')
-  || !!(reports && reports.speccheck && reports.speccheck.verdict);
+// a spec check verdict in the run: an event, or a gate report holding a verdict (a Copilot relay logs no gate.finished, t-e371) once this
+// run dispatched the check (its gate.started): sprint start keeps an older run's spec-review.md, whose verdict is not this run's
+const isSpec = k => e => e.kind === k && String((e.data || {}).role || '') === 'speccheck';
+const specVerdictIn = (run, reports) => run.some(isSpec('gate.finished'))
+  || (!!(reports && reports.speccheck && reports.speccheck.verdict) && run.some(isSpec('gate.started')));
 // t-fdab: the spec check comes next: the board says sprint approve needs it (spec_check on, walk.Active) and no verdict landed since the newest start
 const specPendingIn = (run, specRuns, reports) => !!specRuns && !specVerdictIn(run, reports);
 // t-fdab: the ONE rule for "the sprint waits on you" (the card's red row and the desktop sidebar's Needs you): 'approve-plan' once the plan
@@ -335,18 +337,22 @@ export function wrapupRows(text) {
 }
 
 // t-fdab: family -> its one version among the full Claude ids a ticket's events name (claude-opus-5-5 -> opus: '5.5'); a family named with
-// two versions maps to '' (an alias could be either). Reads every string in each event's data (gate models, step.cost's models list).
+// two versions maps to '' (an alias could be either). Reads each string in each event's data, and strings in a list one level down (gate
+// models, step.cost's models list): never nested data, which the log does not bound.
 export function familyVersions(events) {
-  const seen = {};
+  const seen = new Map();
   for (const e of (Array.isArray(events) ? events : [])) {
-    for (const v of Object.values((e && e.data) || {})) {
-      for (const m of String(v).toLowerCase().matchAll(/claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/g)) {   // a date suffix (-20250514) is no version
+    const vals = Object.values((e && typeof e.data === 'object' && e.data) || {}).flatMap(v => (Array.isArray(v) ? v : [v])).filter(v => typeof v === 'string');
+    for (const v of vals) {
+      // major and minor are 1-2 digits: a date (claude-opus-20250514, claude-opus-4-20250514's suffix) is no version
+      for (const m of v.toLowerCase().matchAll(/claude-([a-z]+)-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)/g)) {
         const ver = m[3] ? `${m[2]}.${m[3]}` : m[2];
-        (seen[m[1]] = seen[m[1]] || new Set()).add(ver);
+        if (!seen.has(m[1])) seen.set(m[1], new Set());
+        seen.get(m[1]).add(ver);
       }
     }
   }
-  return Object.fromEntries(Object.entries(seen).map(([f, s]) => [f, s.size === 1 ? [...s][0] : '']));
+  return Object.fromEntries([...seen].map(([f, s]) => [f, s.size === 1 ? [...s][0] : '']));
 }
 
 // t-3df9: a model's short name for the card's second line: family + version (Sonnet 5.5, Haiku 4.5), GPT models as GPT-6 Luna; an alias
@@ -358,7 +364,7 @@ export function shortModel(m, versions = {}) {
   if (p[0] === 'gpt') return ['GPT-' + (p[1] || ''), ...p.slice(2).map(w => w[0].toUpperCase() + w.slice(1))].join(' ').replace(/^GPT- /, 'GPT ');
   const ver = [];
   for (const x of p.slice(1)) { if (!/^\d+(\.\d+)?$/.test(x) || x.length >= 8) break; ver.push(x); }
-  if (!ver.length && p.length === 1 && versions && versions[p[0]]) ver.push(versions[p[0]]);   // t-fdab: an alias, one known version
+  if (!ver.length && p.length === 1 && versions && Object.hasOwn(versions, p[0]) && typeof versions[p[0]] === 'string' && versions[p[0]]) ver.push(versions[p[0]]);   // t-fdab: an alias, one known version
   return (p[0][0].toUpperCase() + p[0].slice(1)) + (ver.length ? ' ' + ver.join('.') : '');
 }
 
@@ -418,8 +424,8 @@ export function groupRows(shown) {
 // t-fdab: the person's yes to the close, a row the card draws (not a pipeline node: sprint complete's own gate enforces the yes)
 export const CONFIRM_ROW = { id: 'confirm-close', kind: 'you' };
 // t-fdab: the close as one parent row in run order: Confirm close, the Wrapup and Close gate groups, then Close. Takes groupRows' list (which
-// Admin's check list also reads, unchanged) and returns it with that run wrapped as { group: 'closeall', label: 'Close', kids }; unchanged when
-// the list has no Close row after its groups (groupRows' flat case).
+// Admin's check list also reads, unchanged) and returns it with that run (from the first gate group, or Close when there is none, through
+// Close) wrapped as { group: 'closeall', label: 'Close', kids }; unchanged when the list has no Close row.
 export function closeParent(grouped) {
   const i = grouped.findIndex(x => (x.kids ? x.group === 'wrapup' || x.group === 'close' : x.id === 'close'));
   const c = grouped.findIndex(x => !x.kids && x.id === 'close');
