@@ -55,6 +55,8 @@ zsh scripts/test.sh
 bash -x scripts/test.sh
 bash --norc scripts/test.sh
 bash -eu -o pipefail tests/run-board-spec.sh
+bash -euo pipefail scripts/test.sh
+sh scripts/test.sh
 EOF
 while IFS= read -r cmd; do
   run 1.0 "4242 $cmd"; assert_eq "machine-load: start: load 1.0 on 4 CPUs; other test runs: none" "$out"

@@ -13896,7 +13896,8 @@ test.describe('session sub-tabs (t-8a2a)', () => {
         await page.locator(`.card[data-id="${id}"] .card-start`).click();
         await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
         await expect(page.locator('#ck-id')).toHaveText(id);
-        await expect(page.locator('#ck-worktree .ck-worktree-row').first()).toBeVisible();   // its rows load late and push the sections below down, mid-click (t-77b4)
+        // The Worktree rows load late and push the sections below down, mid-click (t-77b4); a project without git has none (--classify's base copy).
+        if ((await (await page.request.get(BASE + '/api/git')).json()).is_git) await expect(page.locator('#ck-worktree .ck-worktree-row').first()).toBeVisible();
       };
       const switchTo = async id => {
         await page.locator(`#ck-tab-strip-topbar .ck-tab-pill[data-tab-id="${id}"]`).click();
