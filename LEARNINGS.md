@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-21-2026 18:48
+learnings-sweep last run: 12-21-2026 19:40
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-21 | [t-7163](.tickets/t-7163/learnings.md) | Reviewer: a new UI label (Finish) already named another stage on the board (the post-close Finish button): grep the board's static files for a proposed label before choosing it | UNPROMOTED |
 | 2026-12-21 | [t-95c1](.tickets/t-95c1/learnings.md) | Evaluator: a criterion's `git grep -E` with `\b` printed nothing on macOS (unsupported there) while a stale line remained: a grep criterion needs a pattern every host's grep reads, proven by a line it must match | UNPROMOTED |
 | 2026-12-21 | [t-fdab](.tickets/t-fdab/learnings.md) | Reviewer: a spec report verdict counted with no time scope while every event was cut to the newest `sprint.started`, so a re-started ticket read its old verdict; and a missing `spec_check` read as off drew a false red: scope every input to the run, and read a missing field as the safe value | UNPROMOTED |
 | 2026-12-21 | [t-4c25](.tickets/t-4c25/learnings.md) | No findings. Minor observation (non-blocking): on the failing-log mutant the printed sha was garbled only because the mutant changed the prefix strip; not applicable to shipped code. | UNPROMOTED |
