@@ -423,14 +423,14 @@ export function groupRows(shown) {
 
 // t-fdab: the person's yes to the close, a row the card draws (not a pipeline node: sprint complete's own gate enforces the yes)
 export const CONFIRM_ROW = { id: 'confirm-close', kind: 'you' };
-// t-fdab: the close as one parent row (Finish, t-7163: not Close, the last step's name) in run order: Confirm close, the Wrapup and Close gate groups, then Close. Takes groupRows' list (which
+// t-fdab: the close as one parent row (Closing, t-7163: not Close, the last step's name, nor Finish, the board's post-close step) in run order: Confirm close, the Wrapup and Close gate groups, then Close. Takes groupRows' list (which
 // Admin's check list also reads, unchanged) and returns it with that run (from the first gate group, or Close when there is none, through
-// Close) wrapped as { group: 'closeall', label: 'Finish', kids }; unchanged when the list has no Close row.
+// Close) wrapped as { group: 'closeall', label: 'Closing', kids }; unchanged when the list has no Close row.
 export function closeParent(grouped) {
   const i = grouped.findIndex(x => (x.kids ? x.group === 'wrapup' || x.group === 'close' : x.id === 'close'));
   const c = grouped.findIndex(x => !x.kids && x.id === 'close');
   if (i < 0 || c < i) return grouped;
-  return [...grouped.slice(0, i), { group: 'closeall', label: 'Finish', kids: [CONFIRM_ROW, ...grouped.slice(i, c + 1)] }, ...grouped.slice(c + 1)];
+  return [...grouped.slice(0, i), { group: 'closeall', label: 'Closing', kids: [CONFIRM_ROW, ...grouped.slice(i, c + 1)] }, ...grouped.slice(c + 1)];
 }
 
 // t-e7f6: the line under the rail's "Sprint progress" label: the run's Model tier and its pipeline, from the ticket's sprint.started
@@ -491,7 +491,7 @@ export function progressCardHtml(nodes, mode, live) {
   };
   // t-e7f6: a group's parent row: n of m (m = children that run for this ticket, n = those done or skipped), the worst child state, and
   // its time from the earliest child start to the latest child end once all are through. Nothing counts: struck through, no count.
-  // t-fdab: the Finish parent holds groups: its state reads every row under it, and it carries no count or time (its groups do)
+  // t-fdab: the Closing parent holds groups: its state reads every row under it, and it carries no count or time (its groups do)
   const group = g => {
     const parent = g.kids.some(k => k.kids);
     const fs = g.kids.flatMap(k => (k.kids ? k.kids : [k])).map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone);

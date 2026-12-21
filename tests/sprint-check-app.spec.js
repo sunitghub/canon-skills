@@ -9505,10 +9505,10 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-fdab: the close question. close.asked (sprint ask-close) makes Confirm close, the first row under the Close parent, current and red;
+    // t-fdab: the close question. close.asked (sprint ask-close) makes Confirm close, the first row under the Closing parent, current and red;
     // the yes marks it done and Build stays current (t-37c7); a no (close.declined) ends the wait without marking it done. Rendered in the rail,
     // its rows in run order under the parent. Protects the Cockpit rail's Sprint progress card.
-    test('Confirm close waits on you under the Close parent from the ask until a yes or a no (t-fdab)', async ({ page }) => {
+    test('Confirm close waits on you under the Closing parent from the ask until a yes or a no (t-fdab)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'fdab');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       const base = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.asked', {}, at('30'), id)];
@@ -9520,7 +9520,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'red');
         await expect(cur).toHaveAttribute('title', /^Confirm close: Waiting on you: confirm the close/);
         await expect(cur.locator('.spc-k')).toHaveText('You');
-        await expect(parent.locator(':scope > .spc-n')).toHaveText('Finish');   // t-7163: not Close, the last step's name
+        await expect(parent.locator(':scope > .spc-n')).toHaveText('Closing');   // t-7163: not Close (the last step) nor Finish (the board's post-close step)
         expect(await parent.locator(':scope > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
         // indented under the parent: each child starts right of the parent's name
         const left = async sel => (await card(page).locator(sel).first().boundingBox()).x;
@@ -25153,7 +25153,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     // t-fdab: the close is one parent row: Confirm close (You), Wrapup gates, Close gates, Close, as the live card draws it
     expect(await card.locator('[data-spc-grp="closeall"] > .spc-kids > li').evaluateAll(els => els.map(e => e.dataset.spcRow || e.dataset.spcGrp))).toEqual(['confirm-close', 'wrapup', 'close', 'close']);
     await expect(row('confirm-close').locator('.spc-k')).toHaveText('You');
-    await expect(card.locator('[data-spc-grp="closeall"] > .spc-n')).toHaveText('Finish');   // t-7163: the parent is not named after its last step
+    await expect(card.locator('[data-spc-grp="closeall"] > .spc-n')).toHaveText('Closing');   // t-7163: the parent is not named after its last step
     await expect(row('close').locator('.spc-n')).toHaveText('Close');
     await expect(card.locator('.spc-row.gone')).toHaveCount(0);
     await expect(card.locator('.spc-line')).toHaveCount(0);
