@@ -18,7 +18,9 @@ printf '# Plan\n\n## Sign-off\nTier: normal | Risk: low\n\n- [ ] Plan approved â
 
 run() { set +e; out="$(cd "$P" && "$SPRINT" validate "$@" 2>&1)"; code=$?; set -e; }
 
-before="$(cd "$T" && ls -la | cksum)"
+# Names (directories too) and each file's checksum, no mtimes: the test's own sed -i round trip touches them (t-32d3)
+snap() { (cd "$T" && find . | LC_ALL=C sort | while IFS= read -r f; do if [[ -f "$f" ]]; then printf '%s ' "$f"; cksum < "$f"; else printf '%s/\n' "$f"; fi; done); }
+before="$(snap)"
 run t-abcd
 assert_eq 0 "$code"; assert_eq "artifacts: ok (2 files)" "$out"
 run "$T/plan.md"
@@ -29,7 +31,7 @@ run t-abcd
 assert_eq 1 "$code"
 assert_eq "$T/ticket.md:3: ticket.status: \`status\` is \`done\`; allowed: \`status:\` open, in_progress, closed, cancelled or archived" "$out"
 sed -i.bak 's/^status: done$/status: open/' "$T/ticket.md"; rm -f "$T/ticket.md.bak"
-[[ "$(cd "$T" && ls -la | cksum)" == "$before" ]] || fail "sprint validate: the ticket folder changed"
+[[ "$(snap)" == "$before" ]] || fail "sprint validate: the ticket folder changed"
 
 run "$T/summary.md"
 assert_eq 2 "$code"; assert_contains "$out" "validate:" "sprint validate: a missing file is a read error"
