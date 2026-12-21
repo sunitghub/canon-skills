@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.135] - 2026-12-21
+
+- Fixed: the Sprint progress card shows who the sprint waits on. Spec check is the current row until its verdict, then Approve plan turns red ("Waiting on you"). A new Confirm close row sits under a Closing parent from `sprint ask-close` until you answer (`sprint ask-close <id> --no` records a no). An alias model such as *opus* reads with the ticket's one version (*Opus 5.5*). The desktop sidebar shows **Needs you** for a finished session whose sprint waits on you (t-fdab). The board binary (`canon-go`) changed: restart the daemon after updating (Admin's **Restart Daemon**).
+- Changed: `sprint gate-done <id> evaluator` accepts an evaluator report whose run-id is up to 400 s old (was 300 s), so a passing grade whose evaluator cleaned up after its final stamp is no longer discarded and re-run (t-95c1).
+
 ## [0.91.134] - 2026-12-21
 
 - Fixed: running the test suite from a Cockpit or desktop session (the pre-commit hook, `sprint evidence stamp`, `sprint fast-evidence`) no longer fails `work-beat`, `canon`, `sprint-check-delegate` and `sprint-start-quick` with no real regression; `scripts/test.sh` now drops the session's `COCKPIT_*`, `CANON_BOARD_WAIT_SECS` and `CANON_NO_BROWSER` before any suite starts, so the manual `env -u` prefix is gone (t-f869).
