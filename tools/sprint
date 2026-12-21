@@ -2474,13 +2474,21 @@ _is_sweep_log() {
 
 # cmd_fast_evidence <id> — t-749b: the evaluator's fast evidence. Stamps test-sh-fast with exactly the suites tests/suite-map.txt selects for
 # the ticket's change (evidence.sh fast-labels, the one owner of the selection). When only the full suite will do, stamps it as test-sh
-# (--clean-copy) in a project that runs scripts/test.sh, else names the stamp to run (exit 1). Exit: the stamp's own, or 2 on usage.
+# (--clean-copy) in a project that runs scripts/test.sh, else names the stamp to run (exit 1); a fresh exit-0 test-sh.log is reused first (t-4c25). Exit: the stamp's own, or 2 on usage.
 cmd_fast_evidence() {
   local id="${1:-}" out l args=()
   [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint fast-evidence <ticket-id>" >&2; exit 2; }
   cd "$(worktree_root)"   # the checkout under test (a land worktree's own, never the main checkout project_root names); evidence.sh finds the tickets
   out="$("$SCRIPT_DIR/evidence.sh" fast-labels "$id" 2>&1)" || { echo "sprint fast-evidence: $out" >&2; exit 2; }
   if [[ "$out" == ALL$'\t'* ]]; then
+    # t-4c25: a fresh exit-0 full test-sh.log already is this evidence (the cloud has no pre-commit cache to reuse). evidence.sh check
+    # owns freshness (classify_one and its --only post-pass); its output is read, never printed. No event: nothing ran, nothing was written.
+    l="$(grep -m1 '^fresh test-sh\.log exit=0 (HEAD [0-9a-f]\{7\}' <<< "$("$SCRIPT_DIR/evidence.sh" check "$id" 2>/dev/null)")" || true
+    if [[ -n "$l" ]]; then
+      l="${l#fresh test-sh.log exit=0 (HEAD }"
+      echo "sprint fast-evidence: reusing test-sh.log (fresh, stamped at ${l:0:7}, exit 0); no new run"
+      exit 0
+    fi
     echo "sprint fast-evidence: the full suite is the fast evidence here (${out#ALL$'\t'}); it also serves the close's test-stamp while nothing changes"
     [[ -f scripts/test.sh ]] && exec "$SCRIPT_DIR/evidence.sh" stamp "$id" test-sh --clean-copy -- scripts/test.sh
     echo "sprint fast-evidence: stamp it with this project's test command: sprint evidence stamp $id test-sh --clean-copy -- <project test command>"

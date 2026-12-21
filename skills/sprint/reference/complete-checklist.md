@@ -33,7 +33,7 @@ A broad "continue"/"finish" is not approval.
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
      (`mutant-sweep --check` first), triage survivors;
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
-   - **Fast evidence**: `sprint fast-evidence <id>`.
+   - **Fast evidence**: `sprint fast-evidence <id>` (reuses a fresh exit-0 full `test-sh.log` instead of re-running the suite).
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
    `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
    `sprint gate-done <id> evaluator`: post, the run-id skew check (over 300 s: discard,
