@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+- Fixed: running the test suite from a Cockpit or desktop session (the pre-commit hook, `sprint evidence stamp`, `sprint fast-evidence`) no longer fails `work-beat`, `canon`, `sprint-check-delegate` and `sprint-start-quick` with no real regression; `scripts/test.sh` now drops the session's `COCKPIT_*`, `CANON_BOARD_WAIT_SECS` and `CANON_NO_BROWSER` before any suite starts, so the manual `env -u` prefix is gone.
+
 ## [0.91.133] - 2026-12-21
 
 - Fixed: a Cockpit session pane squeezed to almost no width no longer tells the agent's terminal it has 2 columns, which made Claude Code redraw its history one character per row; the pane and the daemon now refuse any size under 10 x 2, and window resizes wait 150 ms so a drag sends one size instead of many (each size change leaves another copy of the screen in the history, the reply seen twice). The font size buttons now resize the terminal too. Restart the daemon after updating (Admin > Restart Daemon) to get the daemon side (t-6dad).
