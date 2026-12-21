@@ -617,6 +617,19 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, 
     const pend = sprintProgress(NODES, events([...ASK, ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'opus' }]]), {});
     ok('t-fdab C8: a pending switch after the ask keeps its own status', pend.status.startsWith('Switching to') && pend.pulse === true, pend);
     ok('t-fdab C8: a completed sprint waits on no one', waitingOn(events([...ASK, ['sprint.completed']])) === '');
+    // mutation sweep survivors (t-fdab): each pins a rule the sweep showed no test could fail
+    ok('t-fdab C1: a running spec check (started, no verdict or report) is not a verdict', waitingOn(events([['sprint.started'], ['gate.started', { role: 'speccheck' }]]), HR) === '');
+    ok('t-fdab C1: another gate\'s finish is not a spec verdict', waitingOn(events([['sprint.started'], ['gate.finished', { role: 'reviewer' }]]), HR) === '');
+    ok('t-fdab C1: the plan stretch says what comes next', card([['sprint.started']], HR).st.status === 'Plan written: spec check next' && card([['sprint.started']], {}).st.status === 'Writing the plan', card([['sprint.started']], HR).st.status);
+    ok('t-fdab C1: rowStates marks Plan done on the tier alone, and not with neither', rowStates(NODES, events([['sprint.started']]), {}, { planTier: 'normal' }).plan.state === 'done' && rowStates(NODES, events([['sprint.started']]), {}, {}).plan.state === '');
+    const resumed = sprintProgress(NODES, events([...ASK, ['build.switch', { stage: 'build', line: 'continue', outcome: 'started' }]]), {});
+    ok('t-fdab C8: a started switch after the ask still waits on you (only pending or failed keep their own)', resumed.status === 'Waiting on you: confirm the close', resumed);
+    ok('t-fdab C8: Confirm close starts when the question is put', stepStartTimes(NODES, events(ASK))['confirm-close'] === Date.parse(events(ASK)[2].ts), stepStartTimes(NODES, events(ASK)));
+    const onlyClose = closeParent([{ id: 'build' }, { group: 'close', kids: [{ id: 'eval' }] }, { id: 'close' }]);
+    ok('t-fdab C9: closeParent wraps a Close gates group with no Wrapup group', onlyClose.length === 2 && onlyClose[1].group === 'closeall' && onlyClose[1].kids.map(k => k.id || k.group).join() === 'confirm-close,close,close', onlyClose);
+    ok('t-fdab C9: a list whose Close row comes before its groups is left alone', closeParent([{ id: 'close' }, { group: 'wrapup', kids: [] }]).length === 2);
+    const live = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, events(ASK), {}), rows: rowStates(NODES, events(ASK)), times: stepStartTimes(NODES, events(ASK)) });
+    ok('t-fdab C9: the Close parent carries no count or time of its own (its groups do)', /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span><ol/.test(live) && /data-spc-grp="wrapup"[^>]*>[^]*?spc-count/.test(live), live.slice(live.indexOf('closeall') - 40, live.indexOf('closeall') + 200));
     // break-it: event text is data: prototype names, dates and nested data never throw or become a version
     ok('t-fdab C12: a prototype name in event text is no family and never throws', JSON.stringify(familyVersions(events([['x', { model: 'claude-constructor-5', reason: 'see claude-__proto__-1' }]]))) === '{"constructor":"5"}');
     ok('t-fdab C12: an alias that is a prototype name gets no version', shortModel('constructor', {}) === 'Constructor' && shortModel('opus', Object.create({ opus: '9' })) === 'Opus');

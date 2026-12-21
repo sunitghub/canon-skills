@@ -578,6 +578,10 @@ rm -rf "$cf_h"
 ak_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cE '"kind":"close\.(asked|declined)"' || true; }
 ak_n="$(ak_all)"
 rc=0; ak_out="$("$SPRINT" ask-close bogus 2>&1)" || rc=$?; [[ "$rc" == 2 ]] || fail "t-fdab: ask-close bogus exited $rc: $ak_out"
+assert_contains "$ak_out" "usage: sprint ask-close <ticket-id> [--no]"
+for bad in "x$fresh_id" "${fresh_id}x"; do   # the id pattern is anchored both ends (mutation sweep)
+  rc=0; ak_out="$("$SPRINT" ask-close "$bad" 2>&1)" || rc=$?; [[ "$rc" == 2 ]] || fail "t-fdab: ask-close $bad exited $rc: $ak_out"
+done
 rc=0; ak_out="$("$SPRINT" ask-close "$fresh_id" --yes 2>&1)" || rc=$?; [[ "$rc" == 2 ]] || fail "t-fdab: ask-close with an unknown flag exited $rc"
 rc=0; ak_out="$("$SPRINT" ask-close "$id" 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || fail "t-fdab: ask-close of a non-active ticket exited $rc"
 assert_contains "$ak_out" "$id is not the active sprint ($fresh_id is; nothing recorded)"
