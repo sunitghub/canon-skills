@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-21-2026 19:40
+learnings-sweep last run: 12-21-2026 21:36
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-21 | [t-77b4](.tickets/t-77b4/learnings.md) | Both fixes the ticket proposed for its flakes were wrong until the failure was captured: logging pointer events in repeated runs showed the press missed a grip that had moved 4 px, so waiting on the width would only time out; and a test's new wait must hold in every copy the runner builds (reviewer: the no-git base copy has no Worktree rows, so the wait always failed there) | UNPROMOTED |
 | 2026-12-21 | [t-7163](.tickets/t-7163/learnings.md) | Reviewer: a new UI label (Finish) already named another stage on the board (the post-close Finish button): grep the board's static files for a proposed label before choosing it | UNPROMOTED |
 | 2026-12-21 | [t-95c1](.tickets/t-95c1/learnings.md) | Evaluator: a criterion's `git grep -E` with `\b` printed nothing on macOS (unsupported there) while a stale line remained: a grep criterion needs a pattern every host's grep reads, proven by a line it must match | UNPROMOTED |
 | 2026-12-21 | [t-fdab](.tickets/t-fdab/learnings.md) | Reviewer: a spec report verdict counted with no time scope while every event was cut to the newest `sprint.started`, so a re-started ticket read its old verdict; and a missing `spec_check` read as off drew a false red: scope every input to the run, and read a missing field as the safe value | UNPROMOTED |
