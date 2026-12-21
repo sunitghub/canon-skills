@@ -8,8 +8,8 @@ hidden: true
 
 # Sprint Complete — checklist
 
-**First** ask "Ready to close sprint `<id>`? This will run wrapup and move the ticket to Done.
-Confirm to proceed." On yes, or a request naming the close ("then sprint complete"): commit the build (specific paths), then `sprint confirm-close <id>`.
+**First** run `sprint ask-close <id>` and ask the "Ready to close" question it prints.
+On yes, or a request naming the close ("then sprint complete"): commit the build (specific paths), then `sprint confirm-close <id>`. On a no: `sprint ask-close <id> --no`.
 A broad "continue"/"finish" is not approval.
 
 ## Steps

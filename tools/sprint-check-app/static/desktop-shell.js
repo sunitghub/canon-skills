@@ -16,6 +16,7 @@ import { initSettings, openSettings, renderCore, projectsChanged } from './deskt
 import { discardDraft, draftHasText, draftPid, draftSaved, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
 import { workingTip } from './working-tip.js';
+import { WAIT_LABEL, waitingOn } from './sprint-progress-card.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
@@ -126,10 +127,29 @@ function cloudRowHTML(pid, r, nowMs, on) {
     + `<span class="dk-st">${cloudGlyphHTML(r)}</span>`
     + `<span class="dk-ctip" role="tooltip" data-cloud-tip></span></button>`;
 }
+// t-fdab: a ticket whose session is done while its sprint waits on the person (Approve plan, Confirm close). The card's own rule
+// (waitingOn) reads the ticket's sprint snapshot, fetched only for such rows and at most every 10 s per ticket; the ticket's plan_tier and
+// spec_check (served with /api/v1/tickets) stand in for the plan text the shell does not read.
+const waits = new Map();   // pid/ticket -> { at, step }
+function waitStep(pid, t) {
+  const k = tkey(pid, t.id), w = waits.get(k), now = Date.now();
+  if (!w || now - w.at >= 10e3) {
+    waits.set(k, { at: now, step: w ? w.step : '' });
+    getJSON(`/api/v1/sprint/${encodeURIComponent(t.id)}?project=${encodeURIComponent(pid)}`).then(d => {
+      const step = waitingOn(d.events || [], { planTier: String(t.plan_tier || ''), specRuns: t.spec_check === 'on' });
+      const was = (waits.get(k) || {}).step;
+      waits.set(k, { at: now, step });
+      if (was !== step) renderSidebar();
+    }).catch(() => {});   // a failed read keeps the last answer; the next poll asks again
+  }
+  return w ? w.step : '';
+}
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
     const st = sessionView(s).state;
     if (st === 'needs-you') return '<b class="dk-need">Needs you</b>';
+    const step = st === 'done' && t ? waitStep(pid, t) : '';
+    if (step) return `<b class="dk-need" data-wait="${escAttr(step)}" title="${escAttr('Waiting on you: ' + WAIT_LABEL[step])}">Needs you</b>`;
     if (st === 'working' || st === 'running') return '<i class="dk-spin" title="Working"></i>';
     return '';
   }

@@ -31,7 +31,7 @@ const v1FieldMax = 200
 var v1TicketIDRe = regexp.MustCompile(`^t-[a-z0-9]{4}$`)
 
 // v1Ticket is a ticket's served fields, in this order; the one list the handler, the schema and the tests share.
-var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed", "tags", "agent", "working"} // t-ac13: + tags, agent (the desktop sidebar); t-e7b9: + working
+var v1Ticket = []string{"id", "title", "status", "type", "priority", "created", "closed", "tags", "agent", "working", "plan_tier", "spec_check"} // t-ac13: + tags, agent (the desktop sidebar); t-e7b9: + working; t-fdab: + plan_tier, spec_check
 
 // v1TicketSource names the ticket key a served field is read from when the two differ (t-ac13: agent is the front matter's run_agent).
 var v1TicketSource = map[string]string{"agent": "run_agent"}
@@ -59,7 +59,7 @@ var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "a
 var v1PipelineNode = []string{"id", "kind", "order", "on", "skip_on", "only", "group"}
 
 // v1SprintKinds are the lifecycle kinds the sprint snapshot keeps the latest of. Folding them into steps is t-5ef8's.
-var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "sprint.completed", "implement.started", "step.cost", "session.model"} // t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from
+var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "close.asked", "close.declined", "sprint.completed", "implement.started", "step.cost", "session.model"} // t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from; t-fdab: + close.asked, close.declined
 
 // v1SprintKey (t-bcc1): the snapshot keeps the latest event per kind and per gate role (gate.*) or wrapup gate (wrapup.*), so a later
 // reviewer event no longer hides the evaluator's and each wrapup row keeps its own result.

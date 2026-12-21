@@ -7,7 +7,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, familyVersions, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -16,6 +16,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
   // pipeline nodes as GET /api/v1/pipeline serves them (shared with the board spec's rail stubs)
   const NODES = require('./fixtures/sprint-progress-nodes.json');
   const IDS = NODES.filter(n => n.only !== 'manual').map(n => n.id);   // a Normal ticket's rows: a Manual-only node (your-test) is not drawn
+  const DRAWN = IDS.flatMap(id => (id === 'build' ? [id, 'confirm-close'] : [id]));   // t-fdab: the card draws Confirm close first under Close
   const events = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:0${i}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
   const rows = html => [...html.matchAll(/<li class="spc-row([^"]*)" data-spc-row="([^"]+)"/g)].map(m => ({ cls: m[1], id: m[2] }));
   // t-985c: the status is the current row's title ("<Step>: <status>…") or, with no current row, the head line
@@ -69,7 +70,7 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     const done = r.filter(x => / done\b/.test(x.cls)).map(x => x.id);
     const status = statusOf(html);
     // t-bcc1: done = the rows whose own end event exists (never the rows above the current one), the current row excepted
-    const wantDone = tone === 'green' ? IDS : IDS.filter(id => own[id].state === 'done' && id !== cur);
+    const wantDone = tone === 'green' ? DRAWN : DRAWN.filter(id => own[id].state === 'done' && id !== cur);
     ok(`${name}: current ${cur || '(none)'}`, (cur ? curRows.length === 1 && curRows[0] === cur : curRows.length === 0) && st.cur === cur, { st, curRows });
     ok(`${name}: tone ${tone}`, st.tone === tone && html.includes(`data-tone="${tone}"`), st.tone);
     ok(`${name}: status says ${words.join(' + ')}`, words.every(w => status.includes(w)), status);
@@ -554,6 +555,71 @@ import(pathToFileURL(CARD).href).then(({ lightFromEvents, sprintProgress, progre
     ok('Build not done on close.confirmed alone', st([['plan.approved'], ['close.confirmed', { check: 'full' }]]) !== 'done');
     ok('Build done on a reviewer gate event', st([['plan.approved'], ['gate.started', { role: 'reviewer' }]]) === 'done');
     ok('Build not done on a spec check gate event', st([['plan.approved'], ['gate.finished', { role: 'speccheck' }]]) !== 'done');
+  }
+
+  {
+    // t-fdab: the plan stretch and the close question, each state then the event that ends it (good-then-bad). Hand-worked from plan.md's
+    // Root-why examples: Spec check is current while the board says it runs (spec_check on) and no verdict landed since the newest start;
+    // Approve plan is red only after it; Confirm close is red from close.asked until a yes, a no or the close beginning.
+    const card = (evs, opts) => {
+      const st = sprintProgress(NODES, events(evs), opts);
+      const own = rowStates(NODES, events(evs), {}, opts);
+      const html = progressCardHtml(NODES, 'normal', { ...st, rows: own });
+      const cls = id => (new RegExp(`<li class="spc-row([^"]*)" data-spc-row="${id}"`).exec(html) || [])[1];
+      return { st, own, html, cls };
+    };
+    const HR = { planWritten: true, planTier: 'high-risk', specRuns: true };
+    let c = card([['sprint.started']], HR);
+    ok('t-fdab C1: plan written, spec check runs, no verdict: Spec check current, blue', c.st.cur === 'spec-check' && c.st.tone === 'blue' && c.st.waiting === '', c.st);
+    ok('t-fdab C1: Start and Plan done, Approve plan not current', / done\b/.test(c.cls('start')) && / done\b/.test(c.cls('plan')) && !/ cur\b/.test(c.cls('approve-plan')), [c.cls('start'), c.cls('plan'), c.cls('approve-plan')]);
+    ok('t-fdab C1: the plan tier alone marks the plan written (the sidebar has no plan text)', card([['sprint.started']], { planTier: 'high-risk', specRuns: true }).st.cur === 'spec-check');
+    c = card([['sprint.started'], ['gate.finished', { role: 'speccheck', verdict: 'READY' }]], HR);
+    ok('t-fdab C2: after the spec verdict Approve plan is current, red, waiting on you', c.st.cur === 'approve-plan' && c.st.tone === 'red' && c.st.status === 'Waiting on you: approve the plan' && c.st.waiting === 'approve-plan', c.st);
+    ok('t-fdab C2: Start, Plan, Spec check done', ['start', 'plan', 'spec-check'].every(id => / done\b/.test(c.cls(id))), ['start', 'plan', 'spec-check'].map(c.cls));
+    c = card([['sprint.started']], { ...HR, reports: { speccheck: { verdict: 'ready' } } });
+    ok('t-fdab C2: a report verdict (Copilot relay) ends the spec check too', c.st.cur === 'approve-plan' && c.st.tone === 'red', c.st);
+    c = card([['gate.finished', { role: 'speccheck', verdict: 'READY' }], ['sprint.started']], HR);
+    ok('t-fdab C1: a verdict from before the newest start does not count', c.st.cur === 'spec-check' && c.st.waiting === '', c.st);
+    c = card([['sprint.started']], { planWritten: true, planTier: 'normal', specRuns: false });
+    ok('t-fdab C3: spec check off: Plan done, Approve plan current and red', c.st.cur === 'approve-plan' && c.st.tone === 'red' && / done\b/.test(c.cls('plan')), c.st);
+    c = card([['sprint.started'], ['gate.finished', { role: 'speccheck' }], ['plan.approved']], HR);
+    ok('t-fdab C4: plan.approved: Build current, nothing red, no wait', c.st.cur === 'build' && c.st.tone === 'blue' && c.st.waiting === '', c.st);
+    ok('t-fdab C2->C4: waitingOn says approve-plan, then nothing after the approval',
+      waitingOn(events([['sprint.started'], ['gate.finished', { role: 'speccheck' }]]), HR) === 'approve-plan'
+      && waitingOn(events([['sprint.started'], ['gate.finished', { role: 'speccheck' }], ['plan.approved']]), HR) === '');
+    ok('t-fdab: waitingOn with no plan written and no tier is nothing', waitingOn(events([['sprint.started']]), {}) === '');
+    const ASK = [['sprint.started'], ['plan.approved'], ['close.asked']];
+    c = card(ASK, {});
+    ok('t-fdab C8: close.asked: Confirm close current, red, waiting on you', c.st.cur === 'confirm-close' && c.st.tone === 'red' && c.st.status === 'Waiting on you: confirm the close' && / cur\b/.test(c.cls('confirm-close')), c.st);
+    ok('t-fdab C8: the Close parent holds Confirm close, Wrapup gates, Close gates, Close in that order',
+      /data-spc-grp="closeall"><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Close<\/span><ol class="spc-rail spc-kids"><li class="spc-row[^"]*" data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"[^]*?data-spc-row="close"[^]*<\/ol><\/li><\/ol><\/div>$/.test(c.html), c.html.slice(-600));
+    ok('t-fdab C8: Confirm close carries the You tag', /data-spc-row="confirm-close"[^>]*><span class="spc-dot" aria-hidden="true"><\/span><span class="spc-n">Confirm close<\/span><span class="spc-k you">You<\/span>/.test(c.html), null);
+    c = card([...ASK, ['close.confirmed', { check: 'full' }]], {});
+    ok('t-fdab C8: after the yes Confirm close is done and Build stays current (t-37c7)', / done\b/.test(c.cls('confirm-close')) && c.st.cur === 'build' && c.st.waiting === '', [c.cls('confirm-close'), c.st]);
+    c = card([...ASK, ['close.declined']], {});
+    ok('t-fdab C8: a no ends the ask: Build current, Confirm close not done, no wait', c.st.cur === 'build' && c.st.tone === 'blue' && !/ done\b/.test(c.cls('confirm-close')) && c.st.waiting === '', c.st);
+    ok('t-fdab C8: the close beginning ends the ask', waitingOn(events([...ASK, ['close.started']])) === '' && waitingOn(events(ASK)) === 'confirm-close');
+    ok('t-fdab C8: an ask again after a no waits again', waitingOn(events([...ASK, ['close.declined'], ['close.asked']])) === 'confirm-close');
+    ok('t-fdab C8: the unconfirmed close refusal after the ask still says confirm the close',
+      sprintProgress(NODES, events([...ASK, ['gate.rejected', { role: 'sprint', reason: 'close_confirm' }]]), {}).status === 'Waiting on you: confirm the close');
+    ok('t-fdab C8: lightFromEvents ignores the ask', lightFromEvents('normal', events(ASK)) === 'normal');
+    ok('t-fdab C5: the wait wording has one copy', WAIT_LABEL['approve-plan'] === 'approve the plan' && WAIT_LABEL['confirm-close'] === 'confirm the close');
+    // C9: the Pipeline preview draws the same Close parent; groupRows (Admin's check list) keeps its two groups
+    const pv = progressCardHtml(NODES, 'normal');
+    ok('t-fdab C9: the preview draws the Close parent with Confirm close, Wrapup gates, Close gates', /data-spc-grp="closeall"[^]*?data-spc-row="confirm-close"[^]*?data-spc-grp="wrapup"[^]*?data-spc-grp="close"/.test(pv), null);
+    ok('t-fdab C9: groupRows is unchanged (no closeall for Admin)', !groupRows(NODES.filter(n => n.only !== 'manual')).some(x => x.group === 'closeall'));
+    ok('t-fdab: closeParent leaves a list with no Close row alone', JSON.stringify(closeParent([{ id: 'start' }])) === JSON.stringify([{ id: 'start' }]));
+    // C12: an alias takes the one version the ticket's events name for its family, else the family alone
+    const one = familyVersions(events([['step.cost', { models: 'claude-opus-5-5:50' }], ['gate.finished', { role: 'evaluator', model: 'opus' }]]));
+    const two = familyVersions(events([['step.cost', { models: 'claude-opus-5-5:50,claude-opus-4-1:2' }]]));
+    ok('t-fdab C12: opus with claude-opus-5-5 in the events reads Opus 5.5', shortModel('opus', one) === 'Opus 5.5', shortModel('opus', one));
+    ok('t-fdab C12: opus with two Opus versions reads Opus', shortModel('opus', two) === 'Opus', shortModel('opus', two));
+    ok('t-fdab C12: opus with none reads Opus; full ids keep their version', shortModel('opus', {}) === 'Opus' && shortModel('claude-sonnet-5-5', two) === 'Sonnet 5.5' && shortModel('sonnet', familyVersions(events([['x', { model: 'claude-sonnet-5-5' }]]))) === 'Sonnet 5.5');
+    const ev12 = events([['sprint.started'], ['plan.approved'], ['step.cost', { step: 'plan', models: 'claude-opus-5-5:9' }], ['gate.finished', { role: 'evaluator', verdict: 'pass', model: 'opus' }]]);
+    const h12 = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, ev12, {}), rows: rowStates(NODES, ev12), versions: familyVersions(ev12) });
+    ok('t-fdab C12: the Evaluator row (alias) and the Plan row (full id) both read Opus 5.5', /data-spc-row="eval"[^]*?<span class="spc-sub" title="opus">Opus 5\.5<\/span>/.test(h12) && /data-spc-row="plan"[^]*?<span class="spc-sub"[^>]*>Opus 5\.5<\/span>/.test(h12), null);
+    const sw = sprintProgress(NODES, events([['plan.approved'], ['build.switch', { stage: 'close', outcome: 'pending', model: 'opus' }]]), { versions: one });
+    ok('t-fdab C12: the Switching status names the version too', sw.status.includes('Switching to Opus 5.5'), sw.status);
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

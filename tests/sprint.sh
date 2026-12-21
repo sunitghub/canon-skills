@@ -573,6 +573,23 @@ rm -rf "$cf_h"
 cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed "$fresh_id")" ; cf_h="$(cf_home <<< "$cf_h")"
 [[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-c9fb: a fresh yes in the same setup was refused (the two cases above prove nothing)"
 rm -rf "$cf_h"
+# t-fdab: sprint ask-close records the close question (close.asked) and the person's no (--no: close.declined), the Sprint progress
+# card's Confirm close row; a malformed or non-active id records nothing. Protects the shipped `sprint ask-close` command.
+ak_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cE '"kind":"close\.(asked|declined)"' || true; }
+ak_n="$(ak_all)"
+rc=0; ak_out="$("$SPRINT" ask-close bogus 2>&1)" || rc=$?; [[ "$rc" == 2 ]] || fail "t-fdab: ask-close bogus exited $rc: $ak_out"
+rc=0; ak_out="$("$SPRINT" ask-close "$fresh_id" --yes 2>&1)" || rc=$?; [[ "$rc" == 2 ]] || fail "t-fdab: ask-close with an unknown flag exited $rc"
+rc=0; ak_out="$("$SPRINT" ask-close "$id" 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || fail "t-fdab: ask-close of a non-active ticket exited $rc"
+assert_contains "$ak_out" "$id is not the active sprint ($fresh_id is; nothing recorded)"
+rc=0; ak_out="$("$SPRINT" ask-close "$id" --no 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || fail "t-fdab: ask-close --no of a non-active ticket exited $rc"
+[[ "$(ak_all)" == "$ak_n" ]] || fail "t-fdab: a refused ask-close wrote an event"
+ak_out="$("$SPRINT" ask-close "$fresh_id")"
+assert_contains "$ak_out" "Ready to close sprint \`$fresh_id\`?"
+assert_contains "$ak_out" "sprint ask-close $fresh_id --no"
+assert_contains "$(event_line close.asked "$fresh_id")" "\"ticket\":\"$fresh_id\""
+assert_contains "$("$SPRINT" ask-close "$fresh_id" --no)" "said no"
+assert_contains "$(event_line close.declined "$fresh_id")" "\"ticket\":\"$fresh_id\""
+[[ "$(ak_all)" == "$((ak_n + 2))" ]] || fail "t-fdab: ask-close and --no did not write exactly one event each"
 cf_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cF '"kind":"close.confirmed"' || true; }
 cf_n="$(cf_all)"; W_NOBIN="$(mktemp -d)"
 rc=0; cf_out="$("$SPRINT" confirm-close bogus 2>&1)" || rc=$?; [[ "$rc" != 0 ]] || fail "confirm-close bogus exited 0"

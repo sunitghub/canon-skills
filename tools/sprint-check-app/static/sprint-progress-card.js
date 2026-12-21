@@ -3,7 +3,7 @@
 // string from the nodes it is given, escapes every value, and sends nothing.
 import { esc } from './html-escape.js';
 
-const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Close' };
+const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Close' };
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['manual', 'Manual']];   // t-f38f: Lite and its Manual + Lite, and the cheap-path preview, are gone
 export const label = id => LABEL[id] || id;
@@ -71,15 +71,45 @@ function closeBeganIn(evs) {
     || (e.kind.startsWith('gate.') && ['reviewer', 'evaluator', 'evaluator2'].includes(String((e.data || {}).role || ''))));
 }
 
-// the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached
-function rowOf(e, ids, mode, nodes, planWritten) {
+// t-fdab: the steps a sprint waits on the person at, and the one copy of their wording (the card's status, the sidebar's tooltip)
+export const WAIT_LABEL = { 'approve-plan': 'approve the plan', 'confirm-close': 'confirm the close' };
+const sortedEvents = events => (Array.isArray(events) ? events : []).filter(e => e && typeof e.kind === 'string').sort((a, b) => tsOf(a) - tsOf(b));
+// the events of the newest sprint run: from its newest sprint.started on (all of them when none is in the list)
+function sinceStart(evs) {
+  for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === 'sprint.started') return evs.slice(i);
+  return evs;
+}
+// a spec check verdict in the run: an event, or a gate report holding a verdict (a Copilot relay logs no event, t-e371)
+const specVerdictIn = (run, reports) => run.some(e => e.kind === 'gate.finished' && String((e.data || {}).role || '') === 'speccheck')
+  || !!(reports && reports.speccheck && reports.speccheck.verdict);
+// t-fdab: the spec check comes next: the board says sprint approve needs it (spec_check on, walk.Active) and no verdict landed since the newest start
+const specPendingIn = (run, specRuns, reports) => !!specRuns && !specVerdictIn(run, reports);
+// t-fdab: the ONE rule for "the sprint waits on you" (the card's red row and the desktop sidebar's Needs you): 'approve-plan' once the plan
+// is written (plan.md's Approach, or a Sign-off Tier the board serves) and no spec check is pending, until plan.approved; 'confirm-close'
+// from the newest close.asked (sprint ask-close) until a yes (close.confirmed), a no (close.declined) or the close beginning; else ''.
+// Pure: events are the ticket's (any order, repeats allowed); planTier and specRuns are the ticket's plan_tier and spec_check == 'on'.
+export function waitingOn(events, { planWritten = false, planTier = '', specRuns = false, reports = {} } = {}) {
+  const run = sinceStart(sortedEvents(events));
+  if (!run.length || run.some(e => e.kind === 'sprint.completed')) return '';
+  // a spec verdict means the plan was written (the check reads it)
+  if (!run.some(e => e.kind === 'plan.approved')) return (planWritten || planTier || specVerdictIn(run, reports)) && !specPendingIn(run, specRuns, reports) ? 'approve-plan' : '';
+  let a = -1;
+  for (let i = run.length - 1; i >= 0 && a < 0; i--) if (run[i].kind === 'close.asked') a = i;
+  if (a < 0) return '';
+  const after = run.slice(a + 1);
+  return after.some(e => e.kind === 'close.confirmed' || e.kind === 'close.declined') || closeBeganIn(after) ? '' : 'confirm-close';
+}
+
+// the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached. plan: the plan stretch's
+// row once the plan is done (t-fdab: Spec check while it is pending, else Approve plan), 'plan' before.
+function rowOf(e, ids, mode, nodes, plan) {
   const d = (e && e.data) || {}, role = String(d.role || '');
   switch (e && e.kind) {
-    case 'sprint.started': return planWritten ? 'approve-plan' : 'plan';
+    case 'sprint.started': return plan;
     case 'plan.approved': return 'build';
     case 'build.switch':
       if (d.stage === 'close') return '';   // t-3e06: the Close switch keeps the close's own rows
-      if (d.stage === 'plan') return planWritten ? 'approve-plan' : 'plan';   // t-beed: a switch back to Plan (a refused --quick start)
+      if (d.stage === 'plan') return plan;   // t-beed: a switch back to Plan (a refused --quick start)
       return 'build';
     case 'close.started': return firstClosing(nodes, mode);
     case 'gate.started': case 'gate.rejected': return ROLE_NODE[role] || '';
@@ -88,6 +118,8 @@ function rowOf(e, ids, mode, nodes, planWritten) {
       if (role === 'reviewer') return ids[ids.indexOf('reviewer') + 1] || '';
       return d.verdict === 'pass' ? 'close' : ROLE_NODE[role] || '';
     case 'close.confirmed': return '';   // t-37c7: the yes (sprint confirm-close, before the close) moves no row
+    case 'close.asked': return 'confirm-close';   // t-fdab: sprint ask-close
+    case 'close.declined': return 'build';   // t-fdab: the person said no: the build goes on
     case 'wrapup.gate_started': return ids.includes(String(d.gate || '')) ? String(d.gate) : '';
     default: return '';
   }
@@ -95,40 +127,47 @@ function rowOf(e, ids, mode, nodes, planWritten) {
 
 // t-e371: the kinds that carry a status of their own; the card never shows an event's kind (a stray `wrapup.gate_finished` line above Start)
 const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch', 'close.started', 'gate.started', 'gate.rejected', 'manual_qa.recorded',
-  'gate.finished', 'close.confirmed', 'sprint.completed', 'wrapup.gate_started', 'wrapup.gate_finished']);
+  'gate.finished', 'close.confirmed', 'close.asked', 'close.declined', 'sprint.completed', 'wrapup.gate_started', 'wrapup.gate_finished']);
 
 // t-5ef8: the live card's state, folded from GET /api/v1/sprint/<ticket>'s events (the latest of each lifecycle kind). The newest event
-// decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet) and needsYou (the session waits
-// on the person) refine it. Returns { cur: node id or '', reached: the last row reached when cur is '', tone: idle|blue|amber|red|green,
-// status, closed, pulse (t-15e9: true only while a stage switch is pending) }. Pure: no fetch, no DOM.
-export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal' } = {}) {
+// decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet), the ticket's planTier and specRuns
+// (t-fdab, served by the board), reports (spec-review.md's verdict) and needsYou (the session waits on the person) refine it; waitingOn
+// decides every "Waiting on you". Returns { cur: node id or '', reached: the last row reached when cur is '', tone: idle|blue|amber|red|green,
+// status, closed, pulse (t-15e9: true only while a stage switch is pending), waiting (waitingOn's step) }. versions: familyVersions of the
+// ticket's events, for model names. Pure: no fetch, no DOM.
+export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, reports = {}, versions = {} } = {}) {
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
+  const planDone = !!(planWritten || planTier || specVerdictIn(sinceStart(evs), reports)), specPend = planDone && specPendingIn(sinceStart(evs), specRuns, reports);
+  const plan = !planDone ? 'plan' : specPend ? 'spec-check' : 'approve-plan';
+  const waiting = waitingOn(evs, { planWritten, planTier, specRuns, reports });
   const latest = evs.length ? evs[evs.length - 1] : null;
   // t-40a9: sprint complete logs close.confirmed (and removed-node rows) after sprint.completed: a completion newer than the newest start is closed
   const completed = [...evs].reverse().find(e => e.kind === 'sprint.completed'), started = [...evs].reverse().find(e => e.kind === 'sprint.started');
-  if (completed && (!started || evs.indexOf(completed) > evs.indexOf(started))) return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true };
+  if (completed && (!started || evs.indexOf(completed) > evs.indexOf(started))) return { cur: '', reached: '', tone: 'green', status: 'Closed', closed: true, waiting: '' };
   const d = (latest && latest.data) || {};
   // t-985c: a status with no row of its own (a manual_qa refusal, the QA record) keeps the rows already passed done
-  const reachedEv = [...evs].reverse().find(e => rowOf(e, ids, mode, nodes, planWritten));
-  const reached = reachedEv ? rowOf(reachedEv, ids, mode, nodes, planWritten) : '';
-  const cur = latest ? rowOf(latest, ids, mode, nodes, planWritten) : '';
+  const reachedEv = [...evs].reverse().find(e => rowOf(e, ids, mode, nodes, plan));
+  const reached = reachedEv ? rowOf(reachedEv, ids, mode, nodes, plan) : '';
+  // t-fdab: the yes ends Confirm close (drawn done): the row the build reached before the ask stays current, as before t-fdab (t-37c7)
+  const beforeAskEv = [...evs].reverse().find(e => e.kind !== 'close.asked' && rowOf(e, ids, mode, nodes, plan));
+  const beforeAsk = beforeAskEv ? rowOf(beforeAskEv, ids, mode, nodes, plan) : '';
+  const cur = latest ? rowOf(latest, ids, mode, nodes, plan) : '';
+  // the plan stretch's own status (waitingOn below turns it red once the plan waits on you)
+  const planStatus = c => ({ cur: c, tone: 'blue', status: !planDone ? 'Writing the plan' : specPend ? 'Plan written: spec check next' : 'Plan written' });
   let r;
   switch (latest ? latest.kind : '') {
     case '': r = { cur: '', tone: 'idle', status: 'Not started' }; break;
-    case 'sprint.started':
-      r = planWritten ? { cur, tone: 'red', status: 'Waiting on you: approve the plan' } : { cur, tone: 'blue', status: 'Writing the plan' };
-      break;
+    case 'sprint.started': r = planStatus(cur); break;
     case 'plan.approved': r = { cur, tone: 'blue', status: 'Implementing' }; break;
     case 'build.switch': {
-      const close = d.stage === 'close';
+      const close = d.stage === 'close', plan = d.stage === 'plan';
       if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
-        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
+        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model, versions) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
-      const plan = d.stage === 'plan';
       if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : plan ? 'Plan' : 'Build') };
-      else if (plan) r = planWritten ? { cur, tone: 'red', status: 'Waiting on you: approve the plan' } : { cur, tone: 'blue', status: 'Writing the plan' };   // t-beed: as sprint.started
+      else if (plan) r = planStatus(cur);   // t-beed: as sprint.started
       else r = { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
     }
@@ -150,16 +189,22 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       else r = { cur: '', tone: 'blue', status: 'Manual check recorded' };
       break;
     case 'gate.finished':
-      if (d.role === 'speccheck') r = { cur, tone: 'red', status: 'Waiting on you: approve the plan' };
+      if (d.role === 'speccheck') r = { cur, tone: 'blue', status: 'Spec check done' };   // waitingOn turns it red once the plan waits on you
       else if (d.role === 'reviewer') r = { cur, tone: 'blue', status: 'In your session' };
       else if (d.verdict === 'pass') r = { cur, tone: 'blue', status: 'Ready to close' };
       else r = { cur, tone: 'red', status: `${d.verdict || 'no verdict'}` };
       break;
-    case 'close.confirmed': r = { cur: reached, tone: 'blue', status: 'Close confirmed' }; break;   // t-37c7: the row already reached stays current
+    case 'close.confirmed': r = { cur: reached === 'confirm-close' ? beforeAsk : reached, tone: 'blue', status: 'Close confirmed' }; break;   // t-37c7: the row already reached stays current
+    case 'close.asked': r = { cur, tone: 'blue', status: 'Asked to close' }; break;   // t-fdab: waitingOn makes it red until an answer
+    case 'close.declined': r = { cur, tone: 'blue', status: 'Implementing' }; break;   // t-fdab: a no: the build goes on
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
+  // t-fdab: waitingOn is the one "waiting on you" rule. A refused close (other than the unconfirmed one) and a Build switch that failed or
+  // is pending keep their own status: they say what to do first.
+  const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || SWITCH_FAIL[d.outcome])));
+  if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
-  return { ...r, reached: r.cur ? '' : reached, closed: false };
+  return { ...r, reached: r.cur ? '' : reached, closed: false, waiting };
 }
 
 // t-bcc1: inline close gates, ended by `sprint wrapup-row`'s wrapup.gate_finished
@@ -168,7 +213,7 @@ export const INLINE_GATES = ['code-simplifier', 'code-reviewer', 'doc-audit', 's
 export const ROW_END = {
   start: ['sprint.started'], plan: ['plan.approved'], 'spec-check': ['gate.finished'], 'approve-plan': ['plan.approved'],
   build: ['close.started', 'wrapup.gate_finished', 'gate.started', 'gate.finished'], 'your-test': ['manual_qa.recorded'],
-  reviewer: ['gate.finished'], eval: ['gate.finished'], close: ['sprint.completed'], 'test-stamp': ['evidence.stamped'], 'fast-evidence': ['evidence.stamped'],
+  reviewer: ['gate.finished'], eval: ['gate.finished'], close: ['sprint.completed'], 'confirm-close': ['close.confirmed'], 'test-stamp': ['evidence.stamped'], 'fast-evidence': ['evidence.stamped'],
   ...Object.fromEntries(INLINE_GATES.map(g => [g, ['wrapup.gate_finished']])),
 };
 const GATE_ROLE = { 'spec-check': 'speccheck', reviewer: 'reviewer', eval: 'evaluator' };   // evaluator2 never counts
@@ -186,8 +231,9 @@ export function topModel(models) {
 }
 
 // t-bcc1: each row's state from its own end event, never its position (t-pnu4): id -> { state: done|skipped|notrun|failed|'', runs:
-// its role's gate.started count }. Events may repeat (snapshot + window): deduplicated by id. Pure.
-export function rowStates(nodes, events, artifacts = {}) {
+// its role's gate.started count }. Events may repeat (snapshot + window): deduplicated by id. Pure. plan (t-fdab): { planWritten, planTier }:
+// Plan is done once the plan is written, not only once it is approved; the card's Confirm close row (CONFIRM_ROW) gets a state too.
+export function rowStates(nodes, events, artifacts = {}, { planWritten = false, planTier = '' } = {}) {
   const seen = new Set(), evs = [];
   for (const e of (Array.isArray(events) ? events : [])) {
     if (!e || typeof e.kind !== 'string') continue;
@@ -235,7 +281,8 @@ export function rowStates(nodes, events, artifacts = {}) {
     const id = n.id;
     let state = '';
     if (id === 'start') state = last('sprint.started') ? 'done' : '';
-    else if (id === 'plan' || id === 'approve-plan') state = last('plan.approved') ? 'done' : '';
+    else if (id === 'plan') state = last('plan.approved') || planWritten || planTier ? 'done' : '';
+    else if (id === 'approve-plan') state = last('plan.approved') ? 'done' : '';
     else if (GATE_ROLE[id] && running(GATE_ROLE[id])) state = '';
     else if (id === 'spec-check') state = last('gate.finished', role('speccheck')) || byReport('speccheck') ? 'done' : (last('plan.approved') && !last('gate.started', role('speccheck')) ? 'notrun' : '');
     else if (id === 'build') state = closeBegan ? 'done' : '';
@@ -255,6 +302,9 @@ export function rowStates(nodes, events, artifacts = {}) {
     // t-beed: the door (sprint.completed's, t-7932) is not shown: it decides the light check before the close, and a closed card offers nothing to act on
     out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id) };
   }
+  // t-fdab: the yes to the close since the newest start (an older sprint run's yes does not count)
+  const yes = last('close.confirmed'), st = last('sprint.started');
+  out[CONFIRM_ROW.id] = { state: yes && (!st || evs.indexOf(yes) > evs.indexOf(st)) ? 'done' : '', runs: 0, model: '', end: yes ? tsOf(yes) : undefined };
   return out;
 }
 
@@ -284,15 +334,31 @@ export function wrapupRows(text) {
   return out;
 }
 
+// t-fdab: family -> its one version among the full Claude ids a ticket's events name (claude-opus-5-5 -> opus: '5.5'); a family named with
+// two versions maps to '' (an alias could be either). Reads every string in each event's data (gate models, step.cost's models list).
+export function familyVersions(events) {
+  const seen = {};
+  for (const e of (Array.isArray(events) ? events : [])) {
+    for (const v of Object.values((e && e.data) || {})) {
+      for (const m of String(v).toLowerCase().matchAll(/claude-([a-z]+)-(\d+)(?:[-.](\d{1,2}))?(?!\d)/g)) {   // a date suffix (-20250514) is no version
+        const ver = m[3] ? `${m[2]}.${m[3]}` : m[2];
+        (seen[m[1]] = seen[m[1]] || new Set()).add(ver);
+      }
+    }
+  }
+  return Object.fromEntries(Object.entries(seen).map(([f, s]) => [f, s.size === 1 ? [...s][0] : '']));
+}
+
 // t-3df9: a model's short name for the card's second line: family + version (Sonnet 5.5, Haiku 4.5), GPT models as GPT-6 Luna; an alias
-// (sonnet) is its family alone. The full value stays in the line's title.
-export function shortModel(m) {
+// (sonnet) is its family alone, or (t-fdab) family + the one version versions (familyVersions) names for it. The full value stays in the line's title.
+export function shortModel(m, versions = {}) {
   const v = String(m || '').trim();
   if (!v) return '';
   const p = v.toLowerCase().replace(/^claude[-\s]/, '').split(/[-\s]+/).filter(Boolean);
   if (p[0] === 'gpt') return ['GPT-' + (p[1] || ''), ...p.slice(2).map(w => w[0].toUpperCase() + w.slice(1))].join(' ').replace(/^GPT- /, 'GPT ');
   const ver = [];
   for (const x of p.slice(1)) { if (!/^\d+(\.\d+)?$/.test(x) || x.length >= 8) break; ver.push(x); }
+  if (!ver.length && p.length === 1 && versions && versions[p[0]]) ver.push(versions[p[0]]);   // t-fdab: an alias, one known version
   return (p[0][0].toUpperCase() + p[0].slice(1)) + (ver.length ? ' ' + ver.join('.') : '');
 }
 
@@ -305,6 +371,7 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
     switch (e.kind) {
       case 'sprint.started': put('start', e); put('plan', e); break;
       case 'plan.approved': put('approve-plan', e); break;
+      case 'close.asked': put(CONFIRM_ROW.id, e); break;   // t-fdab: Confirm close starts when the question is put
       case 'implement.started': put('build', e); break;
       case 'build.switch': if (d.outcome === 'started' && d.stage !== 'close' && d.stage !== 'plan') put('build', e); break;   // t-beed: a switch back to Plan never dates Build
       case 'close.started': put(firstClosing(nodes, mode), e); break;
@@ -346,6 +413,18 @@ export function groupRows(shown) {
   const w = kids.filter(n => ids.indexOf(n.id) < split), cl = kids.filter(n => ids.indexOf(n.id) >= split);
   return [...head, ...lone, ...(w.length ? [{ group: 'wrapup', label: GROUPS.wrapup, kids: w }] : []),
     ...(cl.length ? [{ group: 'close', label: GROUPS.close, kids: cl }] : []), ...shown.slice(c)];
+}
+
+// t-fdab: the person's yes to the close, a row the card draws (not a pipeline node: sprint complete's own gate enforces the yes)
+export const CONFIRM_ROW = { id: 'confirm-close', kind: 'you' };
+// t-fdab: the close as one parent row in run order: Confirm close, the Wrapup and Close gate groups, then Close. Takes groupRows' list (which
+// Admin's check list also reads, unchanged) and returns it with that run wrapped as { group: 'closeall', label: 'Close', kids }; unchanged when
+// the list has no Close row after its groups (groupRows' flat case).
+export function closeParent(grouped) {
+  const i = grouped.findIndex(x => (x.kids ? x.group === 'wrapup' || x.group === 'close' : x.id === 'close'));
+  const c = grouped.findIndex(x => !x.kids && x.id === 'close');
+  if (i < 0 || c < i) return grouped;
+  return [...grouped.slice(0, i), { group: 'closeall', label: 'Close', kids: [CONFIRM_ROW, ...grouped.slice(i, c + 1)] }, ...grouped.slice(c + 1)];
 }
 
 // t-e7f6: the line under the rail's "Sprint progress" label: the run's Model tier and its pipeline, from the ticket's sprint.started
@@ -393,7 +472,7 @@ export function progressCardHtml(nodes, mode, live) {
     const tip = cur ? ` title="${say}" aria-label="${say}"` : '';
     // t-3df9 (user 11-23): line 2, muted and indented under the name: the model the row ran on, and the run count from run 2 (never a guess);
     // t-e7f6: Close's model is the session's, said so it never reads as the Evaluator's
-    const m = shortModel(rs.model);
+    const m = shortModel(rs.model, (live && live.versions) || {});
     const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : ''].filter(Boolean);
     return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(label(n.id))}</span><span class="spc-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`
@@ -406,8 +485,10 @@ export function progressCardHtml(nodes, mode, live) {
   };
   // t-e7f6: a group's parent row: n of m (m = children that run for this ticket, n = those done or skipped), the worst child state, and
   // its time from the earliest child start to the latest child end once all are through. Nothing counts: struck through, no count.
+  // t-fdab: the Close parent holds groups: its state reads every row under it, and it carries no count or time (its groups do)
   const group = g => {
-    const fs = g.kids.map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone);
+    const parent = g.kids.some(k => k.kids);
+    const fs = g.kids.flatMap(k => (k.kids ? k.kids : [k])).map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone);
     const through = counted.filter(f => f.done || (!!live && !f.cur && f.rs.state === 'skipped'));
     const failed = counted.some(f => f.rs.state === 'failed'), cur = counted.some(f => f.cur);   // failed outranks current
     const all = counted.length > 0 && through.length === counted.length;
@@ -415,7 +496,7 @@ export function progressCardHtml(nodes, mode, live) {
     let state = '';
     if (live && !gone) state = failed ? ' grp-fail' : cur ? ' grp-cur' : all ? ' grp-done' : '';
     let tm = '', tip = '';
-    if (live && !gone) {
+    if (live && !gone && !parent) {
       const ran = counted.filter(f => f.rs.state !== 'skipped');   // t-323f: skipped rows date nothing (all skipped: no range)
       const starts = ran.map(f => times[f.n.id]).filter(Number.isFinite), ends = all ? ran.map(f => f.rs.end).filter(Number.isFinite) : [];
       if (starts.length) {
@@ -424,15 +505,15 @@ export function progressCardHtml(nodes, mode, live) {
         if (Number.isFinite(e0)) { tm += '–' + (sameDay(new Date(s0), new Date(e0)) ? clock(new Date(e0)) : at(e0)); tip += ' – ' + fullWhen(e0); }
       }
     }
-    const count = live && !gone ? `<span class="spc-note spc-count">${through.length} of ${counted.length}</span>` : '';
+    const count = live && !gone && !parent ? `<span class="spc-note spc-count">${through.length} of ${counted.length}</span>` : '';
     // its own class and grp-* states, not a row's (spc-row, done, cur, gone): a locator or count of rows never matches a parent
     return `<li class="spc-grp${gone ? ' grp-gone' : ''}${state}" data-spc-grp="${esc(g.group)}"><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(g.label)}</span>${count}${timeSpan(tm, tip)}`
-      + `<ol class="spc-rail spc-kids">${g.kids.map(row).join('')}</ol></li>`;
+      + `<ol class="spc-rail spc-kids">${g.kids.map(x => (x.kids ? group(x) : row(x))).join('')}</ol></li>`;
   };
-  const rows = groupRows(shown).map(x => x.kids ? group(x) : row(x)).join('');
+  const rows = closeParent(groupRows(shown)).map(x => x.kids ? group(x) : row(x)).join('');
   if (!live) return `<div class="spc-head">Sprint progress &middot; a ${esc(title)} ticket</div><ol class="spc-rail">${rows}</ol>`;
-  const curShown = shown.some(n => n.id === live.cur);
+  const curShown = live.cur === CONFIRM_ROW.id || shown.some(n => n.id === live.cur);   // t-fdab: Confirm close is drawn, not a node
   const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
   return `<div class="spc-live" data-tone="${esc(live.tone)}">${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`

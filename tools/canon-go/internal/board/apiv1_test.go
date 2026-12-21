@@ -884,3 +884,26 @@ func TestAPIv1SprintKeepsTheModelKindsPerStepAndStage(t *testing.T) {
 		t.Errorf("want sprint.started, both stages' session.model, implement.started and both steps' step.cost, in log order; got %s", got)
 	}
 }
+
+// t-fdab: the sprint snapshot keeps the close question (close.asked) and the person's no (close.declined), the Confirm close row's
+// inputs, beside close.confirmed. Protects GET /api/v1/sprint/<id> for the card and the desktop sidebar.
+func TestAPIv1SprintKeepsTheCloseAskAndDecline(t *testing.T) {
+	root := setupTestProject(t)
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	proj := resolvedOrAbs(root)
+	ev := func(id, ts, kind string) string {
+		return `{"schema":1,"id":"` + id + `","ts":"` + ts + `","kind":"` + kind + `","source":"sprint","project":"` + proj + `","data":{"ticket":"t-aaaa"}}` + "\n"
+	}
+	writeFile(t, filepath.Join(home, "events", "2026-11-02.jsonl"), ev("00000000000000e1", "2026-11-02T09:00:00.000Z", "sprint.started")+
+		ev("00000000000000e2", "2026-11-02T10:00:00.000Z", "close.asked")+
+		ev("00000000000000e3", "2026-11-02T10:01:00.000Z", "close.declined"))
+	v1SprintCache = map[string][]map[string]any{}
+	kinds := []string{}
+	for _, e := range v1Body(t, v1Get(t, "GET", "/api/v1/sprint/t-aaaa", ""))["events"].([]any) {
+		kinds = append(kinds, e.(map[string]any)["kind"].(string))
+	}
+	if got := strings.Join(kinds, " "); got != "sprint.started close.asked close.declined" {
+		t.Errorf("want sprint.started, close.asked, close.declined; got %s", got)
+	}
+}

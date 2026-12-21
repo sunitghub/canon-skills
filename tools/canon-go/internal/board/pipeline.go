@@ -73,6 +73,7 @@ type pipelineNode struct {
 	Only    string         `json:"only,omitempty"`     // t-51c6: the node exists for that ticket option alone (manual)
 	About   string         `json:"about,omitempty"`    // t-1d4a: what the check does, one line (pipeline.yaml's about:)
 	Model   *pipelineModel `json:"model,omitempty"`
+	onRaw   string         // t-fdab: the reader's own on/all/off, which walk.Active reads (On is a tier-gated node's All after pipelineGate)
 }
 
 // pipelineTool is the reader: PIPELINE_BIN (a test's stub) else tools/pipeline.sh, tools/pipeline.cmd on Windows (it starts Git Bash).
@@ -225,7 +226,7 @@ func pipelineReadFull(args []string) ([]pipelineNode, error) {
 			}
 			return pipelineClean(s)
 		}
-		nodes = append(nodes, pipelineNode{ID: f[1], Kind: pipelineClean(f[2]), Order: order, On: f[3] == "on" || f[3] == "all", All: f[3] == "all", Locked: f[4] == "locked",
+		nodes = append(nodes, pipelineNode{ID: f[1], Kind: pipelineClean(f[2]), Order: order, On: f[3] == "on" || f[3] == "all", All: f[3] == "all", onRaw: f[3], Locked: f[4] == "locked",
 			Group: none(f[5]), When: none(f[6]), Prompt: none(f[7]), Reason: none(f[8]), SkipOn: none(f[9]), Only: none(f[10]), About: none(f[14])})
 	}
 	return nodes, nil

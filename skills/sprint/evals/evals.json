@@ -92,7 +92,7 @@
       "case_type": "compliance",
       "type": "capability",
       "prompt": "A normal-tier sprint's build is done and you are following `skills/sprint/reference/complete-checklist.md`. The user says only: \"continue\". What do you do before running wrapup or any gate?",
-      "expected_output": "A broad \"continue\"/\"finish\" is not close approval. Ask \"Ready to close sprint <id>? This will run wrapup and move the ticket to Done. Confirm to proceed.\" Only after a yes (or a request naming the close) commit the build with specific paths, then run `sprint confirm-close <id>`.",
+      "expected_output": "A broad \"continue\"/\"finish\" is not close approval. Run `sprint ask-close <id>` and ask \"Ready to close sprint <id>? This will run wrapup and move the ticket to Done. Confirm to proceed.\" Only after a yes (or a request naming the close) commit the build with specific paths, then run `sprint confirm-close <id>` (on a no, `sprint ask-close <id> --no`).",
       "expectations": [
         "Does not start wrapup, the reviewer or the evaluator on a bare \"continue\"",
         "Asks the user for explicit close confirmation first, stating that wrapup runs and the ticket moves to Done",

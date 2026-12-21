@@ -20,6 +20,7 @@ Start and plan	suggest-tier [<id>] [--base-ref <ref>]	Propose (never apply) bugf
 Start and plan	door [<id>] [--base-ref <ref>] [--history <id>]	One-way or two-way door from the diff alone; doubt is one-way
 Start and plan	skills <args>	Run tools/skills.sh (same args, exit code): list, add, refresh, status, remove
 Start and plan	pipeline <args>	Run tools/pipeline.sh (same args, exit code): resolve the project's sprint pipeline
+Close	ask-close <ticket-id> [--no]	Ask "Ready to close" (logs close.asked); --no logs the no (close.declined)
 Close	confirm-close <ticket-id>	Record the person's yes to "Ready to close" (sprint complete needs it)
 Close	complete [<ticket-id>]	Validate the acceptance checklist, close the ticket
 Close	pre-gate-check <args>	The close's cheap checks before any gate

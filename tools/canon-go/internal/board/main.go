@@ -1651,6 +1651,7 @@ func loadTickets(root string) []ticket {
 	}
 	host, _ := os.Hostname()
 	annotateWorking(ticketsDirForRoot(root), tickets, time.Now(), host, pidAlive)
+	annotatePlan(root, tickets) // t-fdab
 	headlessRunsMu.Lock()
 	running := map[string]bool{}
 	for id, state := range headlessRuns {

@@ -5,7 +5,7 @@ import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
-import { lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
+import { familyVersions, lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
 import { cockpitPathKey, maybeMountCockpitTerminal, renderCockpitWorktree, syncGithubPanel } from './board-worktree.js';
 
@@ -670,9 +670,12 @@ export async function renderCockpitProgress(t) {
   const mode = lightFromEvents(ticketMode(t), [...snap, ...(p.events || [])]);   // t-323f: the close's own record, not a stale ticket
   // t-985c: start times from the ticket's events, the snapshot's (one per kind) filling what the events window no longer holds
   const times = { ...stepStartTimes(nodes, snap, mode), ...stepStartTimes(nodes, p.events || [], mode) };
-  const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) });   // t-bcc1; t-e371: + reports, Wrapup Gates
+  // t-fdab: the board's plan_tier and spec_check (walk.PlanTier / walk.Active, the rules sprint approve reads) for the plan stretch
+  const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check === 'on' };
+  const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) }, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
   const setup = setupLine(snap.find(e => e && e.kind === 'sprint.started'), src.presets, src.pipe);
-  const live = { ...sprintProgress(nodes, snap, { planWritten, needsYou, mode }), times, rows, setup };
+  const versions = familyVersions([...snap, ...(p.events || [])]);   // t-fdab: an alias (opus) named with its one version (Opus 5.5)
+  const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, reports: p.reports || {}, versions }), times, rows, setup, versions };
   const html = progressCardHtml(nodes, mode, live);
   if (html !== p.html || !box.firstChild) { box.innerHTML = html; p.html = html; }   // an unchanged card is not redrawn: the pulse keeps running, a screen reader is not re-told
 }

@@ -76,6 +76,18 @@ for doc in "$ROOT/skills/sprint/reference/complete-checklist.md" "$ROOT/skills/s
     || fail "sprint-checklists: $(basename "$doc") does not say a request naming the close up front is the yes (t-c9fb)"
 done
 
+# t-fdab — the close question is recorded for the Sprint progress card: complete-checklist's first line runs sprint ask-close before it asks
+# and --no on a no, complete.md's Confirmation does the same; start-checklist step 7 writes the Tier into ## Sign-off with the plan (the
+# board reads it before approval). Protects the close and start protocols the card's Confirm close and Spec check rows depend on.
+first="$(awk '/^\*\*First\*\*/{f=1} f{print} f && /^$/{exit}' "$ROOT/skills/sprint/reference/complete-checklist.md")"
+grep -qF 'run `sprint ask-close <id>`' <<<"$first" || fail "sprint-checklists: complete-checklist's first line does not run sprint ask-close <id> (t-fdab)"
+grep -qF '`sprint ask-close <id> --no`' <<<"$first" || fail "sprint-checklists: complete-checklist's first line does not record a no with sprint ask-close <id> --no (t-fdab)"
+conf="$(grep -F '**Confirmation required.**' "$ROOT/skills/sprint/reference/complete.md")"
+grep -qF 'run `sprint ask-close <id>`' <<<"$conf" || fail "sprint-checklists: complete.md's Confirmation does not run sprint ask-close <id> first (t-fdab)"
+grep -qF '`sprint ask-close <id> --no`' "$ROOT/skills/sprint/reference/complete.md" || fail "sprint-checklists: complete.md does not record a no with sprint ask-close <id> --no (t-fdab)"
+step7="$(awk '/^7\. \*\*plan\.md:\*\*/{f=1} f && /^8\. /{exit} f' "$ROOT/skills/sprint/reference/start-checklist.md")"
+grep -qF 'Write the tier now as `Tier: <tier>` in `## Sign-off`' <<<"$step7" || fail "sprint-checklists: start-checklist step 7 does not write the Tier into ## Sign-off with the plan (t-fdab)"
+
 # t-a238 — the manual record is the person's: the close docs say so where the close reads them, and a waiver is never a pass
 CL="$ROOT/skills/sprint/reference/complete-checklist.md"; CM="$ROOT/skills/sprint/reference/complete.md"; EV="$ROOT/skills/sprint/reference/eval.md"
 grep -qF "\`sprint manual-qa\`, the person's own words: ask; never a check you did not see" "$CL" || fail "sprint-checklists: complete-checklist step 3 lost the person's-words rule for [manual] (t-a238)"

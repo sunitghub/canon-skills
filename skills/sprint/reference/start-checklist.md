@@ -39,6 +39,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
    - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit (`scripts/test.sh --list` prints its label): an unregistered file never runs (P-071).
 7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer
    each ticket open question or write `carried forward: <question>`), and the tier with its reason.
+   Write the tier now as `Tier: <tier>` in `## Sign-off` (t-fdab).
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
 8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
@@ -48,7 +49,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS
    entries, conflicts called out; files; impact or "normal tier — no high-risk triggers"; checkpoint;
    criteria, Test Plan verbatim; questions answered; blockers.
-11. **Wait for explicit approval.** No code before it; an approval given before the verdict does not count. Fill `## Sign-off` (`Tier: <tier> | Risk: …`)
+11. **Wait for explicit approval.** No code before it; an approval given before the verdict does not count. Complete `## Sign-off` (`Tier: <tier> | Risk: …`)
     then `sprint approve <id>` (ticks the box, pins `## Approach`); read its echo against the brief: a gap goes in the file, re-approved before building. User model picks: `| Gate model:` (gates), `| Build model:`; Cockpit: end the turn only when approve prints `end your turn now`.
 
 ## While building

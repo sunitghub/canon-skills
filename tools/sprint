@@ -1942,6 +1942,26 @@ _eval_override_has_dated_waiver() {
   grep -qi 'waived' "$acceptance" && grep -iE 'waived' "$acceptance" | grep -qE '[0-9]{4}-[0-9]{2}-[0-9]{2}'
 }
 
+# t-fdab: the close question, recorded as it is put (close.asked), and the person's no (--no: close.declined). The Sprint progress card's
+# Confirm close row is current from the ask until the yes (close.confirmed), a no or the close beginning; nothing else reads them.
+cmd_ask_close() {
+  local id="${1:-}" cur rc=0 kind=close.asked
+  [[ ( $# -eq 1 || ( $# -eq 2 && "${2:-}" == --no ) ) && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint ask-close <ticket-id> [--no]" >&2; exit 2; }
+  [[ "${2:-}" == --no ]] && kind=close.declined
+  cur="$("$TKT_BIN" current 2>&1)" || rc=$?
+  if (( rc > 1 )); then echo "$cur" >&2; exit "$rc"; fi
+  (( rc == 0 )) || { echo "sprint ask-close: no active sprint (nothing recorded)" >&2; exit 1; }
+  cur="$(awk '{print $1}' <<< "$cur")"
+  [[ "$cur" == "$id" ]] || { echo "sprint ask-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
+  canon_event "$kind" sprint "$(project_root)" "ticket=$id"
+  if [[ "$kind" == close.declined ]]; then
+    echo "Recorded: the person said no to the close of $id. Keep building; run sprint ask-close $id again before asking next time."
+  else
+    echo "Ask the person: Ready to close sprint \`$id\`? This will run wrapup and move the ticket to Done. Confirm to proceed."
+    echo "On their yes: commit the build (specific paths), then sprint confirm-close $id. On a no: sprint ask-close $id --no."
+  fi
+}
+
 # t-c9fb: the person's yes to "Ready to close" (complete-checklist's first line), recorded by the agent after the answer, as
 # `sprint approve` records the plan's. close.confirmed carries no actor (t-4c09): the gate stops a skipped question, not a lie.
 cmd_confirm_close() {
@@ -3998,6 +4018,7 @@ main() {
     repair-escapes) cmd_repair_escapes "$@" ;;
     next) cmd_next "$@" ;;
     recent) cmd_recent "$@" ;;
+    ask-close) cmd_ask_close "$@" ;;
     confirm-close) cmd_confirm_close "$@" ;;
     complete) cmd_complete "$@" ;;
     suggest-tier) cmd_suggest_tier "$@" ;;
