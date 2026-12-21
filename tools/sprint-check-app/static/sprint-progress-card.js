@@ -138,7 +138,7 @@ const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch',
 export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, reports = {}, versions = {} } = {}) {
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
-  const planDone = !!(planWritten || planTier || specVerdictIn(sinceStart(evs), reports)), specPend = planDone && specPendingIn(sinceStart(evs), specRuns, reports);
+  const run = sinceStart(evs), planDone = !!(planWritten || planTier || specVerdictIn(run, reports)), specPend = planDone && specPendingIn(run, specRuns, reports);
   const plan = !planDone ? 'plan' : specPend ? 'spec-check' : 'approve-plan';
   const waiting = waitingOn(evs, { planWritten, planTier, specRuns, reports });
   const latest = evs.length ? evs[evs.length - 1] : null;
@@ -161,13 +161,13 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'sprint.started': r = planStatus(cur); break;
     case 'plan.approved': r = { cur, tone: 'blue', status: 'Implementing' }; break;
     case 'build.switch': {
-      const close = d.stage === 'close', plan = d.stage === 'plan';
+      const close = d.stage === 'close', toPlan = d.stage === 'plan';
       if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
         r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model, versions) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
-      if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : plan ? 'Plan' : 'Build') };
-      else if (plan) r = planStatus(cur);   // t-beed: as sprint.started
+      if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build') };
+      else if (toPlan) r = planStatus(cur);   // t-beed: as sprint.started
       else r = { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
     }
