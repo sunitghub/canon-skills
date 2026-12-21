@@ -6,7 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
-- Fixed: running the test suite from a Cockpit or desktop session (the pre-commit hook, `sprint evidence stamp`, `sprint fast-evidence`) no longer fails `work-beat`, `canon`, `sprint-check-delegate` and `sprint-start-quick` with no real regression; `scripts/test.sh` now drops the session's `COCKPIT_*`, `CANON_BOARD_WAIT_SECS` and `CANON_NO_BROWSER` before any suite starts, so the manual `env -u` prefix is gone.
+## [0.91.134] - 2026-12-21
+
+- Fixed: running the test suite from a Cockpit or desktop session (the pre-commit hook, `sprint evidence stamp`, `sprint fast-evidence`) no longer fails `work-beat`, `canon`, `sprint-check-delegate` and `sprint-start-quick` with no real regression; `scripts/test.sh` now drops the session's `COCKPIT_*`, `CANON_BOARD_WAIT_SECS` and `CANON_NO_BROWSER` before any suite starts, so the manual `env -u` prefix is gone (t-f869).
+- Fixed: `sprint fast-evidence` reuses a fresh, passing full-suite stamp (`test-sh.log`) instead of starting a second full run, so a cloud session (no pre-commit cache) no longer runs the suite twice at the close (t-4c25).
 
 ## [0.91.133] - 2026-12-21
 
