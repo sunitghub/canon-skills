@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-21-2026 16:59
+learnings-sweep last run: 12-21-2026 18:48
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-21 | [t-95c1](.tickets/t-95c1/learnings.md) | Evaluator: a criterion's `git grep -E` with `\b` printed nothing on macOS (unsupported there) while a stale line remained: a grep criterion needs a pattern every host's grep reads, proven by a line it must match | UNPROMOTED |
 | 2026-12-21 | [t-fdab](.tickets/t-fdab/learnings.md) | Reviewer: a spec report verdict counted with no time scope while every event was cut to the newest `sprint.started`, so a re-started ticket read its old verdict; and a missing `spec_check` read as off drew a false red: scope every input to the run, and read a missing field as the safe value | UNPROMOTED |
 | 2026-12-21 | [t-4c25](.tickets/t-4c25/learnings.md) | No findings. Minor observation (non-blocking): on the failing-log mutant the printed sha was garbled only because the mutant changed the prefix strip; not applicable to shipped code. | UNPROMOTED |
 | 2026-12-21 | [t-f869](.tickets/t-f869/learnings.md) | A sorting step whose input already arrives sorted cannot be proven by an output assertion: the reviewer's `LC_ALL=C sort`→`cat` mutant survived because `compgen -e` already lists names in order; a guard's test needs an input where the guard changes the result. | UNPROMOTED |
