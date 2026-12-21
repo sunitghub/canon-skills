@@ -194,6 +194,22 @@ async function editDoc(page) {
   await page.locator('#m-body').dblclick({ position: { x: 6, y: 6 } });
 }
 
+// Drags the Cockpit rail's edge by dx. The 7 px grip can move between being measured and pressed (the rail re-renders), and a press that
+// misses it sets no width, so aim again until the grip is held (t-77b4). Only the grab is retried, never the drag or what follows it.
+async function dragRail(page, dx) {
+  const grip = page.locator('#ck-rail-resize');
+  let x, y;
+  await expect(async () => {
+    const box = await grip.boundingBox();
+    x = box.x + box.width / 2; y = box.y + 100;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    try { await expect(grip).toHaveClass(/resizing/, { timeout: 250 }); } catch (err) { await page.mouse.up(); throw err; }
+  }).toPass({ timeout: 5000 });
+  await page.mouse.move(x + dx, y, { steps: 4 });
+  await page.mouse.up();
+}
+
 // t-0e8b: Skill Eval lives inside a project tab (opened from its Projects card); open the
 // first registered project's Skill Eval the way that row does.
 async function openSkillEvalView(page) {
@@ -9813,11 +9829,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await expect(cockpit).not.toHaveClass(/rail-collapsed/);
 
       // a dragged width survives fold, unfold and a round trip
-      const grip = await page.locator('#ck-rail-resize').boundingBox();
-      await page.mouse.move(grip.x + grip.width / 2, grip.y + 100);
-      await page.mouse.down();
-      await page.mouse.move(grip.x + grip.width / 2 + 60, grip.y + 100, { steps: 4 });
-      await page.mouse.up();
+      await dragRail(page, 60);
       const dragged = await rail.evaluate(el => el.style.width);
       expect(dragged).toMatch(/px$/);
       await toggle.click();
@@ -12616,12 +12628,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
 
       const rail = page.locator('.ck-rail');
       const before = (await rail.boundingBox()).width;
-      const handle = page.locator('#ck-rail-resize');
-      const hb = await handle.boundingBox();
-      await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(hb.x + hb.width / 2 + 80, hb.y + hb.height / 2);
-      await page.mouse.up();
+      await dragRail(page, 80);
       const after = (await rail.boundingBox()).width;
       expect(after).toBeGreaterThan(before + 60);
 
@@ -13889,19 +13896,13 @@ test.describe('session sub-tabs (t-8a2a)', () => {
         await page.locator(`.card[data-id="${id}"] .card-start`).click();
         await expect(page.locator('#cockpit-overlay')).toHaveClass(/open/);
         await expect(page.locator('#ck-id')).toHaveText(id);
+        await expect(page.locator('#ck-worktree .ck-worktree-row').first()).toBeVisible();   // its rows load late and push the sections below down, mid-click (t-77b4)
       };
       const switchTo = async id => {
         await page.locator(`#ck-tab-strip-topbar .ck-tab-pill[data-tab-id="${id}"]`).click();
         await expect(page.locator('#ck-id')).toHaveText(id);
       };
       const rail = page.locator('.ck-rail');
-      const drag = async dx => {
-        const hb = await page.locator('#ck-rail-resize').boundingBox();
-        await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(hb.x + hb.width / 2 + dx, hb.y + hb.height / 2);
-        await page.mouse.up();
-      };
       const width = async () => Math.round((await rail.boundingBox()).width);
       const progress = page.locator('#ck-progress-section');
 
@@ -13910,7 +13911,7 @@ test.describe('session sub-tabs (t-8a2a)', () => {
       const base = await width();
       await progress.locator('.ck-accordion-header').click();
       await expect(progress).toHaveClass(/collapsed/);
-      await drag(-40);
+      await dragRail(page, -40);
       const wA = await width();
       expect(wA).toBeLessThan(base - 30);
 
@@ -13918,7 +13919,7 @@ test.describe('session sub-tabs (t-8a2a)', () => {
       await startTab(ids[1]);
       await expect(progress).not.toHaveClass(/collapsed/);
       await expect.poll(width).toBe(wA);
-      await drag(110);
+      await dragRail(page, 110);
       const wB = await width();
       expect(wB).toBeGreaterThan(wA + 60);
 
@@ -27758,14 +27759,13 @@ test.describe('desktop shell (t-ac13)', () => {
       await page.locator('.dk-pname[data-board="proj-a"]').click();
       await boardReady(page, 'proj-a');
       await boardReports(page, 'proj-a', '', ['t-wk01']);
-      const shownOverSelection = async sel => {
-        await page.locator(sel).first().waitFor({ state: 'attached' });   // the strip tab renders after the board's report: querySelector returned null once in WebKit (t-d4e3)
-        return page.evaluate(s => {
-        const el = document.querySelector(s); const r = document.createRange(); r.selectNodeContents(el);
+      // Find, select and dispatch in one page function: a re-render between a wait and a second lookup gave null (t-77b4). Only a missing element waits.
+      const shownOverSelection = async sel => (await (await page.waitForFunction(s => {
+        const el = document.querySelector(s); if (!el) return null;
+        const r = document.createRange(); r.selectNodeContents(el);
         const g = getSelection(); g.removeAllRanges(); g.addRange(r);        // macOS selects the word under a right-click
-        const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented;
-        }, sel);
-      };
+        const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); el.dispatchEvent(e); return { shown: !e.defaultPrevented };
+      }, sel)).jsonValue()).shown;
       for (const s of ['.dk-frames [data-frame="t-wk01"]', '.dk-side .dk-pname', '.dk-sbar', '.dk-tb .dk-app']) expect(await shownOverSelection(s), s).toBe(false);
       await page.evaluate(() => { const i = document.createElement('input'); i.id = 'zz-in'; i.value = 'word'; document.body.append(i); });
       expect(await page.evaluate(() => { const i = document.getElementById('zz-in'); i.select(); const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true }); i.dispatchEvent(e); return !e.defaultPrevented; })).toBe(true);

@@ -5,7 +5,7 @@
 #
 #   machine_load <label> <file> <own-pid>
 # Appends one line to <file> and prints it: the 1-minute load average, the CPU count, and the PIDs of other scripts/test.sh or
-# run-board-spec.sh runs (by command line; read only, nothing is signalled). Processes descended from <own-pid> are not "other".
+# run-board-spec.sh runs (by command line; read only, nothing is signalled). Processes above or below <own-pid> are not "other".
 # Prints a WARNING line when the load is above the CPU count or another run is going. Always returns 0: it informs, never blocks.
 #   machine_wait_quiet <file> <own-pid>   (t-8627) waits for that rule to clear before a run starts; returns 1 if it never does
 
@@ -23,10 +23,13 @@ _ml_descends() {   # _ml_descends <pid> <ancestor>: 0 when <pid> is <ancestor> o
   done
   return 1
 }
+# Matches a process that executes one of the scripts, not one whose arguments name it: a wrapping `bash -c '... tests/run-board-spec.sh | ...'`
+# and its forked subshells carry the script's name too, and a run waited 900 s for its own wrapper (t-77b4). A path with a space is missed.
+_ML_RUN_RE='^([^ ]*/)?((ba|z|da|k)?sh( (--[^ ]+|-o [^ ]+|-[^-c ][^c ]*))* )?([^ ]*/)?(scripts/test|tests/run-board-spec)\.sh( |$)'
 _ml_others() {   # _ml_others <own-pid>: the PIDs of other scripts/test.sh or run-board-spec.sh runs, space-separated
   local p out=""
-  for p in $(pgrep -f 'scripts/test\.sh|tests/run-board-spec\.sh' 2>/dev/null); do
-    _ml_descends "$p" "$1" || out="$out $p"
+  for p in $(pgrep -f "$_ML_RUN_RE" 2>/dev/null); do
+    _ml_descends "$p" "$1" || _ml_descends "$1" "$p" || out="$out $p"
   done
   printf '%s' "$out"
 }
