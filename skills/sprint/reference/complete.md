@@ -571,7 +571,7 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    evaluator's run as possible — specifically so this diff reflects time since the evaluator
    *finished its work and handed back*, not its total grading duration. A thorough evaluation
    (re-running tests, rendering visuals) can legitimately take many minutes; this diff should
-   not, regardless — it is only message-delivery/orchestrator-turnaround latency. If the
+   not, regardless — it is message-delivery and orchestrator-turnaround latency, plus any cleanup the evaluator runs after its last stamp (t-95c1). If the
    difference still exceeds 400 s (t-95c1), do not log or trust the report — the run-id is
    either fabricated (a model composing a plausible number instead of executing the real
    command) or the subagent's clock is broken; discard the report and re-dispatch a fresh
