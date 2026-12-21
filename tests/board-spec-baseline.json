@@ -220,6 +220,23 @@
       ],
       "ticket": "t-525d",
       "reason": "failed 1 of 3 (chromium) in the t-525d full run (2026-12-17, poll count 2 where 1 expected); passed 6 of 6 alone on that head; the change touches Admin Model tiers and tools/sprint, not the Sessions poll"
+    },
+    {
+      "title": "desktop shell (t-ac13) > desktop shell gaps (t-4bbd) > t-df0a: no web-view menu on the strip, sidebar, status bar or title bar even over selected text; it stays in a field with a selection @webkit",
+      "browsers": [
+        "chromium",
+        "webkit"
+      ],
+      "ticket": "t-77b4",
+      "reason": "selectNodeContents got null: the test's waitFor (t-d4e3) and its page.evaluate query the element separately, so a re-render between them loses it; failed on webkit in t-b47f's run (2026-12-17, before t-fdab), 1 of 3 chromium in t-fdab's full run at fb511d82 and 1 of 5 webkit in a two-test run; alone 20 of 20 at base 3005dd2e and 20 of 20 at fb511d82 (2026-12-21; .tickets/t-fdab/evidence/history/flake-df0a-base, -head)"
+    },
+    {
+      "title": "cockpit in board (t-ddc8) > rail state (t-0d2b): fold/unfold and a dragged width survive ← Board, a return and a tab switch @webkit",
+      "browsers": [
+        "webkit"
+      ],
+      "ticket": "t-77b4",
+      "reason": "failed 1 of 3 (webkit) in t-fdab's full run at fb511d82 (2026-12-21): the dragged width read \"\" (line ~9822), then passed 5 of 5 per browser alone (.tickets/t-fdab/evidence/history/flake-solo-head); t-fdab does not touch the rail's drag or width"
     }
   ],
   "skipped": []
