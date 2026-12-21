@@ -6,6 +6,8 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+- Fixed: a Cockpit session pane squeezed to almost no width no longer tells the agent's terminal it has 2 columns, which made Claude Code redraw its history one character per row; the pane and the daemon now refuse any size under 10 x 2, and window resizes wait 150 ms so a drag sends one size instead of many (each size change leaves another copy of the screen in the history, the reply seen twice). The font size buttons now resize the terminal too. Restart the daemon after updating (Admin > Restart Daemon) to get the daemon side (t-6dad).
+
 ## [0.91.132] - 2026-12-20
 
 - Fixed: the door (`sprint door`, and the light check at close) now fails closed: it says two-way only when it has read every line of the diff, so a diff it cannot read (no `diff --git` line, a cut or forged hunk, an empty name, empty input) is one-way doubt instead of "no change". Security path rules now apply to test and doc files too (`tests/auth.sh`, `docs/auth.md`), a changed binary that is not an image is doubt, renames read the old path, and more outside calls and security paths are caught (fetch without `fetch(`, `window[...]` names, dev-server proxies, HTTP clients, sockets, `.env*`, `*.key`, `*.pem`, CI config folders, `password`). `class="truncate"` no longer reads as SQL. Restart the daemon after updating (Admin's **Restart Daemon**) (t-c390).
