@@ -4501,17 +4501,27 @@ test.describe('cockpit in board (t-ddc8)', () => {
       expect(good.cols).toBeGreaterThan(20); expect(good.rows).toBeGreaterThan(5); expect(good.posts).toEqual([]);
 
       // Criterion 1: squeezed to 0 px and 30 px wide and 0 px tall -> past the debounce, no POST and the last good size kept.
+      let s;
       for (const [w, h] of [[0, 320], [30, 320], [640, 0]]) {
         await setBox(w, h); await page.waitForTimeout(300);
-        const s = await state();
+        s = await state();
         expect(s.posts, `${w}x${h}`).toEqual([]); expect([s.cols, s.rows], `${w}x${h}`).toEqual([good.cols, good.rows]);
       }
+      // The floor is 10 cols exactly: a box for 9.5 cells is refused, one for 10.5 cells is applied (14 px is the fit addon's scrollbar).
+      const cw = await frame().evaluate(() => term._core._renderService.dimensions.css.cell.width);
+      await setBox(Math.floor(14 + 9.5 * cw), 320); await page.waitForTimeout(300);
+      s = await state();
+      expect(s.posts).toEqual([]); expect([s.cols, s.rows]).toEqual([good.cols, good.rows]);
+      await setBox(Math.floor(14 + 10.5 * cw), 320); await page.waitForTimeout(300);
+      s = await state();
+      expect(s.cols).toBe(10);
+      expect(s.posts).toEqual([{ url: '/session/s1/resize', size: { cols: 10, rows: s.rows } }]);
+      await take();
       // Criterion 2: a normal size again (wider, so it differs) -> one POST equal to term's new size.
       await setBox(700, 320); await page.waitForTimeout(300);
-      let s = await state();
+      s = await state();
       expect(s.cols).toBeGreaterThan(good.cols);
       expect(s.posts).toEqual([{ url: '/session/s1/resize', size: { cols: s.cols, rows: s.rows } }]);
-      await take();
 
       // Criterion 4: 5 widths 20 ms apart (run in the page, timed on the frame's clock) -> exactly one POST, the last size,
       // sent at least 100 ms after the last resize event (none within 100 ms), and by 300 ms.
@@ -4525,6 +4535,17 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const lag = burst.posts[0].at - burst.rz[burst.rz.length - 1];
       expect(lag).toBeGreaterThanOrEqual(100); expect(lag).toBeLessThanOrEqual(300);
       expect(burst.cols).toBeLessThan(good.cols);
+      await take();
+
+      // start() in a pane hidden at that moment (Chromium proposes no size there): the new PTY still gets the last good size.
+      const last = await state();
+      await page.evaluate(() => { document.getElementById('t').style.display = 'none'; });
+      await frame().evaluate(() => resize(true));
+      s = await state();
+      expect(s.posts).toEqual([{ url: '/session/s1/resize', size: { cols: last.cols, rows: last.rows } }]);
+      expect([s.cols, s.rows]).toEqual([last.cols, last.rows]);
+      await page.evaluate(() => { document.getElementById('t').style.display = 'block'; });
+      await page.waitForTimeout(300);
       await take();
 
       // Criterion 3: the font step refits and tells the PTY its new size.

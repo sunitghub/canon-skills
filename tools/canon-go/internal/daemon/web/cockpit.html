@@ -707,7 +707,7 @@ function canonPrefixKeys(emit) {
       setStatus("running","running · "+ticket);
       resetTermModes(true);
       term.clear();
-      resize();
+      resize(true);
       attachStream();
     }catch(e){ setStatus("error","error"); term.writeln("\r\n\x1b[31m"+e+"\x1b[0m"); }
     finally{ starting = false; }
@@ -896,11 +896,12 @@ function canonPrefixKeys(emit) {
   // t-6dad: a pane squeezed toward 0 px makes the fit addon propose 2 cols; the agent then redraws its whole UI one
   // character per row into scrollback, which no later widening re-flows. Below the floor keep the last good size
   // (the daemon refuses it too). Each size change is a SIGWINCH and a full redraw, so window resizes are debounced.
+  // start() passes atStart: a pane hidden at start proposes no size, but the new PTY still needs the last good one.
   var MIN_COLS = 10, MIN_ROWS = 2, resizeTimer = 0;
-  function resize(){
+  function resize(atStart){
     var d = fit.proposeDimensions();
-    if(!d || !(d.cols >= MIN_COLS) || !(d.rows >= MIN_ROWS)) return;
-    fit.fit();
+    if(d && d.cols >= MIN_COLS && d.rows >= MIN_ROWS) fit.fit();
+    else if(!atStart || term.cols < MIN_COLS || term.rows < MIN_ROWS) return;
     if(!session) return;
     fetch("/session/"+session+"/resize", { method:"POST", headers: Object.assign({"Content-Type":"application/json"}, authHeaders(sessTok)), body: JSON.stringify({cols:term.cols, rows:term.rows}) }).catch(function(){});
   }
