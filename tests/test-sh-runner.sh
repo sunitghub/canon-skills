@@ -106,6 +106,26 @@ done
 set +e; out="$(PATH="$WORK/bin" bash "$P/scripts/test.sh" --list 2>&1)"; rc=$?; set -e
 assert_eq 0 "$rc"; assert_eq 28 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; [[ "$out" != *"==>"* ]] || fail "--list printed a run line: $out"
 
+# --- t-f869: a Cockpit session's env (COCKPIT_*, CANON_BOARD_WAIT_SECS, CANON_NO_BROWSER) never reaches a suite, in any run mode -------
+# This suite may itself run from a session (bash tests/test-sh-runner.sh): clear the caller's own first, so each run sees only the probe values.
+for _v in $(compgen -e); do case "$_v" in COCKPIT_*|CANON_BOARD_WAIT_SECS|CANON_NO_BROWSER) unset "$_v" ;; esac; done
+V="$WORK/env"; runner_copy "$V" tests/a.sh tests/b.sh
+echo 'echo "probe ${COCKPIT_SESSION-unset} ${COCKPIT_FUTURE_X-unset} ${CANON_BOARD_WAIT_SECS-unset} ${CANON_NO_BROWSER-unset} ${KEEP_ME-unset}"' > "$V/tests/a.sh"
+echo true > "$V/tests/b.sh"
+for mode in "--jobs 2" "--jobs 1" "--only tests/a.sh"; do
+  set +e; out="$(COCKPIT_SESSION=s-ab12-9 COCKPIT_FUTURE_X=7 CANON_BOARD_WAIT_SECS=3 CANON_NO_BROWSER=1 KEEP_ME=1 PATH="$WORK/bin" \
+    bash "$V/scripts/test.sh" $mode 2>&1)"; rc=$?; set -e
+  assert_eq 0 "$rc"
+  assert_eq 1 "$(printf '%s\n' "$out" | grep -cx 'probe unset unset unset unset 1')"   # every session variable dropped, KEEP_ME kept
+  assert_eq 1 "$(printf '%s\n' "$out" | grep -cxF '# setup: dropped session env: CANON_BOARD_WAIT_SECS CANON_NO_BROWSER COCKPIT_FUTURE_X COCKPIT_SESSION')"
+  [[ "$out" != *"s-ab12-9"* ]] || fail "test.sh printed a dropped variable's value ($mode): $out"
+done
+set +e; out="$(KEEP_ME=1 PATH="$WORK/bin" bash "$V/scripts/test.sh" --jobs 2 2>&1)"; rc=$?; set -e   # none set: no line
+assert_eq 0 "$rc"; assert_eq 1 "$(printf '%s\n' "$out" | grep -cx 'probe unset unset unset unset 1')"
+[[ "$out" != *"dropped session env"* ]] || fail "test.sh printed a dropped-env line with no session variable set: $out"
+set +e; with="$(COCKPIT_SESSION=s-ab12-9 CANON_NO_BROWSER=1 bash "$ROOT/scripts/test.sh" --list 2>&1)"; rc=$?; set -e
+assert_eq 0 "$rc"; assert_eq "$LIST" "$with"                                     # --list unchanged by the variables
+
 # --- t-abb1: the parallel run -----------------------------------------------------------------------------------------------------
 X="$WORK/par"; runner_copy "$X" tests/a.sh tests/b.sh tests/c.sh tests/d.sh tests/e.sh tests/f.sh
 printf 'sleep 2; echo A-out\n' > "$X/tests/a.sh"                          # slow, and first

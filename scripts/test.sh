@@ -4,6 +4,16 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# t-f869: a Cockpit or desktop session exports COCKPIT_* (the board's and daemon's STATE_DIR, PROJECT_ROOT, SPRINT_BIN, BOARD_PORT, TICKET,
+# AGENT, SESSION) and the app's CANON_BOARD_WAIT_SECS and CANON_NO_BROWSER. Suites that read one (work-beat, canon, sprint-check-delegate,
+# sprint-start-quick) failed with no regression whenever the hook, a stamp or fast-evidence ran from a session. Dropped here, before any
+# suite starts, in every run mode; COCKPIT_ by prefix so a new daemon variable needs no edit. A suite that needs one sets it for its child.
+# The names (never values) go in a `# setup:` line below, so a stamped log shows it ran in a session.
+DROPPED_ENV=""
+for _v in $(compgen -e); do
+  case "$_v" in COCKPIT_*|CANON_BOARD_WAIT_SECS|CANON_NO_BROWSER) unset "$_v"; DROPPED_ENV+="$_v"$'\n' ;; esac
+done
+
 # t-269d: the Go board server opens the developer's real browser at startup unless this is set; every test
 # that starts it would otherwise open real tabs (tests/no-browser-in-tests.sh keeps each script honest too).
 export SPRINT_CHECK_NO_BROWSER=1
@@ -443,6 +453,7 @@ fi
 printf '# setup: shellcheck %s\n' "$(command -v shellcheck 2>/dev/null || echo 'not installed')"
 _br="$(cd "$ROOT" && "$ROOT/tools/sprint" base-ref 2>&1)" || true
 printf '# setup: sprint base-ref %s\n' "$(printf '%s\n' "${_br%%$'\n'*}" | LC_ALL=C tr -d '\000-\037\177')"
+if [[ -n "$DROPPED_ENV" ]]; then printf '# setup: dropped session env: %s\n' "$(printf '%s' "$DROPPED_ENV" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"; fi
 # t-acfa: no suite may write the user's real project registry (skills.sh add appends to it, and uninstall walks it and edits every
 # folder it names that exists). Copied before the run and compared after, so a new writer fails the run whoever it is.
 REGISTRY="$HOME/.config/canon/projects"; REGISTRY_BEFORE="$(mktemp)"
