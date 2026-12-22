@@ -9998,6 +9998,19 @@ func writeSignoffPlan(t *testing.T, root, ticket, tierLine string, approved bool
 	return p
 }
 
+// settledBuf returns the session's output once it has not grown for quiet, or after wait.
+func settledBuf(se *session, quiet, wait time.Duration) string {
+	read := func() string { se.mu.Lock(); defer se.mu.Unlock(); return string(se.buf) }
+	last, since, deadline := read(), time.Now(), time.Now().Add(wait)
+	for time.Since(since) < quiet && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		if now := read(); now != last {
+			last, since = now, time.Now()
+		}
+	}
+	return last
+}
+
 // t-874a: a ticket bound to a worktree that tracks its own .tickets/ has its plan approved THERE (sprint approve pins the worktree's
 // copy); main's copy stays unapproved. The Build switch and the session's model must read the worktree's plan.md, for Claude and
 // Copilot. Protects every Cockpit worktree session's Build switch (DECISIONS t-3425) and the model a resumed worktree session starts on.
@@ -10039,17 +10052,16 @@ func TestSwitchToBuildReadsTheBoundWorktreesPlan(t *testing.T) {
 			writeSignoffPlan(t, wt, "t-ab12", "Tier: normal | Plan model: haiku | Build model: sonnet", true)
 			se.setStatus("awaiting-input")
 			s.switchStage(se)
+			out := settledBuf(se, 300*time.Millisecond, 5*time.Second) // t-bdba: the fake agent's echo can arrive after the switch returns
 			se.mu.Lock()
-			out, stage := string(se.buf), se.stage
+			stage := se.stage
 			se.mu.Unlock()
 			if stage != "build" || !strings.Contains(out, "/model "+want("sonnet")) || !strings.Contains(out, "Plan approved: continue the build (t-ab12) on "+want("sonnet")+".") {
 				t.Fatalf("stage %q, typed %q: want /model %s and the continue line from the worktree's approved plan", stage, out, want("sonnet"))
 			}
 			se.setStatus("awaiting-input")
 			s.switchStage(se) // a second turn end: nothing more is typed
-			se.mu.Lock()
-			again := string(se.buf)
-			se.mu.Unlock()
+			again := settledBuf(se, 300*time.Millisecond, 5*time.Second)
 			if strings.Count(again, "/model ") != strings.Count(out, "/model ") || strings.Count(again, "Plan approved: continue") != strings.Count(out, "Plan approved: continue") {
 				t.Fatalf("a second turn end typed more: %q", again)
 			}
