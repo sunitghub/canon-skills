@@ -675,7 +675,7 @@ export async function renderCockpitProgress(t) {
   const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' };
   const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) }, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
   const setup = setupLine(snap.find(e => e && e.kind === 'sprint.started'), src.presets, src.pipe);
-  const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, reports: p.reports || {}, working: sessionWorking() }), times, rows, setup };
+  const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, working: sessionWorking() }), times, rows, setup };
   const html = progressCardHtml(nodes, mode, live);
   if (html !== p.html || !box.firstChild) { box.innerHTML = html; p.html = html; }   // an unchanged card is not redrawn: the pulse keeps running, a screen reader is not re-told
 }

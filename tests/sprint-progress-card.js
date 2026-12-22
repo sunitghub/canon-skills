@@ -578,8 +578,22 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lig
     c = card([['sprint.started'], ['gate.finished', { role: 'speccheck', verdict: 'READY' }]], HR);
     ok('t-fdab C2: after the spec verdict Approve plan is current, red, waiting on you', c.st.cur === 'approve-plan' && c.st.tone === 'red' && c.st.status === 'Waiting on you: approve the plan' && c.st.waiting === 'approve-plan', c.st);
     ok('t-fdab C2: Start, Plan, Spec check done', ['start', 'plan', 'spec-check'].every(id => / done\b/.test(c.cls(id))), ['start', 'plan', 'spec-check'].map(c.cls));
-    c = card([['sprint.started'], ['gate.started', { role: 'speccheck' }]], { ...HR, reports: { speccheck: { verdict: 'ready' } } });
-    ok('t-fdab C2: a report verdict (Copilot relay) ends the spec check too', c.st.cur === 'approve-plan' && c.st.tone === 'red', c.st);
+    // t-88d6: the agent writes spec-review.md, then keeps running: only the check's own gate.finished ends its row, whatever is on disk.
+    // Hand-worked: started, report written: Spec check; finished: Approve plan; started again: Spec check; finished again: Approve plan.
+    const START = ['gate.started', { role: 'speccheck' }], END = ['gate.finished', { role: 'speccheck', verdict: 'READY' }], WROTE = { ...HR, reports: { speccheck: { verdict: 'ready' } } };
+    for (const [name, seq, opts, runs] of [
+      ['a report verdict with the check still running', [START], WROTE, true],
+      ['the finish after it', [START, END], WROTE, false],
+      ['a check started again after a finish', [START, END, START], WROTE, true],
+      ['the second finish', [START, END, START, END], WROTE, false],
+      ['a check started by hand where the ticket does not need one', [START], { ...WROTE, specRuns: false }, true],
+    ]) {
+      const evs = [['sprint.started'], ...seq];
+      c = card(evs, opts);
+      ok(`t-88d6: ${name}: ${runs ? 'Spec check runs, nothing waits on you' : 'Approve plan waits on you'}`,
+        runs ? c.st.cur === 'spec-check' && c.st.tone === 'amber' && c.st.status === 'Running' && / cur\b/.test(c.cls('spec-check')) && !/ cur\b/.test(c.cls('approve-plan')) && waitingOn(events(evs), opts) === ''
+          : c.st.cur === 'approve-plan' && c.st.tone === 'red' && c.st.status === 'Waiting on you: approve the plan' && / done\b/.test(c.cls('spec-check')) && waitingOn(events(evs), opts) === 'approve-plan', c.st);
+    }
     // reviewer: sprint start keeps an older run's spec-review.md: with no spec check dispatched in this run its verdict is not this run's
     c = card([['sprint.started']], { reports: { speccheck: { verdict: 'ready' } }, specRuns: true });
     ok('t-fdab C1: an older run\'s spec report alone does not mark the plan written or wait on you', c.st.cur === 'plan' && c.st.tone === 'blue' && c.st.waiting === '', c.st);

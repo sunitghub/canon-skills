@@ -9510,6 +9510,30 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-88d6: the agent writes spec-review.md before it ends: the Spec check dot keeps pulsing until the check's own finish. Protects the same card.
+    test('a running spec check pulses though its report already holds a verdict (t-88d6)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '88d6');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const run = [ev('sprint.started', {}, at('00'), id), ev('gate.started', { role: 'speccheck', attempt: '1' }, at('05'), id)];
+      const dot = row => card(page).locator(`[data-spc-row="${row}"] > .spc-dot`).evaluate(e => getComputedStyle(e).animationName);
+      try {
+        const report = page.waitForResponse(r => r.url().includes('spec-review') && r.ok());
+        await openRail(page, id, { now: at('06'), sprint: run, events: run, opts: { plan: PLAN_WRITTEN }, served: { spec_check: 'on' },
+          files: { 'spec-review.md': `# Spec check: ${id}\n\nModel: opus\n\n## Verdict\nREADY — fine.\n` } });
+        expect(await (await report).text()).toContain('READY');   // the card was drawn with the verdict on disk
+        const cur = card(page).locator('.spc-row.cur');
+        await expect(cur).toHaveAttribute('data-spc-row', 'spec-check');
+        await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'amber');
+        expect(await dot('spec-check')).toBe('spc-pulse');
+        expect(await dot('approve-plan')).toBe('none');
+        await page.unroute(`**/api/v1/sprint/${id}`);
+        await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: [...run, ev('gate.finished', { role: 'speccheck', verdict: 'READY' }, at('06'), id)] }));
+        await expect(cur).toHaveAttribute('data-spc-row', 'approve-plan', { timeout: 15000 });
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-fdab: Tier: normal makes the board's spec_check off: the written plan waits on you at once (as before t-fdab). Protects the same card.
     test('with the spec check off for the ticket, Approve plan is current and red once the plan is written (t-fdab)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'fdab');

@@ -79,22 +79,21 @@ function sinceStart(evs) {
   for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === 'sprint.started') return evs.slice(i);
   return evs;
 }
-// a spec check verdict in the run: an event, or a gate report holding a verdict (a Copilot relay logs no gate.finished, t-e371) once this
-// run dispatched the check (its gate.started): sprint start keeps an older run's spec-review.md, whose verdict is not this run's
-const isSpec = k => e => e.kind === k && String((e.data || {}).role || '') === 'speccheck';
-const specVerdictIn = (run, reports) => run.some(isSpec('gate.finished'))
-  || (!!(reports && reports.speccheck && reports.speccheck.verdict) && run.some(isSpec('gate.started')));
-// t-fdab: the spec check comes next: the board says sprint approve needs it (spec_check on, walk.Active) and no verdict landed since the newest start
-const specPendingIn = (run, specRuns, reports) => !!specRuns && !specVerdictIn(run, reports);
+// the kind of the run's newest spec check event ('' for none). t-88d6: only gate.finished is its end, never the verdict in spec-review.md: the
+// agent writes that file and keeps running (a Copilot relay logs gate.finished too, t-e371). Started again after a finish, it runs again.
+const specStateIn = run => (run.filter(e => /^gate\.(started|finished)$/.test(e.kind) && String((e.data || {}).role || '') === 'speccheck').pop() || {}).kind || '';
+// t-fdab: the spec check comes next: the board says sprint approve needs it (spec_check on, walk.Active) and it has not finished since the newest start
+// (t-88d6: or it is running, needed or not)
+const specPendingIn = (run, specRuns) => { const s = specStateIn(run); return s === 'gate.started' || (!!specRuns && !s); };
 // t-fdab: the ONE rule for "the sprint waits on you" (the card's red row and the desktop sidebar's Needs you): 'approve-plan' once the plan
 // is written (plan.md's Approach, or a Sign-off Tier the board serves) and no spec check is pending, until plan.approved; 'confirm-close'
 // from the newest close.asked (sprint ask-close) until a yes (close.confirmed), a no (close.declined) or the close beginning; else ''.
 // Pure: events are the ticket's (any order, repeats allowed); planTier and specRuns are the ticket's plan_tier and spec_check == 'on'.
-export function waitingOn(events, { planWritten = false, planTier = '', specRuns = false, reports = {} } = {}) {
+export function waitingOn(events, { planWritten = false, planTier = '', specRuns = false } = {}) {
   const run = sinceStart(sortedEvents(events));
   if (!run.length || run.some(e => e.kind === 'sprint.completed')) return '';
-  // a spec verdict means the plan was written (the check reads it)
-  if (!run.some(e => e.kind === 'plan.approved')) return (planWritten || planTier || specVerdictIn(run, reports)) && !specPendingIn(run, specRuns, reports) ? 'approve-plan' : '';
+  // a finished spec check means the plan was written (the check reads it)
+  if (!run.some(e => e.kind === 'plan.approved')) return (planWritten || planTier || specStateIn(run)) && !specPendingIn(run, specRuns) ? 'approve-plan' : '';
   let a = -1;
   for (let i = run.length - 1; i >= 0 && a < 0; i--) if (run[i].kind === 'close.asked') a = i;
   if (a < 0) return '';
@@ -177,17 +176,17 @@ const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch',
 
 // t-5ef8: the live card's state, folded from GET /api/v1/sprint/<ticket>'s events (the latest of each lifecycle kind). The newest event
 // decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet), the ticket's planTier and specRuns
-// (t-fdab, served by the board), reports (spec-review.md's verdict) and needsYou (the session waits on the person) refine it; waitingOn
+// (t-fdab, served by the board) and needsYou (the session waits on the person) refine it; waitingOn
 // decides every "Waiting on you". Returns { cur: node id or '', reached: the last row reached when cur is '', tone: idle|blue|amber|red|green,
 // status, closed, pulse (t-15e9: true only while a stage switch is pending), waiting (waitingOn's step), closing (t-9cc4: from the yes until
 // Done: the Closing parent is active), closePulse (its dot pulses: the session works, passed in as working, and no row is current) }.
 // During the close the newest start with no end is the current row (openStarts, against now). Pure: no fetch, no DOM.
-export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, reports = {}, working = false, now = Date.now() } = {}) {
+export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, working = false, now = Date.now() } = {}) {
   const ids = (nodes || []).map(n => n.id);
   const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
-  const run = sinceStart(evs), planDone = !!(planWritten || planTier || specVerdictIn(run, reports)), specPend = planDone && specPendingIn(run, specRuns, reports);
+  const run = sinceStart(evs), planDone = !!(planWritten || planTier || specStateIn(run)), specPend = planDone && specPendingIn(run, specRuns);
   const plan = !planDone ? 'plan' : specPend ? 'spec-check' : 'approve-plan';
-  const waiting = waitingOn(evs, { planWritten, planTier, specRuns, reports });
+  const waiting = waitingOn(evs, { planWritten, planTier, specRuns });
   const latest = evs.length ? evs[evs.length - 1] : null;
   // t-40a9: sprint complete logs close.confirmed (and removed-node rows) after sprint.completed: a completion newer than the newest start is closed
   const completed = [...evs].reverse().find(e => e.kind === 'sprint.completed'), started = [...evs].reverse().find(e => e.kind === 'sprint.started');

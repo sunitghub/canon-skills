@@ -396,7 +396,7 @@ project, so a ticket from another project shows the agent it really ran on.
   `acceptance.md` show up without closing/reopening the cockpit.
 - **Sprint progress (`t-5ef8`):** under **WORKTREE**, the rail's **SPRINT PROGRESS** card shows where the ticket's sprint is: the
   steps of the project's pipeline (Start, Plan, Spec check, Approve plan, Build, the gates, Move to Done), each with its Step, Gate, Agent or
-  You tag. Plan turns green once the plan is written, and Spec check stays current until its verdict when `sprint approve` needs it
+  You tag. Plan turns green once the plan is written, and Spec check stays current until the check finishes when `sprint approve` needs it
   (`t-fdab`). Under one **Closing** parent (`t-7163`) sit **Confirm close** (the card's own row: current from `sprint ask-close` until your
   answer), then the gates in two groups, in the pipeline's order (`t-e7f6`): **Wrapup gates** (the ones before the Reviewer) and
   **Final checks** (the Reviewer to the full-suite stamp; a full board spec stamped in the close adds a **Board spec** row), and last
