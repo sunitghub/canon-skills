@@ -1171,4 +1171,26 @@ stamp_log "make test" 0; fe; assert_eq 0 "$code"; assert_eq "$(reuse_line)" "$ou
 rm -rf "$ED"; rm -f "$WORK/suite-ran"
 echo "evidence: sprint fast-evidence reuses a fresh exit-0 test-sh.log instead of re-running the full suite (t-4c25)"
 
+# ── t-bdba: check --tsv. Prod path: the board's Evidence view (GET /api/ticket-evidence?check=1). The same verdicts as the plain check, one line
+# per log whatever its name, and no work beat (a person looking is not an agent at work); the plain check still beats (positive control).
+reset_repo; mkdir -p "$ED"; H="$(git rev-parse HEAD)"
+printf 'HEAD %s %s\n$ true\nexit 0\n' "$H" "$T" > "$ED/ok.log"; printf 'HEAD %s %s\n$ false\nexit 3\n' "$H" "$T" > "$ED/red.log"
+printf 'HEAD %s %s\n$ true\nexit 0\n' 1111111 "$T" > "$ED/old.log"; echo hello > "$ED/plain.log"; ln -s ok.log "$ED/link.log"
+echo x > "$ED/$(printf 'od\td\nname.log')"
+rm -f .tickets/ACTIVE.beat; echo "$ID" > .tickets/ACTIVE
+ev check "$ID" --tsv; assert_eq 0 "$code"
+want="$(printf 'unstamped\t?\tlink.log\nunstamped\t?\tod?d?name.log\nfresh\t0\tok.log\nstale\t0\told.log\nunstamped\t?\tplain.log\nfresh\t3\tred.log')"
+assert_eq "$want" "$out"
+[[ ! -e .tickets/ACTIVE.beat ]] || fail "evidence: t-bdba: check --tsv recorded a work beat"
+tsv="$out"; ev check "$ID"
+[[ -e .tickets/ACTIVE.beat ]] || fail "evidence: t-bdba: the plain check no longer records a work beat"
+want="$(while IFS=$'\t' read -r k e n; do printf '%s %s exit=%s\n' "$k" "$n" "$e"; done <<< "$tsv")"
+while read -r k n e _; do [[ "$k" == hint: ]] || printf '%s %s %s\n' "$k" "$n" "$e"; done <<< "$out" > plain.out; assert_eq "$want" "$(cat plain.out)"; rm -f plain.out
+ev check "$ID" "$H" --tsv; assert_eq "$tsv" "$out"          # with a graded head too
+ev check "$ID" --tsv "$H"; [[ "$code" == 2 ]] || fail "evidence: t-bdba: --tsv anywhere but last is a usage error, got $code: $out"
+ev stamp "$ID" --tsv; [[ "$code" != 0 ]] || fail "evidence: t-bdba: --tsv is check's only"
+rm -rf "$ED"; ev check "$ID" --tsv; assert_eq 0 "$code"; assert_eq "" "$out"
+rm -f .tickets/ACTIVE .tickets/ACTIVE.beat
+echo "evidence: check --tsv gives the same verdicts and records no work beat (t-bdba)"
+
 echo "evidence: ok"

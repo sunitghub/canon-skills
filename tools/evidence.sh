@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence.sh — builder evidence a gate can check instead of re-running (t-e3cd).
 #   evidence.sh stamp <ticket-id> <name> -- <command...>
-#   evidence.sh check <ticket-id> [<graded-head>]
+#   evidence.sh check <ticket-id> [<graded-head>] [--tsv]
 #   evidence.sh scope-audit      (t-29ee) exit 1 and name the lines when a source of a log's scope builds a suite path at run time
 # stamp runs the command and writes .tickets/<id>/evidence/<name>.log: line 1 `HEAD <sha> <UTC time>`, line 2 `$ <command>`, line 3
 # `# on <machine>; bash <x.y.z>` (t-c542: `canon-go machine`, e.g. "macOS 26.1, Darwin 25.1.0, arm64, 10 cores, 32 GB", else
@@ -30,6 +30,8 @@
 # `exit=` is read from the LAST line only. Log content is never echoed beyond the sha, the time, a short sanitized `$` line and, before it,
 # ` on: <os>, bash <x.y.z>` from a line 3 `# on …` (sanitized; absent for an older log, whose line is then unchanged). A stamp proves
 # freshness, not truth: the evaluator still runs its own floor (eval.md). check exits 0 for any content; 2 for a usage or repository error.
+# --tsv (t-bdba) prints each verdict as `<kind><TAB><exit><TAB><file>` with no notes or hints, for a program (the board's Evidence view); a viewer
+# is not an agent at work, so it records no work beat.
 # CANON_TICKETS_DIR (optional) names the .tickets/ directory to use, for a stamp taken in a plain clone, whose own .tickets/ is not the project's.
 set -euo pipefail
 
@@ -44,7 +46,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] [--tsv] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -79,6 +81,8 @@ elif [[ "$mode" != precommit && "$mode" != stamp-to && "$mode" != emit-run ]]; t
   [[ $# -ge 1 && "${1-}" =~ $id_re ]] || usage
   id="$1"; shift
 fi
+TSV=0
+if [[ "$mode" == check && $# -gt 0 && "${!#}" == --tsv ]]; then TSV=1; set -- "${@:1:$#-1}"; fi
 # nocache <why> — t-e398: `precommit` could not run the command at all; the hook reads this last line and runs the suite in place
 nocache() { echo "not cached: $*"; exit 125; }
 
@@ -88,7 +92,7 @@ if ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
   die "this repository has no commit yet"
 fi
 if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to && "$mode" != emit-run ]]; then
-  "$SCRIPT_DIR/work-beat" touch || true   # t-187e
+  (( TSV )) || "$SCRIPT_DIR/work-beat" touch || true   # t-187e
   tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # a plain clone has its own empty .tickets/: point this at the project's, and the stamp still names the clone's HEAD
   [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
   edir="$tdir/$id/evidence"
@@ -797,6 +801,6 @@ for i in "${!FILES[@]}"; do
   if [[ ! -e "$edir/test-sh.log" ]] && { [[ "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ]] || [[ "${LINES[$i]}" == "covered "* ]]; } && [[ "$(line2_of "${FILES[$i]}")" =~ $full_re ]]; then
     LINES[$i]+=$'\n'"  hint: test-stamp reads only test-sh.log: stamp the full suite as test-sh: sprint evidence stamp $id test-sh -- scripts/test.sh"
   fi
-  echo "${LINES[$i]}"
+  if (( TSV )); then printf '%s\t%s\t%s\n' "${LINES[$i]%% *}" "${CODES[$i]}" "$(safe "${FILES[$i]##*/}")"; else echo "${LINES[$i]}"; fi
 done
 exit 0
