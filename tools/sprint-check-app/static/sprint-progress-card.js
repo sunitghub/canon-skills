@@ -92,7 +92,7 @@ const specPendingIn = (run, specRuns) => { const s = specStateIn(run); return s 
 export function waitingOn(events, { planWritten = false, planTier = '', specRuns = false } = {}) {
   const run = sinceStart(sortedEvents(events));
   if (!run.length || run.some(e => e.kind === 'sprint.completed')) return '';
-  // a finished spec check means the plan was written (the check reads it)
+  // a spec check, running or finished, means the plan was written (the check reads it)
   if (!run.some(e => e.kind === 'plan.approved')) return (planWritten || planTier || specStateIn(run)) && !specPendingIn(run, specRuns) ? 'approve-plan' : '';
   let a = -1;
   for (let i = run.length - 1; i >= 0 && a < 0; i--) if (run[i].kind === 'close.asked') a = i;

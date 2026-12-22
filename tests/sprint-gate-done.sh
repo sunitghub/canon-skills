@@ -109,6 +109,15 @@ gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "speccheck: $err"
 assert_eq "gate-done: speccheck READY" "$(tail -1 <<< "$out")"
 assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" "\"speccheck-$id\""
 assert_eq "" "$(row speccheck)"
+# 6b. t-88d6: a second spec check of the ticket has the same agent id (speccheck-<id>): its finish is logged too, or the Sprint progress card
+# shows it running and never asks for the plan approval. gate-done again for the same run (a correction) logs no second one.
+kinds() { cat "$CANON_HOME"/events/*.jsonl | grep -F "\"ticket\":\"$id\"" | grep -F '"role":"speccheck"' | sed -nE 's/.*"kind":"gate\.(started|finished)".*/\1/p' | paste -sd' ' -; }
+assert_eq "started finished" "$(kinds)"
+gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "speccheck corrected: $err"
+assert_eq "started finished" "$(kinds)"
+gp speccheck --again; assert_eq "started finished started" "$(kinds)"
+gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "second speccheck: $err"
+assert_eq "started finished started finished" "$(kinds)"
 
 # 7. wrapup-row takes several rows; one bad triple writes none
 "$SPRINT" wrapup-row "$id" skill-eval skipped "no skill changed" break-it skipped "normal tier" doc-audit ran "clean" >/dev/null

@@ -134,7 +134,8 @@ EXTRA=""
 [[ -n "$MODEL" ]] && EXTRA+=",\"model\":\"$MODEL\""
 [[ -n "$SOURCE" ]] && EXTRA+=",\"source\":\"$SOURCE\""
 # t-7c89: one row per agent id. A second call for the same run (the totals arrive after the first log) replaces its row, so the later
-# numbers win; the run's gate.finished is then already written (below) and is not written again.
+# numbers win; the run's gate.finished is then already written (below) and is not written again. t-88d6: except gate-done's shared id for
+# a ticket's spec checks and reviewers (<role>-<ticket>): a gate.started since the last finish makes this call a new run, with its own finish.
 SEEN=0
 if [[ -f "$LOG" ]] && grep -qF -e "\"agent_id\":\"$AGENT_ID\"" "$LOG"; then
   SEEN=1
@@ -150,7 +151,16 @@ fi
 # t-8854: a close gate's run is also a gate.finished event, with the verdict its own report states (unknown if none yet).
 # t-9b13: so is the spec check's at sprint start (spec-review.md, READY or GAPS). t-e371: not when Copilot's relay-report already logged
 # this run (its gate.finished is the newest for the role).
-if [[ $SEEN -eq 0 && -n "$TICKET" ]] && gate_role_ok "$AGENT_TYPE" && ! gate_finished_relayed "$TICKET" "$AGENT_TYPE"; then
+# gate_open: the newest gate.started/gate.finished of this ticket and role is a start
+gate_open() {
+  local files=(); event_files || return 1
+  T="\"ticket\":\"$TICKET\"" R="\"role\":\"$AGENT_TYPE\"" awk '
+    index($0, ENVIRON["T"]) && index($0, ENVIRON["R"]) {
+      if (index($0, "\"kind\":\"gate.started\"")) s = 1
+      else if (index($0, "\"kind\":\"gate.finished\"")) s = 0
+    } END { exit !s }' "${files[@]}"
+}
+if [[ -n "$TICKET" ]] && gate_role_ok "$AGENT_TYPE" && { [[ $SEEN -eq 0 ]] || { [[ "$AGENT_ID" == "$AGENT_TYPE-$TICKET" ]] && gate_open; }; } && ! gate_finished_relayed "$TICKET" "$AGENT_TYPE"; then
   # t-9cc4: the full model id the gate ran on, from its own transcript (never the dispatched --model); absent when it cannot be read
   MODEL_ID=""
   if [[ -n "$TRANSCRIPT" && -f "$TRANSCRIPT" ]] && B="$(board_has 'transcript-model')"; then MODEL_ID="$("$B" transcript-model "$TRANSCRIPT" 2>/dev/null)" || MODEL_ID=""; fi
