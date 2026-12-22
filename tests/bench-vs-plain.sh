@@ -8,21 +8,28 @@
 # t-508e puts in the README (the cost of canon vs plain Claude Code), and its canon-lean arm (t-8882: the lean-tools ship decision).
 # t-e9df: --label, --pipeline, the close column, the header refusal, report.sh's x-plain / 2x / gate-share columns and the arm files:
 # the before/after per-door-gates scoreboard (the within-2x-of-plain line).
+# t-e590: minutes.js and the "Where the minutes go" table (where canon's time goes against that line). The sections below share nothing, so they
+# run at the same time, at most 3, each in its own scratch folder: `bench-vs-plain.sh --section <name>` runs one. A section passes only when it
+# exits 0 and its last line says it reached its end.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tests/helpers.sh"
 T="$(mktemp -d)"; T="$(cd -P "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
+SECTIONS="plain failures canon quick unfinished labels options report minutes"
+if [[ "${1:-}" != --section ]]; then
+  printf '%s\n' $SECTIONS | xargs -P 3 -I{} bash -c 'bash "$1" --section "$2" > "$3/$2.log" 2>&1; echo "$?" > "$3/$2.rc"' _ "$ROOT/tests/bench-vs-plain.sh" {} "$T"
+  bad=0
+  for s in $SECTIONS; do
+    if [[ "$(cat "$T/$s.rc" 2>/dev/null)" == 0 && "$(tail -1 "$T/$s.log" 2>/dev/null)" == "section $s: done" ]]; then continue; fi
+    bad=1; echo "bench-vs-plain: section $s failed or did not finish (exit $(cat "$T/$s.rc" 2>/dev/null || echo none)):" >&2; cat "$T/$s.log" >&2 || true
+  done
+  [[ "$bad" == 0 ]] || exit 1
+  echo "bench-vs-plain: ok"; exit 0
+fi
+SECTION="${2:-}"; [[ " $SECTIONS " == *" $SECTION "* ]] || { echo "bench-vs-plain.sh: no section '$SECTION'" >&2; exit 2; }
 B="$ROOT/bench/vs-plain"
 FIXED='s/'"'"'--overdue'"'"': t => t.due \&\& t.due <= now,/'"'"'--overdue'"'"': t => !t.done \&\& t.due \&\& t.due < now,/'
-
-# --- the hidden tests against the reference app
-tap() { BENCH_APP_DIR="$1" node --test --test-reporter=tap "${@:2}" 2>/dev/null | sed -nE 's/^# (pass|fail) /\1=/p' | tr '\n' ' ' || true; }
-mkdir -p "$T/ref"; cp "$B/baseline-3/todo.js" "$T/ref/"
-assert_eq "pass=24 fail=0 " "$(tap "$T/ref" "$B/hidden/step-1.test.js" "$B/hidden/step-2.test.js")" "baseline-3 passes steps 1-2"
-assert_eq "pass=0 fail=3 " "$(tap "$T/ref" "$B/hidden/step-3.test.js")" "baseline-3's plant fails every step-3 test"
-sed -i.bak "$FIXED" "$T/ref/todo.js"
-assert_eq "pass=27 fail=0 " "$(tap "$T/ref" "$B/hidden/step-1.test.js" "$B/hidden/step-2.test.js" "$B/hidden/step-3.test.js")" "the fixed plant passes all"
 
 # --- a stub claude: writes the fixed app, says whether it could see a hidden test, and answers as STUB_MODE says
 mkdir -p "$T/bin"
@@ -33,6 +40,7 @@ echo "session in $PWD" >> "$STUB_LOG"
 echo "args: $(printf "%s " "$@" | tr "\n" " ")" >> "$STUB_LOG"
 echo "canon on PATH: $(command -v sprint tkt 2>/dev/null | tr "\n" " ")" >> "$STUB_LOG"
 echo "tmpdir: $TMPDIR" >> "$STUB_LOG"
+echo "caller env: ${CANON_USER_TIER:-}${COCKPIT_TICKET:-}" >> "$STUB_LOG"
 if [[ -n "$(find . \( -name 'step-*.test.js' -o -name lib.js \) -print -quit)" ]]; then echo HIDDEN-SEEN >> "$STUB_LOG"; fi
 cp "$STUB_APP" ./todo.js
 enc="$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$CLAUDE_CONFIG_DIR/projects/$enc"
@@ -63,8 +71,18 @@ case "${STUB_MODE:-ok}" in
            '{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"b"}]}}' \
            '{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","name":"Read"}]}}' \
            '{"type":"assistant","message":{"id":"m4","content":[{"type":"text","text":"c"}]}}' \
-           '{"type":"assistant","message":{"id":"m4","content":[{"type":"tool_use","name":"Write"}]}}' \
+           '{"type":"assistant","message":{"id":"m4","content":[{"type":"tool_use","name":"Write","input":{"file_path":"/p/todo.js"}}]}}' \
            '{"type":"assistant","message":{"id":"m5","content":[{"type":"tool_use","name":"Edit"}]}}'; } > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;   # three messages before the Write
+  planedits) { printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Write","input":{"file_path":"/p/.tickets/t-abcd/plan.md"}}]}}' \
+           '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","name":"Edit","input":{"file_path":".tickets/t-abcd/acceptance.md"}}]}}' \
+           '{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","name":"Edit","input":{"file_path":"/p/todo.js"}}]}}'; } > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;   # two planning edits, then the project's own file
+  timed) mkdir -p .tickets/t-abcd "$CANON_HOME/events" "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents"; printf -- '---\nid: t-abcd\nstatus: closed\nlight: true\n---\n' > .tickets/t-abcd/ticket.md
+         ln -s /etc/hosts .tickets/t-abcd/link
+         ev() { printf '{"ts":"2026-01-01T00:%s:00Z","kind":"%s","data":{"ticket":"t-abcd"}}\n' "$1" "$2"; }
+         { ev 01 sprint.started; ev 03 plan.approved; ev 06 close.confirmed; ev 09 sprint.completed; } > "$CANON_HOME/events/2026-01-01.jsonl"
+         printf '{"type":"user","timestamp":"2026-01-01T00:00:00Z"}\n{"type":"user","timestamp":"2026-01-01T00:10:00Z"}\n' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl"
+         printf '{"type":"user","timestamp":"2026-01-01T00:06:00Z"}\n{"type":"assistant","timestamp":"2026-01-01T00:08:00Z"}\n' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents/agent-a.jsonl"
+         echo '{"agentType":"canon-evaluator"}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents/agent-a.meta.json" ;;
   noedit) printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Read"}]}}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;
   closedlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: closed\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   openlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
@@ -73,7 +91,7 @@ esac
 echo '{"is_error":false,"total_cost_usd":0.25,"num_turns":7,"session_id":"s1","modelUsage":{"claude-sonnet-5-5":{"inputTokens":100,"outputTokens":50,"cacheReadInputTokens":1000,"cacheCreationInputTokens":10}}}'
 EOF
 chmod +x "$T/bin/claude"
-cp "$T/ref/todo.js" "$T/fixed.js"
+mkdir -p "$T/ref"; sed "$FIXED" "$B/baseline-3/todo.js" > "$T/fixed.js"
 export STUB_APP="$T/fixed.js" STUB_LOG="$T/stub.log" BENCH_CLAUDE="$T/bin/claude"
 export HOME="$T/home" CLAUDE_CONFIG_DIR="$T/claude-config" XDG_CONFIG_HOME="$T/home/.config" CANON_HOME="$T/no-canon"
 mkdir -p "$HOME" "$T/tmpd"
@@ -81,6 +99,8 @@ repo_before="$(git -C "$ROOT" status --porcelain)"
 
 # bench <mode> <arm> <steps> [run.sh options] -> the last result row's fields: status reason cost passed total planning gates gate_runs
 echo 0 > "$T/n"
+# col <name>: that column of the newest results file's last row
+col() { awk -F'\t' -v c="$1" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == c) k = i } END { print $k }' "$T/r$(cat "$T/n").tsv"; }
 bench() {
   local n; n=$(($(cat "$T/n") + 1)); echo "$n" > "$T/n"; : > "$STUB_LOG"
   STUB_MODE="$1" STUB_HIDDEN="$B/hidden" BENCH_WORK="$T/w$n" BENCH_HOST="$T/host$n" TMPDIR="$T/tmpd" "$B/run.sh" "$2" 1 --steps "$3" --results "$T/r$n.tsv" "${@:4}" >/dev/null 2>"$T/err$n" \
@@ -88,7 +108,17 @@ bench() {
   tail -1 "$T/r$n.tsv" | awk -F'\t' '{ print $5 "|" $6 "|" $10 "|" $17 "|" $18 "|" $19 "|" $21 "|" $22 }'
 }
 
-row="$(bench ok plain 3)"
+if [[ "$SECTION" == plain ]]; then
+# --- the hidden tests against the reference app
+tap() { BENCH_APP_DIR="$1" node --test --test-reporter=tap "${@:2}" 2>/dev/null | sed -nE 's/^# (pass|fail) /\1=/p' | tr '\n' ' ' || true; }
+mkdir -p "$T/ref"; cp "$B/baseline-3/todo.js" "$T/ref/"
+assert_eq "pass=24 fail=0 " "$(tap "$T/ref" "$B/hidden/step-1.test.js" "$B/hidden/step-2.test.js")" "baseline-3 passes steps 1-2"
+assert_eq "pass=0 fail=3 " "$(tap "$T/ref" "$B/hidden/step-3.test.js")" "baseline-3's plant fails every step-3 test"
+sed -i.bak "$FIXED" "$T/ref/todo.js"
+assert_eq "pass=27 fail=0 " "$(tap "$T/ref" "$B/hidden/step-1.test.js" "$B/hidden/step-2.test.js" "$B/hidden/step-3.test.js")" "the fixed plant passes all"
+
+row="$(COCKPIT_TICKET=t-zzzz CANON_USER_TIER=balanced bench ok plain 3)"
+assert_eq "caller env: " "$(grep -m1 "^caller env:" "$STUB_LOG")" "the caller's tier pick and Cockpit variables do not reach a session (t-e590)"
 assert_eq "ok||0.2500|27|27|n/a|n/a|n/a" "$row" "plain step 3: a clean row, scored on all 27 hidden tests"
 assert_eq 3 "$(grep -c '^session in' "$STUB_LOG")" "three sessions"
 grep -q HIDDEN-SEEN "$STUB_LOG" && fail "a session could see the hidden tests"
@@ -112,7 +142,9 @@ assert_eq "1|13" "$(awk -F'\t' 'NR==2 { print $4 "|" $18 }' "$T/r1.tsv")" "step 
 assert_eq "$(awk -F'\t' 'NR==2 { print $11 "/" $12 "/" $13 "/" $14 "/" $16 "/" $23 }' "$T/r1.tsv")" "100/50/1000/10/7/s1" "tokens, turns and session from modelUsage"
 [[ -z "$(find "$HOME" -mindepth 1 -print -quit)" ]] || fail "run.sh wrote under HOME: $(find "$HOME" -mindepth 1 -print -quit)"
 assert_eq "$repo_before" "$(git -C "$ROOT" status --porcelain)" "the repo's tree is unchanged"
+fi
 
+if [[ "$SECTION" == failures ]]; then
 for m in error exit garbage; do
   row="$(bench "$m" plain 1)"
   [[ "$row" == failed\|?*\|n/a\|* ]] || fail "$m: a failed session must be a failed row with a reason and no cost: $row"
@@ -130,12 +162,15 @@ export STUB_ESCAPE="$T/escaped"
 [[ "$(bench maxed plain 1)" == "failed|"*"error_max_budget_usd"* ]] || fail "a max-budget/max-turns result is a failed row, even without is_error"
 [[ "$(bench touch plain 1)" == "contaminated|the user's canon state changed"* ]] || fail "a change to the user's canon state is contaminated"
 rm -rf "$HOME/.config"
+fi
 
+if [[ "$SECTION" == canon ]]; then
 # canon arm: a clone of this repo as CANON_HOME, models pinned, the sprint skill added under a scratch HOME
 row="$(bench closed canon 1)"
 [[ "$(grep -m1 "^canon on PATH:" "$STUB_LOG")" == "canon on PATH: $T/w"*"/canon/tools/sprint "* ]] || fail "canon finds its scratch clone's sprint first: $(grep -m1 "^canon on PATH:" "$STUB_LOG")"
 assert_eq "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" "$row" "canon: closed sprint, no transcripts -> n/a split, gate runs read"
 n="$(cat "$T/n")"; w="$T/w$n"
+[[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"run every check it asks for"* && "$(grep -m1 '^args: ' "$STUB_LOG")" != *"spec check"* ]] || fail "canon: the prompt asks for canon's own checks and orders no spec check (t-e590)"
 p1="$(cat "$T/host$n/proj-1.path")"
 norm_args() { grep -m1 "^args:" "$STUB_LOG" | sed "s|$1|PROJ|g; s|$2|WORK|g"; }
 canon_args="$(norm_args "$p1" "$w")"
@@ -157,15 +192,22 @@ assert_eq "$canon_args" "${lean_args/",$deny"/}" "canon-lean: the argv is canon'
 [[ "$canon_args" != *permissions* ]] || fail "canon: no deny list in the canon arm"
 [[ -f "$lp/.claude/skills/sprint/SKILL.md" || -f "$lp/.agents/skills/sprint/SKILL.md" ]] || fail "canon-lean: the sprint skill is installed"
 assert_eq "canon-lean	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-lean: the row names its arm and canon's entry point"
+fi
+
+if [[ "$SECTION" == quick ]]; then
 # canon-quick (t-e6b7): the canon arm told to start with `sprint start --quick`; every row gains first_edit_turn, the assistant messages before the first Edit/Write
 [[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" ]] || fail "canon-quick: a closed sprint reads like canon's"
 n="$(cat "$T/n")"
 [[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"sprint start"*"--quick"*"sprint approve <id>"* ]] || fail "canon-quick: the prompt names the cheap path and the approval given in advance"
 assert_eq "canon-quick	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-quick: the row names its arm and canon's entry point"
-fe() { bench "$1" "${2:-plain}" 1 >/dev/null; awk -F'\t' 'NR==2 { print $NF }' "$T/r$(cat "$T/n").tsv"; }
+fe() { bench "$1" "${2:-plain}" 1 >/dev/null; col first_edit_turn; }
 assert_eq 3 "$(fe edits)" "first_edit_turn: three assistant messages (a subagent's Edit and a same-id line not counted) before the Write"
+assert_eq 2 "$(fe planedits)" "first_edit_turn: canon's planning files under .tickets/ do not count (t-e590)"
 assert_eq n/a "$(fe noedit)" "first_edit_turn: a transcript with no Edit/Write/NotebookEdit reads n/a"
 assert_eq n/a "$(fe ok)" "first_edit_turn: no transcript for the session reads n/a"
+fi
+
+if [[ "$SECTION" == unfinished ]]; then
 [[ "$(bench open canon 1)" == "incomplete|t-abcd never reached sprint complete|"* ]] || fail "an open sprint is incomplete"
 # a session may write its own CANON_HOME: code it plants there never runs outside the sandbox (run.sh's own commands use a second clone)
 export STUB_PLANTED="$T/planted"
@@ -173,7 +215,9 @@ export STUB_PLANTED="$T/planted"
 [[ ! -e "$T/planted" ]] || fail "run.sh ran code the session planted in its CANON_HOME"
 [[ "$(bench ok canon 1)" == "incomplete|no sprint ticket was created|"* ]] || fail "no sprint at all is incomplete"
 assert_eq "$repo_before" "$(git -C "$ROOT" status --porcelain)" "the repo's tree is unchanged after the canon runs"
+fi
 
+if [[ "$SECTION" == labels ]]; then
 # --- t-e9df: --label names the row's arm, --pipeline replaces the seeded pipeline.yaml in the start commit, close says which close ran
 # last_arm_close: the newest results file's last row, arm and close (the 24th column)
 last_arm_close() { tail -1 "$T/r$(cat "$T/n").tsv" | awk -F'\t' '{ print $2 "|" $24 }'; }
@@ -189,11 +233,15 @@ done
 bench closed canon 1 >/dev/null
 assert_eq "canon|full" "$(last_arm_close)" "no light: field on the closed ticket reads full; no --label keeps the arm"
 pp="$(cat "$T/host$(cat "$T/n")/proj-1.path")"
-assert_eq "light-check: on" "$(git -C "$pp" show HEAD:canon-config/pipeline.yaml | grep '^light-check:')" "with no --pipeline the seeded light check stays on"
+n="$(cat "$T/n")"
+assert_eq on "$(env -u CANON_USER_TIER CANON_HOME="$T/w$n/canon" "$ROOT/tools/pipeline.sh" light --project "$pp")" "with no --pipeline the light check is on under the session's own CANON_HOME (what sprint start --quick needs)"
 bench openlight canon 1 >/dev/null
 assert_eq "canon|n/a" "$(last_arm_close)" "a ticket that never closed reads n/a, whatever its light field"
 bench ok plain 1 --label plain@z >/dev/null
 assert_eq "plain@z|n/a" "$(last_arm_close)" "plain reads n/a"
+fi
+
+if [[ "$SECTION" == options ]]; then
 # refusals: exit 2 (usage) before any session, no results file
 refuse() {   # refuse <want exit> <what> <run.sh args...>
   local want="$1" what="$2" rc=0; shift 2; : > "$STUB_LOG"; rm -f "$T/refused.tsv"
@@ -232,9 +280,13 @@ for f in "light-off:extends: canon-default|light-check: off|:off" "lean-close-li
   "$ROOT/tools/pipeline.sh" check --project "$T/pp-$name" >/dev/null || fail "pipeline.sh refuses pipeline-$name.yaml"
   assert_eq "$light" "$("$ROOT/tools/pipeline.sh" light --project "$T/pp-$name")" "pipeline-$name.yaml light check"
 done
+fi
 
+if [[ "$SECTION" == report ]]; then
+header() { sed -n "s/^HEADER=\\$'\(.*\)'\$/\1/p" "$B/run.sh" | while IFS= read -r h; do printf '%b\n' "$h"; done; }
+[[ "$(header)" == date$'\t'*$'\t'gate_minutes ]] || fail "report: run.sh's header line was not read"
 # --- report.sh: means over ok rows only, dropped rows named, $ per passing test n/a at 0 passes
-{ head -1 "$T/r1.tsv"
+{ header
   printf 'd\tplain\t1\t1\tok\t\tc\tm\te\t0.50\t1\t1\t1\t1\t2.0\t3\t20\t24\tn/a\tn/a\tn/a\tn/a\ts\n'
   printf 'd\tplain\t2\t1\tok\t\tc\tm\te\t1.50\t1\t1\t1\t1\t4.0\t3\t20\t24\tn/a\tn/a\tn/a\tn/a\ts\n'
   printf 'd\tplain\t3\t1\tfailed\trate limited\tc\tm\te\tn/a\tn/a\tn/a\tn/a\tn/a\t1.0\tn/a\t0\t24\tn/a\tn/a\tn/a\tn/a\tn/a\n'
@@ -248,7 +300,7 @@ rep="$("$B/report.sh" "$T/rep.tsv")"
 [[ "$rep" == *"- plain run 3 step 1: failed (rate limited)"* ]] || fail "report: the dropped row is named"
 # t-e9df: the 2x line at its edge, a lower score, a split by close, a labelled plain arm as the reference, and no plain at a step
 r24() { printf 'd\t%s\t1\t%s\tok\t\tc\tm\te\t%s\t1\t1\t1\t1\t%s\t3\t%s\t24\t%s\t%s\t%s\tn/a\ts\t%s\n' "$@"; }   # arm step cost min passed plan impl gates close
-{ head -1 "$T/r1.tsv"
+{ header
   r24 plain@h 1 0.50 1.0 20 n/a n/a n/a n/a
   r24 canon+a 1 1.00 2.0 20 1k 1k 2k light
   r24 canon+a 1 0.80 2.2 20 1k 1k 2k full
@@ -265,9 +317,78 @@ rep2="$("$B/report.sh" "$T/rep2.tsv")"
 [[ "$rep2" == *"| plain@h | 1 | n/a | 1 | 0 | 0.50 | 1.0 | 20.0 / 24 | 0.025 | n/a |"* ]] || fail "report: a labelled plain arm has no canon columns: $rep2"
 # t-fe6e: cache hit is the ratio of the sums (190k of 300k = 63.3%), not the mean of each row's ratio (70%); a zero sum reads n/a
 rc3() { printf 'd\t%s\t1\t1\tok\t\tc\tm\te\t1.00\t%s\t1\t%s\t%s\t2.0\t%s\t20\t24\t1k\t1k\t1k\tn/a\ts\tfull\t%s\n' "$@"; }   # arm input cache_read cache_write turns first_edit_turn
-{ head -1 "$T/r1.tsv"; rc3 canon+z 10000 90000 0 4 2; rc3 canon+z 100000 100000 0 7 5; rc3 canon+zero 0 0 0 3 n/a; } > "$T/rep3.tsv"
+{ header; rc3 canon+z 10000 90000 0 4 2; rc3 canon+z 100000 100000 0 7 5; rc3 canon+zero 0 0 0 3 n/a; } > "$T/rep3.tsv"
 rep3="$("$B/report.sh" "$T/rep3.tsv")"
-assert_eq "| 63.3% | 95k | 5.5 | 3.5 |" "$(grep '^| canon+z |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: cache hit, cache read, turns, turns to edit (t-e6b7)"
-assert_eq "| n/a | 0k | 3.0 | n/a |" "$(grep '^| canon+zero |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: a zero sum and no first edit read n/a"
+assert_eq "| 63.3% | 95k | 5.5 | 3.5 |" "$(grep -m1 '^| canon+z |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: cache hit, cache read, turns, turns to edit (t-e6b7)"
+assert_eq "| n/a | 0k | 3.0 | n/a |" "$(grep -m1 '^| canon+zero |' <<<"$rep3" | grep -o '| [^|]* | [^|]* | [^|]* | [^|]* |$')" "report: a zero sum and no first edit read n/a"
 
-echo "bench-vs-plain: ok"
+# t-e590: the minutes table: means over ok rows, each gate per row, n/a where a row (or an older file) has none
+rm8() { printf 'd\t%s\t1\t1\t%s\t\tc\tm\te\t1.00\t1\t1\t1\t1\t10.0\t3\t20\t24\t1k\t1k\t1k\tn/a\ts\tlight\t3\t%s\t2.00\t3.00\t%s\t1.00\t%s\t1.00\t0.50\t2.50\t%s\n' "$@"; }   # arm status session close gates gate_minutes
+{ header; rm8 canon+m ok 10.00 4.00 6.00 "evaluator=4.00;speccheck=2.00"; rm8 canon+m ok 12.00 n/a 4.00 "evaluator=4.00"; rm8 canon+m failed 90.00 80.00 80.00 "evaluator=80.00"; } > "$T/rep4.tsv"
+rep4="$("$B/report.sh" "$T/rep4.tsv")"
+[[ "$rep4" == *"Where the minutes go"*"| canon+m | 1 | light | 2 | 11.0 | 2.0 | 3.0 | 4.0 | 1.0 | 5.0 | 1.0 | 0.5 | 2.5 | evaluator 4.0, speccheck 1.0 |"* ]] || fail "report: the minutes table over ok rows: $rep4"
+[[ "$rep2" == *"| plain@h | 1 | n/a | 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |"* ]] || fail "report: rows without minutes read n/a: $rep2"
+fi
+
+if [[ "$SECTION" == minutes ]]; then
+# --- t-e590: run.sh fills the columns from a raw copy it keeps beside the results file, and never overwrites one
+MIN="min_session min_plan min_build min_close min_outside min_gates min_tests min_tools min_model gate_minutes"
+mins() { local c out=""; for c in $MIN; do out+="$(col "$c") "; done; printf '%s' "${out% }"; }
+lsr() { ls -R "$B/results" 2>/dev/null || true; }   # a fresh clone has no results folder
+results_before="$(lsr | cksum)"
+bench timed canon 1 >/dev/null; n="$(cat "$T/n")"
+want="10.00 2.00 3.00 3.00 2.00 2.00 0.00 0.00 8.00 evaluator=2.00"
+assert_eq "$want" "$(mins)" "run.sh: a light close with no close.started, both splits and the gate"
+raw="$T/raw/canon-run1-step1-s1"
+[[ -f "$raw/ticket/ticket.md" && -L "$raw/ticket/link" ]] || fail "the raw copy holds the ticket folder, links kept as links"
+again() { node "$B/minutes.js" "$1/transcript.jsonl" "$1/subagents" "$1/events" t-abcd | tr '\t' ' '; }
+assert_eq "$want" "$(again "$raw")" "minutes.js on the raw copy gives the row's numbers"
+echo kept > "$raw/mark"; bench timed canon 1 >/dev/null
+[[ "$(ls -d "$raw"* | wc -l | tr -d ' ')" == 2 && "$(cat "$raw/mark")" == kept ]] || fail "a second run with the same names keeps the first raw folder"
+bench edits plain 1 >/dev/null; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(mins)" "a transcript with no times reads n/a"
+bench ok plain 1 >/dev/null; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(mins)" "no transcript for the session reads n/a"
+assert_eq "$results_before" "$(lsr | cksum)" "the suite writes nothing under bench/vs-plain/results"
+
+# --- minutes.js on fixtures. at <mm> <type> [content blocks]: a transcript line; ev <day> <hh:mm> <kind> [role]; agent <name> <type> <from> <to>
+F="$T/fx"
+new() { rm -rf "$F"; mkdir -p "$F/sub" "$F/events"; }
+at() { printf '{"type":"%s","timestamp":"2026-01-01T23:%s:00Z","message":{"content":[%s]}}\n' "$2" "$1" "${3:-}" >> "$F/t.jsonl"; }
+use() { node -e 'const [id, name, command, bg] = process.argv.slice(1); console.log(JSON.stringify({ type: "tool_use", id, name, input: { command, run_in_background: bg === "bg" } }))' "$@"; }
+res() { printf '{"type":"tool_result","tool_use_id":"%s"}' "$1"; }
+ev() { printf '{"ts":"2026-01-0%sT%s:00Z","kind":"%s","data":{"ticket":"%s","role":"%s"}}\n' "$1" "$2" "$3" "${5:-t-1}" "${4:-}" >> "$F/events/2026-01-0$1.jsonl"; }
+agent() { { printf '{"type":"attachment","timestamp":"2026-01-01T22:00:00Z"}\n'; printf '{"type":"user","timestamp":"2026-01-01T23:%s:00Z"}\n{"type":"assistant","timestamp":"2026-01-01T23:%s:00Z"}\n' "$3" "$4"; } > "$F/sub/agent-$1.jsonl"
+          printf '{"agentType":"%s"}' "$2" > "$F/sub/agent-$1.meta.json"; }   # the attachment line carries the parent session's older time, as Claude Code writes it
+got() { node "$B/minutes.js" "$F/t.jsonl" "$F/sub" "${2:-$F/events}" "${1:-t-1}" | tr '\t' ' '; }
+stages() { got "$@" | cut -d' ' -f1-5; }; acts() { got "$@" | cut -d' ' -f1,6-; }
+
+# a gate in the background (10-20) over a test (18-24) over a tool (23-26), and a subagent that is no gate (30-32)
+new; at 00 user; at 10 assistant "$(use a Agent x bg)"; at 10 user "$(res a)"; at 18 assistant "$(use b Bash 'cd /p && node --test')"; at 23 assistant "$(use c Bash ls)"; at 24 user "$(res b)"; at 26 user "$(res c)"; at 40 assistant
+agent g canon-evaluator 10 20; agent h Explore 30 32
+assert_eq "40.00 10.00 4.00 4.00 22.00 evaluator=10.00;other=2.00" "$(acts)" "activity: overlaps counted once, gates before tests before tools; a background gate by its own lines"
+assert_eq "40.00 n/a n/a n/a n/a 10.00 4.00 4.00 22.00 evaluator=10.00;other=2.00" "$(got - -)" "plain: stages n/a, activity filled"
+# a background test ends at its notification, a call that never returned at the session's end
+new; at 00 user; at 05 assistant "$(use b Bash 'npm test' bg)"; at 05 user "$(res b)"; printf '{"type":"user","timestamp":"2026-01-01T23:15:00Z","message":{"content":"<tool-use-id>b</tool-use-id>"}}\n' >> "$F/t.jsonl"; at 18 assistant "$(use c Bash ls)"; at 20 user
+assert_eq "20.00 0.00 10.00 2.00 8.00 n/a" "$(acts)" "activity: a background test and an unanswered call"
+# what counts as a test command: named in an argument or a heredoc it does not run
+is_test() { new; at 00 user; at 01 assistant "$(use b Bash "$1")"; at 03 user "$(res b)"; at 04 user; [[ "$(acts | cut -d' ' -f3)" == 2.00 ]]; }
+for c in 'node --test' 'cd x && FOO=1 node --test-reporter=tap --test t.js' 'npm test' 'npm run test' 'timeout 60 bash scripts/test.sh --only x' 'sprint evidence stamp t-1 test-sh -- node --test' '/c/tools/sprint fast-evidence t-1' 'out=$(node --test 2>&1)'; do
+  is_test "$c" || fail "minutes.js: not counted as a test: $c"; done
+for c in 'sprint start "x" --quick --test "node --test"' "cat > plan.md <<'E'"$'\nnode --test\nE' 'git commit -m "npm test"' 'node todo.js list' 'cat scripts/test.sh' 'sprint evidence list'; do
+  ! is_test "$c" || fail "minutes.js: counted as a test: $c"; done
+
+# stages: a repeated approval, a close event before it, another ticket's events, a spec check that is not the close, a run past UTC midnight
+new; printf '{"type":"user","timestamp":"2026-01-01T23:30:00Z"}\n{"type":"user","timestamp":"2026-01-02T00:30:00Z"}\n' > "$F/t.jsonl"
+ev 1 23:31 sprint.started "" t-2; ev 1 23:35 sprint.started; ev 1 23:36 gate.started speccheck; ev 1 23:40 plan.approved; ev 1 23:41 gate.started speccheck; ev 2 00:05 gate.started evaluator; ev 2 00:10 plan.approved; ev 2 00:12 close.started; ev 2 00:20 sprint.completed; ev 2 00:25 sprint.completed
+assert_eq "60.00 5.00 25.00 15.00 15.00" "$(stages)" "stages: first events only, the first gate that is not the spec check begins the close, both day files read"
+# each missing boundary takes only its own columns to n/a
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:40 sprint.completed
+assert_eq "50.00 10.00 n/a n/a 20.00" "$(stages)" "stages: no sign of the close"
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:30 close.started
+assert_eq "50.00 10.00 10.00 n/a n/a" "$(stages)" "stages: never completed"
+new; at 00 user; at 50 user; ev 1 23:20 plan.approved; ev 1 23:40 sprint.completed
+assert_eq "50.00 n/a n/a n/a n/a" "$(stages)" "stages: no start"
+new; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(got)" "no transcript"
+rc=0; node "$B/minutes.js" x >/dev/null 2>&1 || rc=$?; assert_eq 2 "$rc" "minutes.js: a wrong call exits 2"
+fi
+
+echo "section $SECTION: done"

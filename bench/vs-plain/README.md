@@ -9,7 +9,7 @@ Three requests that build on each other: `step-1.md` (a Node to-do CLI), `step-2
 ## The arms
 
 - **plain:** an empty git repo; no canon folder on PATH.
-- **canon:** the sprint skill from a scratch clone of this repo at HEAD (`CANON_HOME`), every model tier pinned to Sonnet 5.5, told to run `sprint start` through `sprint complete` with the plan approval and close confirmation given in the prompt.
+- **canon:** the sprint skill from a scratch clone of this repo at HEAD (`CANON_HOME`), every model tier pinned to Sonnet 5.5, told to run `sprint start` through `sprint complete` and every check canon asks for (until t-e590 it was told to run the spec check, which a normal Economy sprint does not), with the plan approval and close confirmation given in the prompt.
 - **canon-quick** (t-e6b7): the canon arm told to start with `sprint start --quick` (the cheap path: criteria taken from the request, one yes/no), with that yes and the close confirmation given in the prompt. It needs the light check on, which a new bench project has.
 - **canon-lean** (t-8882): the canon arm with the tools in `lean-tools.txt` (beside this file) denied in the session settings (`permissions.deny`); everything else is the same, so the gap is those tools' schemas.
 
@@ -26,7 +26,9 @@ Two options turn one canon commit into the before/after arms of t-e9df (per-door
 
 Each row's `close` column says which close ran (`light` when the closed ticket has `light: true`, else `full`; `n/a` for plain or no closed ticket), so a row is read by what ran, not by its label. A results file whose header is not run.sh's current one (an older run.sh's `results.tsv`) is refused: pass a new `--results` file.
 
-Not measurable here: the Economy preset's Haiku build. Under `claude -p` the session model is fixed, and the Build tier only prints a `/model` line, so Economy runs like the default.
+Economy is what the canon arms run: a new project is seeded `extends: economy`, and since t-84b1 that preset plans, builds, closes and checks on Sonnet, the model every session here is pinned to. So `canon` and `canon-quick` are the same tier and differ only in how the sprint starts. One difference from a real Economy project: its light work runs on Haiku, here on Sonnet.
+
+Not measurable here: a preset that changes model between planning and building (Balanced, Checker ≠ builder). Under `claude -p` the session model is fixed, and the Build tier only prints a `/model` line.
 
 Both arms run `claude -p --model claude-sonnet-5-5 --setting-sources project,local`, so your own `~/.claude/CLAUDE.md` and settings stay out of both. Each session is capped at `BENCH_MAX_USD` (default 5).
 
@@ -51,8 +53,14 @@ bench/vs-plain/report.sh                    # the Markdown table from results/re
   - `contaminated`: the session's transcript reads `vs-plain/hidden`, your canon project list or Cockpit files changed during the session, or (canon) the session changed a tracked file of its canon clone.
   `report.sh` averages only `ok` rows and lists the others.
 - `report.sh` (t-e9df), per arm, step and close: `x plain $` and `x plain min` (the mean over the mean of the ok `plain…` rows at that step), `gate share` (gates over planning + implementation + gates), and `≤2x`: `yes` only when both ratios are at most 2 and the mean passed is at least plain's (the within-2x-of-plain line).
-- `report.sh` also gives `cache hit` (the sum of cache reads over the sum of input, cache reads and cache writes, over kept rows), the mean `cache read` and the mean `turns` (t-fe6e): canon's cost is the volume it re-reads, not a low hit ratio. Every row also has `first_edit_turn` (t-e6b7): the assistant messages in the session's transcript (distinct message ids, subagent lines left out) before the one that makes the first `Edit`, `Write` or `NotebookEdit` (`n/a` with no transcript or no edit); `report.sh` shows its mean as `turns to edit`, the number t-e6b7 targets (at most 4).
+- `report.sh` also gives `cache hit` (the sum of cache reads over the sum of input, cache reads and cache writes, over kept rows), the mean `cache read` and the mean `turns` (t-fe6e): canon's cost is the volume it re-reads, not a low hit ratio. Every row also has `first_edit_turn` (t-e6b7): the assistant messages in the session's transcript (distinct message ids, subagent lines left out) before the one that makes the first `Edit`, `Write` or `NotebookEdit` of the project's own files (since t-e590 canon's planning files under `.tickets/` do not count; a file written through Bash is not seen) (`n/a` with no transcript or no edit); `report.sh` shows its mean as `turns to edit`, the number t-e6b7 targets (at most 4).
 - canon only: `planning`, `implementation` and `gates` come from `sprint token-spend` (tokens, not $). `gate_runs` lists each gate's tokens and minutes from the session's own subagent log, which a headless session fills incompletely (t-e9df: spec check and reviewer rows missing on some steps); `gates` comes from the transcripts and is the one to trust. A value with no data reads `n/a`, never 0.
+- Minutes (t-e590, `minutes.js`; `report.sh`'s second table). `min_session` is the transcript's first to last line, a little under `minutes`, which times the whole `claude -p` command. Two splits each sum to it:
+  - by stage, from canon's events (canon only): `min_plan` (`sprint.started` to the first `plan.approved`), `min_build` (to the first sign of the close: `close.started`, `close.confirmed` or the first gate that is not the spec check), `min_close` (to `sprint.completed`), `min_outside` (before the start and after the close);
+  - by activity, overlaps counted once in this order: `min_gates` (canon's spec checker, reviewer and evaluator, each from its first to its last message), `min_tests` (Bash calls that run `node --test`, `npm test`, `scripts/test.sh`, `sprint evidence stamp` or `sprint fast-evidence`), `min_tools` (every other tool call and subagent), `min_model` (the rest: the model's own turns).
+  - `gate_minutes` lists each gate run (`evaluator=3.10`; a subagent that is no canon gate reads `other`).
+  A missing boundary or transcript reads `n/a`.
+- `raw/<label>-run<n>-step<n>-<session>/`, beside the results file (gitignored in `results/`), keeps what the split was read from: the transcript, its subagents, canon's events and the ticket folder. `node minutes.js <raw>/transcript.jsonl <raw>/subagents <raw>/events <ticket id>` gives the numbers again.
 
 ## Safety
 

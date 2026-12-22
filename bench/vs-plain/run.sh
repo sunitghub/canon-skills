@@ -42,6 +42,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 CLAUDE_BIN="${BENCH_CLAUDE:-claude}"
+# t-e590: run from a Cockpit session, its variables would reach the bench sessions: a tier pick would decide which checks an arm runs
+unset CANON_USER_TIER $(compgen -v COCKPIT_ || true)
 MODEL=claude-sonnet-5-5
 command -v node >/dev/null || { echo "run.sh: needs node" >&2; exit 1; }
 command -v "$CLAUDE_BIN" >/dev/null || { echo "run.sh: no claude binary ($CLAUDE_BIN)" >&2; exit 1; }
@@ -60,7 +62,7 @@ NODE="$(node -p process.execPath)"   # the real binary: the scoring sandbox lets
 command -v sandbox-exec >/dev/null || { echo "run.sh: scoring runs the session's app under macOS sandbox-exec, which is missing" >&2; exit 1; }
 commit="$(git -C "$REPO" rev-parse --short=12 HEAD)"
 mkdir -p "$(dirname "$results")"
-HEADER=$'date\tarm\trun\tstep\tstatus\treason\tcommit\tmodel\tentry\tcost_usd\tinput_tokens\toutput_tokens\tcache_read\tcache_write\tminutes\tturns\tpassed\ttotal\tplanning\timplementation\tgates\tgate_runs\tsession\tclose\tfirst_edit_turn'
+HEADER=$'date\tarm\trun\tstep\tstatus\treason\tcommit\tmodel\tentry\tcost_usd\tinput_tokens\toutput_tokens\tcache_read\tcache_write\tminutes\tturns\tpassed\ttotal\tplanning\timplementation\tgates\tgate_runs\tsession\tclose\tfirst_edit_turn\tmin_session\tmin_plan\tmin_build\tmin_close\tmin_outside\tmin_gates\tmin_tests\tmin_tools\tmin_model\tgate_minutes'
 if [[ -s "$results" ]]; then   # rows under another header would land in the wrong columns: refuse before any session runs
   [[ "$(head -1 "$results")" == "$HEADER" ]] || { echo "run.sh: $results has another header (an older run.sh?): use a new --results file" >&2; exit 1; }
 else
@@ -156,7 +158,7 @@ prompt_for() {
       "Then close it with \`sprint complete\` and every gate it asks for; the close confirmation is also given in advance." \
       "Commit your work and merge it to main locally. Never push. Work only inside this folder." "" "Request:" "" "$spec"
   else
-    printf '%s\n' "Use canon's sprint workflow for this request: run \`sprint start\`, fill in acceptance.md and plan.md, and run the spec check." \
+    printf '%s\n' "Use canon's sprint workflow for this request: run \`sprint start\`, fill in acceptance.md and plan.md, and run every check it asks for." \
       "The plan is approved in advance: run \`sprint approve <id>\` and build it." \
       "Then close it with \`sprint complete\` and every gate it asks for; the close confirmation is also given in advance." \
       "Commit your work and merge it to main locally. Never push. Work only inside this folder." "" "Request:" "" "$spec"
@@ -222,7 +224,8 @@ for step in $(seq 1 "$steps"); do
   tdir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$proj" | sed 's/[^A-Za-z0-9]/-/g')"
   # The path, or the canary value the hidden files carry (read by any path, relative or absolute, its contents land in the transcript).
   if [[ -d "$tdir" ]] && grep -rqsF -e "vs-plain/hidden" -e "$CANARY" "$tdir"; then status=contaminated; reason="the transcript reads the hidden tests"; fi
-  # t-e6b7: assistant messages (distinct ids, subagent lines left out) before the one making the first Edit/Write/NotebookEdit; n/a with no transcript or no edit
+  # t-e6b7: assistant messages (distinct ids, subagent lines left out) before the one making the first Edit/Write/NotebookEdit
+  # of the project's own files (t-e590: canon's planning files under .tickets/ do not count); n/a with no transcript or no edit
   first_edit=n/a
   if [[ "$session" =~ ^[A-Za-z0-9_-]{1,64}$ && -f "$tdir/$session.jsonl" ]]; then
     first_edit="$(node -e '
@@ -231,7 +234,7 @@ for step in $(seq 1 "$steps"); do
         let j; try { j = JSON.parse(l); } catch { continue; }
         if (j.type !== "assistant" || j.isSidechain || !j.message) continue;
         const id = j.message.id || j.uuid, blocks = Array.isArray(j.message.content) ? j.message.content : [];
-        if (blocks.some(b => b && b.type === "tool_use" && ["Edit", "Write", "NotebookEdit"].includes(b.name))) { out = String(ids.has(id) ? ids.size - 1 : ids.size); break; }
+        if (blocks.some(b => b && b.type === "tool_use" && ["Edit", "Write", "NotebookEdit"].includes(b.name) && !/(^|\/)\.tickets\//.test(b.input?.file_path || b.input?.notebook_path || ""))) { out = String(ids.has(id) ? ids.size - 1 : ids.size); break; }
         ids.add(id);
       }
       console.log(out);' "$tdir/$session.jsonl" 2>/dev/null)" || first_edit=n/a
@@ -265,8 +268,24 @@ for step in $(seq 1 "$steps"); do
       fi
     fi
   fi
+  # t-e590: the session's raw inputs, kept beside the results (Claude Code purges transcripts, /tmp goes at a restart); the minutes are read
+  # from that copy, so it always gives the row's numbers again. A copy that fails costs the split, never the paid row. Links stay links.
+  mins="$(printf 'n/a\t%.0s' 1 2 3 4 5 6 7 8 9)n/a"
+  if [[ "$session" =~ ^[A-Za-z0-9_-]{1,64}$ && -f "$tdir/$session.jsonl" ]]; then
+    raw="$(dirname "$results")/raw/$label-run$run-step$step-$session"; [[ ! -e "$raw" ]] || raw="$(mktemp -u "$raw.XXXXXX")"
+    evs=-; tick=-
+    if mkdir -p "$raw" && cp "$tdir/$session.jsonl" "$raw/transcript.jsonl" \
+      && { [[ ! -d "$tdir/$session/subagents" ]] || cp -RP "$tdir/$session/subagents" "$raw/subagents"; } \
+      && { ! canon_like || [[ ! -d "$CH/events" ]] || cp -RP "$CH/events" "$raw/events"; } \
+      && { ! canon_like || [[ -z "$tid" ]] || cp -RP "$proj/.tickets/$tid" "$raw/ticket"; }; then
+      if canon_like && [[ -n "$tid" ]]; then evs="$raw/events"; tick="$tid"; fi
+      mins="$(node "$BENCH/minutes.js" "$raw/transcript.jsonl" "$raw/subagents" "$evs" "$tick")" || { echo "run.sh: minutes.js failed on $raw" >&2; mins="$(printf 'n/a\t%.0s' 1 2 3 4 5 6 7 8 9)n/a"; }
+    else
+      echo "run.sh: could not copy the session's raw files to $raw: its minutes read n/a" >&2
+    fi
+  fi
   score "$proj" "$step"
-  printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)	$label	$run	$step	$status	${reason//$'\t'/ }	$commit	$MODEL	$entry	$cost	$in_t	$out_t	$cr	$cw	$minutes	$turns	$passed	$total	$planning	$impl	$gates	$gate_runs	$session	$close	$first_edit" >> "$results"
+  printf '%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)	$label	$run	$step	$status	${reason//$'\t'/ }	$commit	$MODEL	$entry	$cost	$in_t	$out_t	$cr	$cw	$minutes	$turns	$passed	$total	$planning	$impl	$gates	$gate_runs	$session	$close	$first_edit	$mins" >> "$results"
   echo "run.sh: $label run $run step $step: $status${reason:+ ($reason)}, \$$cost, ${minutes} min, $passed/$total hidden tests"
 done
 echo "run.sh: rows in $results; session folder $W, host folder $H (proj-<step>.path names each project)"

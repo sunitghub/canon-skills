@@ -7,6 +7,7 @@
 # the 2x line (<=2x: yes only when both ratios are at most 2 and its mean passed is at least plain's).
 # t-fe6e: every group also gets cache hit (the sum of cache_read over the sum of input + cache_read + cache_write, kept rows), the mean
 # cache read, the mean turns and the mean turns to the first edit (t-e6b7): canon's cost is the volume it re-reads, not a low hit ratio (t-e9df: 95-96% hit, 2.4-5.3M read a step).
+# t-e590: a second table, where the minutes go (run.sh's min_* columns, minutes.js), means over the same ok rows.
 #   bench/vs-plain/report.sh [results.tsv]
 set -euo pipefail
 BENCH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -32,12 +33,19 @@ const plainAt = step => { const k = rows.filter(r => isPlain(r.arm) && r.step ==
 const ratio = (a, b) => a === null || b === null || !b ? null : a / b;
 const out = ['| arm | step | close | kept | dropped | mean $ | mean min | passed (mean / total) | $ per passing test | x plain $ | x plain min | ≤2x | planning | implementation | gates | gate share | spec check + reviewer tok | cache hit | cache read | turns | turns to edit |',
              '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+const mins = ['', 'Where the minutes go (each group of columns after session sums to it; README.md says what they mean):', '',
+              '| arm | step | close | kept | session | plan | build | close stage | outside | gates | tests | other tools | model | each gate |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
+const eachGate = kept => { const by = new Map();   // role -> its minutes over the kept rows, shown as the mean per row
+  for (const r of kept) for (const m of (r.gate_minutes || '').matchAll(/([a-z]+)=([0-9.]+)/g)) by.set(m[1], (by.get(m[1]) || 0) + Number(m[2]));
+  return by.size ? [...by].map(([role, m]) => `${role} ${fmt(m / kept.length, 1)}`).join(', ') : 'n/a'; };
 const notes = [];
 for (const k of [...groups.keys()].sort()) {
   const all = groups.get(k), kept = all.filter(r => r.status === 'ok'), dropped = all.filter(r => r.status !== 'ok');
   for (const r of dropped) notes.push(`- ${r.arm} run ${r.run} step ${r.step}: ${r.status} (${r.reason || 'no reason'})`);
   const [arm, step, close] = k.split('\t');
   const sumCost = kept.reduce((a, r) => a + (num(r.cost_usd) || 0), 0), sumPass = kept.reduce((a, r) => a + (num(r.passed) || 0), 0);
+  mins.push(`| ${arm} | ${step} | ${close} | ${kept.length} | ` + ['session', 'plan', 'build', 'close', 'outside', 'gates', 'tests', 'tools', 'model']
+    .map(c => fmt(mean(kept.map(r => num(r['min_' + c]))), 1)).join(' | ') + ` | ${eachGate(kept)} |`);
   const canon = !isPlain(arm);   // canon, canon-lean (t-8882) and any canon label (t-e9df) carry the split
   const mCost = mean(kept.map(r => num(r.cost_usd))), mMin = mean(kept.map(r => num(r.minutes))), mPass = mean(kept.map(r => num(r.passed)));
   const pl = canon ? plainAt(step) : null, xc = pl ? ratio(mCost, pl.cost) : null, xm = pl ? ratio(mMin, pl.min) : null;
@@ -53,6 +61,6 @@ for (const k of [...groups.keys()].sort()) {
     (canon ? `${fmt(xc)} | ${fmt(xm)} | ${two} | ${tok(mPlan)} | ${tok(mImpl)} | ${tok(mGates)} | ${share} | ${tok(mean(kept.map(r => gateTok(r, ['speccheck', 'reviewer']))))} | ${cache}`
            : `n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | ${cache}`));
 }
-console.log(out.join('\n'));
+console.log([...out, ...mins].join('\n'));
 if (notes.length) console.log('\nDropped rows (not in the means):\n' + notes.join('\n'));
 EOF
