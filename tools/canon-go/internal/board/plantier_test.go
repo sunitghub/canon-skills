@@ -12,6 +12,7 @@ import (
 // and a missing Tier run it, normal skips it; an approved plan gets no spec_check; a ticket not in progress gets neither field.
 func TestTicketsServePlanTierAndSpecCheck(t *testing.T) {
 	root := setupTestProject(t)
+	t.Setenv("PIPELINE_BIN", filepath.Join(canonRoot(t), "tools", "pipeline.sh")) // the repo's own reader: a bare name would be looked up on PATH
 	tk := func(id, status string) {
 		writeFile(t, filepath.Join(root, ".tickets", id, "ticket.md"), "---\nid: "+id+"\nstatus: "+status+"\ntype: task\npriority: 1\ncreated: 2026-11-01T00:00:00Z\n---\n# "+id+"\n")
 	}
