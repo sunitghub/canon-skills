@@ -167,6 +167,11 @@ type session struct {
 	subs          map[chan frame]struct{}
 	status        string    // "running" | "needs-you" | "awaiting-input" (t-824e: finished, at the prompt)
 	statusSince   time.Time // t-824e: when status last changed — /sessions reports how long a session has waited
+	awaitingAt    time.Time // t-bdba: the first awaiting-input since the newest `prompt` ping; a repeat of the status is recorded here too
+	turnEndedAt   time.Time // t-bdba: Claude Code's Stop hook since the newest prompt or human input (zero: none). Display only, as the counts below
+	outputRun     time.Time // t-bdba: when the output now arriving without a pause began (outputLocked)
+	bgTasks       int       // t-bdba: background tasks running at that turn end (0: none, or not known)
+	bgShells      int       // t-bdba: how many of them are shells
 	done          chan struct{}
 	reaped        chan struct{} // t-86fe: closed once the agent process has exited and been waited for
 	doneOnce      sync.Once
@@ -1287,18 +1292,20 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Status      string `json:"status"`
 		Started     string `json:"started"`
 		// t-824e: the one place session state is decided; the pages only display it.
-		State     string        `json:"state"`              // needs-you | done | working | idle
-		StateSecs int64         `json:"state_secs"`         // seconds in this state (idle: since last activity)
-		IdleSecs  int64         `json:"idle_secs"`          // seconds since terminal output or input
-		Signal    string        `json:"signal"`             // where needs-you comes from: hook | copilot-menu | activity
-		Title     string        `json:"title,omitempty"`    // t-f553: a scratch session's user-given title
-		Attached  int           `json:"attached"`           // t-61c7: browser streams attached right now
-		Shared    bool          `json:"shared"`             // t-5a4b: another live session works in the same folder, and it has no git to keep them apart
-		Remote    string        `json:"remote,omitempty"`   // t-94ca: requested | accepted | not-accepted, for a session started with --remote-control
-		Meter     *sessionMeter `json:"meter,omitempty"`    // t-d00c: cache %, LLM/tool calls, sub-agents from the claude transcript
-		SuUntil   string        `json:"su_until,omitempty"` // t-a4f8: a Terminal whose full shell (su) is on: when it ends, RFC 3339
-		Model     string        `json:"model,omitempty"`    // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
-		Stage     string        `json:"stage,omitempty"`    // t-45b1: plan | switching | build (empty for pi and terminal)
+		State     string        `json:"state"`               // needs-you | done | working | idle
+		StateSecs int64         `json:"state_secs"`          // seconds in this state (idle: since last activity)
+		IdleSecs  int64         `json:"idle_secs"`           // seconds since terminal output or input
+		BgTasks   int           `json:"bg_tasks,omitempty"`  // t-bdba: background tasks still running in a session whose turn ended (state stays done); absent for none or not known
+		BgShells  int           `json:"bg_shells,omitempty"` // t-bdba: how many of them are shells
+		Signal    string        `json:"signal"`              // where needs-you comes from: hook | copilot-menu | activity
+		Title     string        `json:"title,omitempty"`     // t-f553: a scratch session's user-given title
+		Attached  int           `json:"attached"`            // t-61c7: browser streams attached right now
+		Shared    bool          `json:"shared"`              // t-5a4b: another live session works in the same folder, and it has no git to keep them apart
+		Remote    string        `json:"remote,omitempty"`    // t-94ca: requested | accepted | not-accepted, for a session started with --remote-control
+		Meter     *sessionMeter `json:"meter,omitempty"`     // t-d00c: cache %, LLM/tool calls, sub-agents from the claude transcript
+		SuUntil   string        `json:"su_until,omitempty"`  // t-a4f8: a Terminal whose full shell (su) is on: when it ends, RFC 3339
+		Model     string        `json:"model,omitempty"`     // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
+		Stage     string        `json:"stage,omitempty"`     // t-45b1: plan | switching | build (empty for pi and terminal)
 		convID    string        // t-b1c8: never sent; the id meterFor reads by
 		remoteOn  bool          // t-94ca: never sent; the session was spawned with --remote-control
 		started   time.Time     // t-94ca: never sent; the spawn time the bridge_status stamp is compared with
@@ -1316,6 +1323,9 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			Model: se.model, Stage: se.stage, remoteOn: se.remoteOn, started: se.started,
 		}
 		info.State, info.StateSecs, info.IdleSecs, info.Signal = sessionStateLocked(se, time.Now())
+		if info.State == "done" && !se.turnEndedAt.IsZero() {
+			info.BgTasks, info.BgShells = se.bgTasks, se.bgShells
+		}
 		info.Title = se.title
 		info.Attached = len(se.subs)
 		se.mu.Unlock()
@@ -1389,6 +1399,9 @@ const workingWindow = 15 * time.Second
 // sessionStateLocked derives the displayed state (caller holds se.mu). needs-you: the hook saw a
 // question, or a menu is on screen (Copilot's, or Claude Code's folder trust, t-9874); done: the hook saw the agent finish / idle at its
 // prompt; otherwise working or idle by last activity.
+// t-bdba: done from Claude Code's Stop hook until the next prompt or human input, counted from the turn's end: idle_prompt (awaiting-input) comes
+// only 60 s later, and the terminal output of the turn itself read as working until then. A question asked before the turn ended is over. A turn
+// that starts by itself (a background task finished) sends `prompt`, which ends an older awaiting-input too.
 func sessionStateLocked(se *session, now time.Time) (state string, stateSecs, idleSecs int64, signal string) {
 	idle := now.Sub(se.lastActivity)
 	idleSecs = int64(idle.Seconds())
@@ -1409,13 +1422,18 @@ func sessionStateLocked(se *session, now time.Time) (state string, stateSecs, id
 	} else if se.menuSince.IsZero() {
 		se.menuSince = now
 	}
+	ended := !se.turnEndedAt.IsZero()
 	switch {
-	case se.status == "needs-you":
+	case se.status == "needs-you" && (!ended || se.statusSince.After(se.turnEndedAt)):
 		return "needs-you", since, idleSecs, signal
 	case menu:
 		return "needs-you", int64(now.Sub(se.menuSince).Seconds()), idleSecs, signal
-	case se.status == "awaiting-input":
+	case ended:
+		return "done", int64(now.Sub(se.turnEndedAt).Seconds()), idleSecs, signal
+	case se.status == "awaiting-input" && !se.statusSince.Before(se.promptAt):
 		return "done", since, idleSecs, signal
+	case se.status == "awaiting-input" && se.awaitingAt.After(se.promptAt):
+		return "done", int64(now.Sub(se.awaitingAt).Seconds()), idleSecs, signal
 	case idle < workingWindow:
 		return "working", idleSecs, idleSecs, signal
 	}
@@ -1453,6 +1471,14 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleStatus(w, r, se)
+		return
+	}
+	if action == "turn-end" { // t-bdba: the Stop hook, with the hook's own token
+		if !secureEqual(bearer(r), se.statusToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		s.handleTurnEnd(w, r, se)
 		return
 	}
 	// t-b19b/t-8fbc: authenticated via a path-segment previewToken, never
@@ -1606,6 +1632,7 @@ func (s *server) handleInput(w http.ResponseWriter, r *http.Request, se *session
 	se.mu.Lock()
 	se.lastActivity = time.Now() // t-2e7e: input counts as activity too, not just output
 	se.humanInputAt = se.lastActivity
+	se.clearTurnEndLocked()
 	se.mu.Unlock()
 	// The human just typed — whatever they were being asked, they are answering
 	// it. Clears needs-you without needing a second hook event to tell us.
@@ -2735,7 +2762,7 @@ func (se *session) readLoop() {
 			if len(se.buf) > se.max {
 				se.buf = se.buf[len(se.buf)-se.max:]
 			}
-			se.lastActivity = time.Now() // t-2e7e: real output resets the idle clock
+			se.outputLocked(time.Now()) // t-2e7e: real output resets the idle clock
 			se.broadcastLocked(frame{event: "out", data: chunk})
 			se.mu.Unlock()
 		}
@@ -4209,7 +4236,14 @@ func (s *server) writeHookSettings(sid, statusToken string) (string, error) {
 	}
 	promptHook := []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "curl -K " + shellQuote(promptConf) + " >/dev/null 2>&1 || true"}}}}
 	// t-e115: no greyed prompt suggestions in a Cockpit session (the env var sessionEnv sets wins on 2.1.238+; this covers older versions).
-	hook := map[string]any{"hooks": map[string]any{"Notification": entries, "UserPromptSubmit": promptHook}, "promptSuggestionEnabled": false}
+	// t-bdba: Stop posts its own input (background_tasks says what still runs) the moment a turn ends; it never sets a status either.
+	stopConf := filepath.Join(dir, "turn-end.conf")
+	if err := os.WriteFile(stopConf, []byte(fmt.Sprintf("url = \"http://%s/session/%s/turn-end\"\nheader = \"Authorization: Bearer %s\"\nrequest = \"POST\"\ndata-binary = \"@-\"\nnoproxy = \"*\"\nsilent\nmax-time = 3\n", s.cfg.addr, sid, statusToken)), 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	stopHook := []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "curl -K " + shellQuote(stopConf) + " >/dev/null 2>&1 || true"}}}}
+	hook := map[string]any{"hooks": map[string]any{"Notification": entries, "UserPromptSubmit": promptHook, "Stop": stopHook}, "promptSuggestionEnabled": false}
 	data, err := json.Marshal(hook)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -4842,6 +4876,7 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 	if status == "prompt" { // t-d2ab: the UserPromptSubmit hook: a timestamp for the Build switch, never a status change
 		se.mu.Lock()
 		se.promptAt = time.Now()
+		se.clearTurnEndLocked()
 		se.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -4856,6 +4891,71 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// maxTurnEnd caps the Stop hook's input: it carries the agent's whole last message ahead of background_tasks.
+const maxTurnEnd = 4 << 20
+
+// handleTurnEnd (t-bdba) receives Claude Code's Stop hook input: the turn ended, with these background tasks still running. For display only
+// (sessionStateLocked, /sessions): it changes no status, and the model switch, Save & End and adopt never read the counts, which the agent
+// could forge with the hook's token. Only the counts are kept, never a task's or the message's text. An input that cannot be read (over
+// the cap, cut, no list) still ends the turn, with nothing claimed about background tasks.
+func (s *server) handleTurnEnd(w http.ResponseWriter, r *http.Request, se *session) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxTurnEnd)) // a cut body is not JSON: no counts
+	tasks, shells := runningTasks(body)
+	se.mu.Lock()
+	se.turnEndedAt, se.bgTasks, se.bgShells = time.Now(), tasks, shells
+	se.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runningTasks counts the running entries of a Stop input's background_tasks, and the shells among them; 0, 0 when it holds no such list.
+func runningTasks(body []byte) (tasks, shells int) {
+	var in struct {
+		Tasks []struct {
+			Type   string `json:"type"`
+			Status string `json:"status"`
+		} `json:"background_tasks"`
+	}
+	if json.Unmarshal(body, &in) != nil {
+		return 0, 0
+	}
+	for _, t := range in.Tasks {
+		if t.Status != "running" {
+			continue
+		}
+		tasks++
+		if t.Type == "shell" {
+			shells++
+		}
+	}
+	return tasks, shells
+}
+
+// A turn can go on after Claude Code's Stop with no prompt to say so: another Stop hook may refuse the stop. A working Claude Code draws several
+// times a second; at rest it repaints once now and then (measured: 6 s and 14 s after a turn's end). So output that keeps coming, with no pause of
+// outputPause, for outputTurn after the turn's end is a turn, and the turn end is forgotten.
+const (
+	outputPause = 1500 * time.Millisecond
+	outputTurn  = 3 * time.Second
+)
+
+// outputLocked records terminal output at now (caller holds se.mu).
+func (se *session) outputLocked(now time.Time) {
+	if now.Sub(se.lastActivity) > outputPause || se.outputRun.Before(se.turnEndedAt) {
+		se.outputRun = now
+	}
+	se.lastActivity = now
+	if !se.turnEndedAt.IsZero() && now.Sub(se.outputRun) >= outputTurn {
+		se.clearTurnEndLocked()
+	}
+}
+
+// clearTurnEndLocked forgets the last turn end: a prompt or the human's input began something new (caller holds se.mu).
+func (se *session) clearTurnEndLocked() { se.turnEndedAt, se.bgTasks, se.bgShells = time.Time{}, 0, 0 }
 
 // typeLine writes one line into a session as a person would: the text, then Enter as a SEPARATE write 300 ms later (t-cd06: one write
 // with a trailing \r lands as an unsubmitted draft). The one way the daemon types into a session (Save & End, the stage switch).
@@ -5081,6 +5181,7 @@ func (s *server) switchStage(se *session) {
 	if stage != "plan" || backToPlan {
 		se.cheap = false
 	}
+	se.clearTurnEndLocked()
 	se.lastActivity = time.Now() // t-15e9: the line went in as input would: only a person's own input set `running` again, so the session read `done` all Build turn
 	se.mu.Unlock()
 	se.setStatus("running")
@@ -5222,12 +5323,19 @@ func waitAtRestWhy(se *session) (string, int64) {
 // when nothing changed, so a chatty hook can't flood the stream.
 func (se *session) setStatus(status string) {
 	se.mu.Lock()
+	now := time.Now()
+	if status == "awaiting-input" && !se.awaitingAt.After(se.promptAt) { // t-bdba: recorded even when the status repeats
+		se.awaitingAt = now
+	}
+	if status == "needs-you" && se.status == status && !se.turnEndedAt.IsZero() && !se.statusSince.After(se.turnEndedAt) {
+		se.statusSince = now // t-bdba: a new question after the turn that held the last one ended
+	}
 	if se.status == status || se.exited {
 		se.mu.Unlock()
 		return
 	}
 	se.status = status
-	se.statusSince = time.Now()
+	se.statusSince = now
 	// Same critical section as the assignment: two concurrent callers can't
 	// interleave into a stream order that disagrees with se.status.
 	se.broadcastLocked(frame{event: "status", data: []byte(status)})
