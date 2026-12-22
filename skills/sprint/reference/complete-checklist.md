@@ -21,8 +21,8 @@ A broad "continue"/"finish" is not approval.
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
-   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates: `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`, several triples in one call); `reviewer` and
-     `code-reviewer` are separate.
+   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates, break-it: `sprint wrapup-start <id> <gate>` first, then `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`);
+     `reviewer` ≠ `code-reviewer`.
    - No push to `origin/main` until reviewer and evaluator report.
 2. **Reviewer** (advisory; high-risk always, normal if switched on). `sprint gate-prompt <id> reviewer`;
    `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; after all (before any fix or commit):

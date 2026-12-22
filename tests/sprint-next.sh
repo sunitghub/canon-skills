@@ -17,7 +17,7 @@ cd "$project"
 id="$("$SPRINT" start "Walk me" | awk '/Sprint started:/ { print $3 }')"
 plan=".tickets/$id/plan.md"
 printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: low\n\n- [ ] Plan approved\n\n## Approach\nDo it.\n' > "$plan"
-then_line="then: code-simplifier (gate) — no code-simplifier row: run it, then sprint wrapup-row $id code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
+then_line="then: code-simplifier (gate) — no code-simplifier row: sprint wrapup-start $id code-simplifier, run it, then sprint wrapup-row $id code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
 
 # 1. a fresh high-risk ticket: the spec check is next, its note names this ticket (t-1a01: a normal-tier ticket skips it; see below)
 out="$("$SPRINT" next "$id")"
@@ -50,7 +50,7 @@ assert_contains "$out" "next: build (step)"
 # yet, so a run would fail), with one it is, and its failure is exit 2, never a next line
 spec_verdict ".tickets/$id"
 "$SPRINT" wrapup-row "$id" code-simplifier ran "fixture" >/dev/null
-assert_eq "next: code-reviewer (gate) — no code-reviewer row: run it, then sprint wrapup-row $id code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)" "$("$SPRINT" next "$id")"
+assert_eq "next: code-reviewer (gate) — no code-reviewer row: sprint wrapup-start $id code-reviewer, run it, then sprint wrapup-row $id code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)" "$("$SPRINT" next "$id")"
 mkdir -p ".tickets/$id/evidence"; printf 'HEAD 0000000 2026-11-25T00:00:00Z\nexit 0\n' > ".tickets/$id/evidence/test-sh.log"
 set +e; out="$("$SPRINT" next "$id" 2>&1)"; code=$?; set -e
 assert_eq 2 "$code"; assert_contains "$out" "evidence.sh check could not read the evidence"; ! grep -q '^next:' <<< "$out" || fail "a failed evidence check printed a next line: $out"

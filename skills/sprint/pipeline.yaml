@@ -77,7 +77,7 @@ nodes:
     prompt: skills/wrapup/gates/simplifier.md
     skip_on: light
     produces: acceptance.wrapup-row
-    note: "no code-simplifier row: run it, then sprint wrapup-row <id> code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
+    note: "no code-simplifier row: sprint wrapup-start <id> code-simplifier, run it, then sprint wrapup-row <id> code-simplifier ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: code-reviewer
     kind: gate
     about: "A fresh agent reads the diff for bugs and rule breaks and lists what to fix."
@@ -88,7 +88,7 @@ nodes:
     prompt: skills/wrapup/gates/reviewer.md
     skip_on: light
     produces: acceptance.wrapup-row
-    note: "no code-reviewer row: run it, then sprint wrapup-row <id> code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)"
+    note: "no code-reviewer row: sprint wrapup-start <id> code-reviewer, run it, then sprint wrapup-row <id> code-reviewer ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: doc-audit
     kind: gate
     about: "Checks user-facing docs for overstated claims, missing steps and broken links or commands."
@@ -99,7 +99,7 @@ nodes:
     prompt: skills/doc-audit/SKILL.md
     skip_on: light
     produces: acceptance.wrapup-row
-    note: "no doc-audit row: run it, then sprint wrapup-row <id> doc-audit ran|skipped with its evidence (complete-checklist.md step 1)"
+    note: "no doc-audit row: sprint wrapup-start <id> doc-audit, run it, then sprint wrapup-row <id> doc-audit ran|skipped with its evidence (complete-checklist.md step 1)"
   - id: skill-eval
     kind: gate
     about: "Re-runs a skill's own eval cases when the skill or a gate agent changed."
@@ -120,7 +120,7 @@ nodes:
     prompt: skills/sprint/reference/break-it.md
     skip_on: light
     produces: acceptance.wrapup-row
-    note: "no break-it row: dispatch it in the reviewer batch or record the skip with sprint wrapup-row <id> break-it (complete-checklist.md step 2)"
+    note: "no break-it row: sprint wrapup-start <id> break-it, dispatch it in the reviewer batch or record the skip with sprint wrapup-row <id> break-it (complete-checklist.md step 2)"
     with: reviewer
   - id: reviewer
     kind: agent
@@ -139,7 +139,7 @@ nodes:
     reason: "Always runs: it reviews the final diff for input, secrets and trust-boundary problems."
     prompt: skills/wrapup/gates/security-review.md
     produces: acceptance.wrapup-row
-    note: "no security-review row: review the final diff inline, commit its fixes, then sprint wrapup-row <id> security-review ran (complete-checklist.md step 3)"
+    note: "no security-review row: sprint wrapup-start <id> security-review, review the final diff inline, commit its fixes, then sprint wrapup-row <id> security-review ran (complete-checklist.md step 3)"
   - id: mutation-test
     kind: gate
     about: "Mutates the changed lines and flags tests that still pass, so every test can fail."
@@ -149,7 +149,7 @@ nodes:
     prompt: skills/mutation-test/SKILL.md
     skip_on: light,manual
     produces: acceptance.wrapup-row
-    note: "no mutation-test row: run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
+    note: "no mutation-test row: sprint wrapup-start <id> mutation-test, run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
   - id: fast-evidence
     kind: step
     about: "The narrowed test run the evaluator reads, from the project's own test command."

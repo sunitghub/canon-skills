@@ -50,6 +50,20 @@ printf '# Acceptance\n\n## Notes\n| doc-audit | other | table |\n\n## Wrapup Gat
 "$SPRINT" wrapup-row "$id2" doc-audit ran "first" >/dev/null
 assert_eq $'# Acceptance\n\n## Notes\n| doc-audit | other | table |\n\n## Wrapup Gates\n\n| Gate | Status | Notes |\n|---|---|---|\n| doc-audit | ran | first |\n## After\nx' "$(cat ".tickets/$id2/acceptance.md")"
 
+# 3c. t-bdba: wrapup-start records each gate's start and writes no file; a bad gate or ticket in the list records nothing. Protects
+# `sprint wrapup-start`, which makes a closing gate read running on the progress card.
+starts() { cat "$CANON_HOME"/events/*.jsonl | grep -c '"kind":"wrapup.gate_started"' || true; }
+ws() { set +e; out="$("$SPRINT" wrapup-start "$@" 2>&1)"; code=$?; set -e; }
+before="$(cat "$acc")"; assert_eq 0 "$(starts)"
+ws "$id" security-review break-it
+assert_eq 0 "$code"; assert_eq 2 "$(starts)"; assert_eq "$id: security-review started"$'\n'"$id: break-it started" "$out"
+assert_contains "$(event_line wrapup.gate_started "$id")" '"gate":"break-it"'
+for args in "$id reviewer" "$id doc-audit nope" "$id Doc-Audit" "$id" "t-zzzz doc-audit" "../x doc-audit" ""; do
+  # shellcheck disable=SC2086  # the words are the arguments
+  ws $args; assert_eq 1 "$code"
+done
+assert_eq 2 "$(starts)"; assert_eq "$before" "$(cat "$acc")"
+
 # 4. refusals: nothing written, no event
 before="$(cat "$acc")"; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -c wrapup.gate_finished)"
 for args in "$id|Doc-Audit|ran|x" "$id|doc audit|ran|x" "$id|doc-audit|passed|x" "$id|doc-audit|ran|$(printf 'two\nlines')" "t-zzzz|doc-audit|ran|x"; do

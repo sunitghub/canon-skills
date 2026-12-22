@@ -2956,6 +2956,25 @@ cmd_wrapup_row() {
   done
 }
 
+# sprint wrapup-start <id> <gate>... — t-bdba: a closing gate begins (wrapup.gate_started), so the progress card shows it running until its
+# wrapup-row. The gates are the pipeline nodes a Wrapup Gates row ends. Writes no file.
+cmd_wrapup_start() {
+  local id="${1:-}" gate known
+  [[ $# -ge 2 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo 'Usage: sprint wrapup-start <id> <gate>...' >&2; exit 1; }
+  shift
+  [[ -f "$(ticket_dir_for "$id")/ticket.md" ]] || { echo "sprint wrapup-start: no ticket $id" >&2; exit 1; }
+  if ! known="$("$SCRIPT_DIR/pipeline.sh" resolve --full | awk -F'\t' '$12 == "acceptance.wrapup-row" { print $2 }')"; then
+    echo "sprint wrapup-start: could not read the pipeline's gates" >&2; exit 1
+  fi
+  for gate in "$@"; do
+    grep -qxF -- "$gate" <<< "$known" || { echo "sprint wrapup-start: '$gate' is not a closing gate (one of: ${known//$'\n'/ })" >&2; exit 1; }
+  done
+  for gate in "$@"; do
+    canon_event wrapup.gate_started sprint "$(project_root)" "ticket=$id" "gate=$gate"
+    echo "$id: $gate started"
+  done
+}
+
 # _wrapup_row_write <acceptance.md> <gate> <row> — under _docs_lock: replace or add the gate's row, then read it back (t-dd77: a write
 # that did not land never reports success). Runs in a subshell, so its exits end only the write.
 _wrapup_row_write() {
@@ -4043,6 +4062,7 @@ main() {
     gate-prompt) cmd_gate_prompt "$@" ;;
     run-id) cmd_run_id ;;
     wrapup-row) cmd_wrapup_row "$@" ;;
+    wrapup-start) cmd_wrapup_start "$@" ;;
     second-eval) cmd_second_eval "$@" ;;
     eval-compare) cmd_eval_compare "$@" ;;
     relay-report) cmd_relay_report "$@" ;;
