@@ -118,6 +118,22 @@ assert_eq "started finished" "$(kinds)"
 gp speccheck --again; assert_eq "started finished started" "$(kinds)"
 gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "second speccheck: $err"
 assert_eq "started finished started finished" "$(kinds)"
+# another role's start, another ticket's, and a refusal are not a start of this check: a correction still logs nothing
+log="$(ls "$CANON_HOME"/events/2*.jsonl | tail -1)"; start="$(event_line gate.started "$id")"; before="$(cat "$log")"
+assert_contains "$start" '"role":"speccheck"'
+for other in "${start/\"role\":\"speccheck\"/\"role\":\"reviewer\"}" "${start/\"ticket\":\"$id\"/\"ticket\":\"t-0000\"}"; do
+  [[ "$other" != "$start" ]] || fail "the planted start is this check's own"
+  printf '%s\n' "$other" >> "$log"
+  gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "speccheck after $other: $err"
+  assert_eq "started finished started finished" "$(kinds)"
+done
+# a refusal between the start and the finish does not hide the start
+printf '%s\n%s\n' "$start" "${start/gate.started/gate.rejected}" >> "$log"
+gd speccheck "${TOK[@]}"; assert_eq "started finished started finished started finished" "$(kinds)"
+printf '%s\n' "$before" > "$log"
+# no activity log (a new CANON_HOME): a correction is not a new run
+export CANON_HOME="$W/no-log"; gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "speccheck with no log: $err"
+assert_eq "" "$(event_line gate.finished "$id")"; export CANON_HOME="$W/canon-home"
 
 # 7. wrapup-row takes several rows; one bad triple writes none
 "$SPRINT" wrapup-row "$id" skill-eval skipped "no skill changed" break-it skipped "normal tier" doc-audit ran "clean" >/dev/null

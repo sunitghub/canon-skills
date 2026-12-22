@@ -594,6 +594,12 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lig
         runs ? c.st.cur === 'spec-check' && c.st.tone === 'amber' && c.st.status === 'Running' && / cur\b/.test(c.cls('spec-check')) && !/ cur\b/.test(c.cls('approve-plan')) && waitingOn(events(evs), opts) === ''
           : c.st.cur === 'approve-plan' && c.st.tone === 'red' && c.st.status === 'Waiting on you: approve the plan' && / done\b/.test(c.cls('spec-check')) && waitingOn(events(evs), opts) === 'approve-plan', c.st);
     }
+    ok('t-88d6: a written plan alone (no Tier) waits on you, or on the spec check when the ticket needs one', waitingOn(events([['sprint.started']]), { planWritten: true }) === 'approve-plan'
+      && waitingOn(events([['sprint.started']]), { planWritten: true, specRuns: true }) === '' && card([['sprint.started']], { planWritten: true, specRuns: true }).st.cur === 'spec-check');
+    ok('t-88d6: a Tier alone waits on you when the ticket needs no spec check', waitingOn(events([['sprint.started']]), { planTier: 'normal' }) === 'approve-plan');
+    c = card([['sprint.started'], START, ['build.switch', { stage: 'plan', line: 'switch', outcome: 'started' }]], {});
+    ok('t-88d6: a running spec check means the plan is written, also after a switch back to Plan', c.st.cur === 'spec-check' && c.st.waiting === '', c.st);
+    ok('t-88d6: a gate event with no data is no spec check and does not throw', waitingOn([{ kind: 'sprint.started', ts: '2026-11-19T10:00:00.000Z' }, { kind: 'gate.started', ts: '2026-11-19T10:00:01.000Z' }], { planTier: 'normal' }) === 'approve-plan');
     // reviewer: sprint start keeps an older run's spec-review.md: with no spec check dispatched in this run its verdict is not this run's
     c = card([['sprint.started']], { reports: { speccheck: { verdict: 'ready' } }, specRuns: true });
     ok('t-fdab C1: an older run\'s spec report alone does not mark the plan written or wait on you', c.st.cur === 'plan' && c.st.tone === 'blue' && c.st.waiting === '', c.st);
