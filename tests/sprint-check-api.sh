@@ -29,7 +29,7 @@ want_routes="/api/admin/copilot-models /api/admin/copilot-models/read /api/admin
 /api/cockpit-status /api/cockpit-stop /api/commit /api/doc /api/first-snapshot /api/git /api/github/doctor /api/github/intake /api/github/push-main /api/github/sync
 /api/handoff /api/integrity /api/logbook /api/pipeline /api/pipeline/tier /api/project-stats /api/projects /api/register-skill /api/remote-agents /api/scratch /api/settings /api/skill-eval/check
 /api/skill-eval/report /api/skill-eval/report.html /api/skill-eval/run /api/skill-eval/status /api/skills-health /api/skills-refresh /api/tags /api/themes /api/themes/open
-/api/ticket /api/ticket-feature /api/ticket-image /api/ticket-machines /api/tickets /api/track-changes
+/api/ticket /api/ticket-evidence /api/ticket-evidence-file /api/ticket-feature /api/ticket-image /api/ticket-machines /api/tickets /api/track-changes
 /api/version /api/why /api/worktree-lock /api/worktree-unlock /api/worktrees"
 go="$(go_routes)"
 [[ "$go" == "$(printf '%s\n' $want_routes)" ]] || fail "sprint-check-api: the /api/ route set changed:

@@ -221,7 +221,14 @@ project, so a ticket from another project shows the agent it really ran on.
   and sits at its prompt, the status reads **done · waiting for your next
   prompt** instead (`t-824e`): questions (`permission_prompt`, `elicitation_*`,
   `agent_needs_input`) mean needs you, `idle_prompt`/`agent_completed` mean done,
-  and other notifications change nothing. The daemon's `/sessions` turns this
+  and other notifications change nothing. A Claude session reads done from the moment its turn ends (`t-bdba`): Claude
+  Code's `Stop` hook tells the daemon at once, where `idle_prompt` comes about a minute later and the row read working,
+  then idle, until then. The state stays done, counted from that end, until the next prompt or your next input, or until
+  output keeps coming for 3 s (another `Stop` hook made Claude go on). The hook
+  also says how many background shells and other background tasks still run (only the counts are kept): the desktop
+  sidebar shows them, and Save & End, adopt and the model switch ignore them. A turn you end with Esc sends no `Stop`
+  and reads working, then idle, as before; so do Copilot, Pi and a Terminal. A session started before the daemon was
+  updated keeps the old timing. The daemon's `/sessions` turns this
   into one state per session — needs you, working (output or input in the last
   15 s), idle, or done — shown in the shell's Agents sidebar (one line per agent: a mark (the Claude mark in its orange for a Claude session, its agent's mark with a small pencil badge for a scratch session (the pencil alone until an agent has started, `t-f183`), the Terminal's own icon for a Terminal, canon's `>C` mark on a violet tile for Copilot CLI (`t-4358`, `t-3e06`; not GitHub's mascot, which needs GitHub's approval to use), a lettered tile for another agent such as Pi), the ticket id, the agent type, the age and a state glyph: a ring while working, a solid dot when done, a hollow dot when idle, an orange **Needs you** pill; the tooltip is the ticket's title, `t-d0ed`. As the rail narrows the description goes first, then the agent type: the default rail reads mark, id, age and state, with the description from a rail of about 280 px and the agent type from about 350 px, `t-10ac`). **Cloud (`t-761b`):** under a project's local rows a `Cloud <n>` heading lists each ticket out on GitHub, from the send until Check & merge lands it (an archived or cancelled ticket is not listed): the bare GitHub mark, the id, the age and a glyph: a hollow ring when only sent, a spinning ring while the cloud session works (a branch or an open PR), an accent **Results ready** pill (Import results is next) or **Merge ready** pill (Check & merge is next); a dim ring when GitHub could not be checked. A project with cloud rows and no local agent still shows them. A click goes to that project's board, scrolls the ticket's card into view and pulses it (twice, ended by your first click, a static outline under reduced motion); it opens no session view and starts or writes nothing, and a ticket the board does not show is named in a toast (`t-4456`). A local agent's row still opens its session. The project heading has no `+`: a scratch session starts from the Projects grid or the board's Scratch button. The rows come from the board server's read-only `GET /api/remote-agents` (its cost is in the Polling budget below); the card keeps its own stage mapping), the "N needs you"
   pill, a tab dot, the Projects cards, Admin's session table, the
@@ -236,6 +243,19 @@ project, so a ticket from another project shows the agent it really ran on.
   which keeps `DECISIONS.md`'s 2026-07-02 "zero Claude Code hooks in a project's
   settings" intact. The hook's callback credential lives in a `0600` curl `-K`
   config file, so it never appears in `ps`.
+- **The desktop sidebar between turns (`t-bdba`):** a row with a live session shows its sprint's stage beside the id
+  (Plan, Spec check, Approve plan, Build, Confirm close, Closing: the Sprint progress card's own words) whatever the
+  session is doing, or a **Session open** icon when it has no open sprint or is a scratch session. Its marker is **Needs
+  you**, a spinner while working (also after the turn's end while a background shell or task runs: the tooltip says how
+  many), a solid dot when done, nothing when idle. The age says what it counts: "done 1m", "idle 5m", "1 shell 2m"; there
+  is none while working or beside Needs you.
+- **Evidence in the ticket viewer (`t-bdba`):** a ticket with files in `.tickets/<id>/evidence/` has an **Evidence** entry
+  beside Machines, read only. Each test log says **Current**, **Code changed since**, **Failed** or **Not stamped**, as
+  `tools/evidence.sh check` judges it (against the ticket's worktree when it has one); a check that could not run reads
+  **Not checked**, with the reason. Screenshots from every subfolder open full size, a log opens as text (the last 256 KB),
+  and earlier runs (`history/`) and cloud logs (`cloud/`) are folded, with no verdict. Other files are only counted. The
+  two routes, `GET /api/ticket-evidence` and `GET /api/ticket-evidence-file`, follow no link and serve only `.png`, `.gif`,
+  `.jpg`, `.jpeg`, `.webp` and `.log`.
 - **A deleted folder, a skill problem, and git first (`t-3ba0`):** `GET /api/projects` marks a registered project whose
   folder no longer exists (`missing`, a stat on every read, never saved). Its card shows a ! beside the path and, under it,
   *This folder no longer exists. Restore it, or deregister the project (✕).*; it reads no stats, skills or Factory for it, the
@@ -524,6 +544,7 @@ Before → after are the same script's runs on the same tree: 6fb90b9f (v0.41.0)
 | branch divergence scan (inside `/api/tickets`) | at most every 10 s (`SPRINT_CHECK_DIVERGENCE_TTL`) | — | 2 git, more per linked worktree and unmerged branch when `.tickets/` is tracked (unchanged) | — | — |
 | `GET /api/v1/sessions` (the UI since t-ad6f and `canon` since t-5b80; `?root=` narrows it to one project, as it does `/api/v1/events`, its stream and `/api/v1/sprint/<id>` since t-9f86) | board render, 8 s; Cockpit, 5 s | <1 / 1 ms → <1 / <1 ms | 0 (the daemon's `/sessions`) | 27 B with no session | full reply (unchanged) |
 | daemon meter (inside `/sessions`, per Claude session) | 5 s | — | 0 | — | the whole transcript (8 MB for a long session) → only the bytes added since the last poll; 0 B when unchanged |
+| `GET /api/v1/sprint/<id>` (the desktop sidebar's stage and its waiting-on-you pill, `t-fdab`, `t-bdba`) | desktop window, at most every 10 s per ticket with a live session (before `t-bdba`: only while that session was done) | not measured | 0 | the ticket's events | full reply |
 | `GET /api/cockpit` | Cockpit rail, 5 s while a session tab is open | <1 / 1 ms (unchanged) | 0 | 319 B | full reply (unchanged) |
 | `GET /api/cockpit-interrupted` | Cockpit, 15 s | <1 / <1 ms (unchanged) | 0 | 2 B with none | full reply (unchanged) |
 | `GET /api/project-stats` | Projects page only, 30 s | 31 / 32 ms → 31 / 31 ms | 1 git (`log -1`, unchanged) | 60 B | full reply (unchanged) |

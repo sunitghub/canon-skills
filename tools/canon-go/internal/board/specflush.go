@@ -34,6 +34,7 @@ func specCaches() {
 	clear(&v1SprintMu, func() { v1SprintCache = map[string][]map[string]any{} })
 	clear(&skillsHealthMu, func() { skillsHealthCache = map[string]skillsHealthEntry{} })
 	clear(&dayIdxMu, func() { dayIdx = map[string]*dayIndex{} })
+	clear(&evidenceLast.Mutex, func() { evidenceLast.key = "" })
 }
 
 func specFlush(w http.ResponseWriter, r *http.Request) {

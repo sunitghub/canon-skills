@@ -9,7 +9,7 @@ const { pathToFileURL } = require('url');
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
 // t-9cc4: a start with no end is running only for some hours: now is just after the fixtures
 Date.now = () => Date.parse('2026-11-19T11:00:00.000Z');
-import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -830,6 +830,40 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lig
     ok('t-9cc4 C13: a group that starts and ends in one minute shows the time once', !!wt && !wt.includes('–'), wt);
     // C9
     ok('t-9cc4 C9: the names', ['Closing', 'Confirm close', 'Wrapup gates', 'Final checks', 'Move to Done'].every(n => c.html.includes(`<span class="spc-n">${n}</span>`)) && !/>Close( gates)?</.test(c.html));
+  }
+
+  // t-bdba: sprintStage, the desktop sidebar's stage. Each step is a stage, then the event that ends it, by hand; the card's own current row (or
+  // its Closing parent) names the same step.
+  {
+    const HR = { planTier: 'high-risk', specRuns: true }, NR = { planTier: 'normal' };
+    const S = ['sprint.started'], A = ['plan.approved'], SC = k => [k, { role: 'speccheck' }];
+    for (const [name, evs, opts, want] of [
+      ['no events', [], {}, ''],
+      ['a ticket before sprint start', [['implement.started']], NR, ''],
+      ['started', [S], {}, 'Plan'],
+      ['plan written, spec check next', [S], HR, 'Spec check'],
+      ['spec check running', [S, SC('gate.started')], NR, 'Spec check'],
+      ['spec check finished', [S, SC('gate.started'), SC('gate.finished')], HR, 'Approve plan'],
+      ['plan written, no spec check', [S], NR, 'Approve plan'],
+      ['approved', [S, A], NR, 'Build'],
+      ['the switch to Build', [S, A, ['build.switch', { stage: 'build', outcome: 'started' }]], NR, 'Build'],
+      ['a refused close, before any yes', [S, A, ['gate.rejected', { role: 'sprint', reason: 'close_confirm' }]], NR, 'Build'],
+      ['asked to close', [S, A, ['close.asked']], NR, 'Confirm close'],
+      ['a no', [S, A, ['close.asked'], ['close.declined']], NR, 'Build'],
+      ['a yes', [S, A, ['close.asked'], ['close.confirmed']], NR, 'Closing'],
+      ['reviewer running', [S, A, ['close.confirmed'], ['close.started'], ['gate.started', { role: 'reviewer' }]], NR, 'Closing'],
+      ['evaluator passed', [S, A, ['close.confirmed'], ['gate.started', { role: 'evaluator' }], ['gate.finished', { role: 'evaluator', verdict: 'pass' }]], NR, 'Closing'],
+      ['completed', [S, A, ['close.confirmed'], ['sprint.completed']], NR, ''],
+      ['started again after a close', [S, A, ['close.confirmed'], ['sprint.completed'], S], {}, 'Plan'],
+    ]) {
+      const got = sprintStage(events(evs), opts);
+      ok(`t-bdba stage: ${name} is ${want || 'none'}`, got === want && sprintStage(events(evs).reverse(), opts) === want, got);
+      const st = sprintProgress(NODES, events(evs), opts);
+      const card = st.closed || !evs.some(e => e[0] === 'sprint.started') ? '' : st.closing ? 'Closing' : { plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close' }[st.cur];
+      ok(`t-bdba stage: ${name}: the card agrees`, card === want || (want === 'Build' && !st.cur), { card, cur: st.cur });
+    }
+    ok('t-bdba stage: a switch back to Plan reopens the plan', sprintStage(events([S, A, ['build.switch', { stage: 'plan', outcome: 'started' }]]), {}) === 'Plan');
+    ok('t-bdba stage: junk events do not throw', sprintStage([null, 3, {}, { kind: 4 }, { kind: 'sprint.started' }], NR) === 'Approve plan' && sprintStage(null) === '');
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { activateTab, closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, newScratchId, scratchIcon, startScratch, sessionView, suSpan, _projKey } from './cockpit-sessions.js';
+import { agentMark, agentName, ageShort, newScratchId, scratchIcon, startScratch, sessionView, taskText, suSpan, _projKey } from './cockpit-sessions.js';
 import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -16,7 +16,7 @@ import { initSettings, openSettings, renderCore, projectsChanged } from './deskt
 import { discardDraft, draftHasText, draftPid, draftSaved, initCompose, openCompose } from './desktop-compose.js';
 import { projectHealth, healthIssues } from './project-health.js';
 import { workingTip } from './working-tip.js';
-import { WAIT_LABEL, waitingOn } from './sprint-progress-card.js';
+import { WAIT_LABEL, sprintStage, waitingOn } from './sprint-progress-card.js';
 
 const ROWS_PER_PROJECT = 5;
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
@@ -127,30 +127,44 @@ function cloudRowHTML(pid, r, nowMs, on) {
     + `<span class="dk-st">${cloudGlyphHTML(r)}</span>`
     + `<span class="dk-ctip" role="tooltip" data-cloud-tip></span></button>`;
 }
-// t-fdab: a ticket whose session is done while its sprint waits on the person (Approve plan, Confirm close). The card's own rule
-// (waitingOn) reads the ticket's sprint snapshot, fetched only for such rows and at most every 10 s per ticket; the ticket's plan_tier and
-// spec_check (served with /api/v1/tickets) stand in for the plan text the shell does not read.
-const waits = new Map();   // pid/ticket -> { at, step }
-function waitStep(pid, t) {
+// t-fdab, t-bdba: where the sprint of a ticket with a live session stands: its stage, and the step it waits on the person at. The card's own
+// rules (sprintStage, waitingOn) read the ticket's sprint snapshot, at most every 10 s per ticket; the ticket's plan_tier and spec_check
+// (served with /api/v1/tickets) stand in for the plan text the shell does not read. stage is null until the first read answers: not known is
+// never shown as "no sprint".
+const waits = new Map();   // pid/ticket -> { at, step, stage }
+const UNREAD = { step: '', stage: null };
+function sprintAt(pid, t) {
   const k = tkey(pid, t.id), w = waits.get(k), now = Date.now();
   if (!w || now - w.at >= 10e3) {
-    waits.set(k, { at: now, step: w ? w.step : '' });
+    waits.set(k, { ...(w || UNREAD), at: now });
     getJSON(`/api/v1/sprint/${encodeURIComponent(t.id)}?project=${encodeURIComponent(pid)}`).then(d => {
-      const step = waitingOn(d.events || [], { planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' });   // missing: runs (the rail's rule)
-      const was = (waits.get(k) || {}).step;
-      waits.set(k, { at: now, step });
-      if (was !== step) renderSidebar();
+      const opts = { planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' };   // missing: runs (the rail's rule)
+      const step = waitingOn(d.events || [], opts), stage = sprintStage(d.events || [], opts), was = waits.get(k) || UNREAD;
+      waits.set(k, { at: now, step, stage });
+      if (was.step !== step || was.stage !== stage) renderSidebar();
     }).catch(() => {});   // a failed read keeps the last answer; the next poll asks again
   }
-  return w ? w.step : '';
+  return w || UNREAD;
 }
+// t-bdba: what a live row says beside its id: the sprint's stage, else (no open sprint, or a scratch session) the open icon; nothing while the
+// first sprint read is out. It does not depend on the session's activity, so it holds between turns.
+const OPEN_ICON = '<svg class="dk-open" viewBox="0 0 16 16" role="img" aria-label="Session open"><title>Session open</title><rect x="1.8" y="3" width="12.4" height="10" rx="2"/><path d="M4.6 6.4L6.8 8l-2.2 1.6M8.4 10h3"/></svg>';
+function stageSlot(t, s, pid) {
+  if (!s) return '';
+  const stage = t ? sprintAt(pid, t).stage : '';
+  if (stage === null) return '';
+  return stage ? `<span class="dk-stage" title="${escAttr('Sprint stage: ' + stage)}">${esc(stage)}</span>` : OPEN_ICON;
+}
+// the step a done session's sprint waits on the person at, '' for none
+const waitsOn = (t, v, pid) => (v.state === 'done' && t ? sprintAt(pid, t).step : '');
 function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (s) {
-    const st = sessionView(s).state;
-    if (st === 'needs-you') return '<b class="dk-need">Needs you</b>';
-    const step = st === 'done' && t ? waitStep(pid, t) : '';
+    const v = sessionView(s), step = waitsOn(t, v, pid);
+    if (v.state === 'needs-you') return '<b class="dk-need">Needs you</b>';
     if (step) return `<b class="dk-need" data-wait="${escAttr(step)}" title="${escAttr('Waiting on you: ' + WAIT_LABEL[step])}">Needs you</b>`;
-    if (st === 'working' || st === 'running') return '<i class="dk-spin" title="Working"></i>';
+    if (v.state === 'working' || v.state === 'running') return '<i class="dk-spin" title="Working"></i>';
+    if (v.bgTasks) return `<i class="dk-spin" title="${escAttr('Working \u00b7 ' + taskText(v, 'background '))}"></i>`;   // t-bdba: the agent goes on by itself when it ends
+    if (v.state === 'done') return '<i class="dk-done" title="Done \u00b7 waiting for your next prompt"></i>';
     return '';
   }
   if (t.status === 'closed' && !seen.has(tkey(pid, t.id))) return '<i class="dk-okdot" title="Done, not seen yet"></i>';
@@ -158,8 +172,15 @@ function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (t.status === 'in_progress') return '<i class="dk-pause" title="Paused: needs resume"></i>';
   return '';
 }
-function rowAge(t, s, nowMs) {
-  if (s && typeof s.state_secs === 'number') return ageShort(s.state_secs);
+// t-bdba: a live row's age says what it counts: "done 1m", "idle 5m", "1 shell 2m" (since the turn ended). None while working (state_secs is only
+// the time since the last output then) or beside Needs you.
+function sessionAge(t, s, pid) {
+  const v = sessionView(s);
+  if (v.since === null || !['done', 'idle'].includes(v.state) || waitsOn(t, v, pid)) return '';
+  return (v.bgTasks ? taskText(v) : v.short) + ' ' + ageShort(v.since);
+}
+function rowAge(t, s, nowMs, pid) {
+  if (s) return sessionAge(t, s, pid);
   const ms = createdMs(t);
   return ms ? ageShort(Math.max(0, (nowMs - ms) / 1000)) : '';
 }
@@ -266,8 +287,8 @@ function renderSidebar() {
       const v = sessionView(s); if (!v.scratch) continue;
       const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
       scratchHTML += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${esc(v.agent === 'term' ? (v.scrTitle || 'Terminal') : 'Scratch ' + v.scratch)}`
-        + `<small>${esc(typeof s.state_secs === 'number' ? ageShort(s.state_secs) : '')}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${v.agent === 'term' ? `<span class="dk-scrw">${esc(v.scrTitle || 'Terminal')}</span>` : `<span class="dk-scrw">Scratch </span><span>${esc(v.scratch)}</span>`}`
+        + `${stageSlot(null, s, p.id)}<small>${esc(sessionAge(null, s, p.id))}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
     }
     const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
     // t-73da (user 12-09): everything running sits at the top: live ticket sessions, then live scratch sessions and Terminals, then the
@@ -279,7 +300,7 @@ function renderSidebar() {
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
-        + `<small>${esc(rowAge(t, s, now))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
+        + `${stageSlot(t, s, p.id)}<small>${esc(rowAge(t, s, now, p.id))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
       if (i + 1 === nLive) h += runningHTML;   // after the live ticket rows
     }
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)

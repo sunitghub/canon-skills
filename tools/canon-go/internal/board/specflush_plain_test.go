@@ -42,6 +42,7 @@ var specNotCaches = map[string]string{
 	"headlessRuns": "job state", "mergeRuns": "job state", "mergeCmds": "job state", "statusInflight": "job state", "skillEvalRuns": "job state",
 	// regexp memos read inside a function that runs on every call; the miss path calls only the regexp package
 	"headingLineRes": "regexp memo", "tsMetaRe": "regexp memo",
+	"evidenceTypes": "constant table", "evidenceRuns": "checks in flight, removed when each ends",
 }
 
 func TestSpecCoverCacheInventory(t *testing.T) {

@@ -7,6 +7,7 @@ const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'appro
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['manual', 'Manual']];   // t-f38f: Lite and its Manual + Lite, and the cheap-path preview, are gone
 export const label = id => LABEL[id] || id;
+const CLOSING = 'Closing';   // t-9cc4: the close's name, on its parent row and as a stage
 // t-7a51: a light-check ticket's mode carries '+light' (sprint confirm-close marks a two-way change `light: true`); the preview tabs never do
 const isLight = m => String(m).endsWith('+light');
 const base = m => String(m).replace(/\+light$/, '');
@@ -143,6 +144,21 @@ function openStarts(run, now) {
     if (row && !ended && tsOf(e) >= from && isLive(e, now, max)) out.push({ e, row });
   });
   return out;
+}
+
+// t-bdba: the one name for where an open sprint stands, in the card's own words: Plan, Spec check, Approve plan, Build, Confirm close or Closing;
+// '' when no sprint is open. The desktop sidebar shows it between turns: it reads the ticket's events only, never the session's activity.
+// Same inputs as waitingOn. Pure.
+export function sprintStage(events, { planWritten = false, planTier = '', specRuns = false } = {}) {
+  const run = sinceStart(sortedEvents(events));
+  if (!run.some(e => e.kind === 'sprint.started') || run.some(e => e.kind === 'sprint.completed')) return '';
+  const waiting = waitingOn(run, { planWritten, planTier, specRuns });
+  if (waiting) return label(waiting);
+  if (closingFrom(run) !== null) return CLOSING;
+  // t-beed: a switch back to Plan (a refused --quick start) reopens the plan
+  const step = run.filter(e => e.kind === 'plan.approved' || (e.kind === 'build.switch' && String((e.data || {}).stage || '') === 'plan')).pop();
+  if (step && step.kind === 'plan.approved') return label('build');
+  return label((planWritten || planTier || specStateIn(run)) && specPendingIn(run, specRuns) ? 'spec-check' : 'plan');
 }
 
 // the row an event puts the card on ('' for none); fold() reads it for the newest event and for the last row reached. plan: the plan stretch's
@@ -480,7 +496,7 @@ export function closeParent(grouped) {
   const i = grouped.findIndex(x => (x.kids ? x.group === 'wrapup' || x.group === 'close' : x.id === 'close'));
   const c = grouped.findIndex(x => !x.kids && x.id === 'close');
   if (i < 0 || c < i) return grouped;
-  return [...grouped.slice(0, i), { group: 'closeall', label: 'Closing', kids: [CONFIRM_ROW, ...grouped.slice(i, c + 1)] }, ...grouped.slice(c + 1)];
+  return [...grouped.slice(0, i), { group: 'closeall', label: CLOSING, kids: [CONFIRM_ROW, ...grouped.slice(i, c + 1)] }, ...grouped.slice(c + 1)];
 }
 
 // t-e7f6: the line under the rail's "Sprint progress" label: the run's Model tier and its pipeline, from the ticket's sprint.started

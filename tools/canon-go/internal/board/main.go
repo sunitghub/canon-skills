@@ -526,6 +526,26 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		root = resolvedOrAbs(root)
 		sendJSON(w, map[string]any{"machines": ticketMachines(events.Home(), root, filepath.Join(ticketsDirForRoot(root), id, "evidence"), id)})
+	case "/api/ticket-evidence", "/api/ticket-evidence-file": // t-bdba: read only; handle() has refused another site's page
+		id := r.URL.Query().Get("ticket")
+		if !machinesTicketRe.MatchString(id) {
+			http.Error(w, "bad ticket id", http.StatusBadRequest)
+			return
+		}
+		root, ok := effectiveRoot(r)
+		if !ok {
+			http.Error(w, "unknown project", http.StatusBadRequest)
+			return
+		}
+		root = resolvedOrAbs(root)
+		switch {
+		case path == "/api/ticket-evidence-file":
+			serveEvidenceFile(w, root, id, r.URL.Query().Get("path"))
+		case r.URL.Query().Get("check") == "1":
+			sendJSON(w, evidenceCheck(root, id))
+		default:
+			sendJSON(w, evidenceAnswer(root, id))
+		}
 	case "/api/worktrees":
 		wtTicket := r.URL.Query().Get("ticket")
 		if !ticketCommitIDRe.MatchString(wtTicket) {

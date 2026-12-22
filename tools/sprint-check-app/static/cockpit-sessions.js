@@ -214,6 +214,8 @@ export function meterText(m){
   const n=v=>(typeof v==='number' && isFinite(v) && v>=0) ? Math.round(v) : 0;
   return n(m.cache_pct)+'% cache \u00b7 '+n(m.llm_calls)+' calls \u00b7 '+n(m.tool_calls)+' tools \u00b7 '+n(m.sub_agents)+' sub-agents';
 }
+// t-bdba: a done session's running background tasks in words: "1 shell", "2 shells", or "1 task" when any of them is not a shell
+export function taskText(v, kind=''){ const n=v.bgTasks; return n+' '+kind+(v.bgShells===n?'shell':'task')+(n===1?'':'s'); }
 export function sessionView(s){
   s=s||{};
   const state=(typeof s.state==='string' && STATE_LABEL[s.state]) ? s.state : (s.status==='needs-you' ? 'needs-you' : 'running');
@@ -226,6 +228,7 @@ export function sessionView(s){
     elapsed:isNaN(startMs)?null:Math.max(0,Math.round((Date.now()-startMs)/1000)), startMs:isNaN(startMs)?null:startMs,
     state, label:STATE_LABEL[state], short:STATE_SHORT[state], since, pid:proj?proj.id:'', projName:proj?proj.name:'',
     signal:SIGNAL_LABEL[s.signal]||'',
+    bgTasks:state==='done'?num(s.bg_tasks)||0:0, bgShells:num(s.bg_shells)||0,   // t-bdba: still running after the turn ended
     ticket:TICKET_ID_RE.test(ticket)?ticket:'',
     scratch:SCRATCH_ID_RE.test(ticket)?ticket:'',   // t-47f1: a scratch session (s-xxxx), no ticket
     scrTitle:SCRATCH_ID_RE.test(ticket)?String(s.title||(s.agent==='term'?'Terminal':'')).slice(0,80):'',   // t-f553: its user-given title

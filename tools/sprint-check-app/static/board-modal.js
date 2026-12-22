@@ -6,6 +6,7 @@ import { activateGhost, exitEditMode, refreshModalActions, renderModalBody, save
 import { cockpitState } from './board-cockpit.js';
 import { renderCockpitDetails } from './board-cockpit-rail.js';
 import { resetPanelDrag, resetPanelResize } from './board-panels.js';
+import { EVIDENCE_VIEW, activateEvidence, evidenceNodeHTML, loadEvidence } from './board-evidence.js';
 import { activateMachines, machinesNodeHTML } from './board-machines.js';
 import { setText } from './board-ui.js';
 import { openTagMenu, saveTicketTags, tagChipsHTML } from './board-tags.js';
@@ -201,6 +202,7 @@ export function openModal(id) {
   refreshModalActions(t);
   renderModalHeadless(t);
   prefetchDocSections(t);
+  loadEvidence(t);
   document.getElementById('modal-overlay').classList.add('open');
   renderBoard();
 }
@@ -415,10 +417,10 @@ export function renderModalDocs(t) {
 
   bar.innerHTML = descTab + docs.map(d => {
     return node(d.file ?? '', d.file === modalState.activeDoc && !modalState.view, d.name, !!(cs && cs.fresh[docSlug(t, d.file)]));
-  }).join('') + ghosts.map(ghostNode).join('') + machinesNodeHTML();   // t-c542
+  }).join('') + ghosts.map(ghostNode).join('') + machinesNodeHTML() + evidenceNodeHTML(t);   // t-c542, t-bdba
   paneBar.innerHTML = rightControls;
 
-  bar.querySelector('.doc-view')?.addEventListener('click', () => activateMachines(t));
+  bar.querySelectorAll('.doc-view').forEach(btn => btn.addEventListener('click', () => (btn.dataset.view === EVIDENCE_VIEW ? activateEvidence(t) : activateMachines(t))));
   bar.querySelectorAll('.doc-tab:not(.doc-ghost):not(.doc-view)').forEach(btn => {
     btn.addEventListener('click', () => {
       if (modalState.editMode) return;

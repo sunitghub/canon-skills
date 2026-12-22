@@ -1,5 +1,6 @@
 import { withBusy } from './busy.js';
 import { DOC_TYPES, LIVE_EDITABLE_SLUGS, docFileFor, docSlug, state } from './board-core.js';
+import { EVIDENCE_VIEW, renderEvidencePane } from './board-evidence.js';
 import { MACHINES_VIEW, renderMachinesPane } from './board-machines.js';
 import { displayTicketId, divergenceInfo, esc, hydrateFeatureRefs, md, normalizeTicketLineId } from './board-helpers.js';
 import { findTicketById, postWrite, renderBoard, renderHeader, renderSidebar, showToast, updateDoc } from './board-render.js';
@@ -218,6 +219,7 @@ export function renderModalBody(t) {
 
   if (modalState.ghost) { renderGhostPane(t); return; }
   if (modalState.view === MACHINES_VIEW) { renderMachinesPane(t, seq); return; }   // t-c542
+  if (modalState.view === EVIDENCE_VIEW) { renderEvidencePane(t, seq); return; }   // t-bdba
 
   if (!modalState.activeDoc) {
     const content = (t.body || '').trim();

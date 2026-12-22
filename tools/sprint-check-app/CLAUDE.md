@@ -124,6 +124,7 @@ The board exposes (among others):
 - `GET /api/tickets` — all tickets except `archived`; add `?all=1` to include archived
 - `POST /api/ticket/<id>/status` — update ticket status
 - `GET /api/handoff`, `/api/git`, `/api/why?file=<path>` — sidebar data
+- `GET /api/ticket-evidence?ticket=<id>` (`&check=1` runs `tools/evidence.sh check --tsv`, stubbed with `EVIDENCE_SH_BIN`) and `/api/ticket-evidence-file?ticket=<id>&path=<file>`: the viewer's Evidence node (t-bdba, `static/board-evidence.js`); a board run with `go run` finds no `evidence.sh` unless that variable names it
 
 Per-ticket doc tabs (Description/Decisions/Acceptance/Plan/...) are **generated generically** from any `*.md` file in `.tickets/<id>/` except `ticket.md` — the tab name is the filename title-cased (`tools/canon-go/internal/board/main.go`'s `docName`, pinned by `tests/sprint-check-api.sh`). Only `eval-report.md` and `review-notes.md` are special-cased: they show as "Eval Agent" / "Review Agent" and sort right after Acceptance, Plan and Research, Review before Eval (t-1f22); every other file is listed by name after them, so writing a new `.tickets/<id>/foo-bar.md` file still produces a "Foo Bar" tab with zero board code changes (t-022f).
 

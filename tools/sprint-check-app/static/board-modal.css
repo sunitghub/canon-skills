@@ -139,6 +139,23 @@
     .mc-dim { color: var(--text-muted); font-size: 11.5px; }
     .mc-where { font-weight: 600; }
     .mc-err { color: var(--bad-ink) !important; }
+    /* t-bdba: the Evidence node */
+    .ev-log { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); }
+    .ev-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .ev-open:hover .ev-name { text-decoration: underline; }
+    .ev-name { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+    .ev-chips { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 45%; }
+    .ev-chip { padding: 1px 8px; border: 1px solid currentColor; border-radius: 9px; font-size: 11px; white-space: nowrap; }
+    .ev-ok { color: var(--ok-ink); } .ev-warn { color: var(--warn-ink); } .ev-bad { color: var(--st-need); } .ev-dim { color: var(--text-muted); }
+    .ev-text { margin: 6px 0 10px; padding: 10px; max-height: 50vh; overflow: auto; border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ev-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .ev-shot { min-width: 0; padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text-muted); font-size: 11px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+    .ev-shot img { display: block; width: 100%; height: 96px; margin-bottom: 4px; object-fit: contain; }
+    .ev-fold summary { padding: 6px 0; cursor: pointer; font-size: 13px; }
+    .ev-full { max-width: 96vw; max-height: 94vh; padding: 10px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+    .ev-full::backdrop { background: var(--scrim); }
+    .ev-full button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
+    .ev-full img { display: block; }
     .doc-node { display: flex; align-items: center; }
     .doc-node .doc-tab { flex: 1; min-width: 0; }
     .doc-expander, .doc-expander-spacer { flex: none; width: 20px; height: 24px; }

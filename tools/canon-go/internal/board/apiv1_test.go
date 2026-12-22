@@ -274,7 +274,7 @@ func TestAPIv1SessionsWrapTheDaemonsAnswer(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	mux.HandleFunc("/sessions", func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(`[{"session":"s1","ticket":"t-aaaa","state":"needs-you"},{"session":"s2","ticket":"t-bbbb","state":""}]`))
+		w.Write([]byte(`[{"session":"s1","ticket":"t-aaaa","state":"needs-you","bg_tasks":2,"bg_shells":1},{"session":"s2","ticket":"t-bbbb","state":""}]`))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -286,6 +286,8 @@ func TestAPIv1SessionsWrapTheDaemonsAnswer(t *testing.T) {
 	}
 	if b := v1Body(t, w); b["schema"] != float64(1) || len(b["sessions"].([]any)) != 2 {
 		t.Errorf("list: %s", w.Body)
+	} else if s := b["sessions"].([]any)[0].(map[string]any); s["bg_tasks"] != 2.0 || s["bg_shells"] != 1.0 { // t-bdba: the sidebar reads them
+		t.Errorf("the daemon's background counts are dropped: %s", w.Body)
 	}
 	one := v1Get(t, "GET", "/api/v1/sessions/t-aaaa", "")
 	if s := v1Body(t, one)["session"].(map[string]any); s["session"] != "s1" || one.Header().Get("X-Cockpit-Daemon") != "up" {

@@ -18488,8 +18488,8 @@ test.describe('ticket modal document tree (t-e946)', () => {
     made.push(id);
   }
   test.afterEach(() => { while (made.length) removeTestTicket(PROJECT_ROOT, made.pop()); });
-  async function openModalFor(page, id) {
-    await page.goto(BASE);
+  async function openModalFor(page, id, query = '') {
+    await page.goto(BASE + query);
     await page.waitForLoadState('networkidle');
     await page.locator('#board-search').fill(id);
     await page.locator(`.card[data-id="${id}"]`).click();
@@ -18600,6 +18600,122 @@ test.describe('ticket modal document tree (t-e946)', () => {
     await page.locator('#m-docs .doc-tab.doc-view').click();
     expect((await resp).status()).toBe(200);
     await expect(page.locator('#m-body .machines-pane h3, #m-body .machines-table')).toHaveCount(1);
+  });
+
+  // t-bdba. Prod path: the ticket viewer's Evidence node over GET /api/ticket-evidence and /api/ticket-evidence-file. The first test runs the real
+  // routes and the real evidence.sh; the second stubs the answers it cannot make on a healthy machine.
+  test.describe('Evidence node (t-bdba)', () => {
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const evNode = page => page.locator('#m-docs .doc-view[data-view="evidence"]');
+    const put = (id, rel, data) => { const f = path.join(PROJECT_ROOT, '.tickets', id, 'evidence', rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+    const log = (sha, exit, at = '2026-12-01T10:00:00Z') => `HEAD ${sha} ${at}\n$ true\n<img src=x onerror="window.__xss=1">\nexit ${exit}\n`;
+    const chips = (page, p) => page.locator(`.ev-log[data-path="${p}"] .ev-chip`);
+
+    test('a ticket\'s logs, screenshots and older runs from the real routes; none for a ticket without evidence (t-bdba) @webkit', async ({ page }) => {
+      const bare = newTicketId(PROJECT_ROOT), id = newTicketId(PROJECT_ROOT);   // t-xxxx: evidence.sh checks no other shape
+      writeTicket(bare); writeTicket(id);
+      const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: PROJECT_ROOT, encoding: 'utf8' }).trim();
+      put(id, 'red.log', log(sha, 3)); put(id, 'plain.log', 'no stamp\n'); put(id, 'old.log', log('0123456789abcdef0123456789abcdef01234567', 0));
+      put(id, 'history/red-1.log', log(sha, 0, '2026-11-01T10:00:00Z')); put(id, 'history/red-2.log', log(sha, 0, '2026-11-03T10:00:00Z')); put(id, 'cloud/c.log', log(sha, 0));
+      put(id, 'screenshots/a <b>.png', PNG); put(id, 'top.png', PNG); put(id, 'notes.md', 'x');
+      await openModalFor(page, bare);
+      await expect(page.locator('#m-docs .doc-view')).toHaveText(['Machines']);
+      await page.waitForLoadState('networkidle');
+      await expect(evNode(page)).toHaveCount(0);
+      await openModalFor(page, id);
+      await evNode(page).click();
+      await expect(evNode(page)).toHaveClass(/active/);
+      await expect(page.locator('#m-docs .doc-tab.active')).toHaveCount(1);
+      await expect(chips(page, 'plain.log')).not.toHaveText('Checking\u2026', { timeout: 20000 });
+      await expect(page.locator('.ev-why')).toHaveText('');
+      await expect(chips(page, 'plain.log')).toHaveText(['Not stamped']);
+      await expect(chips(page, 'red.log').first()).toHaveText('Failed');
+      await expect(chips(page, 'old.log')).toHaveText(['Code changed since']);
+      await expect(page.locator('.ev-log[data-path="red.log"]')).toContainText('exit 3 \u00b7 stamped Dec 1, 2026');
+      const hist = page.locator('.ev-fold').filter({ hasText: 'Earlier runs (2)' });
+      await expect(hist).not.toHaveAttribute('open', /.*/);
+      await hist.locator('summary').click();
+      expect(await hist.locator('.ev-log').evaluateAll(els => els.map(e => e.dataset.path))).toEqual(['history/red-2.log', 'history/red-1.log']);
+      await expect(page.locator('.ev-fold .ev-chip')).toHaveCount(0);   // no currency claim
+      await expect(page.locator('.ev-fold').filter({ hasText: 'From cloud sessions (1)' })).toHaveCount(1);
+      await expect(page.locator('.ev-pane')).toContainText('1 other file in the folder is not shown here.');
+      await expect(page.locator('.ev-shot span')).toHaveText(['screenshots/a <b>.png', 'top.png']);
+      for (const im of await page.locator('.ev-shot img').all()) { await im.scrollIntoViewIfNeeded(); await expect.poll(() => im.evaluate(e => e.naturalWidth)).toBe(1); }
+      // a log opens in place, as text, and closes again
+      const open = page.locator('.ev-log[data-path="red.log"] .ev-open');
+      await open.click();
+      await expect(page.locator('.ev-text')).toContainText('<img src=x onerror=');
+      await expect(open).toHaveAttribute('aria-expanded', 'true');
+      await open.click();
+      await expect(page.locator('.ev-text')).toHaveCount(0);
+      // a picture opens full size; Escape closes it and leaves the ticket open
+      const shot = page.locator('.ev-shot').first();
+      await shot.click();
+      await expect(page.locator('dialog.ev-full img')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('dialog.ev-full')).toHaveCount(0);
+      await expect(page.locator('#modal-overlay')).toHaveClass(/open/);
+      await expect(shot).toBeFocused();
+      expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+      await expect(page.locator('#m-pane-bar .doc-edit-hint')).toHaveCount(0);
+      await tab(page, 'Description').click();
+      await expect(evNode(page)).not.toHaveClass(/active/);
+      await page.locator('#m-docs .doc-view[data-view="machines"]').click();
+      await expect(page.locator('#m-body .ev-pane')).toHaveCount(0);
+      await expect(page.locator('#m-docs .doc-tab.active')).toHaveText('Machines');
+    });
+
+    test('checking, then each verdict; a check or a folder that cannot be read says so; a project tab asks its own project (t-bdba)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'ev-stub');
+      writeTicket(id);
+      const f = (p, kind, over = {}) => ({ path: p, kind, at: '2026-12-01T10:00:00Z', ...over });
+      let list = { ok: true, more: false, files: [f('a.log', 'log', { stamped: '2026-12-01T10:00:00Z', exit: '0' }), ...['b', 'c', 'd', 'e', 'x"><img src=x onerror=window.__xss=1>'].map(n => f(n + '.log', 'log')), f('screenshots/s.png', 'image')] };
+      let check = { ok: true, verdicts: [['a', 'fresh', '0'], ['b', 'covered', '0'], ['c', 'stale', '0'], ['d', 'stale', '1'], ['e', 'fresh', '2']].map(([n, kind, exit]) => ({ name: n + '.log', kind, exit })) };
+      let hold = null; const asked = [];
+      // proj-z is not real: its board reads this one's data (the evidence routes below answer before this)
+      await page.route(/\/api\/.*[?&]project=proj-z/, r => { const u = new URL(r.request().url()); u.searchParams.delete('project'); return r.continue({ url: u.href }); });
+      await page.route(/\/api\/ticket-evidence\?/, async r => {
+        const q = new URL(r.request().url()).searchParams; asked.push(q.get('project'));
+        const one = q.get('check') === '1';
+        if (one && hold) await hold;
+        const a = one ? check : list;
+        return typeof a === 'number' ? r.fulfill({ status: a, body: '' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(a) });
+      });
+      await page.route(/\/api\/ticket-evidence-file\?/, r => { asked.push(new URL(r.request().url()).searchParams.get('project')); return /png$/.test(new URL(r.request().url()).searchParams.get('path')) ? r.fulfill({ status: 200, contentType: 'image/png', body: PNG }) : r.fulfill({ status: 500, body: '' }); });
+      let release; hold = new Promise(res => { release = res; });
+      await openModalFor(page, id);
+      await evNode(page).click();
+      const all = page.locator('.ev-chip');
+      await expect(all).toHaveText(Array(6).fill('Checking\u2026'));   // the files show before the check answers
+      release(); hold = null;
+      const LAST = 'x\\"><img src=x onerror=window.__xss=1>.log';
+      const words = { 'a.log': ['Current'], 'b.log': ['Current'], 'c.log': ['Code changed since'], 'd.log': ['Failed', 'Code changed since'], 'e.log': ['Failed'], [LAST]: ['Not checked'] };
+      for (const [p, w] of Object.entries(words)) await expect(chips(page, p)).toHaveText(w);
+      await page.locator('.ev-log[data-path="a.log"] .ev-open').click();
+      await expect(page.locator('.ev-text')).toHaveText("Couldn't read this log: HTTP 500");
+      expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+      const again = async () => { await tab(page, 'Description').click(); await evNode(page).click(); };
+      for (const [bad, why] of [[{ ok: false, error: 'the check took longer than 1m0s' }, 'longer than 1m0s'], [500, 'HTTP 500'], [{ ok: true }, 'unexpected answer']]) {
+        check = bad; await again();
+        await expect(all).toHaveText(Array(6).fill('Not checked'));
+        await expect(page.locator('.ev-why')).toContainText(why);
+      }
+      list = { ok: false, error: 'could not read the evidence folder: permission denied' }; await again();
+      await expect(page.locator('#m-body .mc-err')).toHaveText("Couldn't read the evidence: could not read the evidence folder: permission denied");
+      await expect(page.locator('.ev-log')).toHaveCount(0);
+      await openModalFor(page, id);
+      await expect(evNode(page)).toHaveCount(1);   // unreadable: the node is there to say so
+      // a project tab: the list, the check, the log and the image all name its project
+      list = { ok: true, more: true, unreadable: ['sub'], files: [f('a.log', 'log'), f('screenshots/s.png', 'image')] }; check = { ok: true, verdicts: [] };
+      asked.length = 0;
+      await openModalFor(page, id, '?project=proj-z&standalone=1');
+      await evNode(page).click();
+      await expect(page.locator('.ev-pane')).toContainText("Couldn't read: sub");
+      await expect(page.locator('.ev-pane')).toContainText('more files than this view lists');
+      await page.locator('.ev-log .ev-open').click();
+      await expect.poll(() => asked.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(asked)).toEqual(new Set(['proj-z']));
+    });
   });
 
   test('child rows list a doc\'s ## headings, scroll to one, and keep the active doc; one heading shows none @webkit', async ({ page }) => {
@@ -25809,7 +25925,7 @@ test.describe('desktop shell (t-ac13)', () => {
     { session: 's1', ticket: 't-wk01', project_root: PA.path, agent: 'claude', status: 'running', state: 'working', state_secs: 420 },
     { session: 's2', ticket: 't-nd02', project_root: PA.path, agent: 'copilot', status: 'running', state: 'needs-you', state_secs: 60 },
   ];
-  async function openDesktop(page, { sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true, health = {}, sprints = {} } = {}) {
+  async function openDesktop(page, { beforeGoto, sessions = SESS, week = { schema: 1, days: 7, closed: 12, evaluated: 9, first_pass: 7 }, weekEcho = true, query = '?app=0.1.4', boardTickets, ticketsB = [], projects = [PA, PB], realBoardTickets = true, health = {}, sprints = {} } = {}) {
     const shellHits = [];
     page.on('request', r => { if (r.frame() === page.mainFrame() && /\/api\/tickets(\?|$)/.test(r.url())) shellHits.push(r.url()); });
     await page.route('**/api/projects', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(projects) }));
@@ -25839,6 +25955,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const real = await page.request.get(BASE + u.pathname + (u.searchParams.get('all') ? '?all=1' : '') + (u.searchParams.get('ticket') ? '?ticket=' + u.searchParams.get('ticket') : ''));
       return r.fulfill({ status: real.status(), contentType: 'application/json', body: await real.text() });
     });
+    if (beforeGoto) await beforeGoto();
     await page.goto(BASE + '/desktop' + query);
     await expect(page.locator('html')).toHaveClass(/\bdesktop\b/);
     if (projects.length) await expect(page.locator('.dk-tk').first()).toBeVisible();
@@ -25870,7 +25987,7 @@ test.describe('desktop shell (t-ac13)', () => {
 
   // t-fdab: a ticket session that is done while its sprint waits on the person shows Needs you (the card's waitingOn, from the sprint snapshot
   // and the ticket's plan_tier / spec_check): at Approve plan after the spec verdict, and at Confirm close after close.asked; a done session
-  // whose sprint waits on nothing shows nothing; after plan.approved the pill goes (good-then-bad). Protects the desktop sidebar.
+  // whose sprint waits on nothing shows the done dot; after plan.approved the pill goes (good-then-bad). Protects the desktop sidebar.
   test('a done ticket session shows Needs you while its sprint waits on you, and not after (t-fdab)', async ({ page }) => {
     const ev = (kind, data = {}, mm = '00') => ({ schema: 1, id: kind + mm, ts: `2026-12-01T10:${mm}:00.000Z`, kind, source: 'sprint', project: '/p', data });
     const done = (session, ticket) => ({ session, ticket, project_root: PA.path, agent: 'claude', status: 'running', state: 'done', state_secs: 30 });
@@ -25891,10 +26008,116 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect(row('t-bd03')).toBeVisible();
     await expect(row('t-bd03').locator('.dk-need')).toHaveCount(0);
     await expect(row('t-bd03').locator('.dk-spin')).toHaveCount(0);
+    await expect(row('t-bd03').locator('.dk-done')).toHaveCount(1);   // t-bdba: done says so
+    await expect(row('t-bd03').locator('.dk-stage')).toHaveText('Build');
     // the plan is approved: the next read (at most 10 s later) clears the pill
     sprints['t-ap01'] = [...sprints['t-ap01'], ev('plan.approved', { ticket: 't-ap01' }, '20')];
     await expect(row('t-ap01').locator('.dk-need')).toHaveCount(0, { timeout: 25000 });
     await expect(row('t-cc02').locator('.dk-need')).toHaveCount(1);
+  });
+
+  // t-bdba. Prod path: the desktop sidebar's session rows: the sprint's stage (or the open icon) whatever the session does, one marker, and an
+  // age that says what it counts. Each state follows another in the same row, so a mark left behind fails.
+  test.describe('session rows between turns (t-bdba)', () => {
+    const ev = (kind, data = {}, mm = '00') => ({ schema: 1, id: kind + mm, ts: `2026-12-01T10:${mm}:00.000Z`, kind, source: 'sprint', project: '/p', data });
+    const ses = (n, ticket, over) => ({ session: 's' + n, ticket, project_root: PA.path, agent: 'claude', status: 'running', state: 'done', state_secs: 70, ...over });
+    const BUILD = id => [ev('sprint.started', { ticket: id }), ev('plan.approved', { ticket: id }, '05')];
+    const tk = (id, h) => v1t(id, 'in_progress', { created: ago(h), plan_tier: 'normal' });
+    const rowOf = (page, id) => page.locator(`.dk-tk[data-id="${id}"], .dk-tk[data-scr="${id}"]`);
+    const look = row => row.evaluate(r => {
+      const q = s => r.querySelector(s), st = q('.dk-st').firstElementChild;
+      return [q('.dk-stage') ? q('.dk-stage').textContent : q('.dk-open') ? '(open)' : '', q('small').textContent, st ? st.className : '', st ? st.getAttribute('title') || st.textContent : ''];
+    });
+
+    test('one row through every state: stage, age and marker follow, with nothing left behind (t-bdba)', async ({ page }) => {
+      const sprints = { 't-aa01': BUILD('t-aa01') }, sessions = [ses(1, 't-aa01', { state: 'working', state_secs: 3 })];
+      await openDesktop(page, { realBoardTickets: false, sprints, sessions, boardTickets: [tk('t-aa01', 1)] });
+      const row = rowOf(page, 't-aa01'), refresh = () => page.evaluate(async () => { await (await import('/static/cockpit-sessions.js')).pollSessions(); });
+      const DONE = 'Done \u00b7 waiting for your next prompt', W = 'Working \u00b7 ';
+      await expect.poll(() => look(row)).toEqual(['Build', '', 'dk-spin', 'Working']);
+      for (const [over, want] of [
+        [{ state: 'done', state_secs: 70 }, ['Build', 'done 1m', 'dk-done', DONE]],
+        [{ state: 'done', state_secs: 130, bg_tasks: 1, bg_shells: 1 }, ['Build', '1 shell 2m', 'dk-spin', W + '1 background shell']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 2 }, ['Build', '2 shells 2m', 'dk-spin', W + '2 background shells']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 1 }, ['Build', '1 task 2m', 'dk-spin', W + '1 background task']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 1 }, ['Build', '2 tasks 2m', 'dk-spin', W + '2 background tasks']],
+        [{ state: 'idle', state_secs: 300 }, ['Build', 'idle 5m', '', '']],
+        [{ state: 'needs-you', state_secs: 60 }, ['Build', '', 'dk-need', 'Needs you']],
+        [{ state: 'done', state_secs: 20 }, ['Build', 'done <1m', 'dk-done', DONE]],
+        [{ state: 'working', state_secs: 1 }, ['Build', '', 'dk-spin', 'Working']],
+      ]) {
+        sessions[0] = ses(1, 't-aa01', over);
+        await refresh();
+        await expect.poll(() => look(row), { timeout: 15000 }).toEqual(want);
+      }
+    });
+
+    test('the open icon for a session with no open sprint and a scratch session; neither before the first read; a failed read keeps the last answer (t-bdba)', async ({ page }) => {
+      const sprints = { 't-aa01': BUILD('t-aa01'), 't-aa02': [] };
+      let fail = true, reads = 0;
+      const sessions = [ses(1, 't-aa01'), ses(2, 't-aa02'), ses(3, 's-ab12', { state: 'idle', state_secs: 300, title: 'Try it' })];
+      await page.addInitScript(() => { const now = Date.now.bind(Date); window.__skip = 0; Date.now = () => now() + window.__skip; });
+      await openDesktop(page, { realBoardTickets: false, sprints, sessions, boardTickets: [tk('t-aa01', 1), tk('t-aa02', 2)], beforeGoto: () => page.route(/\/api\/v1\/sprint\/t-aa01/, async r => { await (fail ? r.fulfill({ status: 500, body: '' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: 't-aa01', events: sprints['t-aa01'] }) })); reads++; }) });
+      await expect.poll(() => look(rowOf(page, 't-aa02'))).toEqual(['(open)', 'done 1m', 'dk-done', 'Done \u00b7 waiting for your next prompt']);
+      await expect.poll(() => look(rowOf(page, 's-ab12'))).toEqual(['(open)', 'idle 5m', '', '']);
+      await expect(rowOf(page, 't-aa02').locator('.dk-open')).toHaveAttribute('aria-label', 'Session open');
+      await expect.poll(() => reads).toBeGreaterThan(0);
+      expect((await look(rowOf(page, 't-aa01')))[0]).toBe('');   // not known yet: not "no sprint"
+      const next = async () => { const n = reads; await page.evaluate(() => { window.__skip += 11e3; }); await expect.poll(() => reads, { timeout: 15000 }).toBeGreaterThan(n); };
+      fail = false; await next();
+      await expect.poll(async () => (await look(rowOf(page, 't-aa01')))[0]).toBe('Build');
+      fail = true; await next(); await next();   // the second read starts after the first failure was handled
+      expect((await look(rowOf(page, 't-aa01')))[0]).toBe('Build');
+      fail = false; sprints['t-aa01'] = [...BUILD('t-aa01'), ev('sprint.completed', { ticket: 't-aa01' }, '40')]; await next();
+      await expect.poll(async () => (await look(rowOf(page, 't-aa01')))[0]).toBe('(open)');
+    });
+
+    test('every row state fits one line at the default and narrowest sidebar, dark and light; a waiting sprint asks although a shell runs (t-bdba) @webkit', async ({ page }) => {
+      const sprints = {}, sessions = [], boardTickets = [], ticketsB = [];
+      const add = (id, events, over) => { sprints[id] = events; sessions.push(ses(sessions.length + 1, id, { project_root: (sessions.length > 4 ? PB : PA).path, ...over })); (sessions.length > 5 ? ticketsB : boardTickets).push(tk(id, sessions.length)); };   // a project lists five rows
+      add('t-aa01', BUILD('t-aa01'), { state: 'working', state_secs: 2 });
+      add('t-aa02', BUILD('t-aa02'), { state_secs: 3000 });
+      add('t-aa03', BUILD('t-aa03'), { state_secs: 3000, bg_tasks: 12, bg_shells: 12 });
+      add('t-aa04', [...BUILD('t-aa04'), ev('close.asked', { ticket: 't-aa04' }, '30')], { bg_tasks: 1, bg_shells: 1 });
+      add('t-aa05', [ev('sprint.started', { ticket: 't-aa05' })], { state: 'needs-you' });
+      add('t-aa06', [...BUILD('t-aa06'), ev('close.confirmed', { ticket: 't-aa06' }, '30')], { state: 'idle', state_secs: 3000 });
+      add('t-aa07', [], { state_secs: 3000, bg_tasks: 12 });
+      sessions.push(ses(8, 's-ab12', { state_secs: 3000, bg_tasks: 12, bg_shells: 12 }), ses(9, 's-tm01', { agent: 'term', state: 'idle', state_secs: 3000 }));
+      await openDesktop(page, { realBoardTickets: false, sprints, sessions, boardTickets, ticketsB });
+      const ids = ['t-aa01', 't-aa02', 't-aa03', 't-aa04', 't-aa05', 't-aa06', 't-aa07', 's-ab12', 's-tm01'];
+      await expect.poll(async () => (await look(rowOf(page, 't-aa04')))).toEqual(['Confirm close', '', 'dk-need', 'Waiting on you: confirm the close']);
+      await expect.poll(async () => (await look(rowOf(page, 't-aa07')))[0]).toBe('(open)');
+      for (const id of ids) await expect(rowOf(page, id)).toHaveCount(1);
+      const theme = async mode => { await page.locator('#dk-fbtns #theme-btn').click(); await page.locator(`#theme-pop [data-mode="${mode}"]`).click(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveAttribute('data-theme', new RegExp(mode)); };
+      for (const mode of ['dark', 'light']) {
+        await theme(mode);
+        for (const w of [230, 200]) {
+          await page.evaluate(px => document.documentElement.style.setProperty('--side-w', px + 'px'), w);
+          for (const id of ids) {
+            const bad = await rowOf(page, id).evaluate(r => {
+              const box = r.getBoundingClientRect(), parts = [];
+              const range = document.createRange();
+              for (const n of r.childNodes) {
+                if (n.nodeType === 3 ? !n.textContent.trim() : n.classList.contains('ag-su')) continue;
+                if (n.nodeType === 3) range.selectNodeContents(n);
+                const b = (n.nodeType === 3 ? range : n).getBoundingClientRect();
+                if (b.width) parts.push({ what: n.nodeType === 3 ? 'text' : n.getAttribute('class') || n.nodeName, l: b.left, r: b.right, m: (b.top + b.bottom) / 2, cut: n.nodeType === 1 && !n.matches('.dk-stage, .dk-scrw') && !n.querySelector('.dk-spin') && n.scrollWidth > n.clientWidth + 1 && n.nodeName !== 'svg' });
+              }
+              const out = [];
+              parts.forEach((p, i) => {
+                if (p.l < box.left - 0.5 || p.r > box.right + 0.5) out.push(p.what + ' outside the row');
+                if (p.cut) out.push(p.what + ' cut');
+                if (i && p.l < parts[i - 1].r - 0.5) out.push(p.what + ' over ' + parts[i - 1].what);
+                if (Math.abs(p.m - parts[0].m) > 6) out.push(p.what + ' on another line');
+              });
+              return out;
+            });
+            expect(bad, `${id} at ${w}px ${mode}`).toEqual([]);
+          }
+          if (process.env.T_BDBA_SHOTS) await page.locator('.dk-side').screenshot({ path: path.join(process.env.T_BDBA_SHOTS, `sidebar-${mode}-${w}.png`) });
+        }
+      }
+    });
   });
 
   // the beat ticket is listed once: under the five-row cap a second copy in the paused group would show (evaluator, t-e7b9)
@@ -25912,7 +26135,7 @@ test.describe('desktop shell (t-ac13)', () => {
     await expect.poll(() => rowIds(page)).toEqual(['t-wk01', 't-nd02', 't-dn03', 't-ps04', 't-ps05']);
     const row = id => page.locator(`.dk-tk[data-id="${id}"]`);
     await expect(row('t-wk01').locator('.dk-spin')).toHaveCount(1);
-    await expect(row('t-wk01').locator('small')).toHaveText('7m');
+    await expect(row('t-wk01').locator('small')).toHaveText('');   // t-bdba: no age while working
     await expect(row('t-nd02').locator('.dk-need')).toHaveText('Needs you');
     await expect(row('t-dn03').locator('.dk-okdot')).toHaveCount(1);
     await expect(row('t-ps04').locator('.dk-pause')).toHaveCount(1);
@@ -27120,7 +27343,8 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(row).toContainText('Scratch s-ab12');   // "Scratch <id>", as the user asked; the title stays in the tooltip
       await expect(row).toHaveAttribute('title', /Try the export/);
       await expect(row.locator('.scr-badge')).toHaveCount(0);   // the agent's mark alone: the leaf says Scratch already (VM walk: drop the pencil)
-      await expect(row.locator('small')).toHaveText('2m');
+      await expect(row.locator('small')).toHaveText('');   // t-bdba: no age while working
+      await expect(row.locator('.dk-open')).toHaveCount(1);   // no sprint: the open icon
       await expect(row.locator('.ag-mk-claude')).toHaveCount(1);
       await expect(row.locator('.dk-spin')).toHaveCount(1);
       await row.click();
