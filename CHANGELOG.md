@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.137] - 2026-12-22
+
+- Fixed: the Sprint progress card keeps **Spec check** pulsing until the check finishes. It used to go grey, and Approve plan asked for your approval, as soon as the checking agent saved its report, while the agent was still running (t-88d6).
+- Fixed: a second spec check or reviewer run on the same ticket now records its own finish, so the card moves on instead of showing the check as still running (t-88d6).
+
 ## [0.91.136] - 2026-12-22
 
 - Fixed: the Sprint progress card shows what is running during the close. Your yes ends Build and lights **Closing**, which pulses only while the session works; the step in progress (a check, the full test run, the board spec on its own row, `sprint complete`) is the current row until it ends or is refused, and one left open by a stopped session stops showing as running after its time limit. After updating, restart the Cockpit daemon (Admin > **Restart Daemon**) (t-9cc4).
