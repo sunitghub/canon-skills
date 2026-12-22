@@ -109,7 +109,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     for (const k of ['wrapup.gate_started', 'wrapup.gate_finished']) {
       const w = sprintProgress(NODES, events([['plan.approved'], ['close.started'], [k, { gate: 'doc-audit', result: 'ran' }]]));
       const html = progressCardHtml(NODES, 'normal', { ...w, rows: rowStates(NODES, events([['plan.approved'], ['close.started'], [k, { gate: 'doc-audit', result: 'ran' }]])) });
-      ok(`${k} newest: Closing, and no kind in the card`, w.status === 'Closing' && !html.includes(k), [w, html.slice(0, 120)]);
+      ok(`${k} newest: its status, and no kind in the card`, w.status === (k.endsWith('started') ? 'Running' : 'Closing') && !html.includes(k), [w, html.slice(0, 120)]);
     }
     const nokind = sprintProgress(NODES, [{ ts: '2026-11-19T10:00:00.000Z', data: {} }]);
     ok('an event with no kind is ignored', nokind.status === 'Not started', nokind);
@@ -887,6 +887,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     is('one that began in Build ends in the close', at([s1, E(20, 'close.confirmed'), E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec done 5 38']);
     is('a newer one in the close leaves Build\'s as it ended', at([s1, E(9, 'evidence.stamped', { ...B, exit: '1' }), E(20, 'close.confirmed'), E(30, 'evidence.started', B)], 40), ['Board spec failed 5 9']);
     is('killed in Build, run again in the close: the close\'s end is not Build\'s', at([s1, E(20, 'close.confirmed'), E(30, 'evidence.started', B), E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec stopped 5 ']);
+    is('each event twice, as the rail passes them', (() => { const a = [s1, E(6, 'evidence.started', { name: 'go' }), E(38, 'evidence.stamped', { ...B, exit: '0' }), E(39, 'evidence.stamped', { name: 'go', exit: '0' })]; return at([...a, ...a], 40); })(), ['Board spec done 5 38', 'go done 6 39']);
     is('approved a second time: the runs before it stay', at([s1, E(9, 'evidence.refused', B), E(10, 'plan.approved')], 40), ['Board spec stopped 5 9']);
     is('before the approval, no name, junk', at([E(-2, 'evidence.started', B), E(3, 'evidence.started', {}), null, { kind: 7 }], 5), []);
     is('no approval', buildStamps([E(-9, 'sprint.started'), s1], T0 + 9 * M), []);
@@ -899,6 +900,27 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-bdba C20: ended, in words', [['0', ' done', 'passed'], ['1', ' failed', 'failed']].every(([exit, c, w]) => { const h = draw([s1, E(9, 'evidence.stamped', { ...B, exit })], 20); return li(h) === c && h.includes(`title="Board spec: ${w} · `); }) && draw([s1, E(9, 'evidence.refused', B)], 20).includes('<span class="spc-note fail">not finished</span>'));
     const evil = draw([E(5, 'evidence.started', { name: '"><img src=x onerror=1>' })], 20);
     ok('t-bdba C20: a hostile name is text', !evil.includes('<img') && evil.includes('&lt;img'));
+  }
+
+  // t-bdba C21: a closing gate runs from sprint wrapup-start to its wrapup-row
+  {
+    const T0 = Date.parse('2026-11-19T10:00:00.000Z'), M = 60e3;
+    const E = (m, kind, data) => ({ id: kind + m, kind, ts: new Date(T0 + m * M).toISOString(), data: { ticket: 't-1', ...(data || {}) } });
+    const base = [E(-9, 'sprint.started'), E(0, 'plan.approved'), E(10, 'close.confirmed')], G = g => ({ gate: g });
+    const at = (evs, m) => { const all = [...base, ...evs], n = T0 + m * M, st = sprintProgress(NODES, all, { planWritten: true, now: n }); return { st, html: progressCardHtml(NODES, 'normal', { ...st, times: stepStartTimes(NODES, all), rows: rowStates(NODES, all), now: n }) }; };
+    const cls = (h, id) => (new RegExp(`<li class="spc-row([^"]*)" data-spc-row="${id}"`).exec(h) || [])[1], grp = (h, g) => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(h) || [])[1];
+    const one = at([E(11, 'wrapup.gate_started', G('doc-audit'))], 12);
+    ok('t-bdba C21: started: the current row, running', one.st.cur === 'doc-audit' && one.st.status === 'Running' && one.st.also.length === 0 && cls(one.html, 'doc-audit') === ' cur', [one.st, cls(one.html, 'doc-audit')]);
+    const end = at([E(11, 'wrapup.gate_started', G('doc-audit')), E(12, 'wrapup.gate_finished', { gate: 'doc-audit', result: 'ran' })], 13);
+    ok('t-bdba C21: its row ends it', end.st.cur === '' && cls(end.html, 'doc-audit') === ' done', [end.st.cur, cls(end.html, 'doc-audit')]);
+    const two = [E(11, 'wrapup.gate_started', G('break-it')), E(12, 'gate.started', { role: 'reviewer' })], b = at(two, 13);
+    ok('t-bdba C21: two at once: the newest is current, the other reads running', b.st.cur === 'reviewer' && b.st.also.join() === 'break-it' && cls(b.html, 'reviewer') === ' cur' && cls(b.html, 'break-it') === ' runs' && grp(b.html, 'wrapup') === ' grp-cur' && /title="break-it: Running · started /.test(b.html), [b.st, cls(b.html, 'break-it'), grp(b.html, 'wrapup')]);
+    const c = at([...two, E(14, 'gate.finished', { role: 'reviewer', verdict: 'NO' })], 15);
+    ok('t-bdba C21: the newer ends first: the other is current', c.st.cur === 'break-it' && c.st.also.length === 0, c.st);
+    const again = at([E(11, 'wrapup.gate_finished', { gate: 'doc-audit', result: 'ran' }), E(12, 'wrapup.gate_started', G('doc-audit')), E(13, 'wrapup.gate_started', G('security-review'))], 14);
+    ok('t-bdba C21: a second run is not done while it runs', cls(again.html, 'doc-audit') === ' runs', cls(again.html, 'doc-audit'));
+    ok('t-bdba C21: with no end it stops after 2 hours', at([E(11, 'wrapup.gate_started', G('doc-audit'))], 11 + 119).st.cur === 'doc-audit' && cls(at([E(11, 'wrapup.gate_started', G('doc-audit')), E(12, 'wrapup.gate_started', G('skill-eval'))], 11 + 120.5).html, 'doc-audit') === '');
+    ok('t-bdba C21: a gate that is no row, none', at([E(11, 'wrapup.gate_started', G('nope'))], 12).st.also.length === 0);
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

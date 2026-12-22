@@ -137,6 +137,9 @@ function openStarts(run, now) {
       row = stampRow(e, run);
       if (d.heavy === 'board') max = BOARD_MAX_MS;
       ended = later(x => x.kind.startsWith('evidence.') && same('name')(x));
+    } else if (e.kind === 'wrapup.gate_started') {   // t-bdba: sprint wrapup-start; sprint wrapup-row ends it
+      row = INLINE_GATES.includes(d.gate) ? d.gate : '';
+      ended = later(x => ['wrapup.gate_started', 'wrapup.gate_finished'].includes(x.kind) && same('gate')(x));
     } else if (e.kind === 'complete.started') {
       row = 'close';
       ended = later(x => ['complete.started', 'complete.refused', 'gate.rejected', 'sprint.completed'].includes(x.kind));
@@ -267,7 +270,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
   // t-9cc4: a step that started and has not ended is what runs, unless something the person must read came after it (a refusal, a pending switch)
-  const open = openStarts(all, now).pop(), said = latest ? tsOf(latest) : -Infinity;
+  const opens = openStarts(all, now), open = opens[opens.length - 1], said = latest ? tsOf(latest) : -Infinity;
   const runs = id => id === BOARD_ROW.id || (nodes || []).some(n => n.id === id && n.on !== false && !skippedBy(n, mode));
   if (open && !(tsOf(open.e) < said && (r.tone === 'red' || r.pulse))) {
     const g = open.e.kind === 'gate.started';
@@ -282,7 +285,9 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || Object.hasOwn(SWITCH_FAIL, d.outcome))));
   if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
-  return { ...r, reached: r.cur ? '' : reached, closed: false, waiting, closing, closePulse: closing && working && !r.cur && !r.pulse };
+  // t-bdba: the other steps running beside the current one (break-it beside the Reviewer)
+  const also = [...new Set(opens.map(o => o.row))].filter(id => id !== r.cur && runs(id));
+  return { ...r, also, reached: r.cur ? '' : reached, closed: false, waiting, closing, closePulse: closing && working && !r.cur && !r.pulse };
 }
 
 // t-bcc1: inline close gates, ended by `sprint wrapup-row`'s wrapup.gate_finished
@@ -398,9 +403,11 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
 export function buildStamps(events, now = Date.now()) {
   const run = sinceStart(sortedEvents(events)), from = closingFrom(run), ok = run.find(e => e.kind === 'plan.approved');
   if (!ok) return [];
-  const newest = new Map(), nameOf = e => String((e.data || {}).name || '');
+  const newest = new Map(), seen = new Set(), nameOf = e => String((e.data || {}).name || '');
   for (const e of run) {
-    if (!e.kind.startsWith('evidence.') || !nameOf(e)) continue;
+    const key = `${e.kind}|${e.ts}|${nameOf(e)}`;   // the rail passes the snapshot and the events: most come twice
+    if (!e.kind.startsWith('evidence.') || !nameOf(e) || seen.has(key)) continue;
+    seen.add(key);
     const t = tsOf(e), was = newest.get(nameOf(e)), starts = e.kind === 'evidence.started', open = !!was && was.kind === 'evidence.started';
     const end = starts ? {} : { kind: e.kind, endAt: t, exit: (e.data || {}).exit };
     if (open && !starts) newest.set(nameOf(e), { ...was, ...end });
@@ -539,7 +546,7 @@ export function setupLine(started, presets, pipe) {
   return [a, b].filter(Boolean).join(' \u00b7 ');
 }
 
-// live (t-5ef8, the rail's card): { cur, reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), stamps (buildStamps, t-bdba), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
+// live (t-5ef8, the rail's card): { cur, also (rows running beside cur, t-bdba), reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), stamps (buildStamps, t-bdba), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
 // Pipeline tab's preview, unchanged.
 export function progressCardHtml(nodes, mode, live) {
   const title = (MODES.find(m => m[0] === mode) || MODES[0])[1];
@@ -558,8 +565,9 @@ export function progressCardHtml(nodes, mode, live) {
     const gone = cls === 'skip' || cls === 'off';
     const cur = !!live && n.id === live.cur;
     const rs = (live && live.rows && live.rows[n.id]) || { state: '', runs: 0 };
-    const done = !!live && !gone && !cur && (live.closed || rs.state === 'done');
-    return { cls, text, why, gone, cur, rs, done };
+    const runs = !!live && !gone && !cur && (live.also || []).includes(n.id);
+    const done = !!live && !gone && !cur && !runs && (live.closed || rs.state === 'done');
+    return { cls, text, why, gone, cur, runs, rs, done };
   };
   // t-bdba: the test runs under Build. One pulse at a time: a running one takes it from Build's own dot, never from "needs you" or a pending switch
   const stamps = cur => {
@@ -573,19 +581,19 @@ export function progressCardHtml(nodes, mode, live) {
     }).join('')}</ol>`;
   };
   const row = n => {
-    const { cls, text, why, gone, cur, rs, done } = facts(n);
+    const { cls, text, why, gone, cur, runs, rs, done } = facts(n);
     const [ncls, ntext] = cls === 'wait' && rs.state === 'done' ? ['', ''] : text || !live || gone ? [cls, text]
       : rs.state === 'skipped' ? ['skip quiet', 'skipped'] : rs.state === 'notrun' && !cur ? ['skip', 'not run'] : rs.state === 'failed' && !cur ? ['fail', 'failed']
       : ['', ''];
     const t = live && !gone && rs.state !== 'skipped' ? times[n.id] : undefined, hm = at(t);   // t-323f: a skipped row ran at no time
     // t-985c: the current step's status is its tooltip and accessible name, not a line under it (user: pulse only, no box)
-    const say = cur ? esc(`${label(n.id)}: ${live.status}${hm ? ' · started ' + hm : ''}`) : '';
-    const tip = cur ? ` title="${say}" aria-label="${say}"` : '';
+    const say = cur || runs ? esc(`${label(n.id)}: ${runs ? 'Running' : live.status}${hm ? ' · started ' + hm : ''}`) : '';
+    const tip = say ? ` title="${say}" aria-label="${say}"` : '';
     // t-3df9 (user 11-23): line 2, muted and indented under the name: the model the row ran on, and the run count from run 2 (never a guess);
     // t-e7f6: Close's model is the session's, said so it never reads as the Evaluator's
     const m = shortModel(rs.model);
     const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : ''].filter(Boolean);
-    return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
+    return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}${runs ? ' runs' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(label(n.id))}</span><span class="spc-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`
       + (ntext ? `<span class="spc-note ${ncls}"${why && gone ? ` tabindex="0" title="${esc(why)}" aria-label="${esc(why)}"` : ''}>${esc(ntext)}</span>` : '')
       + timeSpan(hm, Number.isFinite(t) ? fullWhen(t) : '')
@@ -601,8 +609,8 @@ export function progressCardHtml(nodes, mode, live) {
   const group = g => {
     const parent = g.kids.some(k => k.kids);
     const fs = g.kids.flatMap(k => (k.kids ? k.kids : [k])).map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone);
-    const through = counted.filter(f => f.done || (!!live && !f.cur && f.rs.state === 'skipped'));
-    const failed = counted.some(f => f.rs.state === 'failed'), cur = counted.some(f => f.cur);   // failed outranks current
+    const through = counted.filter(f => f.done || (!!live && !f.cur && f.rs.state === 'skipped' && !f.runs));
+    const failed = counted.some(f => f.rs.state === 'failed'), cur = counted.some(f => f.cur || f.runs);   // failed outranks current
     const all = counted.length > 0 && through.length === counted.length;
     const gone = counted.length === 0;
     let state = '';

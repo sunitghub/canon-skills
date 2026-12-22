@@ -9146,6 +9146,30 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-bdba (user: "Less confusing to end user"): a closing gate reads running from sprint wrapup-start; beside the Reviewer both do, with one pulse.
+    test('closing gates read running from their start; two at once, one pulse (t-bdba)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'bdba'), T = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id), ev('close.confirmed', {}, T('10'), id)], events = [...sprint];
+      const push = async (...a) => { const e = ev(...a, id); sprint.push(e); events.push(e); await page.evaluate(async t => { await (await import('/static/board-cockpit-rail.js')).renderCockpitProgress((await import('/static/board-render.js')).findTicketById(t)); }, id); };
+      const look = () => card(page).locator('.spc-row').evaluateAll(els => els.filter(e => /\b(cur|runs)\b/.test(e.className)).map(e => `${e.dataset.spcRow}:${e.className.replace('spc-row ', '')}:${getComputedStyle(e.querySelector('.spc-dot')).animationName}`));
+      try {
+        await openRail(page, id, { now: T('50'), sprint, events });
+        await expect(card(page).locator('.spc-row').first()).toBeVisible();
+        await push('wrapup.gate_started', { gate: 'doc-audit' }, T('11'));
+        await expect.poll(look).toEqual(['doc-audit:cur:spc-pulse']);
+        await push('wrapup.gate_finished', { gate: 'doc-audit', result: 'ran' }, T('12'));
+        await expect.poll(look).toEqual([]);
+        await push('wrapup.gate_started', { gate: 'break-it' }, T('13'));
+        await push('gate.started', { role: 'reviewer', attempt: '1' }, T('14'));
+        await expect.poll(look).toEqual(['break-it:runs:none', 'reviewer:cur:spc-pulse']);
+        if (process.env.T_BDBA_SHOTS) await page.locator('#ck-progress-section').screenshot({ path: path.join(process.env.T_BDBA_SHOTS, 'progress-card-two-running.png') });
+        await push('gate.finished', { role: 'reviewer', verdict: 'NO' }, T('15'));
+        await expect.poll(look).toEqual(['break-it:cur:spc-pulse']);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-15e9 (user 12-11: the Build switch showed nothing for the 15-20 s it takes): while the daemon's stage switch is pending the card's status
     // line says which model it is switching to and pulses; reduced motion keeps a static outline. Protects the Cockpit rail's Sprint progress card.
     test('a pending stage switch shows "Switching to <model>" with a pulse on the status line, and a static outline when motion is reduced @webkit', async ({ page }) => {
@@ -18748,6 +18772,8 @@ test.describe('ticket modal document tree (t-e946)', () => {
       await expect(page.locator('.ev-log')).toHaveCount(0);
       await openModalFor(page, id);
       await expect(evNode(page)).toHaveCount(1);   // unreadable: the node is there to say so
+      // an id from before canon's t-xxxx (the route takes no other): no node, and nothing asked
+      expect(await page.evaluate(async () => { const m = await import('/static/board-evidence.js'); await m.loadEvidence({ id: 'AS-8ms5' }); return m.evidenceNodeHTML({ id: 'AS-8ms5' }); })).toBe('');
       // a project tab: the list, the check, the log and the image all name its project
       list = { ok: true, more: true, unreadable: ['sub'], files: [f('a.log', 'log'), f('screenshots/s.png', 'image')] }; check = { ok: true, verdicts: [] };
       asked.length = 0;

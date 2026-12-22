@@ -1424,7 +1424,7 @@ func sessionStateLocked(se *session, now time.Time) (state string, stateSecs, id
 	}
 	ended := !se.turnEndedAt.IsZero()
 	switch {
-	case se.status == "needs-you" && (!ended || se.statusSince.After(se.turnEndedAt)):
+	case se.questionOpenLocked():
 		return "needs-you", since, idleSecs, signal
 	case menu:
 		return "needs-you", int64(now.Sub(se.menuSince).Seconds()), idleSecs, signal
@@ -2993,7 +2993,7 @@ func reapBlockedLocked(se *session) string {
 		return "it has already ended"
 	case se.reaping:
 		return "it is already being saved and ended"
-	case se.status == "needs-you":
+	case se.questionOpenLocked():
 		return "it is waiting on you"
 	// t-f91a: a copilot session on a selection menu is waiting on a human, not
 	// abandoned — never write into it (that would answer it), never reap it.
@@ -4937,7 +4937,8 @@ func runningTasks(body []byte) (tasks, shells int) {
 
 // A turn can go on after Claude Code's Stop with no prompt to say so: another Stop hook may refuse the stop. A working Claude Code draws several
 // times a second; at rest it repaints once now and then (measured: 6 s and 14 s after a turn's end). So output that keeps coming, with no pause of
-// outputPause, for outputTurn after the turn's end is a turn, and the turn end is forgotten.
+// outputPause, for outputTurn after the turn's end is a turn, and the turn end is forgotten. Not while a background task other than a shell (an
+// agent) runs: Claude Code animates its row all along (measured), so output says nothing then.
 const (
 	outputPause = 1500 * time.Millisecond
 	outputTurn  = 3 * time.Second
@@ -4949,9 +4950,14 @@ func (se *session) outputLocked(now time.Time) {
 		se.outputRun = now
 	}
 	se.lastActivity = now
-	if !se.turnEndedAt.IsZero() && now.Sub(se.outputRun) >= outputTurn {
+	if !se.turnEndedAt.IsZero() && se.bgTasks == se.bgShells && now.Sub(se.outputRun) >= outputTurn {
 		se.clearTurnEndLocked()
 	}
+}
+
+// questionOpenLocked: the hook said the agent asks, and its turn has not ended since (caller holds se.mu).
+func (se *session) questionOpenLocked() bool {
+	return se.status == "needs-you" && (se.turnEndedAt.IsZero() || se.statusSince.After(se.turnEndedAt))
 }
 
 // clearTurnEndLocked forgets the last turn end: a prompt or the human's input began something new (caller holds se.mu).
@@ -5181,7 +5187,6 @@ func (s *server) switchStage(se *session) {
 	if stage != "plan" || backToPlan {
 		se.cheap = false
 	}
-	se.clearTurnEndLocked()
 	se.lastActivity = time.Now() // t-15e9: the line went in as input would: only a person's own input set `running` again, so the session read `done` all Build turn
 	se.mu.Unlock()
 	se.setStatus("running")

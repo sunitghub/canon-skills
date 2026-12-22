@@ -3154,24 +3154,24 @@ func registeredWorktrees(root string) []map[string]any {
 	return out
 }
 
-// liveWorktreeFull returns (<wt>/.tickets/<id> resolved, branch, the bound worktree's own path, true) for a bound ticket (t-26f9: the write path re-checks the
-// unresolved .tickets and ticket folders under it).
-func liveWorktreeFull(t ticket, root string, wts []map[string]any) (string, string, string, bool) {
+// boundWorktree is the registered worktree a ticket works in (its .cockpit-cwd, else its branch in progress there), whether or not that worktree
+// has a copy of the ticket; nil for none.
+func boundWorktree(t ticket, root string, wts []map[string]any) map[string]any {
 	tid, _ := t["id"].(string)
 	if t["layout"] != "folder" || tid == "" || tid == "." || tid == ".." || strings.ContainsAny(tid, "/\\") {
-		return "", "", "", false
+		return nil
 	}
 	switch t["status"] {
 	case "closed", "cancelled", "archived":
 		// t-1aa7: main's terminal status is the record; a worktree copy is stale (branch_divergence still shows it). Here, not in
 		// one caller, so the card, the doc reads and the doc writes all treat the ticket as main's.
-		return "", "", "", false
+		return nil
 	}
 	var cand map[string]any
 	if raw, err := readTicketDoc(ticketsDirForRoot(root), tid+"/.cockpit-cwd"); err == nil {
 		if cwd := strings.TrimSpace(string(raw)); cwd != "" {
 			if common.SamePath(cwd, root) {
-				return "", "", "", false // t-1aa7: bound to the main checkout: no worktree, and no divergence guess
+				return nil // t-1aa7: bound to the main checkout: no worktree, and no divergence guess
 			}
 			for _, e := range wts {
 				if common.SamePath(fmt.Sprint(e["path"]), cwd) {
@@ -3191,9 +3191,17 @@ func liveWorktreeFull(t ticket, root string, wts []map[string]any) (string, stri
 			}
 		}
 	}
+	return cand
+}
+
+// liveWorktreeFull returns (<wt>/.tickets/<id> resolved, branch, the bound worktree's own path, true) for a bound ticket (t-26f9: the write path re-checks the
+// unresolved .tickets and ticket folders under it).
+func liveWorktreeFull(t ticket, root string, wts []map[string]any) (string, string, string, bool) {
+	cand := boundWorktree(t, root, wts)
 	if cand == nil {
 		return "", "", "", false
 	}
+	tid := fmt.Sprint(t["id"])
 	base, err := filepath.EvalSymlinks(filepath.Join(fmt.Sprint(cand["path"]), ".tickets"))
 	if err != nil {
 		return "", "", "", false

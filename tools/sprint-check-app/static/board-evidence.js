@@ -41,6 +41,7 @@ async function getAnswer(t, check) {
 
 // openModal: is there evidence to show a node for? Another ticket opened meanwhile keeps its own answer.
 export async function loadEvidence(t) {
+  if (!/^t-/.test(t.id)) { listed = { id: t.id, answer: null }; return; }   // the route takes canon's ids only
   listed = { id: t.id, answer: null };
   const mine = listed, a = await getAnswer(t, false);
   if (listed !== mine) return;

@@ -72,7 +72,13 @@ func TestSetStatusRecordsRepeats(t *testing.T) {
 		t.Fatalf("idle_prompt after the prompt: %s, want done", st)
 	}
 	q := &session{agent: "claude", status: "needs-you", statusSince: time.Now().Add(-time.Minute), turnEndedAt: time.Now().Add(-time.Second), subs: map[chan frame]struct{}{}}
+	if why := reapBlockedLocked(q); why != "" {
+		t.Fatalf("Save & End refused a question older than the turn end: %q", why)
+	}
 	q.setStatus("needs-you")
+	if reapBlockedLocked(q) == "" {
+		t.Fatal("Save & End took a session with an open question")
+	}
 	if st, _, _, _ := sessionStateLocked(q, time.Now()); st != "needs-you" {
 		t.Fatalf("a new question after the turn end: %s, want needs-you", st)
 	}
@@ -105,6 +111,13 @@ func TestOutputAfterTurnEnd(t *testing.T) {
 	}
 	if st, _, _, _ := sessionStateLocked(run(every(1000, 60000, 2000)...), at(60500)); st != "done" {
 		t.Errorf("a repaint every 2 s: %s, want done", st)
+	}
+	agent := &session{agent: "claude", status: "running", lastActivity: at(-100), turnEndedAt: end, bgTasks: 2, bgShells: 1}
+	for _, ms := range every(0, 20000, 200) {
+		agent.outputLocked(at(ms))
+	}
+	if st, _, _, _ := sessionStateLocked(agent, at(20000)); st != "done" || agent.bgTasks != 2 {
+		t.Errorf("a background agent's animated row: %s tasks=%d, want done 2", st, agent.bgTasks)
 	}
 	on := run(every(1700, 5000, 200)...)
 	if st, _, _, _ := sessionStateLocked(on, at(5000)); st != "working" || on.bgTasks != 0 {

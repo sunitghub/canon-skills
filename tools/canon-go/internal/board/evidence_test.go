@@ -235,6 +235,58 @@ func TestTicketEvidenceBoundWorktree(t *testing.T) {
 	}
 }
 
+// .tickets is gitignored in canon: a worktree has no copy of its ticket. The logs are the project's, judged against the worktree's commit.
+func TestTicketEvidenceBoundWorktreeWithoutACopy(t *testing.T) {
+	root, ev := evProject(t)
+	base := evRepo(t, root)
+	wt := filepath.Join(resolvedOrAbs(t.TempDir()), "wt")
+	runCmd(t, root, "git", "worktree", "add", "-q", "-b", "work", wt)
+	writeFile(t, filepath.Join(wt, "a.txt"), "wt\n")
+	runCmd(t, wt, "git", "commit", "-qam", "wt")
+	writeFile(t, filepath.Join(ev, "base.log"), stampLog(base, "0"))
+	writeFile(t, filepath.Join(ev, "wt.log"), stampLog(runGitIn(wt, "rev-parse", "HEAD"), "0"))
+	check := func() string { return verdictsOf(evJSON(t, "/api/ticket-evidence?ticket=t-aaaa&check=1")) }
+	if got := check(); got != "base.log=fresh/0 wt.log=stale/0" {
+		t.Fatalf("not bound: %q, want the project's commit", got)
+	}
+	writeFile(t, filepath.Join(root, ".tickets", "t-aaaa", ".cockpit-cwd"), wt+"\n")
+	if got := check(); got != "base.log=stale/0 wt.log=fresh/0" {
+		t.Fatalf("bound: %q, want the worktree's commit", got)
+	}
+}
+
+// Two logs evidence.sh would name alike get no verdict (one's could pass for the other's), and the listing stops at its cap.
+func TestTicketEvidenceNamesAndCaps(t *testing.T) {
+	root, ev := evProject(t)
+	sha := evRepo(t, root)
+	writeFile(t, filepath.Join(ev, "a@.log"), stampLog(sha, "1"))
+	writeFile(t, filepath.Join(ev, "aé.log"), stampLog(sha, "0"))
+	writeFile(t, filepath.Join(ev, "ok.log"), stampLog(sha, "0"))
+	if got := verdictsOf(evJSON(t, "/api/ticket-evidence?ticket=t-aaaa&check=1")); got != "ok.log=fresh/0" {
+		t.Errorf("verdicts = %q, want only the plain name's", got)
+	}
+	writeFile(t, filepath.Join(ev, "1/2/3/4/5/six.png"), "x")
+	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); a.More || len(a.Files) != 4 {
+		t.Errorf("five folders deep: %+v", a)
+	}
+	writeFile(t, filepath.Join(ev, "1/2/3/4/5/6/seven.png"), "x")
+	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); !a.More || len(a.Files) != 4 {
+		t.Errorf("six folders deep: more=%v %d files, want more and 4", a.More, len(a.Files))
+	}
+	big, _ := os.Create(filepath.Join(ev, "big.png"))
+	big.Truncate(evidenceMaxImage + 1)
+	big.Close()
+	if w := evFile(t, "t-aaaa", "big.png"); w.Code != http.StatusNotFound {
+		t.Errorf("an image over the cap = %d", w.Code)
+	}
+	for i := range evidenceMaxFiles {
+		os.Mkdir(filepath.Join(ev, fmt.Sprintf("d%d", i)), 0o755)
+	}
+	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); !a.More {
+		t.Error("folders alone never reach the cap")
+	}
+}
+
 // A check that cannot run says so; it never answers a list a page could read as current.
 func TestTicketEvidenceCheckFailures(t *testing.T) {
 	_, ev := evProject(t)

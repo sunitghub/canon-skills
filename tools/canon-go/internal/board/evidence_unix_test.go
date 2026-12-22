@@ -37,6 +37,29 @@ func TestTicketEvidenceLinksAndUnreadable(t *testing.T) {
 	if time.Since(t0) > 2*time.Second {
 		t.Error("the FIFO blocked a request")
 	}
+	sha := evRepo(t, root)
+	writeFile(t, filepath.Join(ev, "x:y@z.log"), "x\n")
+	writeFile(t, filepath.Join(ev, "x:y.log"), "colon\n")
+	if w := evFile(t, "t-aaaa", "x:y.log"); w.Code != http.StatusOK || w.Body.String() != "colon\n" {
+		t.Errorf("a colon in a name = %d %q", w.Code, w.Body)
+	}
+	os.Remove(filepath.Join(ev, "x:y@z.log"))
+	os.Remove(filepath.Join(ev, "x:y.log"))
+	check := func() evAnswer { return evJSON(t, "/api/ticket-evidence?ticket=t-aaaa&check=1") }
+	if os.Geteuid() != 0 {
+		writeFile(t, filepath.Join(ev, "shut.log"), stampLog(sha, "1"))
+		os.Chmod(filepath.Join(ev, "shut.log"), 0)
+		if a := check(); !a.OK || len(a.Verdicts) != 0 {
+			t.Errorf("a log nobody can open = %+v, want no verdict", a)
+		}
+		os.Remove(filepath.Join(ev, "shut.log"))
+		os.Chmod(ev, 0o100)
+		a := check()
+		os.Chmod(ev, 0o755)
+		if a.OK || !strings.Contains(a.Error, "permission denied") {
+			t.Errorf("check of a folder it cannot list = %+v", a)
+		}
+	}
 	if os.Geteuid() != 0 {
 		os.Chmod(filepath.Join(ev, "real"), 0)
 		if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); !a.OK || len(a.Unreadable) != 1 || a.Unreadable[0] != "real" {
@@ -55,6 +78,9 @@ func TestTicketEvidenceLinksAndUnreadable(t *testing.T) {
 	os.Symlink(filepath.Join(root, "out"), ev)
 	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); a.OK || !strings.Contains(a.Error, "link") {
 		t.Errorf("a linked evidence folder = %+v", a)
+	}
+	if a := check(); a.OK || !strings.Contains(a.Error, "link") {
+		t.Errorf("check of a linked evidence folder = %+v", a)
 	}
 	if w := evFile(t, "t-aaaa", "secret.png"); w.Code != http.StatusNotFound {
 		t.Errorf("through a linked evidence folder = %d", w.Code)

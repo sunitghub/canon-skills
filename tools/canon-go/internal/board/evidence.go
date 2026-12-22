@@ -16,6 +16,8 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -57,13 +59,29 @@ type evidenceVerdict struct {
 	Exit string `json:"exit"`
 }
 
-// evidencePlace is where a ticket's evidence lives and which checkout its logs are judged against: the worktree the ticket is bound to,
-// when that worktree has its own copy of the ticket, else the project.
+// evidencePlace is where a ticket's evidence lives and which checkout its logs are judged against. Bound to a worktree, that is the worktree's
+// commit; the logs are the worktree's own when it has a copy of the ticket, else the project's (.tickets gitignored, as in canon).
 func evidencePlace(root, id string) (tickets, checkout string) {
-	if dir, _, wt, ok := liveForDocFull(id+"/ticket.md", root); ok && liveSafe(id, dir, wt) {
-		return filepath.Dir(dir), wt
+	tickets, checkout = ticketsDirForRoot(root), root
+	wts := registeredWorktrees(root)
+	if len(wts) == 0 {
+		return tickets, checkout
 	}
-	return ticketsDirForRoot(root), root
+	all := loadTickets(root)
+	annotateBranchDivergence(all, root)
+	for _, t := range all {
+		if t["id"] != id {
+			continue
+		}
+		if wt := boundWorktree(t, root, wts); wt != nil {
+			checkout = fmt.Sprint(wt["path"])
+		}
+		if dir, _, wt, ok := liveWorktreeFull(t, root, wts); ok && liveSafe(id, dir, wt) {
+			tickets = filepath.Dir(dir)
+		}
+		break
+	}
+	return tickets, checkout
 }
 
 var evidenceLast struct {
@@ -119,6 +137,7 @@ func openEvidence(tickets, id string) (*os.Root, error) {
 // more is true. Links and special files are left out: they are never served.
 func evidenceList(r *os.Root) (files []evidenceFile, unreadable []string, more bool, err error) {
 	files = []evidenceFile{}
+	seen := 0
 	var walk func(dir string, depth int) error
 	walk = func(dir string, depth int) error {
 		d, err := r.Open(filepath.FromSlash(dir))
@@ -133,7 +152,7 @@ func evidenceList(r *os.Root) (files []evidenceFile, unreadable []string, more b
 		sort.Slice(ents, func(i, j int) bool { return ents[i].Name() < ents[j].Name() })
 		for _, e := range ents {
 			p := path.Join(dir, e.Name())
-			if len(files) >= evidenceMaxFiles {
+			if seen++; seen > evidenceMaxFiles { // folders and links count too
 				more = true
 				return nil
 			}
@@ -187,7 +206,7 @@ func evidenceFileOf(r *os.Root, p string, fi os.FileInfo) evidenceFile {
 // openPlain opens a regular file under r through no link at any step: what was checked is what is open (SameFile), and a FIFO swapped in
 // cannot block (the nonblock flag).
 func openPlain(r *os.Root, p string) (*os.File, error) {
-	if p == "." || strings.ContainsAny(p, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p {
+	if p == "." || strings.Contains(p, "\x00") || runtime.GOOS == "windows" && strings.ContainsAny(p, "\\:") || !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p {
 		return nil, fs.ErrNotExist
 	}
 	parts := strings.Split(p, "/")
@@ -285,6 +304,19 @@ func runEvidenceCheck(root, id string) map[string]any {
 		return fail("tools/evidence.sh is missing from this canon install")
 	}
 	tickets, checkout := evidencePlace(root, id)
+	r, err := openEvidence(tickets, id)
+	if errors.Is(err, errNoEvidence) {
+		return map[string]any{"ok": true, "verdicts": []evidenceVerdict{}}
+	}
+	if err != nil {
+		return fail("could not read the evidence folder: " + evidenceWhy(err))
+	}
+	defer r.Close()
+	if d, err := r.Open("."); err != nil { // evidence.sh would find no log in it
+		return fail("could not read the evidence folder: " + evidenceWhy(err))
+	} else {
+		d.Close()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), evidenceCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bash, script, "check", id, "--tsv") // #nosec G204 -- fixed arguments, the id matched machinesTicketRe
@@ -300,7 +332,7 @@ func runEvidenceCheck(root, id string) map[string]any {
 	if err != nil {
 		return fail("evidence.sh check failed: " + strings.TrimSpace(lastLines(errOut.String(), 1)))
 	}
-	verdicts := []evidenceVerdict{}
+	verdicts, names := []evidenceVerdict{}, map[string]int{}
 	for _, l := range strings.Split(out.String(), "\n") {
 		if l == "" {
 			continue
@@ -309,8 +341,17 @@ func runEvidenceCheck(root, id string) map[string]any {
 		if len(f) != 3 {
 			return fail("evidence.sh check gave an answer the board can't read")
 		}
+		names[f[2]]++
 		verdicts = append(verdicts, evidenceVerdict{Name: f[2], Kind: f[0], Exit: f[1]})
 	}
+	// evidence.sh cleans up odd names, so two logs can answer to one: neither gets a verdict. Nor does a log nobody can open.
+	verdicts = slices.DeleteFunc(verdicts, func(v evidenceVerdict) bool {
+		h, err := openPlain(r, v.Name)
+		if err == nil {
+			h.Close()
+		}
+		return err != nil || names[v.Name] > 1
+	})
 	return map[string]any{"ok": true, "verdicts": verdicts}
 }
 

@@ -224,7 +224,8 @@ project, so a ticket from another project shows the agent it really ran on.
   and other notifications change nothing. A Claude session reads done from the moment its turn ends (`t-bdba`): Claude
   Code's `Stop` hook tells the daemon at once, where `idle_prompt` comes about a minute later and the row read working,
   then idle, until then. The state stays done, counted from that end, until the next prompt or your next input, or until
-  output keeps coming for 3 s (another `Stop` hook made Claude go on). The hook
+  output keeps coming for 3 s (another `Stop` hook made Claude go on; not judged while a background agent runs, whose
+  row Claude animates). The hook
   also says how many background shells and other background tasks still run (only the counts are kept): the desktop
   sidebar shows them, and Save & End, adopt and the model switch ignore them. A turn you end with Esc sends no `Stop`
   and reads working, then idle, as before. Copilot, Pi and a Terminal are unchanged. A session started before the daemon
@@ -435,6 +436,7 @@ project, so a ticket from another project shows the agent it really ran on.
   start by its plain name (*Opus*) and, once finished, the version its transcript names (*Opus 5.5*); Move to Done shows the session's
   (*Session: Sonnet 5.5*). A row never borrows a version from another row (`t-9cc4`). A Manual
   ticket strikes through the steps its option skips. The card moves to the close when `sprint pre-gate-check` first runs.
+  A closing gate reads running from `sprint wrapup-start <id> <gate>`; two at once both do (t-bdba).
   A step is ticked only by its own finishing event (t-bcc1; inline gates by `sprint wrapup-row`); it may read *skipped*, *not run*
   or *run N*. The card is read-only: its steps come only from the public API (`/api/v1/pipeline`,
   `/api/v1/sprint/<id>`, `/api/v1/events`), so another tool can draw the same card (the first line's names come from the board's
