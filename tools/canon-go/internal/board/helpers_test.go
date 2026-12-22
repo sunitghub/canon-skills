@@ -415,8 +415,12 @@ func TestTranscriptModelHelper(t *testing.T) {
 	if code, out := run(line("claude-opus-5-5") + line("claude-opus-5-6") + line("<synthetic>")); code != 0 || out != "claude-opus-5-6\n" {
 		t.Fatalf("code %d out %q", code, out)
 	}
-	if code, out := run(line("<synthetic>") + line("opus")); code != 1 || out != "" {
+	if code, out := run(line("<synthetic>") + line("opus") + line("claude-")); code != 1 || out != "" {
 		t.Fatalf("no full id: code %d out %q", code, out)
+	}
+	var out, errb bytes.Buffer
+	if code, ok := runHelper([]string{"transcript-model"}, nil, &out, &errb); code != 2 || !ok || out.Len() != 0 || !strings.Contains(errb.String(), "usage:") {
+		t.Fatalf("no file: code %d ok %v out %q err %q", code, ok, out.String(), errb.String())
 	}
 }
 

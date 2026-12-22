@@ -109,4 +109,42 @@ func TestSeenModelIsThrottledNotLost(t *testing.T) {
 	if !strings.Contains(todaysEvents(t), `"line":"seen"`) {
 		t.Fatal("the skipped message was lost")
 	}
+	if time.Since(se.seenCheck) > time.Minute || !se.seenAt.Equal(m.mainAt) {
+		t.Fatal("the look was not remembered: the next poll reads the log again")
+	}
+}
+
+// t-9cc4: the stage is the one the message was sent in, whenever it is first polled, and only this ticket's events in this project count.
+// Protects GET /sessions: Plan's model is never logged as Build's.
+func TestSeenModelStageIsTheMessagesOwn(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	s, se, _ := buildSwitchSession(t, "Tier: normal")
+	step := func(kind, root, ticket string) {
+		time.Sleep(2 * time.Millisecond)
+		logSprintEvent(t, kind, root, ticket)
+		time.Sleep(2 * time.Millisecond)
+	}
+	step("sprint.started", se.projectRoot, "t-ab12")
+	sent := time.Now()
+	step("plan.approved", se.projectRoot, "t-zzzz")
+	step("close.started", t.TempDir(), "t-ab12")
+	if stage, _ := s.ticketStageAt(se.projectRoot, "t-ab12", time.Now()); stage != "plan" {
+		t.Fatalf("another ticket's or project's event moved the stage to %q", stage)
+	}
+	step("plan.approved", se.projectRoot, "t-ab12")
+	s.seenModelEvent(se.sid, &sessionMeter{mainModel: "claude-opus-5-6", mainAt: sent})
+	got := todaysEvents(t)
+	if !strings.Contains(got, `"line":"seen"`) || strings.Contains(got, `"stage":"build"`) || !strings.Contains(got, `"stage":"plan"`) {
+		t.Fatalf("a message sent before the approval, polled after it: %s", got)
+	}
+	if stage, _ := s.ticketStageAt(se.projectRoot, "t-none", time.Now()); stage != "" {
+		t.Fatalf("a ticket with no sprint has stage %q", stage)
+	}
+	n := strings.Count(got, `"line":"seen"`)
+	s.seenModelEvent(se.sid, nil)
+	s.seenModelEvent(se.sid, &sessionMeter{mainAt: time.Now()})
+	s.seenModelEvent("gone", &sessionMeter{mainModel: "claude-opus-5-6", mainAt: time.Now()})
+	if m := strings.Count(todaysEvents(t), `"line":"seen"`); m != n {
+		t.Fatalf("no meter, no model or no session recorded %d more", m-n)
+	}
 }

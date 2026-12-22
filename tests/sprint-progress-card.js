@@ -7,8 +7,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
-// t-9cc4: a start with no end is running only for some hours: the fixtures' own days are now
-Date.now = () => Date.parse('2026-11-19T00:00:00.000Z');
+// t-9cc4: a start with no end is running only for some hours: now is just after the fixtures
+Date.now = () => Date.parse('2026-11-19T11:00:00.000Z');
 import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
@@ -517,7 +517,7 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lig
     const ev = (kind, s, data) => ({ kind, ts: at(s), data: { ticket: 't-1', ...data } });
     const rowCls = (html, id) => (new RegExp(`<li class="spc-row([^"]*)" data-spc-row="${id}"`).exec(html) || [])[1];
     const grpCls = (html, g) => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(html) || [])[1];
-    const draw = evs => progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows: rowStates(NODES, evs) });
+    const draw = evs => progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs, { now: Date.parse(at(59)) }), rows: rowStates(NODES, evs) });
     const closed = [ev('sprint.started', 1), ev('plan.approved', 2), ev('close.started', 3), ev('gate.finished', 4, { role: 'evaluator', verdict: 'pass' }),
       ev('sprint.completed', 23), ev('close.confirmed', 25, { tier: 'normal' }), ev('wrapup.gate_finished', 26, { gate: 'mutation-test', result: 'removed' })];
     const st = sprintProgress(NODES, closed);
@@ -747,6 +747,51 @@ import(pathToFileURL(CARD).href).then(({ waitingOn, WAIT_LABEL, closeParent, lig
       c = draw([...(stage === 'close' ? upTo(6) : upTo(1)), E(43, 'build.switch', { stage, line: 'switch', outcome: 'pending', model: 'opus' })], 43.1);
       ok(`t-9cc4 C8: a pending ${stage} switch: only the status line pulses`, c.pulses === 'status' && c.st.status === `Switching to Opus for ${stage === 'close' ? 'the close' : 'Build'}…`, [c.pulses, c.st]);
     }
+    // reviewer: what the person must read wins over a step that still runs; work after a refusal clears it
+    const runs = E(68, 'evidence.started', { name: 'test-sh', heavy: 'suite' });
+    c = draw([...pass, runs, E(69, 'gate.rejected', { role: 'sprint', reason: 'caps' })], 70);
+    ok('t-9cc4: a refusal shows over a stamp that still runs', c.st.tone === 'red' && c.st.status === 'Close refused: caps', c.st);
+    c = draw([...pass, runs, E(69, 'build.switch', { stage: 'close', line: 'switch', outcome: 'pending', model: 'opus' })], 70);
+    ok('t-9cc4: a pending switch shows over a stamp that still runs', c.pulses === 'status', [c.pulses, c.st]);
+    c = draw([...go, E(108.1, 'complete.refused'), E(110, 'gate.finished', { role: 'evaluator', verdict: 'pass' })], 111);
+    ok('t-9cc4: an evaluator pass after a refusal clears it', c.st.status === 'Ready to close', c.st);
+    ok('t-9cc4: a stamp from before the yes gives its row no start time', stepStartTimes(NODES, [E(0, 'sprint.started'), E(5, 'evidence.started', { name: 'test-sh-fast' }), E(6, 'close.confirmed')])['fast-evidence'] === undefined);
+    const offNodes = NODES.map(n => (n.id === 'test-stamp' ? { ...n, on: false } : n));
+    ok('t-9cc4: a step the pipeline has off is never current', sprintProgress(offNodes, [...pass, runs], { now: Date.parse(T(69)) }).cur === '');
+    // mutation sweep: which stamp or gate an end belongs to, and what the row says
+    const suite = m => E(m, 'evidence.started', { name: 'test-sh', heavy: 'suite' });
+    ok('t-9cc4: a running stamp says Running, sprint complete Moving to Done', draw([...pass, suite(67)], 68).st.status === 'Running' && draw(go, 108.05).st.status === 'Moving to Done');
+    ok('t-9cc4: another stamp\'s end does not end this one', draw([...pass, suite(67), E(68, 'evidence.stamped', { name: 'pre-gate', exit: '0' })], 69).cur === 'test-stamp');
+    ok('t-9cc4: another gate\'s finish does not end this one', draw([...upTo(3), E(42, 'gate.started', { role: 'evaluator' }), E(43, 'gate.finished', { role: 'reviewer', verdict: 'YES' })], 44).cur === 'eval');
+    ok('t-9cc4 C4: a reviewer re-run after the pass leaves the full suite on test-stamp', draw([...pass, E(66.5, 'gate.finished', { role: 'reviewer', verdict: 'NO' }), suite(67)], 68).cur === 'test-stamp');
+    ok('t-9cc4 C4: the full suite after a failed evaluator is on fast-evidence', draw([...pre, E(62, 'gate.finished', { role: 'evaluator', verdict: 'fail' }), suite(67)], 68).cur === 'fast-evidence');
+    ok('t-9cc4 C4: ...and after the evaluator started again', draw([...pass, E(66.5, 'gate.started', { role: 'evaluator' }), suite(67)], 68).cur === 'fast-evidence');
+    ok('t-9cc4: a running step shows its start time', stepStartTimes(NODES, [...pass, suite(67)])['test-stamp'] === Date.parse(T(67)) && stepStartTimes(NODES, go).close === Date.parse(T(108)));
+    c = draw([...base, board], 71);
+    ok('t-9cc4 C3: Board spec has its name, a Step tag, and no end while it runs', /data-spc-row="board-spec"[^]*?>Board spec<[^]*?>Step</.test(c.html) && c.own['board-spec'].end === undefined, c.own['board-spec']);
+    ok('t-9cc4 C3: its end is its stamp\'s time', draw([...base, board, E(107, 'evidence.stamped', { name: 'full', exit: '0', heavy: 'board' })], 108).own['board-spec'].end === Date.parse(T(107)));
+    const noStamp = NODES.filter(n => n.id !== 'test-stamp'), ev2 = [...base, board], o2 = { now: Date.parse(T(71)) };
+    ok('t-9cc4 C3: in a pipeline with no test-stamp it sits before the last row', rows(progressCardHtml(noStamp, 'normal', { ...sprintProgress(noStamp, ev2, o2), rows: rowStates(noStamp, ev2) })).map(r => r.id).slice(-2).join() === 'board-spec,close');
+    ok('t-9cc4: a second yes 3 hours into a close with no gate keeps its row', draw([...upTo(3), E(42, 'close.started'), E(230, 'close.asked'), E(231, 'close.confirmed')], 232).cur === firstClosing(NODES, 'normal'));
+    c = draw([...upTo(2), E(30, 'evidence.started', { name: 'full', heavy: 'board' }), E(35, 'evidence.stamped', { name: 'full', exit: '0', heavy: 'board' }), E(41, 'close.confirmed')], 42);
+    ok('t-9cc4 C4: a board spec stamped before the yes draws no row after it', c.own['board-spec'] === undefined, c.own['board-spec']);
+    ok('t-9cc4 C4: with no close, a stamp dates no row', stepStartTimes(NODES, [E(0, 'sprint.started'), E(5, 'evidence.started', { name: 'test-sh-fast' })])['fast-evidence'] === undefined);
+    ok('t-9cc4 C7: a yes after a no is a close again', draw([...upTo(3), E(42, 'close.declined'), E(50, 'close.confirmed')], 51).st.closing === true);
+    ok('t-9cc4 C7: a close that began with no recorded yes is active too', draw([...upTo(1), E(41, 'close.started')], 42).st.closing === true);
+    c = draw([...upTo(3), E(42, 'gate.started', { role: 'reviewer' })], 42 + 121);
+    ok('t-9cc4 C8: a gate that never came back says so, in blue', c.st.status === 'A gate started and never reported back' && c.st.tone === 'blue', c.st);
+    // break-it: event text and times the card must survive
+    const S3 = upTo(3);
+    for (const [why, e] of [['a bare claude-', E(42, 'gate.started', { role: 'reviewer', model: 'claude-' })], ['a bare claude- in step.cost', E(42, 'step.cost', { step: 'build', models: 'claude-:5' })],
+      ...['constructor', '__proto__', 'toString'].map(o => [`the switch outcome ${o}`, E(42, 'build.switch', { stage: 'build', outcome: o })])]) {
+      let err = ''; try { c = draw([...S3, e], 43); } catch (x) { err = x.message; }
+      ok(`t-9cc4: ${why} neither throws nor prints an object`, !err && !c.html.includes('[object'), err || c.st);
+    }
+    let noData = ''; try { draw([...S3, E(42, 'gate.started', { role: 'reviewer' }), { kind: 'gate.rejected', ts: T(43) }], 44); } catch (x) { noData = x.message; }
+    ok('t-9cc4: an event with no data never throws', noData === '', noData);
+    for (const [k, d] of [['gate.started', { role: 'reviewer' }], ['evidence.started', { name: 'test-sh' }], ['complete.started', {}]]) ok(`t-9cc4 C8: a ${k} dated a day ahead is not running`, draw([...S3, E(1500, k, d)], 43).cur === '');
+    c = draw([...S3, E(42, 'gate.started', { role: 'reviewer' }), E(400, 'close.asked'), E(401, 'close.confirmed')], 402);
+    ok('t-9cc4 C8: a second yes does not revive a gate that died hours ago', c.cur === '' && c.pulses === 'Closing', c.st);
     // C12: each row from its own record; an alias stays an alias whatever versions the ticket names
     const seen = (m, stage, model) => E(m, 'session.model', { stage, model, line: 'seen' }), alias = (m, stage) => E(m, 'session.model', { stage, model: 'opus', line: 'same' });
     const V = [...upTo(R.findIndex(r => r[1] === 'gate.finished' && r[2].role === 'evaluator')), seen(1, 'plan', 'claude-opus-5-6'), seen(14, 'build', 'claude-sonnet-5-6'), alias(20, 'build'),

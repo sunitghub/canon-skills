@@ -413,7 +413,7 @@ if [[ "$mode" == stamp ]]; then
   # t-9cc4: the step's start, here only: a reuse, a refusal before the run and the --clean-copy hand-off (it stamps inside the copy) never reach it
   if canon_run_events; then
     HEAVY="$(heavy_kind "$name" "\$ $cmd_text")" || HEAVY=""
-    STAMP_OPEN=1
+    trap stamp_not_written EXIT; STAMP_OPEN=1   # until write_log sets its own: an evidence folder it cannot write to ends the step too
     canon_event evidence.started evidence "$proj" "ticket=$id" "name=$name" ${HEAVY:+"heavy=$HEAVY"}
   fi
   write_log "$log" "$@"

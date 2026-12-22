@@ -247,7 +247,7 @@ func SubagentUsage(path string) (tokens int64, toolUses int, durationMS int64, e
 // ClaudeID is m when it is a full Claude model id (t-9cc4), else "": Claude Code writes `<synthetic>` on lines no model wrote, and an alias
 // names no version.
 func ClaudeID(m string) string {
-	if strings.HasPrefix(m, "claude-") {
+	if strings.HasPrefix(m, "claude-") && len(m) > len("claude-") {
 		return m
 	}
 	return ""

@@ -546,6 +546,8 @@ stamp test-sh-fast -- true; want_new "started:test-sh-fast: stamped:test-sh-fast
 stamp moved -- bash -c "echo b > '$ST/f'"; assert_eq 125 "$rc"; want_new "started:moved: refused:moved: " "the tree changed while it ran"
 stamp early -- true; assert_eq 125 "$rc"; want_new "" "refused before the run"
 git -C "$ST" checkout -q -- f
+chmod 555 "$ST/.tickets/$stid/evidence"; stamp shut -- true; chmod 755 "$ST/.tickets/$stid/evidence"; [[ $rc != 0 ]] || fail "t-9cc4: a stamp into an unwritable folder passed"
+want_new "started:shut: refused:shut: " "the evidence folder cannot be written"
 # TERM and Ctrl-C (INT, to the process group as a terminal sends it): the end is recorded and the exit code is the signal's
 for sig in TERM INT; do
   rm -f "$W/st-up"

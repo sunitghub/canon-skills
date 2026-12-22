@@ -104,6 +104,8 @@ export function waitingOn(events, { planWritten = false, planTier = '', specRuns
 
 // t-9cc4: a start with no end after this long (killed, a slept machine) is not running; a full board spec can take about 2 hours at worst
 const START_MAX_MS = 2 * 3600e3, BOARD_MAX_MS = 4 * 3600e3;
+// a start dated ahead of the clock (the clock was set back since) is not running either: no end would ever sort after it
+const isLive = (e, now, max = START_MAX_MS) => now - tsOf(e) < max && tsOf(e) - now < 60e3;
 // t-9cc4: when the run's close began: the person's yes, or the close's first own event; null before it, or once a no came after both
 const closeStep = e => e.kind === 'close.confirmed' || closeBeganIn([e]);
 function closingFrom(run) {
@@ -130,7 +132,7 @@ function openStarts(run, now) {
     let row = '', ended = false, max = START_MAX_MS;
     if (e.kind === 'gate.started' && d.role !== 'speccheck') {
       row = ROLE_NODE[d.role] || '';
-      ended = later(x => ['gate.started', 'gate.finished', 'gate.rejected'].includes(x.kind) && (same('role')(x) || (x.kind === 'gate.rejected' && x.data.role === 'sprint')));
+      ended = later(x => ['gate.started', 'gate.finished', 'gate.rejected'].includes(x.kind) && (same('role')(x) || (x.kind === 'gate.rejected' && (x.data || {}).role === 'sprint')));
     } else if (e.kind === 'evidence.started') {
       row = stampRow(e, run);
       if (d.heavy === 'board') max = BOARD_MAX_MS;
@@ -139,7 +141,7 @@ function openStarts(run, now) {
       row = 'close';
       ended = later(x => ['complete.started', 'complete.refused', 'gate.rejected', 'sprint.completed'].includes(x.kind));
     }
-    if (row && !ended && tsOf(e) >= from && now - tsOf(e) < max) out.push({ e, row });
+    if (row && !ended && tsOf(e) >= from && isLive(e, now, max)) out.push({ e, row });
   });
   return out;
 }
@@ -209,7 +211,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
         r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
         break;
       }
-      if (SWITCH_FAIL[d.outcome]) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build') };
+      if (Object.hasOwn(SWITCH_FAIL, d.outcome)) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build') };
       else if (toPlan) r = planStatus(cur);   // t-beed: as sprint.started
       else r = { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
@@ -217,7 +219,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'wrapup.gate_started': case 'wrapup.gate_finished': r = { cur, tone: 'blue', status: 'Closing' }; break;   // t-e371: never the kind
     case 'close.started': r = { cur, tone: 'blue', status: 'Closing' }; break;
     case 'gate.started':
-      if (now - tsOf(latest) >= START_MAX_MS) { r = { cur: '', tone: 'blue', status: 'A gate started and never reported back' }; break; }   // t-9cc4
+      if (!isLive(latest, now)) { r = { cur: '', tone: 'blue', status: 'A gate started and never reported back' }; break; }   // t-9cc4
       r = { cur, tone: 'amber', status: `Running${attemptOf(d)}` }; break;   // the row names the step (user, t-985c)
     case 'gate.rejected': {
       // t-37c7: a premature sprint complete (role sprint, before any close event) keeps the row it reached, red; after the close
@@ -241,7 +243,8 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       break;
     case 'close.confirmed': {   // t-9cc4 (amends t-37c7): Build ends at the yes and Closing is active; a yes given again once the close runs keeps its row
       const before = evs.slice(0, -1), at = before.filter(e => !e.kind.startsWith('close.') || e.kind === 'close.started').pop();   // not the ask itself
-      r = { cur: closeBeganIn(before) ? rowOf(at, ids, mode, nodes, plan) : '', tone: 'blue', status: 'Close confirmed' };
+      const dead = at && at.kind === 'gate.started' && !isLive(at, now);
+      r = { cur: closeBeganIn(before) && !dead ? rowOf(at, ids, mode, nodes, plan) : '', tone: 'blue', status: 'Close confirmed' };
       break;
     }
     case 'close.asked': r = { cur, tone: 'blue', status: 'Asked to close' }; break;   // t-fdab: waitingOn makes it red until an answer
@@ -261,7 +264,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   }
   // t-fdab: waitingOn is the one "waiting on you" rule. A refused close (other than the unconfirmed one) and a Build switch that failed or
   // is pending keep their own status: they say what to do first.
-  const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || SWITCH_FAIL[d.outcome])));
+  const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || Object.hasOwn(SWITCH_FAIL, d.outcome))));
   if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
   return { ...r, reached: r.cur ? '' : reached, closed: false, waiting, closing, closePulse: closing && working && !r.cur && !r.pulse };
@@ -406,6 +409,7 @@ export function shortModel(m) {
   const v = String(m || '').trim();
   if (!v) return '';
   const p = v.toLowerCase().replace(/^claude[-\s]/, '').split(/[-\s]+/).filter(Boolean);
+  if (!p.length) return v;   // a bare `claude-`
   if (p[0] === 'gpt') return ['GPT-' + (p[1] || ''), ...p.slice(2).map(w => w[0].toUpperCase() + w.slice(1))].join(' ').replace(/^GPT- /, 'GPT ');
   const ver = [];
   for (const x of p.slice(1)) { if (!/^\d+(\.\d+)?$/.test(x) || x.length >= 8) break; ver.push(x); }
