@@ -1,0 +1,3 @@
+- Added: the desktop sidebar shows each running ticket's sprint stage beside its id, whatever the session is doing, or an open icon when no sprint is running. The age says what it counts ("done 1m", "idle 5m", "1 shell 2m") (t-bdba).
+- Added: a ticket with test evidence has a read-only **Evidence** entry in the ticket viewer: its test logs, each marked current, failed or out of date, and its screenshots (t-bdba).
+- Fixed: a Claude session reads done the moment its turn ends. It used to read working for some seconds and then idle, for about a minute. Sessions started before the update keep the old timing (t-bdba).
