@@ -8,7 +8,8 @@
 #     [--tokens N --minutes M --tool-uses K] [--source transcript|typed] [--transcript <path>] [--ticket <id>] [--tier <tier>] [--outcome pass|fail|budget] [--model <id>]
 # The cost fields (t-5ef3) come from the harness's hand-back for that run; each is written only when given,
 # so a row without them keeps the old shape. `sprint gate-cost` summarizes the rows that carry them.
-# A second call with the same --agent-id replaces that run's row (t-7c89): one row and one gate.finished per agent id.
+# A second call with the same --agent-id replaces that run's row (t-7c89): one row per agent id, and one gate.finished per run
+# (t-88d6: a ticket's repeated spec checks and reviewers share an agent id; each run logs its own).
 # --source (t-2f0b) says where the figures came from: `transcript` (read from the gate's own record by `sprint gate-done`) or `typed`
 # (given by hand; `sprint gate-cost` counts these as "reported"). A row with none is an older one and counts as not typed.
 # --transcript (t-87bd) is the gate's own transcript, found by `sprint gate-done`: an evaluator's gate.finished names the agent type from its

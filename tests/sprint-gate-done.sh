@@ -131,6 +131,14 @@ done
 printf '%s\n%s\n' "$start" "${start/gate.started/gate.rejected}" >> "$log"
 gd speccheck "${TOK[@]}"; assert_eq "started finished started finished started finished" "$(kinds)"
 printf '%s\n' "$before" > "$log"
+# an evaluator has its own run-id: correcting an earlier run while a newer evaluator is running does not log that one's finish
+old_eval="$(( now - 390 ))-123"; evals() { cat "$CANON_HOME"/events/*.jsonl | grep -F "\"ticket\":\"$id\"" | grep -F '"role":"evaluator"' | grep -cF '"kind":"gate.finished"' || true; }
+n="$(evals)"; [[ "$n" -ge 1 ]] || fail "no evaluator finish logged in section 5"
+grep -qF "\"agent_id\":\"$old_eval\"" .claude/subagent-runs.jsonl || fail "the earlier evaluator run is not in the log"
+printf '%s\n' "${start/\"role\":\"speccheck\"/\"role\":\"evaluator\"}" >> "$log"
+"$SPRINT" subagent-log --agent-id "$old_eval" --agent-type evaluator --ticket "$id" "${TOK[@]}" >/dev/null || fail "correcting the earlier evaluator run failed"
+assert_eq "$n" "$(evals)"
+printf '%s\n' "$before" > "$log"
 # no activity log (a new CANON_HOME): a correction is not a new run
 export CANON_HOME="$W/no-log"; gd speccheck "${TOK[@]}"; assert_eq 0 "$code" "speccheck with no log: $err"
 assert_eq "" "$(event_line gate.finished "$id")"; export CANON_HOME="$W/canon-home"
