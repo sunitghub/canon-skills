@@ -38,6 +38,8 @@ func TestTurnEndState(t *testing.T) {
 		{"the same, quiet", &session{agent: "claude", status: "awaiting-input", statusSince: at("10:01:00"), awaitingAt: at("10:01:00"), promptAt: at("10:02:00"), lastActivity: at("10:02:02")}, "10:02:32", "idle", 30},
 		{"that turn interrupted (no Stop), then idle_prompt again", &session{agent: "claude", status: "awaiting-input", statusSince: at("10:01:00"), awaitingAt: at("10:04:00"), promptAt: at("10:02:00"), lastActivity: at("10:03:00")}, "10:04:10", "done", 10},
 		{"a question from before the end is over", &session{agent: "claude", status: "needs-you", statusSince: at("09:59:00"), turnEndedAt: at("10:00:00"), lastActivity: at("10:00:00")}, "10:00:09", "done", 9},
+		{"a question from before the end, a background agent running: it may be the agent's", &session{agent: "claude", status: "needs-you", statusSince: at("09:59:00"), turnEndedAt: at("10:00:00"), bgTasks: 2, bgShells: 1, lastActivity: at("10:00:00")}, "10:00:09", "needs-you", 69},
+		{"the same with shells only", &session{agent: "claude", status: "needs-you", statusSince: at("09:59:00"), turnEndedAt: at("10:00:00"), bgTasks: 1, bgShells: 1, lastActivity: at("10:00:00")}, "10:00:09", "done", 9},
 		{"a question asked after the end", &session{agent: "claude", status: "needs-you", statusSince: at("10:00:30"), turnEndedAt: at("10:00:00"), lastActivity: at("10:00:00")}, "10:00:40", "needs-you", 10},
 		{"a menu on screen wins over the end", &session{agent: "claude", status: "running", turnEndedAt: at("10:00:00"), lastActivity: at("10:00:00"), buf: claudeTrust, cols: 120, rows: 40}, "10:00:40", "needs-you", 0},
 		{"copilot, turn end read from its log", &session{agent: "copilot", status: "awaiting-input", statusSince: at("10:00:00"), lastActivity: at("10:00:01"), cols: 30, rows: 12}, "10:00:05", "done", 5},
@@ -71,14 +73,17 @@ func TestSetStatusRecordsRepeats(t *testing.T) {
 	if st, _, _, _ := sessionStateLocked(se, time.Now()); st != "done" {
 		t.Fatalf("idle_prompt after the prompt: %s, want done", st)
 	}
+	asked := time.Now().Add(-time.Minute)
+	for name, se := range map[string]*session{"no turn end": {status: "needs-you", statusSince: asked}, "asked after the turn end": {status: "needs-you", statusSince: asked, turnEndedAt: asked.Add(-time.Second)}} {
+		if se.setStatus("needs-you"); !se.statusSince.Equal(asked) {
+			t.Errorf("%s: a repeat of the same question restarted its age", name)
+		}
+	}
 	q := &session{agent: "claude", status: "needs-you", statusSince: time.Now().Add(-time.Minute), turnEndedAt: time.Now().Add(-time.Second), subs: map[chan frame]struct{}{}}
-	if why := reapBlockedLocked(q); why != "" {
-		t.Fatalf("Save & End refused a question older than the turn end: %q", why)
+	if reapBlockedLocked(q) == "" { // it would type into the prompt, and Enter could approve it
+		t.Fatal("Save & End took a session whose question may still be on screen")
 	}
 	q.setStatus("needs-you")
-	if reapBlockedLocked(q) == "" {
-		t.Fatal("Save & End took a session with an open question")
-	}
 	if st, _, _, _ := sessionStateLocked(q, time.Now()); st != "needs-you" {
 		t.Fatalf("a new question after the turn end: %s, want needs-you", st)
 	}
@@ -268,6 +273,9 @@ func TestStopHookSettings(t *testing.T) {
 	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Hooks["Stop"]) != 1 || len(parsed.Hooks["Stop"][0].Hooks) != 1 ||
 		!strings.Contains(parsed.Hooks["Stop"][0].Hooks[0].Command, "turn-end.conf") || !strings.HasSuffix(parsed.Hooks["Stop"][0].Hooks[0].Command, "|| true") {
 		t.Fatalf("Stop hook: %s", raw)
+	}
+	if h := parsed.Hooks["Stop"][0].Hooks[0]; h.Type != "command" || h.Command != "curl -K "+shellQuote(filepath.Join(dir, "turn-end.conf"))+" >/dev/null 2>&1 || true" {
+		t.Errorf("Stop hook = %+v", h)
 	}
 	if strings.Contains(string(raw), "sess-token-abc") {
 		t.Fatal("the token is in settings.json")

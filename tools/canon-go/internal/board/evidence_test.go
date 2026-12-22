@@ -109,6 +109,13 @@ func TestTicketEvidenceList(t *testing.T) {
 		"ok.log": {"log", "2026-12-01T10:00:00Z", "0"}, "red.log": {"log", "2026-12-01T10:00:00Z", "3"}, "plain.log": {"log", "", ""},
 		"history/ok-1.log": {"log", "2026-12-01T10:00:00Z", "0"}, "screenshots/a.PNG": {"image", "", ""}, "notes.md": {"other", "", ""}, "x.svg": {"other", "", ""},
 	}
+	// the keys board-evidence.js reads
+	raw := evGet(t, "/api/ticket-evidence?ticket=t-aaaa").Body.String()
+	for _, k := range []string{`"path":"ok.log"`, `"kind":"log"`, `"at":"`, `"stamped":"2026-12-01T10:00:00Z"`, `"exit":"3"`, `"more":false`, `"unreadable":`} {
+		if !strings.Contains(raw, k) {
+			t.Errorf("the list lacks %s: %s", k, raw)
+		}
+	}
 	if len(got) != len(want) || a.More || len(a.Unreadable) != 0 {
 		t.Fatalf("list = %+v", a)
 	}
@@ -145,6 +152,12 @@ func TestTicketEvidenceFile(t *testing.T) {
 		w := evFile(t, "t-aaaa", p)
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != typ || w.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s = %d %v", p, w.Code, w.Header())
+		}
+	}
+	for ext, typ := range map[string]string{"gif": "image/gif", "jpg": "image/jpeg", "JPEG": "image/jpeg", "webp": "image/webp"} {
+		writeFile(t, filepath.Join(ev, "t."+ext), "x")
+		if w := evFile(t, "t-aaaa", "t."+ext); w.Code != http.StatusOK || w.Header().Get("Content-Type") != typ {
+			t.Errorf("t.%s = %d %s, want %s", ext, w.Code, w.Header().Get("Content-Type"), typ)
 		}
 	}
 	if b := evFile(t, "t-aaaa", "ok.log").Body.String(); b != stampLog("abcdef1", "0") {
@@ -192,6 +205,10 @@ func verdictsOf(a evAnswer) string {
 func TestTicketEvidenceCheck(t *testing.T) {
 	root, ev := evProject(t)
 	sha := evRepo(t, root)
+	if got := evGet(t, "/api/ticket-evidence?ticket=t-aaaa&check=1").Body.String(); got != `{"ok":true,"verdicts":[]}` {
+		t.Fatalf("check with no evidence folder = %s", got)
+	}
+	t.Setenv("CANON_TICKETS_DIR", t.TempDir()) // the board's own environment never picks the tickets the check reads
 	writeFile(t, filepath.Join(ev, "ok.log"), stampLog(sha, "0"))
 	writeFile(t, filepath.Join(ev, "red.log"), stampLog(sha, "3"))
 	writeFile(t, filepath.Join(ev, "plain.log"), "x\n")
@@ -206,6 +223,9 @@ func TestTicketEvidenceCheck(t *testing.T) {
 	evFile(t, "t-aaaa", "ok.log")
 	if after := treeState(t, root); after != before {
 		t.Fatal("reading the evidence changed the project (or its .git)")
+	}
+	if got := evGet(t, "/api/ticket-evidence?ticket=t-aaaa&check=1").Body.String(); !strings.Contains(got, `{"name":"ok.log","kind":"fresh","exit":"0"}`) {
+		t.Errorf("the verdict's keys = %s", got)
 	}
 	writeFile(t, filepath.Join(root, "a.txt"), "b\n")
 	runCmd(t, root, "git", "commit", "-qam", "two")
@@ -226,6 +246,9 @@ func TestTicketEvidenceBoundWorktree(t *testing.T) {
 	writeFile(t, filepath.Join(wt, ".tickets", "t-aaaa", "ticket.md"), "---\nid: t-aaaa\nstatus: in_progress\ntype: task\n---\n# T\n")
 	writeFile(t, filepath.Join(wt, ".tickets", "t-aaaa", "evidence", "wt.log"), stampLog(sha, "0"))
 	writeFile(t, filepath.Join(ev, "main.log"), stampLog(old, "0"))
+	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); len(a.Files) != 1 || a.Files[0].Path != "main.log" {
+		t.Fatalf("not bound = %+v, want the project's", a)
+	}
 	writeFile(t, filepath.Join(root, ".tickets", "t-aaaa", ".cockpit-cwd"), wt+"\n")
 	if a := evJSON(t, "/api/ticket-evidence?ticket=t-aaaa"); len(a.Files) != 1 || a.Files[0].Path != "wt.log" {
 		t.Fatalf("bound list = %+v, want the worktree's", a)

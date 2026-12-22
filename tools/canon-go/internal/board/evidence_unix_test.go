@@ -46,6 +46,17 @@ func TestTicketEvidenceLinksAndUnreadable(t *testing.T) {
 	os.Remove(filepath.Join(ev, "x:y@z.log"))
 	os.Remove(filepath.Join(ev, "x:y.log"))
 	check := func() evAnswer { return evJSON(t, "/api/ticket-evidence?ticket=t-aaaa&check=1") }
+	// evidence.sh names both "a?.log": the failed one must not pass for the other
+	writeFile(t, filepath.Join(ev, "a?.log"), stampLog(sha, "1"))
+	if got := verdictsOf(check()); got != "a?.log=fresh/1" {
+		t.Errorf("alone: %q", got)
+	}
+	writeFile(t, filepath.Join(ev, "a@.log"), stampLog(sha, "0"))
+	if got := verdictsOf(check()); got != "" {
+		t.Errorf("two logs of one cleaned-up name: %q, want no verdict", got)
+	}
+	os.Remove(filepath.Join(ev, "a?.log"))
+	os.Remove(filepath.Join(ev, "a@.log"))
 	if os.Geteuid() != 0 {
 		writeFile(t, filepath.Join(ev, "shut.log"), stampLog(sha, "1"))
 		os.Chmod(filepath.Join(ev, "shut.log"), 0)

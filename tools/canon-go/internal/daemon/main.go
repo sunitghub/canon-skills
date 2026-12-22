@@ -2993,7 +2993,7 @@ func reapBlockedLocked(se *session) string {
 		return "it has already ended"
 	case se.reaping:
 		return "it is already being saved and ended"
-	case se.questionOpenLocked():
+	case se.status == "needs-you": // the raw status, also when the row reads done: Save & End types into the terminal, and Enter could answer a prompt
 		return "it is waiting on you"
 	// t-f91a: a copilot session on a selection menu is waiting on a human, not
 	// abandoned — never write into it (that would answer it), never reap it.
@@ -4955,9 +4955,10 @@ func (se *session) outputLocked(now time.Time) {
 	}
 }
 
-// questionOpenLocked: the hook said the agent asks, and its turn has not ended since (caller holds se.mu).
+// questionOpenLocked: the hook said the agent asks, and its turn has not ended since; a background agent's question outlives the turn. For the
+// state shown only (caller holds se.mu).
 func (se *session) questionOpenLocked() bool {
-	return se.status == "needs-you" && (se.turnEndedAt.IsZero() || se.statusSince.After(se.turnEndedAt))
+	return se.status == "needs-you" && (se.turnEndedAt.IsZero() || se.statusSince.After(se.turnEndedAt) || se.bgTasks != se.bgShells)
 }
 
 // clearTurnEndLocked forgets the last turn end: a prompt or the human's input began something new (caller holds se.mu).

@@ -206,7 +206,7 @@ func evidenceFileOf(r *os.Root, p string, fi os.FileInfo) evidenceFile {
 // openPlain opens a regular file under r through no link at any step: what was checked is what is open (SameFile), and a FIFO swapped in
 // cannot block (the nonblock flag).
 func openPlain(r *os.Root, p string) (*os.File, error) {
-	if p == "." || strings.Contains(p, "\x00") || runtime.GOOS == "windows" && strings.ContainsAny(p, "\\:") || !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p {
+	if runtime.GOOS == "windows" && strings.ContainsAny(p, "\\:") || !filepath.IsLocal(filepath.FromSlash(p)) || path.Clean(p) != p {
 		return nil, fs.ErrNotExist
 	}
 	parts := strings.Split(p, "/")
@@ -312,11 +312,6 @@ func runEvidenceCheck(root, id string) map[string]any {
 		return fail("could not read the evidence folder: " + evidenceWhy(err))
 	}
 	defer r.Close()
-	if d, err := r.Open("."); err != nil { // evidence.sh would find no log in it
-		return fail("could not read the evidence folder: " + evidenceWhy(err))
-	} else {
-		d.Close()
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), evidenceCheckTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bash, script, "check", id, "--tsv") // #nosec G204 -- fixed arguments, the id matched machinesTicketRe

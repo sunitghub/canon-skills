@@ -841,6 +841,8 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
       ['no events', [], {}, ''],
       ['a ticket before sprint start', [['implement.started']], NR, ''],
       ['started', [S], {}, 'Plan'],
+      ['started, nothing written, a spec check to come', [S], { specRuns: true }, 'Plan'],
+      ['plan text alone, a spec check to come', [S], { planWritten: true, specRuns: true }, 'Spec check'],
       ['plan written, spec check next', [S], HR, 'Spec check'],
       ['spec check running', [S, SC('gate.started')], NR, 'Spec check'],
       ['spec check finished', [S, SC('gate.started'), SC('gate.finished')], HR, 'Approve plan'],
@@ -898,6 +900,8 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-bdba C20: running pulses and says so', li(on) === ' running pulse' && /title="Board spec: Running · started /.test(on) && on.includes('<span class="spc-note">Running</span>'), li(on));
     ok('t-bdba C20: needs you, or a pending switch, keeps the pulse', li(draw([s1], 20, { tone: 'red' })) === ' running' && li(draw([s1], 20, { pulse: true })) === ' running');
     ok('t-bdba C20: ended, in words', [['0', ' done', 'passed'], ['1', ' failed', 'failed']].every(([exit, c, w]) => { const h = draw([s1, E(9, 'evidence.stamped', { ...B, exit })], 20); return li(h) === c && h.includes(`title="Board spec: ${w} · `); }) && draw([s1, E(9, 'evidence.refused', B)], 20).includes('<span class="spc-note fail">not finished</span>'));
+    const time = h => (/class="spc-stamp[^]*?class="spc-t"[^>]*>([^<]*)</.exec(h) || [])[1], clock = m => new Date(T0 + m * M).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    ok('t-bdba C20: its time is the end once it ended, else the start', time(on) === clock(5) && time(draw([s1, E(9, 'evidence.stamped', { ...B, exit: '0' })], 20)) === clock(9) && time(draw([s1], 5 + 241)) === clock(5), [time(on)]);
     const evil = draw([E(5, 'evidence.started', { name: '"><img src=x onerror=1>' })], 20);
     ok('t-bdba C20: a hostile name is text', !evil.includes('<img') && evil.includes('&lt;img'));
   }
