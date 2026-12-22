@@ -43,7 +43,7 @@ while [[ $# -gt 0 ]]; do
 done
 CLAUDE_BIN="${BENCH_CLAUDE:-claude}"
 # t-e590: run from a Cockpit session, its variables would reach the bench sessions: a tier pick would decide which checks an arm runs
-unset CANON_USER_TIER $(compgen -v COCKPIT_ || true)
+unset CANON_USER_TIER; for v in $(compgen -v COCKPIT_ || true); do unset "$v"; done
 MODEL=claude-sonnet-5-5
 command -v node >/dev/null || { echo "run.sh: needs node" >&2; exit 1; }
 command -v "$CLAUDE_BIN" >/dev/null || { echo "run.sh: no claude binary ($CLAUDE_BIN)" >&2; exit 1; }

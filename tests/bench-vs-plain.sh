@@ -359,7 +359,7 @@ ev() { printf '{"ts":"2026-01-0%sT%s:00Z","kind":"%s","data":{"ticket":"%s","rol
 agent() { { printf '{"type":"attachment","timestamp":"2026-01-01T22:00:00Z"}\n'; printf '{"type":"user","timestamp":"2026-01-01T23:%s:00Z"}\n{"type":"assistant","timestamp":"2026-01-01T23:%s:00Z"}\n' "$3" "$4"; } > "$F/sub/agent-$1.jsonl"
           printf '{"agentType":"%s"}' "$2" > "$F/sub/agent-$1.meta.json"; }   # the attachment line carries the parent session's older time, as Claude Code writes it
 got() { node "$B/minutes.js" "$F/t.jsonl" "$F/sub" "${2:-$F/events}" "${1:-t-1}" | tr '\t' ' '; }
-stages() { got "$@" | cut -d' ' -f1-5; }; acts() { got "$@" | cut -d' ' -f1,6-; }
+stages() { got | cut -d' ' -f1-5; }; acts() { got | cut -d' ' -f1,6-; }
 
 # a gate in the background (10-20) over a test (18-24) over a tool (23-26), and a subagent that is no gate (30-32)
 new; at 00 user; at 10 assistant "$(use a Agent x bg)"; at 10 user "$(res a)"; at 18 assistant "$(use b Bash 'cd /p && node --test')"; at 23 assistant "$(use c Bash ls)"; at 24 user "$(res b)"; at 26 user "$(res c)"; at 40 assistant
