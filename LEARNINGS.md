@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-22-2026 01:00
+learnings-sweep last run: 12-22-2026 15:09
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-22 | [t-bdba](.tickets/t-bdba/learnings.md) | An automated review on commit found what the inline security review passed: after the row's shown state was loosened (an old question reads done), Save & End used the same rule and could type into a background agent's permission prompt. A guard before typing, killing or deleting reads the raw state, never the one derived for display | UNPROMOTED |
 | 2026-12-22 | [t-88d6](.tickets/t-88d6/learnings.md) | Reviewer: once a row ended only on its own finish event, a repeated run under a shared agent id that logged no second finish would have stayed running: before making one event the only end of a state, check that every path that starts the state writes it, repeats included | UNPROMOTED |
 | 2026-12-22 | [t-9cc4](.tickets/t-9cc4/learnings.md) | Evaluator: a rename's browser check was filtered to the panel's own case titles and missed a case on another page that pinned the old name (one failed grading, 16 minutes): after renaming a label, search the whole spec for the old text in every quoting and run every case that shows it | UNPROMOTED |
 | 2026-12-21 | [t-77b4](.tickets/t-77b4/learnings.md) | Both fixes the ticket proposed for its flakes were wrong until the failure was captured: logging pointer events in repeated runs showed the press missed a grip that had moved 4 px, so waiting on the width would only time out; and a test's new wait must hold in every copy the runner builds (reviewer: the no-git base copy has no Worktree rows, so the wait always failed there) | UNPROMOTED |
