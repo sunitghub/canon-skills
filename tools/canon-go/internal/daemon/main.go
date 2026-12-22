@@ -168,7 +168,7 @@ type session struct {
 	status        string    // "running" | "needs-you" | "awaiting-input" (t-824e: finished, at the prompt)
 	statusSince   time.Time // t-824e: when status last changed — /sessions reports how long a session has waited
 	awaitingAt    time.Time // t-bdba: the first awaiting-input since the newest `prompt` ping; a repeat of the status is recorded here too
-	turnEndedAt   time.Time // t-bdba: Claude Code's Stop hook since the newest prompt or human input (zero: none). Display only, as the counts below
+	turnEndedAt   time.Time // t-bdba: Claude Code's Stop hook since the newest prompt or human input (zero: none); it makes the state `done`, never the status
 	outputRun     time.Time // t-bdba: when the output now arriving without a pause began (outputLocked)
 	bgTasks       int       // t-bdba: background tasks running at that turn end (0: none, or not known)
 	bgShells      int       // t-bdba: how many of them are shells
@@ -4895,9 +4895,9 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 // maxTurnEnd caps the Stop hook's input: it carries the agent's whole last message ahead of background_tasks.
 const maxTurnEnd = 4 << 20
 
-// handleTurnEnd (t-bdba) receives Claude Code's Stop hook input: the turn ended, with these background tasks still running. For display only
-// (sessionStateLocked, /sessions): it changes no status, and the model switch, Save & End and adopt never read the counts, which the agent
-// could forge with the hook's token. Only the counts are kept, never a task's or the message's text. An input that cannot be read (over
+// handleTurnEnd (t-bdba) receives Claude Code's Stop hook input: the turn ended, with these background tasks still running. It makes the
+// state `done` (sessionStateLocked) and changes no status. The counts are display only: the model switch, Save & End and adopt never read
+// them, as the agent could forge them with the hook's token. Only the counts are kept, never a task's or the message's text. An input that cannot be read (over
 // the cap, cut, no list) still ends the turn, with nothing claimed about background tasks.
 func (s *server) handleTurnEnd(w http.ResponseWriter, r *http.Request, se *session) {
 	if r.Method != http.MethodPost {

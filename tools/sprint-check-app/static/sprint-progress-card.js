@@ -401,14 +401,18 @@ export function buildStamps(events, now = Date.now()) {
   const newest = new Map(), nameOf = e => String((e.data || {}).name || '');
   for (const e of run) {
     if (!e.kind.startsWith('evidence.') || !nameOf(e)) continue;
-    const t = tsOf(e), was = newest.get(nameOf(e));
-    if (was && was.kind === 'evidence.started' && e.kind !== 'evidence.started') newest.set(nameOf(e), Object.assign({}, was, { kind: e.kind, endAt: t, exit: (e.data || {}).exit }));
-    else if (t >= tsOf(ok) && (from === null || t < from)) newest.set(nameOf(e), e.kind === 'evidence.started' ? e : { ...e, endAt: t, exit: (e.data || {}).exit });
+    const t = tsOf(e), was = newest.get(nameOf(e)), starts = e.kind === 'evidence.started', open = !!was && was.kind === 'evidence.started';
+    const end = starts ? {} : { kind: e.kind, endAt: t, exit: (e.data || {}).exit };
+    if (open && !starts) newest.set(nameOf(e), { ...was, ...end });
+    else if (t >= tsOf(ok) && (from === null || t < from)) newest.set(nameOf(e), { ...e, ...end });
+    else if (open) newest.set(nameOf(e), { ...was, kind: 'evidence.refused' });   // run again in the close: Build's own never ended
   }
   return [...newest.values()].map(e => {
-    const heavy = (e.data || {}).heavy, live = e.kind === 'evidence.started' && isLive(e, now, heavy === 'board' ? BOARD_MAX_MS : START_MAX_MS);
-    return { name: heavy === 'board' ? label(BOARD_ROW.id) : heavy === 'suite' ? 'Full test suite' : nameOf(e), start: tsOf(e), end: e.endAt,
-      state: live ? 'running' : e.kind !== 'evidence.stamped' ? 'stopped' : String(e.exit) === '0' ? 'done' : 'failed' };
+    const heavy = (e.data || {}).heavy, names = { board: label(BOARD_ROW.id), suite: 'Full test suite' };
+    let state = 'stopped';
+    if (e.kind === 'evidence.stamped') state = String(e.exit) === '0' ? 'done' : 'failed';
+    else if (e.kind === 'evidence.started' && isLive(e, now, heavy === 'board' ? BOARD_MAX_MS : START_MAX_MS)) state = 'running';
+    return { name: Object.hasOwn(names, heavy) ? names[heavy] : nameOf(e), start: tsOf(e), end: e.endAt, state };
   }).sort((a, b) => a.start - b.start);
 }
 
@@ -561,7 +565,7 @@ export function progressCardHtml(nodes, mode, live) {
   const stamps = cur => {
     if (!live || !(live.stamps || []).length) return '';
     return `<ol class="spc-rail spc-kids">${live.stamps.map(s => {
-      const runs = s.state === 'running', bad = s.state === 'failed' ? 'failed' : s.state === 'stopped' ? 'not finished' : '';
+      const runs = s.state === 'running', bad = { failed: 'failed', stopped: 'not finished' }[s.state] || '';
       const t = runs || !Number.isFinite(s.end) ? s.start : s.end;
       const say = esc(`${s.name}: ${runs ? 'Running \u00b7 started ' + at(s.start) : (bad || 'passed') + ' \u00b7 ' + at(t)}`);
       return `<li class="spc-stamp ${s.state}${runs && cur && live.tone !== 'red' && !live.pulse ? ' pulse' : ''}" title="${say}" aria-label="${say}"><span class="spc-dot" aria-hidden="true"></span><span class="spc-n">${esc(s.name)}</span>`

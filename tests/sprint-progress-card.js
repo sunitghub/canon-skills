@@ -886,6 +886,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     is('a stamp in the close is not Build\'s', at([E(50, 'close.confirmed'), E(60, 'evidence.started', B)], 61), []);
     is('one that began in Build ends in the close', at([s1, E(20, 'close.confirmed'), E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec done 5 38']);
     is('a newer one in the close leaves Build\'s as it ended', at([s1, E(9, 'evidence.stamped', { ...B, exit: '1' }), E(20, 'close.confirmed'), E(30, 'evidence.started', B)], 40), ['Board spec failed 5 9']);
+    is('killed in Build, run again in the close: the close\'s end is not Build\'s', at([s1, E(20, 'close.confirmed'), E(30, 'evidence.started', B), E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec stopped 5 ']);
     is('approved a second time: the runs before it stay', at([s1, E(9, 'evidence.refused', B), E(10, 'plan.approved')], 40), ['Board spec stopped 5 9']);
     is('before the approval, no name, junk', at([E(-2, 'evidence.started', B), E(3, 'evidence.started', {}), null, { kind: 7 }], 5), []);
     is('no approval', buildStamps([E(-9, 'sprint.started'), s1], T0 + 9 * M), []);
