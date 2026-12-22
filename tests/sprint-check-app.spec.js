@@ -25462,7 +25462,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
     // the rows between and around the group keep their place
     const all = await page.locator('#fac-pipe-rows .pl-row .pl-n').allInnerTexts();
     expect(all.slice(0, 6)).toEqual(['Start', 'Plan', 'Spec check', 'Approve plan', 'Build', 'Your test']);   // t-51c6: the Manual-only row sits after Build; t-9b13: Spec check before approval
-    expect(all.slice(9)).toEqual(['skill-eval', 'break-it', 'Reviewer', 'security-review', 'mutation-test', 'fast-evidence', 'Evaluator', 'test-stamp', 'Close']);   // t-749b
+    expect(all.slice(9)).toEqual(['skill-eval', 'break-it', 'Reviewer', 'security-review', 'mutation-test', 'fast-evidence', 'Evaluator', 'test-stamp', 'Move to Done']);   // t-749b
   });
 
   test('Reset is enabled only when something differs, rewrites the file, and creates none when there is none', async ({ page }) => {
