@@ -392,6 +392,26 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
   return out;
 }
 
+// t-bdba: the stamped test runs made during Build, oldest first, one per stamp name (its newest run between the first approval of the plan and the
+// close): { name, state: 'running' | 'done' | 'failed' | 'stopped', start, end }. A run started in Build may end in the close. stopped: refused,
+// or a start with no end past the limits above. The close's own stamps are its rows (stampRow). Pure.
+export function buildStamps(events, now = Date.now()) {
+  const run = sinceStart(sortedEvents(events)), from = closingFrom(run), ok = run.find(e => e.kind === 'plan.approved');
+  if (!ok) return [];
+  const newest = new Map(), nameOf = e => String((e.data || {}).name || '');
+  for (const e of run) {
+    if (!e.kind.startsWith('evidence.') || !nameOf(e)) continue;
+    const t = tsOf(e), was = newest.get(nameOf(e));
+    if (was && was.kind === 'evidence.started' && e.kind !== 'evidence.started') newest.set(nameOf(e), Object.assign({}, was, { kind: e.kind, endAt: t, exit: (e.data || {}).exit }));
+    else if (t >= tsOf(ok) && (from === null || t < from)) newest.set(nameOf(e), e.kind === 'evidence.started' ? e : { ...e, endAt: t, exit: (e.data || {}).exit });
+  }
+  return [...newest.values()].map(e => {
+    const heavy = (e.data || {}).heavy, live = e.kind === 'evidence.started' && isLive(e, now, heavy === 'board' ? BOARD_MAX_MS : START_MAX_MS);
+    return { name: heavy === 'board' ? label(BOARD_ROW.id) : heavy === 'suite' ? 'Full test suite' : nameOf(e), start: tsOf(e), end: e.endAt,
+      state: live ? 'running' : e.kind !== 'evidence.stamped' ? 'stopped' : String(e.exit) === '0' ? 'done' : 'failed' };
+  }).sort((a, b) => a.start - b.start);
+}
+
 // t-e371: what the card reads from a gate's report (spec-review.md, review-notes.md, eval-report.md): the first word of the line under
 // `## Verdict` (READY/GAPS, YES/NO, pass/fail/partial/not-run), lowercased, and the `Model:` line's value. Text only; '' when absent.
 export function reportFacts(text) {
@@ -515,7 +535,7 @@ export function setupLine(started, presets, pipe) {
   return [a, b].filter(Boolean).join(' \u00b7 ');
 }
 
-// live (t-5ef8, the rail's card): { cur, reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
+// live (t-5ef8, the rail's card): { cur, reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), stamps (buildStamps, t-bdba), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
 // Pipeline tab's preview, unchanged.
 export function progressCardHtml(nodes, mode, live) {
   const title = (MODES.find(m => m[0] === mode) || MODES[0])[1];
@@ -537,6 +557,17 @@ export function progressCardHtml(nodes, mode, live) {
     const done = !!live && !gone && !cur && (live.closed || rs.state === 'done');
     return { cls, text, why, gone, cur, rs, done };
   };
+  // t-bdba: the test runs under Build. One pulse at a time: a running one takes it from Build's own dot, never from "needs you" or a pending switch
+  const stamps = cur => {
+    if (!live || !(live.stamps || []).length) return '';
+    return `<ol class="spc-rail spc-kids">${live.stamps.map(s => {
+      const runs = s.state === 'running', bad = s.state === 'failed' ? 'failed' : s.state === 'stopped' ? 'not finished' : '';
+      const t = runs || !Number.isFinite(s.end) ? s.start : s.end;
+      const say = esc(`${s.name}: ${runs ? 'Running \u00b7 started ' + at(s.start) : (bad || 'passed') + ' \u00b7 ' + at(t)}`);
+      return `<li class="spc-stamp ${s.state}${runs && cur && live.tone !== 'red' && !live.pulse ? ' pulse' : ''}" title="${say}" aria-label="${say}"><span class="spc-dot" aria-hidden="true"></span><span class="spc-n">${esc(s.name)}</span>`
+        + (runs || bad ? `<span class="spc-note${bad ? ' fail' : ''}">${bad || 'Running'}</span>` : '') + timeSpan(at(t), fullWhen(t)) + '</li>';
+    }).join('')}</ol>`;
+  };
   const row = n => {
     const { cls, text, why, gone, cur, rs, done } = facts(n);
     const [ncls, ntext] = cls === 'wait' && rs.state === 'done' ? ['', ''] : text || !live || gone ? [cls, text]
@@ -557,6 +588,7 @@ export function progressCardHtml(nodes, mode, live) {
       + (sub.length ? `<span class="spc-sub"${rs.model ? ` title="${esc(rs.model)}"` : ''}>${esc(sub.join(' · '))}</span>` : '')
       + (n.id === 'close' && isManual(mode) ? '<span class="spc-line">Your sign-off closes: the question reads your record back.</span>' : '')
       + (n.id === 'close' && isLight(mode) && live && !gone ? '<span class="spc-line" data-spc-light>light check · two-way</span>' : '')
+      + (n.id === 'build' ? stamps(cur) : '')
       + '</li>';
   };
   // t-e7f6: a group's parent row: n of m (m = children that run for this ticket, n = those done or skipped), the worst child state, and

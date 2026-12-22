@@ -9103,6 +9103,49 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-bdba (user: "this also something that needs to be displayed in the SPRINT PROGRESS card"): a stamped test run during Build. Good, then bad,
+    // then good in one card, so a mark left behind fails. Protects the rail's card, from the ticket's evidence.* events.
+    test('a stamped test run during Build shows under Build: running, passed, failed, not finished (t-bdba) @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'bdba'), T = mm => `2026-11-19T10:${mm}:00.000Z`, B = { name: 'board-spec', heavy: 'board' };
+      const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id)], events = [...sprint];
+      const push = async (...a) => { const e = ev(...a, id); sprint.push(e); events.push(e); await page.evaluate(async t => { await (await import('/static/board-cockpit-rail.js')).renderCockpitProgress((await import('/static/board-render.js')).findTicketById(t)); }, id); };   // the rail's own refresh, without its 5 s wait
+      const stamp = card(page).locator('[data-spc-row="build"] .spc-stamp');
+      const look = () => stamp.evaluateAll(els => els.map(e => [e.className.replace('spc-stamp ', ''), e.querySelector('.spc-n').textContent, (e.querySelector('.spc-note') || {}).textContent || '', getComputedStyle(e.querySelector('.spc-dot')).animationName].join('|')));
+      const buildPulse = () => card(page).locator('[data-spc-row="build"] > .spc-dot').evaluate(e => getComputedStyle(e).animationName);
+      try {
+        await openRail(page, id, { now: T('50'), sprint, events });
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');
+        await expect(stamp).toHaveCount(0);
+        expect(await buildPulse()).toBe('spc-pulse');
+        for (const [kind, data, mm, want, dot] of [
+          ['evidence.started', B, '10', 'running pulse|Board spec|Running|spc-pulse', 'none'],
+          ['evidence.stamped', { ...B, exit: '0' }, '20', 'done|Board spec||none', 'spc-pulse'],
+          ['evidence.started', B, '21', 'running pulse|Board spec|Running|spc-pulse', 'none'],
+          ['evidence.stamped', { ...B, exit: '1' }, '30', 'failed|Board spec|failed|none', 'spc-pulse'],
+          ['evidence.started', B, '31', 'running pulse|Board spec|Running|spc-pulse', 'none'],
+          ['evidence.refused', B, '32', 'stopped|Board spec|not finished|none', 'spc-pulse'],
+        ]) {
+          await push(kind, data, T(mm));
+          await expect.poll(look, { timeout: 8000 }).toEqual([want]);
+          expect(await buildPulse()).toBe(dot);
+        }
+        await push('evidence.started', { name: 'test-sh', heavy: 'suite' }, T('40'));
+        await expect.poll(look, { timeout: 8000 }).toEqual(['stopped|Board spec|not finished|none', 'running pulse|Full test suite|Running|spc-pulse']);
+        // each on one line inside the card
+        for (const li of await stamp.all()) {
+          const bad = await li.evaluate(e => { const n = e.querySelector('.spc-n'); if (n.scrollWidth > n.clientWidth) return 'name cut'; if (e.getBoundingClientRect().height > 32) return 'wrapped'; const c = document.getElementById('ck-progress').getBoundingClientRect(), k = [...e.children].map(x => x.getBoundingClientRect()); return k.some(b => b.right > c.right + 0.5 || b.left < c.left - 0.5) || Math.max(...k.map(b => b.top)) >= Math.min(...k.map(b => b.bottom)); });
+          expect(bad).toBe(false);
+        }
+        if (process.env.T_BDBA_SHOTS) for (const scheme of ['dark', 'light']) {
+          await page.evaluate(m => document.documentElement.setAttribute('data-theme', m), scheme);
+          await page.waitForTimeout(400);
+          await page.locator('#ck-progress-section').screenshot({ path: path.join(process.env.T_BDBA_SHOTS, `progress-card-${scheme}.png`) });
+        }
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     // t-15e9 (user 12-11: the Build switch showed nothing for the 15-20 s it takes): while the daemon's stage switch is pending the card's status
     // line says which model it is switching to and pulses; reduced motion keeps a static outline. Protects the Cockpit rail's Sprint progress card.
     test('a pending stage switch shows "Switching to <model>" with a pulse on the status line, and a static outline when motion is reduced @webkit', async ({ page }) => {

@@ -9,7 +9,7 @@ const { pathToFileURL } = require('url');
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
 // t-9cc4: a start with no end is running only for some hours: now is just after the fixtures
 Date.now = () => Date.parse('2026-11-19T11:00:00.000Z');
-import(pathToFileURL(CARD).href).then(({ sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -864,6 +864,40 @@ import(pathToFileURL(CARD).href).then(({ sprintStage, waitingOn, WAIT_LABEL, clo
     }
     ok('t-bdba stage: a switch back to Plan reopens the plan', sprintStage(events([S, A, ['build.switch', { stage: 'plan', outcome: 'started' }]]), {}) === 'Plan');
     ok('t-bdba stage: junk events do not throw', sprintStage([null, 3, {}, { kind: 4 }, { kind: 'sprint.started' }], NR) === 'Approve plan' && sprintStage(null) === '');
+  }
+
+  // t-bdba C20: the stamped test runs under Build. Times by hand: approved 10:00, minutes after it.
+  {
+    const T0 = Date.parse('2026-11-19T10:00:00.000Z'), M = 60e3;
+    const E = (m, kind, data) => ({ id: kind + m, kind, ts: new Date(T0 + m * M).toISOString(), data: { ticket: 't-1', ...(data || {}) } });
+    const base = [E(-9, 'sprint.started'), E(0, 'plan.approved')], B = { name: 'board-spec', heavy: 'board' };
+    const at = (evs, m) => buildStamps([...base, ...evs], T0 + m * M).map(s => [s.name, s.state, (s.start - T0) / M, s.end === undefined ? '' : (s.end - T0) / M].join(' '));
+    const is = (name, got, want) => ok('t-bdba C20: ' + name, JSON.stringify(got) === JSON.stringify(want), got);
+    const s1 = E(5, 'evidence.started', B);
+    is('running', at([s1], 20), ['Board spec running 5 ']);
+    is('passed', at([s1, E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec done 5 38']);
+    is('failed', at([s1, E(38, 'evidence.stamped', { ...B, exit: '2' })], 40), ['Board spec failed 5 38']);
+    is('refused', at([s1, E(9, 'evidence.refused', B)], 40), ['Board spec stopped 5 9']);
+    is('run again', at([s1, E(9, 'evidence.refused', B), E(12, 'evidence.started', B)], 40), ['Board spec running 12 ']);
+    is('a board spec with no end: running to 4 hours', [at([s1], 5 + 239)[0], at([s1], 5 + 241)[0]], ['Board spec running 5 ', 'Board spec stopped 5 ']);
+    is('another with no end: 2 hours', [at([E(5, 'evidence.started', { name: 'go' })], 5 + 119)[0], at([E(5, 'evidence.started', { name: 'go' })], 5 + 121)[0]], ['go running 5 ', 'go stopped 5 ']);
+    is('two names, oldest first', at([E(6, 'evidence.started', { name: 'test-sh', heavy: 'suite' }), s1, E(8, 'evidence.stamped', { name: 'test-sh', heavy: 'suite', exit: '0' })], 9), ['Board spec running 5 ', 'Full test suite done 6 8']);
+    is('one run again goes after the other', at([s1, E(6, 'evidence.started', { name: 'go' }), E(7, 'evidence.refused', B), E(12, 'evidence.started', B)], 13), ['go running 6 ', 'Board spec running 12 ']);
+    is('a stamp in the close is not Build\'s', at([E(50, 'close.confirmed'), E(60, 'evidence.started', B)], 61), []);
+    is('one that began in Build ends in the close', at([s1, E(20, 'close.confirmed'), E(38, 'evidence.stamped', { ...B, exit: '0' })], 40), ['Board spec done 5 38']);
+    is('a newer one in the close leaves Build\'s as it ended', at([s1, E(9, 'evidence.stamped', { ...B, exit: '1' }), E(20, 'close.confirmed'), E(30, 'evidence.started', B)], 40), ['Board spec failed 5 9']);
+    is('approved a second time: the runs before it stay', at([s1, E(9, 'evidence.refused', B), E(10, 'plan.approved')], 40), ['Board spec stopped 5 9']);
+    is('before the approval, no name, junk', at([E(-2, 'evidence.started', B), E(3, 'evidence.started', {}), null, { kind: 7 }], 5), []);
+    is('no approval', buildStamps([E(-9, 'sprint.started'), s1], T0 + 9 * M), []);
+    const draw = (evs, m, over) => { const all = [...base, ...evs], n = T0 + m * M; return progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, all, { planWritten: true }), times: stepStartTimes(NODES, all), rows: rowStates(NODES, all), stamps: buildStamps(all, n), now: n, ...over }); };
+    const plain = draw([], 20), on = draw([s1], 20), li = h => (/<li class="spc-stamp([^"]*)"[^>]*>/.exec(h) || [])[1];
+    ok('t-bdba C20: no run, the card as before', plain === draw([], 20, { stamps: undefined }) && !plain.includes('spc-stamp'));
+    ok('t-bdba C20: it sits inside Build, and adds no row', /data-spc-row="build"(?:(?!<li class="spc-(?:row|grp))[^])*class="spc-stamp/.test(on) && JSON.stringify(rows(on)) === JSON.stringify(rows(plain)), li(on));
+    ok('t-bdba C20: running pulses and says so', li(on) === ' running pulse' && /title="Board spec: Running · started /.test(on) && on.includes('<span class="spc-note">Running</span>'), li(on));
+    ok('t-bdba C20: needs you, or a pending switch, keeps the pulse', li(draw([s1], 20, { tone: 'red' })) === ' running' && li(draw([s1], 20, { pulse: true })) === ' running');
+    ok('t-bdba C20: ended, in words', [['0', ' done', 'passed'], ['1', ' failed', 'failed']].every(([exit, c, w]) => { const h = draw([s1, E(9, 'evidence.stamped', { ...B, exit })], 20); return li(h) === c && h.includes(`title="Board spec: ${w} · `); }) && draw([s1, E(9, 'evidence.refused', B)], 20).includes('<span class="spc-note fail">not finished</span>'));
+    const evil = draw([E(5, 'evidence.started', { name: '"><img src=x onerror=1>' })], 20);
+    ok('t-bdba C20: a hostile name is text', !evil.includes('<img') && evil.includes('&lt;img'));
   }
 
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }

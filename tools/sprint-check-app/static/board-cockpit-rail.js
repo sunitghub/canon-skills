@@ -5,7 +5,7 @@ import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
-import { lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
+import { buildStamps, lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, sessionWorking, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
 import { cockpitPathKey, maybeMountCockpitTerminal, renderCockpitWorktree, syncGithubPanel } from './board-worktree.js';
 
@@ -675,7 +675,8 @@ export async function renderCockpitProgress(t) {
   const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' };
   const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) }, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
   const setup = setupLine(snap.find(e => e && e.kind === 'sprint.started'), src.presets, src.pipe);
-  const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, working: sessionWorking() }), times, rows, setup };
+  const stamps = buildStamps([...snap, ...(p.events || [])]);   // t-bdba
+  const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, working: sessionWorking() }), times, rows, stamps, setup };
   const html = progressCardHtml(nodes, mode, live);
   if (html !== p.html || !box.firstChild) { box.innerHTML = html; p.html = html; }   // an unchanged card is not redrawn: the pulse keeps running, a screen reader is not re-told
 }

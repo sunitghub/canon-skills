@@ -249,6 +249,10 @@ project, so a ticket from another project shows the agent it really ran on.
   you**, a spinner while working (also after the turn's end while a background shell or task runs: the tooltip says how
   many), a solid dot when done, nothing when idle. The age says what it counts: "done 1m", "idle 5m", "1 shell 2m"; there
   is none while working or beside Needs you.
+- **Test runs under Build in the Sprint progress card (`t-bdba`):** a test run stamped while the sprint builds
+  (`sprint evidence stamp`: the board spec, the full suite, or a named run) shows under **Build** with its start time and
+  a pulsing dot, then as passed, **failed** or **not finished** (stopped or refused) with the time it ended. A run stamped
+  in the close shows in the close's own rows. A test run started without a stamp records nothing, so it does not show.
 - **Evidence in the ticket viewer (`t-bdba`):** a ticket with files in `.tickets/<id>/evidence/` has an **Evidence** entry
   beside Machines, read only. Each test log says **Current**, **Code changed since**, **Failed** or **Not stamped**, as
   `tools/evidence.sh check` judges it (against the ticket's worktree when it has one); a check that could not run reads

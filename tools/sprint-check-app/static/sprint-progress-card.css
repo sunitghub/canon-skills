@@ -2,7 +2,7 @@
    (its .spc box stays in cockpit-factory.css) and a ticket's live card in the board's Cockpit rail. Theme variables only. */
 .spc-head{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-muted);margin-bottom:8px}
 .spc-rail{list-style:none;margin:0;padding:0 0 0 4px;border-left:1px solid var(--border-muted)}
-.spc-row,.spc-grp{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:5px 0 5px 14px;font-size:13px}
+.spc-row,.spc-grp,.spc-stamp{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:5px 0 5px 14px;font-size:13px}
 /* t-985c: a long step name gives way (ellipsis) so the time keeps its right edge */
 .spc-live .spc-row{flex-wrap:nowrap}
 .spc-live .spc-row:has(.spc-line){flex-wrap:wrap}   /* reviewer: the Manual Close row's sentence goes under it, the name stays whole */
@@ -67,6 +67,20 @@
 .spc-grp[data-spc-grp="closeall"] > .spc-kids{margin-left:0;padding-left:0;border-left:0}
 .spc-grp[data-spc-grp="closeall"] > .spc-kids > li{padding-left:10px}
 .spc-grp[data-spc-grp="closeall"] > .spc-kids > .spc-grp > .spc-kids{margin-left:-8px;flex-basis:calc(100% + 10px)}
+/* t-bdba: a stamped test run under Build: a gate row's look, its own class, so a count of rows never matches it */
+.spc-live .spc-row:has(.spc-kids){flex-wrap:wrap}
+.spc-stamp{flex-wrap:nowrap;gap:2px 6px;padding-left:12px;font-size:12.5px}
+.spc-stamp > .spc-note{white-space:nowrap}
+.spc-stamp > .spc-t{padding-left:0}
+.spc-stamp > .spc-n{color:var(--text-muted);font-weight:400}
+.spc-stamp.running > .spc-n{color:var(--text)}
+.spc-stamp.running > .spc-dot{background:var(--th-warn, var(--amber));border-color:var(--th-warn, var(--amber))}
+.spc-stamp.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
+.spc-stamp:is(.failed,.stopped) > .spc-dot{background:var(--th-bad-ink, var(--col-discarded));border-color:var(--th-bad-ink, var(--col-discarded))}
+@media (prefers-reduced-motion: no-preference){
+.spc-live .spc-stamp.pulse > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
+.spc-live .spc-row.cur:has(.spc-stamp.pulse) > .spc-dot{animation:none !important}
+}
 .spc-count{font-variant-numeric:tabular-nums}
 .spc-setup{margin:0 0 6px;font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .spc-ev-empty{margin-top:10px;font-size:11.5px;color:var(--text-muted)}
