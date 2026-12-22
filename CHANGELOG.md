@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.136] - 2026-12-22
+
+- Fixed: the Sprint progress card shows what is running during the close. Your yes ends Build and lights **Closing**, which pulses only while the session works; the step in progress (a check, the full test run, the board spec on its own row, `sprint complete`) is the current row until it ends or is refused, and one left open by a stopped session stops showing as running after its time limit. After updating, restart the Cockpit daemon (Admin > **Restart Daemon**) (t-9cc4).
+- Changed: clearer names on the card and in Factory > Pipeline: *Close gates* is now **Final checks** and *Close* is **Move to Done**. Each row shows only the model version its own step ran on (*Opus 5.6*), never one borrowed from another row (t-9cc4).
+
 ## [0.91.135] - 2026-12-21
 
 - Fixed: the Sprint progress card shows who the sprint waits on. Spec check is the current row until its verdict, then Approve plan turns red ("Waiting on you"). A new Confirm close row sits under a Closing parent from `sprint ask-close` until you answer (`sprint ask-close <id> --no` records a no). An alias model such as *opus* reads with the ticket's one version (*Opus 5.5*). The desktop sidebar shows **Needs you** for a finished session whose sprint waits on you (t-fdab). The board binary (`canon-go`) changed: restart the daemon after updating (Admin's **Restart Daemon**).
