@@ -50,13 +50,13 @@ function split(transcript, subDir, eventsDir, ticket) {
   if (runs.length) out.gate_minutes = runs.sort((a, b) => a.from - b.from).map(r => `${r.role}=${(r.ms / 60000).toFixed(2)}`).join(';');
 
   // Stages. The first event of each kind counts; a light close often has no close.started, so the first sign of the close is used.
-  if (ticket === '-' || eventsDir === '-') return out;
+  // `-` for either argument matches no event, so every stage reads n/a.
   const ev = files(eventsDir, /^\d{4}-\d\d-\d\d\.jsonl$/).flatMap(lines).map(l => l.j).filter(e => e.data && e.data.ticket === ticket && at(e.ts) !== null)
     .map(e => ({ kind: e.kind, role: e.data.role, t: at(e.ts) })).sort((a, b) => a.t - b.t);
-  const first = (from, ok) => { if (from === null) return null; const e = ev.find(x => x.t >= from && ok(x)); return e ? e.t : null; };
-  const start = first(-Infinity, e => e.kind === 'sprint.started'), approved = first(start, e => e.kind === 'plan.approved');
-  const closing = first(approved, e => e.kind === 'close.started' || e.kind === 'close.confirmed' || (e.kind === 'gate.started' && e.role !== 'speccheck'));
-  const end = first(start, e => e.kind === 'sprint.completed');
+  const first = (from, ok, to = Infinity) => { if (from === null) return null; const e = ev.find(x => x.t >= from && x.t <= to && ok(x)); return e ? e.t : null; };
+  const start = first(-Infinity, e => e.kind === 'sprint.started'), end = first(start, e => e.kind === 'sprint.completed'), upTo = end === null ? Infinity : end;
+  const approved = first(start, e => e.kind === 'plan.approved', upTo);
+  const closing = first(approved, e => e.kind === 'close.started' || e.kind === 'close.confirmed' || (e.kind === 'gate.started' && e.role !== 'speccheck'), upTo);
   const between = (a, b) => { if (a === null || b === null) return null; const [x, y] = clip([a, b]); return Math.max(0, y - x); };
   Object.assign(out, { min_plan: between(start, approved), min_build: between(approved, closing), min_close: between(closing, end) });
   const inside = between(start, end); out.min_outside = inside === null ? null : t1 - t0 - inside;

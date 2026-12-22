@@ -108,6 +108,9 @@ bench() {
   tail -1 "$T/r$n.tsv" | awk -F'\t' '{ print $5 "|" $6 "|" $10 "|" $17 "|" $18 "|" $19 "|" $21 "|" $22 }'
 }
 
+# read by two sections, so written for each: a missing file is refused with the same exit code as the refusals `options` tests
+printf 'extends: canon-default\n# a fixture unlike the seed\nlight-check: off\n' > "$T/pipe.yaml"
+
 if [[ "$SECTION" == plain ]]; then
 # --- the hidden tests against the reference app
 tap() { BENCH_APP_DIR="$1" node --test --test-reporter=tap "${@:2}" 2>/dev/null | sed -nE 's/^# (pass|fail) /\1=/p' | tr '\n' ' ' || true; }
@@ -221,7 +224,6 @@ if [[ "$SECTION" == labels ]]; then
 # --- t-e9df: --label names the row's arm, --pipeline replaces the seeded pipeline.yaml in the start commit, close says which close ran
 # last_arm_close: the newest results file's last row, arm and close (the 24th column)
 last_arm_close() { tail -1 "$T/r$(cat "$T/n").tsv" | awk -F'\t' '{ print $2 "|" $24 }'; }
-printf 'extends: canon-default\n# a fixture unlike the seed\nlight-check: off\n' > "$T/pipe.yaml"
 bench closedlight canon 3 --label canon@x+y --pipeline "$T/pipe.yaml" >/dev/null
 n="$(cat "$T/n")"
 assert_eq "canon@x+y|light" "$(last_arm_close)" "--label is the row's arm; light: true on the closed ticket reads light"
@@ -327,6 +329,7 @@ rm8() { printf 'd\t%s\t1\t1\t%s\t\tc\tm\te\t1.00\t1\t1\t1\t1\t10.0\t3\t20\t24\t1
 { header; rm8 canon+m ok 10.00 4.00 6.00 "evaluator=4.00;speccheck=2.00"; rm8 canon+m ok 12.00 n/a 4.00 "evaluator=4.00"; rm8 canon+m failed 90.00 80.00 80.00 "evaluator=80.00"; } > "$T/rep4.tsv"
 rep4="$("$B/report.sh" "$T/rep4.tsv")"
 [[ "$rep4" == *"Where the minutes go"*"| canon+m | 1 | light | 2 | 11.0 | 2.0 | 3.0 | 4.0 | 1.0 | 5.0 | 1.0 | 0.5 | 2.5 | evaluator 4.0, speccheck 1.0 |"* ]] || fail "report: the minutes table over ok rows: $rep4"
+[[ "$rep4" == *"| arm | step | close | kept | session | plan | build | close stage | outside | gates | tests | other tools | model | each gate |"$'\n'"|---|"* ]] || fail "report: the minutes table's header: $rep4"
 [[ "$rep2" == *"| plain@h | 1 | n/a | 1 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |"* ]] || fail "report: rows without minutes read n/a: $rep2"
 fi
 
@@ -345,6 +348,8 @@ again() { node "$B/minutes.js" "$1/transcript.jsonl" "$1/subagents" "$1/events" 
 assert_eq "$want" "$(again "$raw")" "minutes.js on the raw copy gives the row's numbers"
 echo kept > "$raw/mark"; bench timed canon 1 >/dev/null
 [[ "$(ls -d "$raw"* | wc -l | tr -d ' ')" == 2 && "$(cat "$raw/mark")" == kept ]] || fail "a second run with the same names keeps the first raw folder"
+bench timed plain 1 >/dev/null; assert_eq "10.00 n/a n/a n/a n/a 2.00 0.00 0.00 8.00 evaluator=2.00" "$(mins)" "a plain row fills the activity split and no stage"
+[[ -f "$T/raw/plain-run1-step1-s1/transcript.jsonl" && ! -e "$T/raw/plain-run1-step1-s1/events" && ! -e "$T/raw/plain-run1-step1-s1/ticket" ]] || fail "a plain row's raw copy holds no canon events or ticket"
 bench edits plain 1 >/dev/null; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(mins)" "a transcript with no times reads n/a"
 bench ok plain 1 >/dev/null; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(mins)" "no transcript for the session reads n/a"
 assert_eq "$results_before" "$(lsr | cksum)" "the suite writes nothing under bench/vs-plain/results"
@@ -385,8 +390,31 @@ new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved
 assert_eq "50.00 10.00 n/a n/a 20.00" "$(stages)" "stages: no sign of the close"
 new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:30 close.started
 assert_eq "50.00 10.00 10.00 n/a n/a" "$(stages)" "stages: never completed"
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:40 sprint.completed; ev 1 23:45 close.started
+assert_eq "50.00 10.00 n/a n/a 20.00" "$(stages)" "stages: a close sign after the sprint completed is not its close"
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:40 close.started; ev 1 23:40 sprint.completed
+assert_eq "50.00 10.00 20.00 0.00 20.00" "$(stages)" "stages: a close sign at the moment the sprint completed still counts"
 new; at 00 user; at 50 user; ev 1 23:20 plan.approved; ev 1 23:40 sprint.completed
 assert_eq "50.00 n/a n/a n/a n/a" "$(stages)" "stages: no start"
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:20 plan.approved; ev 1 23:30 close.confirmed; ev 1 23:40 sprint.completed
+printf '{"kind":"sprint.started","data":{"ticket":"t-1"}}\n' >> "$F/events/2026-01-01.jsonl"
+assert_eq "50.00 10.00 10.00 10.00 20.00" "$(stages)" "stages: close.confirmed begins the close; an event with no time is skipped"
+new; at 00 user; at 50 user; ev 1 23:10 sprint.started; ev 1 23:10 plan.approved; ev 1 23:10 close.started; ev 1 23:20 sprint.completed
+assert_eq "50.00 0.00 0.00 10.00 40.00" "$(stages)" "stages: boundaries at the same moment read 0, not n/a"
+# each of canon's three gates by its own name
+new; at 00 user; at 30 user; agent a canon-spec-checker 05 08; agent b canon-reviewer 10 14; agent c canon-evaluator 20 21
+assert_eq "30.00 8.00 0.00 0.00 22.00 speccheck=3.00;reviewer=4.00;evaluator=1.00" "$(acts)" "activity: the three gates, in the order they ran"
+# lines and files that are not what they look like: a null line and block, a call with no input, ids never called, another tool's `npm test`,
+# a second notification, a finished call named again later, stray files beside the agents and the day files, a linked agent file
+new; at 00 user; echo null >> "$F/t.jsonl"; at 01 assistant 'null,{"type":"tool_use","id":"n","name":"Bash"}'; at 02 user "null,$(res n),$(res gone)"
+at 05 assistant "$(use b Bash 'npm test' bg)"; at 05 user "$(res b)"
+note() { printf '{"type":"user","timestamp":"2026-01-01T23:%s:00Z","message":{"content":"<tool-use-id>%s</tool-use-id>"}}\n' "$1" "$2" >> "$F/t.jsonl"; }
+note 10 b; note 15 b; at 16 assistant "$(use f Bash ls)"; at 17 user "$(res f)"; at 18 assistant "$(use m Monitor 'npm test')"; at 19 user "$(res m)"; note 20 f; note 20 gone; at 25 user
+agent x canon-evaluator 21 22; mv "$F/sub/agent-x.jsonl" "$F/agent-x.jsonl"; ln -s ../agent-x.jsonl "$F/sub/agent-x.jsonl"
+cp "$F/agent-x.jsonl" "$F/sub/agent-y.jsonl.bak"; cp "$F/agent-x.jsonl" "$F/sub/old-agent-z.jsonl"
+ev 1 23:01 sprint.started; mv "$F/events/2026-01-01.jsonl" "$F/events/2026-01-01.jsonl.bak"; cp "$F/events/2026-01-01.jsonl.bak" "$F/events/x2026-01-01.jsonl"
+ev 1 23:03 plan.approved; ev 1 23:04 sprint.completed
+assert_eq "25.00 n/a n/a n/a n/a 0.00 5.00 3.00 17.00 n/a" "$(got)" "odd lines and stray files change nothing"
 new; assert_eq "n/a n/a n/a n/a n/a n/a n/a n/a n/a n/a" "$(got)" "no transcript"
 rc=0; node "$B/minutes.js" x >/dev/null 2>&1 || rc=$?; assert_eq 2 "$rc" "minutes.js: a wrong call exits 2"
 fi
