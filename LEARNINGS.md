@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-23-2026 08:33
+learnings-sweep last run: 12-23-2026 12:43
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-23 | [t-9527](.tickets/t-9527/learnings.md) | A tool that starts storing another file's raw lines also inherits their bytes: one non-UTF-8 byte made BSD `sed` fail every gate, so parse shared-file content with `LC_ALL=C` and feed the test a bad byte. | UNPROMOTED |
 | 2026-12-23 | [t-3c34](.tickets/t-3c34/learnings.md) | Reviewer: a failed command inside a function called in `$(...)` is swallowed there (`set -e` is off), and a function that ends on `printf` returns 0: give each step that can fail its own `\|\| return 1`. Also: a reader that stops at line 1 (`head -n1`) makes uutils' `tr` and `fold` fail on the closed pipe, so read to the end (`sed -n 1p`). | UNPROMOTED |
 | 2026-12-23 | [t-d729](.tickets/t-d729/learnings.md) | Four close gates passed a rule that trusted a log's own text (its machine line) as proof of who wrote it; the push security review found it. A guard that skips work needs a source its attacker cannot write, not a field to match; and `git ls-files` is no such guard on macOS, where a path in another case reads untracked. Break-it: read the run's own output, never re-read it from a shared path. | UNPROMOTED |
 | 2026-12-23 | [t-e84b](.tickets/t-e84b/learnings.md) | Reviewer: a kept test log could stand in for a clean-copy run although it was made in the folder with an untracked file present, so a commit whose clean copy fails read green: before reusing a result, record how it was made and require the same way. Mutation triage: two survivors called equivalent by reading (`return 1` to `return 0`) were real gaps; probe each one. | UNPROMOTED |
