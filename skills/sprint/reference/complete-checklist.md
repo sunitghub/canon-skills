@@ -1,6 +1,6 @@
 ---
 name: complete-checklist
-description: One-page sprint-close checklist for a Claude Code sprint; points to complete.md for other cases
+description: One-page sprint-close checklist for a normal or high-risk Claude Code sprint
 category: dev
 tags: [workflow, close, gates, sprint]
 hidden: true
@@ -34,7 +34,7 @@ A broad "continue"/"finish" is not approval.
      (`mutant-sweep --check` first), triage survivors;
      `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
    - **Fast evidence**: `sprint fast-evidence <id>`.
-   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
+   `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3 (at 2: person's answer);
    `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
    `sprint gate-done <id> evaluator`: post, the run-id skew check (over 400 s: discard,
    re-dispatch), the transcript and graded-head checks, subagent-log, eval-verdict, the row.

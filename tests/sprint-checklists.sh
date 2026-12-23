@@ -110,12 +110,16 @@ has spec-check.md '7. **Bounded.**' '"every", "any", "never", "no X it does not 
   'a closed list, a file or command that yields the list, or a stated limit' 'propose the limit'
 has spec-check.md '6. **Changed after approval.**'
 has start.md '- **A criterion states its limit (t-6387).**' '"no claim it does not make"' '"each quoted string has a captured file"' 'a closed list, a file or command that yields the list, or a stated limit'
-has start-checklist.md "State each criterion's limit" 'a closed list, or a command that yields it'
+has start-checklist.md "State each criterion's limit" 'a closed list, a command yielding it, or a bound'
 has eval.md '- **A criterion with no stated limit (t-6387).**' 'all the misses you found in one pass' '`Checked: <n> of <m> <what>`' '`sampled <n> of <m>`' \
-  'propose a limit' 'is `NOTICED`, not a miss' 'The grade rules do not change'
-has complete.md '**After a fail (t-6387).**' 'settle the limit with the person before you fix instances' '`## Evaluator fails`' \
+  'propose a limit' 'is `NOTICED`, not a miss' 'The grade rules do not change: a miss the words cover is still `partial` or `fail`'
+has complete.md '**After a fail (t-6387).**' 'settle the limit with the person before you fix instances' \
+  'Add a dated line to `acceptance.md` `## Evaluator fails` naming the criteria that failed: the next run overwrites the report' \
+  'Write their answer in the same section' 'When the two fails name different criteria, no answer is needed: say so there and go on' \
   'the same criterion failed twice, or you cannot tell' 'no third evaluator until the person has answered whether the criterion is wrong' \
   'with no answer there, dispatch no evaluator' 'sweep every changed line of that kind'
 has complete-checklist.md '- `fail`, `partial` or `not-run`:' 'Same criterion failed twice, or unsure: ask the person before a third run.'
+
+grep -qF -- "\`eval_fail_count\` below 3 (at 2: person's answer)" "$REF/complete-checklist.md" || fail "sprint-checklists: complete-checklist's pre-dispatch check lost the person's answer at a count of 2 (t-6387)"
 
 echo "PASS: sprint-checklists"

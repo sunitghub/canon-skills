@@ -25,7 +25,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 5. **Research:** inspect the files and callers; confirm the ticket's premise in the code; note bullets in `research.md`.
 6. **acceptance.md:**
    - `## Criteria`: binary conditions naming the exact field, value or output.
-     State each criterion's limit: a closed list, or a command that yields it (t-6387).
+     State each criterion's limit: a closed list, a command yielding it, or a bound (t-6387).
      Never cite `summary.md` or
      `eval-report.md` (not yet written when graded). A gitignored file
      (`DECISIONS.md`) is named as such, with "read it directly".

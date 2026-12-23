@@ -1193,7 +1193,7 @@ partial_output="$("$SPRINT" start "$partial")"
 assert_contains "$partial_output" "Sprint started: $partial_ticket_id"
 "$TKT" close "$partial_ticket_id" --no-sprint >/dev/null
 
-# sprint eval-verdict: increments eval_fail_count on fail, keeps it on pass (t-ecf8: lifetime count), warns on a fail at 3+
+# sprint eval-verdict: increments eval_fail_count on fail, keeps it on pass (t-ecf8: lifetime count), a notice on the second fail (t-6387), warns on a fail at 3+
 eval_id="$("$TKT" create "eval-verdict state machine test" -t task -p 3)"
 assert_grep "^eval_fail_count: 0$" ".tickets/$eval_id/ticket.md"
 
