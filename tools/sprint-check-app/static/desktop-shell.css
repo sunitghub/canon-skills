@@ -144,15 +144,20 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-st{min-width:12px;display:inline-grid;place-items:center}
 .dk-spin{width:11px;height:11px;border:1.5px solid var(--border-hover);border-top-color:var(--amber);border-radius:50%;animation:dkspin 1s linear infinite}
 @keyframes dkspin{to{transform:rotate(360deg)}}
-.dk-need{font:600 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--st-ink);background:var(--amber);border-radius:5px;padding:1px 6px}
+.dk-need{font:600 10px var(--dk-sans);color:var(--st-ink);background:var(--amber);border-radius:5px;padding:1px 6px}
 .dk-done{width:8px;height:8px;border-radius:50%;background:var(--st-done)}   /* t-bdba: solid, as the Agents list's done dot */
 /* t-bdba: a live row's stage (on a scratch row the word before its id) gives way first: the id, the age and the marker always show whole. That
    is why a row's gaps are narrow, its age is not in the wide mono font, and the indent (--in, above) shrinks on a sidebar under the default */
 .dk-scrw{flex:1 1 0;max-width:max-content;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.dk-stage{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font:500 11px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text-muted)}
+.dk-stage{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--text-muted)}
+/* a ticket row's stage (or open icon) starts in a middle column, the same on every row: this gap before it grows with the sidebar and is the
+   first thing to shrink when the row is full. The id is a bare text node, so the gap is placed by order: icon, id, gap, then the rest */
+.dk-tk[data-id]:not(.dk-cloud)::before{content:"";order:1;flex:0 99999 clamp(16px,calc((var(--sbw) - 150px)*.28),56px);min-width:0;margin-right:-4px}
+.dk-tk>:not(.dk-agi){order:1}
 .dk-open{width:12px;height:12px;flex:none;fill:none;stroke:var(--text-muted);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .dk-tk small,.dk-tk .dk-st{flex:none}
-.dk-tk small{font:500 10px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.dk-stage,.dk-tk small{font:500 var(--dk-num) var(--dk-sans);text-transform:capitalize}   /* "Spec Check", "Done 1m" */
+:is(.dk-stage,.dk-open)+small{font-size:clamp(9.5px,calc(10px + (var(--sbw) - 230px)/25),var(--dk-num))}   /* a session's words ("12 Tasks 50m") must fit a narrow sidebar whole; a plain age keeps its size */
 .dk-tk small:empty{display:none}
 .dk-tk small:empty+.dk-st{margin-left:auto}
 .dk-okdot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
@@ -163,7 +168,7 @@ html.dk-side-off .dk-brand{width:auto}
 .dk-cloud .sdot{width:8px;height:8px}
 .dk-cloud .ag-pl{display:none}
 .dk-cloud .ag-ps{display:inline}
-.dk-ctip{display:none;flex-basis:100%;padding:2px 0 0 24px;font:var(--fs-xs, 11px) -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-weight:400;white-space:normal;color:var(--text-dim)}
+.dk-ctip{display:none;flex-basis:100%;padding:2px 0 0 24px;font:var(--fs-xs, 11px) var(--dk-sans);font-weight:400;white-space:normal;color:var(--text-dim)}
 .dk-cloud:hover .dk-ctip,.dk-cloud:focus-visible .dk-ctip{display:block}
 .dk-dot{width:7px;height:7px;border-radius:50%;background:var(--text-dim);flex:none}
 .dk-dot.run{background:var(--amber);animation:dkpulse 1.6s ease-in-out infinite}
@@ -264,7 +269,7 @@ html.desktop .st-page .gh-head select,html.desktop .st-page [id=fac-pipe-project
 .cv-btns{display:grid;grid-template-columns:1fr 1fr;gap:12px}   /* t-d889: the pair ends at the card's right edge (t-89a5 had un-stretched it for wide pages; t-29e6's page cap bounds it now) */
 /* one button size for the desktop window: the shared .btn base (buttons.css) reads it, and so does .dk-b, so a moved Cockpit panel's
    buttons match the window's own (user, VM walk: "DRY base btns"; the shell's 9px 15px / 13px came out larger again under Settings' zoom) */
-html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px;--dk-fs:12.5px}   /* --dk-num: the sidebar's numbers (ages, the project count; VM walk: 10 px was tiny) */
+html.desktop{--btn-pad:5px 12px;--btn-fs:12px;--btn-radius:8px;--dk-num:12px;--dk-fs:12.5px;--dk-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}   /* --dk-num: the sidebar's numbers (ages, the project count; VM walk: 10 px was tiny) */
 .dk-b{font-size:var(--btn-fs);border:1px solid var(--border-hover);background:var(--surface);color:var(--text);border-radius:var(--btn-radius);padding:var(--btn-pad);cursor:pointer}
 .dk-b:hover{border-color:var(--accent)}
 .dk-b.p{background:var(--accent);border-color:var(--accent);color:var(--th-on-accent,var(--on-accent))}
