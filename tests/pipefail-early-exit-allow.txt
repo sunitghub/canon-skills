@@ -12,7 +12,7 @@ tools/cockpit-stop-lib.sh	powershell.exe -NoProfile -Command "(Get-CimInstance W
 tools/cockpit-stop-lib.sh	pid="$(sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*"\{0,1\}\([0-9][0-9]*\).*/\1/p' "$d/daemon.json" 2>/dev/null | head -1)" || pid=""	writer prints one pid or path and the line ends `|| true` / `|| pid=""`; the writer prints one value
 tools/fetch-daemon.sh	local want; want="$(manifest_lines | awk -v k="$key" -v t="$TARGET" '$1==k && $2==t {print $3; exit}')" || want=""	writer is the checked-in daemon manifest (tens of lines)
 tools/fetch-daemon.sh	want="$(manifest_lines | awk -v k="$key" -v t="$TARGET" '$1==k && $2==t {print $3; exit}')" || want=""	writer is the checked-in daemon manifest (tens of lines)
-tools/gate-snapshot.sh	field() { sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>	sed -n prints only the one matching key line
+tools/gate-snapshot.sh	field() { LC_ALL=C sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>	sed -n prints only the one matching key line
 tools/gate-snapshot.sh	fails="$(sed -n 's/^eval_fail_count:[[:space:]]*//p' "$tdir/ticket.md" | head -1)"	sed -n prints only the one matching key line
 tools/platform-lib.sh	2>/dev/null | tr -d '\r\n' | grep -qi "true"	powershell prints True or False (a few bytes); _is_dir_link moved here from skills/project.sh (t-f7e6)
 tools/skills/project.sh	if [ -n "$(git -C "$project_dir" ls-files -- "$rel" 2>/dev/null | head -1)" ]; then	inside $(…) tested with -n: the pipeline status is ignored

@@ -80,8 +80,12 @@ snapshot() {
   echo "head=$(git -C "$root" rev-parse HEAD)"
   echo "diff=$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)"
   if [[ -f "$audit_file" ]]; then
-    echo "audit=$(digest < "$audit_file")"
-    awk '{ print "audit_row " $0 }' "$audit_file"   # awk, not sed: it ends an unterminated last row
+    # one read for the digest and the rows; a log that cannot be read records nothing (checked here: errexit is off in pre's group)
+    local copy; copy="$(mktemp)"
+    cat "$audit_file" > "$copy" || { rm -f "$copy"; echo "gate-snapshot: could not read $audit_file (nothing recorded)" >&2; exit 1; }
+    echo "audit=$(digest < "$copy")"
+    LC_ALL=C awk '{ print "audit_row " $0 }' "$copy"   # awk, not sed: it ends an unterminated last row
+    rm -f "$copy"
   else echo "audit=absent"; fi
   git -C "$root" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | while read -r name sha; do
     if grep -qxF "$name" <<< "$others"; then
@@ -92,11 +96,11 @@ snapshot() {
   git -C "$root" status --porcelain --untracked-files=all -- . "${EXCLUDES[@]}" | sed 's/^/status /' | sort
 }
 
-field() { sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>
+field() { LC_ALL=C sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>
 
 # audit_rows_verdict <pre snapshot> <now snapshot> <ticket id> — "ok" when other tickets' rows explain the whole difference, else why not.
 audit_rows_verdict() {
-  OWN="$3" CAP="$AUDIT_LOG_CAP" awk '
+  OWN="$3" CAP="$AUDIT_LOG_CAP" LC_ALL=C awk '   # bytes: the log may hold any
     function val(s, k) { return match(s, "\"" k "\":\"[^\"]*\"") ? substr(s, RSTART + length(k) + 4, RLENGTH - length(k) - 5) : "" }
     function stop(why) { print why; done = 1; exit }
     !sub(/^audit_row /, "") { next }
@@ -143,7 +147,7 @@ audit_change() {
   log="$(audit_log)"
   if [[ "$(basename "$(dirname "$tdir")")" != .tickets || ! -f "$tdir/ticket.md" ]]; then echo "changed"; return 0; fi
   if [[ ! -f "$log" ]]; then echo "changed: the file is gone"; return 0; fi
-  if [[ "$(wc -c < "$log")" -ne "$(tr -d '\000' < "$log" | wc -c)" ]]; then echo "changed: it holds NUL bytes"; return 0; fi
+  if [[ "$(wc -c < "$log")" -ne "$(LC_ALL=C tr -d '\000' < "$log" | wc -c)" ]]; then echo "changed: it holds NUL bytes"; return 0; fi
   why="$(audit_rows_verdict "$file" "$now" "$(basename "$tdir")")" || why="the row comparison failed"
   [[ "$why" == ok ]] || echo "changed: ${why:-the row comparison said nothing}"
 }

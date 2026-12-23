@@ -210,6 +210,21 @@ others; : > "$log"; tstop "a row was removed"
 others; rm "$log"; tstop "the file is gone"
 others; edit '2d'; tstop "a row was removed"
 
+reset_log; edit '2s/"t-x"/"t-c"/'; tstop "a row was removed or edited"   # this ticket's row retagged to another ticket
+reset_log; raw e "" >> "$log"; tstop "an added row does not name one ticket"
+# one byte that is not UTF-8, from any session, must not break post
+reset_log; printf '{"ts":"t","agent_id":"\377","agent_type":"evaluator","ticket":"t-c"}\n' >> "$log"; tpre
+LC_ALL=en_US.UTF-8 "$TOOL" post "$ts" >/dev/null || fail "a non-UTF-8 byte in an unchanged log must pass"
+logrow c t-c; LC_ALL=en_US.UTF-8 "$TOOL" post "$ts" >/dev/null || fail "a non-UTF-8 byte in the log must not stop an append"
+# a comparison that fails is a stop, never a pass
+reset_log; logrow c t-c
+mkdir -p "$scratch/stub"; printf '#!/bin/sh\n[ -z "$OWN" ] || exit 2\nexec "%s" "$@"\n' "$(command -v awk)" > "$scratch/stub/awk"; chmod +x "$scratch/stub/awk"
+PATH="$scratch/stub:$PATH" tstop "the row comparison failed"
+# a log that cannot be read at pre records nothing (skipped where chmod cannot hide a file)
+reset_log; chmod 000 "$log"
+if [[ ! -r "$log" ]]; then out="$(run_fail "$TOOL" pre "$ts")"; assert_contains "$out" "could not read"; fi
+chmod 644 "$log"
+
 # at the cap every append drops the oldest row
 capped() { local i; for ((i = 1; i <= ${1:-500}; i++)); do raw "r$i" t-old; done > "$log"; tpre; }
 capped; logrow c t-c; logrow d t-d; assert_eq 500 "$(grep -c . "$log")"; tpass "rows pruned at the cap must pass"
