@@ -376,9 +376,12 @@ new; at 00 user; at 05 assistant "$(use b Bash 'npm test' bg)"; at 05 user "$(re
 assert_eq "20.00 0.00 10.00 2.00 8.00 n/a" "$(acts)" "activity: a background test and an unanswered call"
 # what counts as a test command: named in an argument or a heredoc it does not run
 is_test() { new; at 00 user; at 01 assistant "$(use b Bash "$1")"; at 03 user "$(res b)"; at 04 user; [[ "$(acts | cut -d' ' -f3)" == 2.00 ]]; }
-for c in 'node --test' 'cd x && FOO=1 node --test-reporter=tap --test t.js' 'npm test' 'npm run test' 'timeout 60 bash scripts/test.sh --only x' 'sprint evidence stamp t-1 test-sh -- node --test' '/c/tools/sprint fast-evidence t-1' 'out=$(node --test 2>&1)'; do
+for c in 'node --test' 'cd x && FOO=1 node --test-reporter=tap --test t.js' 'npm test' 'npm run test' 'timeout 60 bash scripts/test.sh --only x' 'sprint evidence stamp t-1 test-sh -- node --test' '/c/tools/sprint fast-evidence t-1' 'out=$(node --test 2>&1)' \
+  'if node --test; then echo ok; fi' '! node --test' 'for i in 1 2; do node --test; done' 'while npm test; do :; done' 'if x; then npm test; else node --test; fi' '"$X/sprint" fast-evidence t-1' "'/a b/node' --test" \
+  "bash -c 'cd x && node --test'" 'bash -lc "npm test"' 'bash -x scripts/test.sh' 'timeout -k 5 60 npm test' 'out="$(node --test 2>&1)"' 'time env FOO=1 npm test'; do
   is_test "$c" || fail "minutes.js: not counted as a test: $c"; done
-for c in 'sprint start "x" --quick --test "node --test"' "cat > plan.md <<'E'"$'\nnode --test\nE' 'git commit -m "npm test"' 'node todo.js list' 'cat scripts/test.sh' 'sprint evidence list'; do
+for c in 'sprint start "x" --quick --test "node --test"' "cat > plan.md <<'E'"$'\nnode --test\nE' 'git commit -m "npm test"' 'node todo.js list' 'cat scripts/test.sh' 'sprint evidence list' \
+  'node todo.js add "--test"' 'echo "if node --test; then"' "bash -c 'echo npm test'" '# node --test' 'git commit -m "x; npm test"'; do
   ! is_test "$c" || fail "minutes.js: counted as a test: $c"; done
 
 # stages: a repeated approval, a close event before it, another ticket's events, a spec check that is not the close, a run past UTC midnight

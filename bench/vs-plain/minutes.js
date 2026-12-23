@@ -14,9 +14,13 @@ const lines = f => { let s; try { s = fs.readFileSync(f, 'utf8'); } catch { retu
 const at = v => { const t = Date.parse(v); return Number.isNaN(t) ? null : t; };
 const span = ls => { const ts = ls.map(l => at(l.j.timestamp)).filter(t => t !== null); return ts.length ? [Math.min(...ts), Math.max(...ts)] : null; };
 
-// A test command at a command's start. Quoted text and heredocs are dropped first: `sprint start --quick --test "node --test"` runs no test.
-const TEST = /^(?:\w+=\S*\s+|(?:time|bash|sh|env)\s+|timeout\s+\S+\s+)*(?:(?:\S*\/)?node\s(?:.*\s)?--test\b|npm\s+(?:run\s+)?test\b|(?:\S*\/)?scripts\/test\.sh\b|(?:\S*\/)?sprint\s+(?:evidence\s+stamp|fast-evidence)\b)/;
-const isTest = cmd => String(cmd || '').replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\n|$)/g, '').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, 'Q')
+// A test command at a command's start, also after a shell word (`if`, `!`, `do`), in `bash -c '...'` and in "$(...)". Heredocs are dropped and
+// quoted text becomes one word first: `sprint start --quick --test "node --test"` runs no test.
+const TEST = /^(?:\w+=\S*\s+|(?:if|elif|while|until|then|else|do|!|time|exec|command|nohup|env)\s+|(?:bash|sh|zsh)\s+(?:-\w+\s+)*|timeout\s+(?:-[ks]\s+\S+\s+|-\S+\s+)*\S+\s+)*(?:(?:\S*\/)?node\s(?:.*\s)?--test\b|npm\s+(?:run\s+)?test\b|(?:\S*\/)?scripts\/test\.sh\b|(?:\S*\/)?sprint\s+(?:evidence\s+stamp|fast-evidence)\b)/;
+const oneWord = text => text.startsWith('-') ? 'Q' : text.replace(/[\s;&|(){}]/g, '_');
+const isTest = cmd => String(cmd || '').replace(/<<-?\s*(['"]?)(\w+)\1[\s\S]*?\n\s*\2(?=\n|$)/g, '')
+  .replace(/\b((?:ba|z)?sh\s+-\w*c)\s+(?:'([^']*)'|"((?:\\.|[^"\\])*)")/g, (_, sh, a, b) => `${sh};${a ?? b};`)
+  .replace(/'([^']*)'|"((?:\\.|[^"\\])*)"/g, (_, a, b) => a !== undefined ? oneWord(a) : oneWord(b) + [...b.matchAll(/\$\(([^()]*)\)/g)].map(m => `;${m[1]};`).join(''))
   .split(/[;&|\n(){}]+/).some(part => TEST.test(part.trim()));
 
 const total = iv => { let sum = 0, end = -Infinity; for (const [a, b] of iv.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) { if (b > end) { sum += b - Math.max(a, end); end = b; } } return sum; };
