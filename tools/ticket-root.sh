@@ -178,6 +178,7 @@ MERGE_SAFE_CLOSE_ALT='HANDOFF\.md$|DECISIONS\.md$|DECISIONS-archive\.md$'
 # list builds its regex from this name.
 MERGE_SAFE_AUDIT_LOG='.claude/subagent-runs.jsonl'
 # The log keeps its newest rows only: subagent-log.sh prunes to this, gate-snapshot.sh tells a pruned row from a removed one by it.
+# shellcheck disable=SC2034  # read by the two scripts that source this file
 AUDIT_LOG_CAP=500
 
 # _handoff_block_ok <file>: t-dfaf: is the Recent activity block in this HANDOFF.md copy exactly what canon writes? One BEGIN and one END marker
