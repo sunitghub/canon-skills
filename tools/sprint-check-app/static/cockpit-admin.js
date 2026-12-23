@@ -553,7 +553,7 @@ async function mtSaveEdit(){
   if(!v.name) err='Name can’t be empty.';
   else if('alias' in v && v.alias && !MT_ID_RE.test(v.alias)) err='Alias may only contain letters, digits, "." "_" "-".';
   else if(price(v.input_price)===null||price(v.output_price)===null) err='Prices must be numbers of 0 or more.';
-  else if(v.cache_read_rate!==''&&!(Number(v.cache_read_rate)>0&&Number(v.cache_read_rate)<=1)) err=model.id+': the cache read rate must be above 0 and at most 1.';
+  else if(card.querySelector('[data-field="cache_read_rate"]').validity.badInput||(v.cache_read_rate!==''&&!(Number(v.cache_read_rate)>0&&Number(v.cache_read_rate)<=1))) err=model.id+': the cache read rate must be above 0 and at most 1.';
   if(err){ card.querySelector('.mt-card-err').textContent=err; return; }
   model.name=v.name; model.desc=v.desc;
   if('alias' in v) model.alias=v.alias;
