@@ -1094,15 +1094,15 @@ pc_cache() {   # pc_cache <line 2 command> <exit>: stage a change to src/a.txt, 
 # reuse: the log is copied, nothing runs, the event says reused, and check reads the temporary commit fresh (same content)
 rm -f "$WORK/suite-ran"; rm -rf "$ED"; pc_cache scripts/test.sh 0
 ev stamp "$ID" test-sh -- scripts/test.sh; assert_eq 0 "$code"
-assert_contains "$out" "evidence: reused the pre-commit full run of tree"
+assert_contains "$out" "evidence: reused the kept full run of tree"
 ! ran || fail "evidence: t-e398: a matching pre-commit run was re-run instead of reused"
 assert_eq "$(cat "$PCLOG")" "$(cat "$ED/test-sh.log")"
 ev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0 (HEAD ${PCT:0:7}, same tree as graded $(git rev-parse --short=7 HEAD)"
 rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; assert_eq 0 "$code"
-assert_contains "$out" "evidence: reused the pre-commit full run of tree"; ! ran || fail "evidence: t-e398: --clean-copy re-ran a matching pre-commit run"
+assert_contains "$out" "evidence: reused the kept full run of tree"; ! ran || fail "evidence: t-e398: --clean-copy re-ran a matching pre-commit run"
 # a neutral-only commit after it (a LEARNINGS row) keeps both the reuse and the freshness
 echo row >> LEARNINGS.md; git add LEARNINGS.md; git commit -qm learnings
-rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh -- scripts/test.sh; assert_contains "$out" "reused the pre-commit full run"; ! ran || fail "evidence: t-e398: a LEARNINGS-only commit stopped the reuse"
+rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh -- scripts/test.sh; assert_contains "$out" "reused the kept full run"; ! ran || fail "evidence: t-e398: a LEARNINGS-only commit stopped the reuse"
 ev check "$ID"; assert_contains "$out" "fresh test-sh.log exit=0 (HEAD ${PCT:0:7}, same tree as graded"
 # must-reject: each runs the command as before
 reject() { rm -f "$WORK/suite-ran" "$ED/test-sh.log" "$ED/test-sh-fast.log"; ev stamp "$ID" "$@"; ran || fail "evidence: t-e398: $MSG was reused: $out"; [[ "$out" != *reused* ]] || fail "evidence: t-e398: $MSG printed reused: $out"; }
@@ -1136,7 +1136,7 @@ ev precommit -- scripts/test.sh --only tests/a.sh --only tests/b.sh; ran || fail
 rm -rf "$RC" "$OC"; rm -f "$WORK/suite-ran"
 echo "evidence: a test-sh stamp reuses the pre-commit run of the same content, and check reads it fresh (t-e398)"
 
-# ── t-e84b: an --only stamp reuses the hook's covering run; test-sh reuses a recent test-sh.log ────────────────────────────────────────
+# ── t-e84b: an --only stamp reuses the hook's covering run; test-sh reuses only the cache ────────────────────────────────────────
 # Prod path: `sprint fast-evidence` and `sprint evidence stamp` at the close. reusable_log owns the rule; one must-run case per condition.
 oc_cache() { rm -rf "$RC" "$OC"; pc_cache "scripts/test.sh $1" "$2"; mkdir -p "$OC"; mv "$PCLOG" "$OC/"; PCLOG="$OC/${PCLOG##*/}"; rm -f "$WORK/suite-ran" "$ED"/*.log; }
 AB="--only tests/a.sh --only tests/b.sh"
@@ -1160,42 +1160,62 @@ oc_cache "$AB" 0; echo dirty >> src/b.txt; ev stamp "$ID" quick -- scripts/test.
 [[ "$out" != *reused* && ! -e "$ED/quick.log" ]] || fail "evidence: t-e84b: a dirty tree reused a covering run: $out"; git checkout -q -- src/b.txt
 rm -rf "$OC" "$RC"
 
-# test-sh from a ticket's own log or another ticket's, made on this machine (line 3 as a real stamp writes it here)
-OT="$REPO/.tickets/t-othr/evidence"; mkdir -p "$OT" "$ED"; ev stamp "$ID" probe -- true; ON="$(sed -n 3p "$ED/probe.log")"; [[ "$ON" == "# on "* ]] || fail "evidence: t-e84b: setup: no machine line: $ON"
-ev stamp "$ID" probe --clean-copy -- true; assert_eq "$ON; clean copy" "$(sed -n 3p "$ED/probe.log")"; HERE="$ON"; ON="$ON; clean copy"
-tl() { printf 'HEAD %s %s\n$ %s\n%s\nsuite\nexit %s\n' "$2" "$T" "${4-scripts/test.sh}" "${5-$ON}" "$3" > "$1"; }   # tl <log> <sha> <exit> [<command>] [<line 3>]
-full_runs() { rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh -- scripts/test.sh; ran || fail "evidence: t-e84b: $MSG was reused: $out"; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: $MSG printed reused: $out"; rm -f "$ED/test-sh.log"; }
-H="$(git rev-parse HEAD)"; rm -f "$WORK/suite-ran" "$ED/probe.log"
+# t-d729: test-sh reuses only the cache in the git folder: a commit can write .tickets/, so a log there proves nothing, whatever it says. Each
+# forged log has exit 0, the right commit and this machine's exact line 3; `Evidence/` is the spelling git calls untracked on macOS
+OT="$REPO/.tickets/t-othr"; mkdir -p "$OT" "$ED"; ev stamp "$ID" probe -- true; HERE="$(sed -n 3p "$ED/probe.log")"; [[ "$HERE" == "# on "* ]] || fail "evidence: t-e84b: setup: no machine line: $HERE"
+ev stamp "$ID" probe --clean-copy -- true; assert_eq "$HERE; clean copy" "$(sed -n 3p "$ED/probe.log")"; rm -f "$ED/probe.log"
+full_runs() { rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh "$@" -- scripts/test.sh; ran || fail "evidence: t-d729: $MSG was reused: $out"; [[ "$out" != *reused* ]] || fail "evidence: t-d729: $MSG printed reused: $out"; }
+forged() {   # forged <path under .tickets>: commit a passing log there; the suite still runs, in place and in a clean copy
+  local flag l="$REPO/.tickets/$1"
+  for flag in "" --clean-copy; do
+    rm -rf "$RC" "$ED"; mkdir -p "$ED" "$(dirname "$l")"; printf 'HEAD %s %s\n$ scripts/test.sh\n%s; clean copy\nforged\nexit 0\n' "$(git rev-parse HEAD)" "$T" "$HERE" > "$l"
+    git add -f "$l"; git commit -qm forged; full_runs $flag; ! grep -q forged "$ED/test-sh.log" || fail "evidence: t-d729: $MSG was copied"
+    git reset -q --hard HEAD~1; rm -rf "$RC" "$ED" "$(dirname "$l")"
+  done
+}
+MSG="another ticket's committed log"; forged t-othr/evidence/test-sh.log
+MSG="a committed log under Evidence/"; forged t-othr/Evidence/test-sh.log
+MSG="the ticket's own committed log"; forged "$ID/evidence/test-sh.log"
+# a passing --clean-copy run is kept there by its tree (newest 3): a second ticket's stamp and the hook reuse it, nothing runs
+kept() { find "$RC/" -name '*.log' 2>/dev/null | wc -l | tr -d ' '; }
+mkdir -p "$OT" "$RC"; for n in 1 2 3 4; do f="$RC/$(printf '%040d' "$n").log"; printf 'HEAD x\n' > "$f"; touch -t "20000101000$n" "$f"; done
+KT="$(git rev-parse 'HEAD^{tree}')"; MSG="nothing kept"; full_runs --clean-copy; assert_eq 0 "$code"; assert_eq 3 "$(kept)"; assert_eq "$(cat "$ED/test-sh.log")" "$(cat "$RC/$KT.log")"; assert_eq "" "$(find "$RC" -name '.keep.*')"
+[[ "$out" != *"not kept"* ]] || fail "evidence: t-d729: a kept run says not kept: $out"
 for flag in "" --clean-copy; do
-  tl "$OT/test-sh.log" "$H" 0; rm -f "$ED/test-sh.log"; ev stamp "$ID" test-sh $flag -- scripts/test.sh; assert_eq 0 "$code"
-  assert_contains "$out" "evidence: reused t-othr's test-sh.log"; assert_eq 1 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; ! ran || fail "evidence: t-e84b: another ticket's full run was re-run"; assert_eq "$(cat "$OT/test-sh.log")" "$(cat "$ED/test-sh.log")"
+  rm -rf "$WORK/suite-ran" "$OT/evidence"; ev stamp t-othr test-sh $flag -- scripts/test.sh; assert_eq 0 "$code"; ! ran || fail "evidence: t-d729: a kept run was re-run: $out"
+  assert_contains "$out" "evidence: reused the kept full run of tree $KT.log"; assert_eq 1 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"; assert_eq "$(cat "$RC/$KT.log")" "$(cat "$OT/evidence/test-sh.log")"
 done
-mkdir -p "$WORK/nocp"; printf '#!/bin/sh\nexit 1\n' > "$WORK/nocp/cp"; chmod +x "$WORK/nocp/cp"; sum="$(cksum < "$ED/test-sh.log")"   # a copy that fails is an error, never "reused"
+rm -rf "$OT" "$ED"; ev precommit -- scripts/test.sh; assert_eq 0 "$code"; assert_contains "$out" "evidence: reused the kept pass of tree ${KT:0:12}"; ! ran || fail "evidence: t-d729: the hook re-ran a kept stamp's run"
+mkdir -p "$WORK/nocp" "$ED"; printf '#!/bin/sh\nexit 1\n' > "$WORK/nocp/cp"; chmod +x "$WORK/nocp/cp"; cp "$RC/$KT.log" "$ED/test-sh.log"; sum="$(cksum < "$ED/test-sh.log")"   # a copy that fails is an error, never "reused"
 set +e; out="$(PATH="$WORK/nocp:$PATH" bash "$EV" stamp "$ID" test-sh -- scripts/test.sh 2>&1)"; code=$?; set -e
 assert_eq 2 "$code"; assert_contains "$out" "nothing was stamped"; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: a failed copy was reported as reused: $out"; assert_eq "" "$(find "$ED" -name '.stamp.*')"; assert_eq "$sum" "$(cksum < "$ED/test-sh.log")"
-rm -f "$OT/test-sh.log"; ev stamp "$ID" test-sh -- scripts/test.sh; assert_contains "$out" "evidence: reused $ID's test-sh.log"; ! ran || fail "evidence: t-e84b: the ticket's own full run was re-run"
-rm -f "$ED/test-sh.log"
-MSG="a failed full run"; tl "$OT/test-sh.log" "$H" 1; full_runs
-MSG="another full command"; tl "$OT/test-sh.log" "$H" 0 "scripts/test.sh --jobs 2"; full_runs
-MSG="another machine's run"; tl "$OT/test-sh.log" "$H" 0 scripts/test.sh "# on elsewhere; bash 5.2.0"; full_runs
-MSG="a run in place (it may have needed an untracked file)"; tl "$OT/test-sh.log" "$H" 0 scripts/test.sh "$HERE"; full_runs
-rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; ran || fail "evidence: t-e84b: --clean-copy reused a run in place: $out"; rm -f "$ED/test-sh.log"
-tl "$OT/test-sh.log" "$H" 0 "touch $WORK/suite-ran"; rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh -- touch "$WORK/suite-ran"; ran || fail "evidence: t-e84b: a ticket's log of another project command was reused: $out"; rm -f "$ED/test-sh.log"
-oc_cache "$AB" 0; rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh -- scripts/test.sh $AB; ran || fail "evidence: t-e84b: test-sh reused a covering run: $out"; rm -rf "$RC" "$OC" "$ED/test-sh.log"
-H="$(git rev-parse HEAD)"; MSG="a symlinked test-sh.log"; tl "$WORK/real.log" "$H" 0; rm -f "$OT/test-sh.log"; ln -s "$WORK/real.log" "$OT/test-sh.log"; full_runs; rm -f "$OT/test-sh.log"
-MSG="a symlinked evidence folder"; mkdir "$WORK/real-ev"; tl "$WORK/real-ev/test-sh.log" "$H" 0; rmdir "$OT"; ln -s "$WORK/real-ev" "$OT"; full_runs; rm -f "$OT"
-MSG="a symlinked ticket folder"; mkdir -p "$WORK/real-t"; mv "$WORK/real-ev" "$WORK/real-t/evidence"; rmdir "$REPO/.tickets/t-othr"; ln -s "$WORK/real-t" "$REPO/.tickets/t-othr"; full_runs; rm -f "$REPO/.tickets/t-othr"
-MSG="the sixth-newest log"; mkdir -p "$OT"; tl "$OT/test-sh.log" "$H" 0; touch -t 200001010000 "$OT/test-sh.log"
-for n in 1 2 3 4 5; do mkdir -p "$REPO/.tickets/t-new$n/evidence"; tl "$REPO/.tickets/t-new$n/evidence/test-sh.log" "$H" 1; done; full_runs
-rm -rf "$REPO/.tickets/t-new1"; ev stamp "$ID" test-sh -- scripts/test.sh; assert_contains "$out" "reused t-othr's test-sh.log"; rm -rf "$REPO"/.tickets/t-new? "$ED/test-sh.log"   # the fifth is read
-tl "$OT/test-sh.log" "$H" 0; echo dirty >> src/b.txt; ev stamp "$ID" test-sh -- scripts/test.sh; assert_eq 125 "$code"; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: a dirty tree reused a full run: $out"
-rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; ran || fail "evidence: t-e84b: --clean-copy from a dirty tree reused a full run: $out"; git checkout -q -- src/b.txt; rm -f "$ED/test-sh.log"
-MSG="a run before a tracked change"; echo later >> src/b.txt; git commit -qam later; full_runs
-# below the repo root `scripts/test.sh` is another file: neither reused there, nor its log at the root; submodules: never reused (break-it)
-mkdir -p sub/scripts; cp scripts/test.sh sub/scripts/; git add sub; git commit -qm sub; H="$(git rev-parse HEAD)"
+# not kept, silently: a run in place, another command, a failing run, a refused stamp over an older passing log (which may be forged)
+silent() { [[ "$(kept)" == 0 && "$out" != *"not kept"* ]] || fail "evidence: t-d729: $MSG was kept or named: $(ls -A "$RC" 2>&1): $out"; }
+rm -rf "$RC" "$ED"; MSG="a run in place"; full_runs; silent
+MSG="another command"; ev stamp "$ID" test-sh --clean-copy -- bash -c true; assert_eq 0 "$code"; silent
+cp scripts/test.sh "$WORK/runner"; printf '#!/usr/bin/env bash\nexit 3\n' > scripts/test.sh; git commit -qam red; MSG="a failing run"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; assert_eq 3 "$code"; assert_eq "exit 3" "$(tail -n1 "$ED/test-sh.log")"; silent
+printf '#!/usr/bin/env bash\necho moved >> src/b.txt\n' > scripts/test.sh; git commit -qam moves; printf 'HEAD %s %s\n$ scripts/test.sh\n%s; clean copy\nexit 0\n' "$(git rev-parse HEAD)" "$T" "$HERE" > "$ED/test-sh.log"
+MSG="an older log after a refused stamp"; ev stamp "$ID" test-sh --clean-copy -- scripts/test.sh; assert_eq 125 "$code"; silent; git reset -q --hard HEAD~2
+# not kept, with one line; the stamp's exit and log stand
+said() { assert_eq 0 "$code"; assert_eq 1 "$(grep -c "^evidence: not kept: .*$1" <<< "$out")" "t-d729: $MSG: $out"; assert_eq "exit 0" "$(tail -n1 "$ED/test-sh.log")"; }
+CAN="$REPO/.git/canon"; rm -rf "$CAN"
+MSG="a symlinked cache log"; echo real > "$WORK/real.log"; mkdir -p "$RC"; ln -s "$WORK/real.log" "$RC/$KT.log"; full_runs --clean-copy; said "symlink"; assert_eq real "$(cat "$WORK/real.log")"; [[ -L "$RC/$KT.log" ]] || fail "t-d729: the link was replaced"; rm -rf "$RC"
+MSG="a symlinked cache folder"; mkdir "$WORK/real-k"; ln -s "$WORK/real-k" "$RC"; full_runs --clean-copy; said "symlink"; assert_eq "" "$(ls -A "$WORK/real-k")"; rm -f "$RC"
+MSG="a symlinked parent"; rm -rf "$CAN"; ln -s "$WORK/real-k" "$CAN"; full_runs --clean-copy; said "symlink"; assert_eq "" "$(ls -A "$WORK/real-k")"; rm -f "$CAN"; rmdir "$WORK/real-k"
+MSG="a cache folder that cannot be made"; mkdir -p "$CAN"; : > "$RC"; full_runs --clean-copy; said "could not"; rm -f "$RC"
+MSG="a folder at the cache log's name"; mkdir -p "$RC/$KT.log"; full_runs --clean-copy; said "not a plain file"; assert_eq "" "$(ls -A "$RC/$KT.log")"; rm -rf "$RC"
+if [[ "$(id -u)" != 0 ]] && ! _is_windows 2>/dev/null; then MSG="a read-only cache folder"; mkdir -p "$RC"; chmod 555 "$RC"; full_runs --clean-copy; said "could not"; chmod 755 "$RC"; fi
+# test-sh must-run cases on a kept log that t-e398's section above does not have: a symlinked parent, a covering log, another project's command, a dirty tree
+MSG="a symlinked parent"; rm -rf "$RC"; pc_cache scripts/test.sh 0; mv "$CAN" "$WORK/real-canon"; ln -s "$WORK/real-canon" "$CAN"; full_runs; rm -f "$CAN"; rm -rf "$WORK/real-canon"
+oc_cache "$AB" 0; rm -f "$WORK/suite-ran"; ev stamp "$ID" test-sh -- scripts/test.sh $AB; ran || fail "evidence: t-e84b: test-sh reused a covering run: $out"; rm -rf "$RC" "$OC"
+pc_cache scripts/test.sh 0; echo dirty >> src/b.txt; ev stamp "$ID" test-sh -- scripts/test.sh; assert_eq 125 "$code"; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: a dirty tree reused a full run: $out"
+MSG="a kept run, from a dirty tree"; full_runs --clean-copy; git checkout -q -- src/b.txt; rm -rf "$RC" "$ED"
+# below the repo root `scripts/test.sh` is another file: a root run is not reused there, nor its run kept; submodules: neither (break-it)
+mkdir -p sub/scripts; cp scripts/test.sh sub/scripts/; git add sub; git commit -qm sub
 sub_stamp() { rm -f "$WORK/suite-ran"; set +e; out="$(cd "$REPO/sub" && bash "$EV" stamp "$ID" "$@" 2>&1)"; code=$?; set -e; ran && [[ "$out" != *reused* ]] || fail "evidence: t-e84b: a stamp below the root reused a root run: $out"; }
-tl "$OT/test-sh.log" "$H" 0; sub_stamp test-sh -- scripts/test.sh; rm -f "$OT/test-sh.log"
-assert_eq "$HERE; in sub/" "$(sed -n 3p "$ED/test-sh.log")"; mv "$ED/test-sh.log" "$OT/"; MSG="a run below the root"; full_runs; rm -f "$OT/test-sh.log"
+pc_cache scripts/test.sh 0; sub_stamp test-sh -- scripts/test.sh; assert_eq "$HERE; in sub/" "$(sed -n 3p "$ED/test-sh.log")"
+rm -rf "$RC"; MSG="a run below the root"; sub_stamp test-sh --clean-copy -- scripts/test.sh; said "repo root"; assert_eq 0 "$(kept)"
+MSG="a full run in a repo with submodules"; pc_cache scripts/test.sh 0; : > .gitmodules; full_runs; rm -rf "$RC"; full_runs --clean-copy; said "submodules"; assert_eq 0 "$(kept)"; rm -f .gitmodules; rm -rf "$RC"
 oc_cache "$AB" 0; sub_stamp quick -- scripts/test.sh $AB
 MSG="a covering run in a repo with submodules"; oc_cache "$AB" 0; : > .gitmodules; only_runs
 rm -rf "$REPO/.tickets/t-othr" "$ED"; git add .gitmodules; ev precommit -- scripts/test.sh; assert_eq 125 "$code"; assert_eq "not cached: submodules (the copy would not have their files)" "$out"
@@ -1224,11 +1244,11 @@ mkept "--only tests/b.sh --only tests/d.sh"; cp "$MOC/$mtree.log" "$MED/test-sh-
 mfe check-evidence; assert_contains "$out" "misses suite(s) tests/suite-map.txt selects for this change: --only tests/c.sh"
 rm -f "$MED/test-sh-fast.log"; mfe fast-evidence; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: fast evidence reused a log that misses a selected suite: $out"
 rm -rf "$MOC" "$MED"; git reset -q --hard "$M0"; cd "$REPO"
-echo "evidence: an --only stamp reuses the hook's covering run, test-sh a recent full run; each condition alone stops it (t-e84b)"
+echo "evidence: an --only stamp reuses the hook's covering run, test-sh a kept full run, never a log under .tickets/ (t-e84b, t-d729)"
 # sprint fast-evidence: a change only the full suite covers (no suite map here) goes through the same stamp, so it reuses the run too
 rm -f "$WORK/suite-ran"; pc_cache scripts/test.sh 0
 set +e; out="$(cd "$REPO" && CANON_HOME="$WORK/canon-home" bash "$ROOT/tools/sprint" fast-evidence "$ID" 2>&1)"; code=$?; set -e
-assert_eq 0 "$code"; assert_contains "$out" "the full suite is the fast evidence here"; assert_contains "$out" "reused the pre-commit full run"
+assert_eq 0 "$code"; assert_contains "$out" "the full suite is the fast evidence here"; assert_contains "$out" "reused the kept full run"
 ! ran || fail "evidence: t-e398: sprint fast-evidence re-ran a matching pre-commit run: $out"
 rm -rf "$RC" "$ED"
 echo "evidence: sprint fast-evidence reuses it too (t-e398)"
@@ -1254,7 +1274,8 @@ fe; assert_eq 0 "$code"; assert_eq "$(reuse_line)" "$out"; ! ran || fail "eviden
 rm -f "$WORK/events.txt"; evb stamp "$ID" test-sh -- scripts/test.sh; assert_eq 0 "$code"; assert_contains "$(cat "$WORK/events.txt")" "name=test-sh"
 rm -f "$WORK/suite-ran" "$WORK/events.txt"
 # must-run: each falls through to today's full stamp
-mustrun() { rm -f "$WORK/suite-ran"; fe; ran || fail "evidence: t-4c25: $MSG was reused: $out"; [[ "$out" != *reusing* ]] || fail "evidence: t-4c25: $MSG printed reusing: $out"; }
+mustrun() { rm -rf "$WORK/suite-ran" "$RC";   # t-d729: the case before keeps its passing run
+  fe; ran || fail "evidence: t-4c25: $MSG was reused: $out"; [[ "$out" != *reusing* ]] || fail "evidence: t-4c25: $MSG printed reusing: $out"; }
 stamp_log scripts/test.sh 0; echo tracked >> src/a.txt; git commit -qam tracked; MSG="a log before a tracked change"; mustrun
 stamp_log scripts/test.sh 1; MSG="a failing log"; mustrun
 stamp_log "scripts/test.sh --only tests/a.sh" 0; MSG="an --only re-run"; mustrun
