@@ -267,6 +267,21 @@ mkdir -p "$ED"; { printf 'HEAD %s %s\n$ ' "$C1" "$T"; head -c 1048576 /dev/zero 
 { printf 'HEAD %s ' "$C1"; head -c 1048576 /dev/zero | tr '\0' 'x'; printf '\n'; } > "$ED/bigline1.log"
 ev check "$ID"; assert_eq 0 "$code"; assert_contains "$out" "fresh big.log exit=0"; assert_contains "$out" "unstamped bigline1.log"
 [[ "${#out}" -lt 600 ]] || fail "evidence: output was not bounded (${#out} chars)"
+# t-3c34: a tr that writes line by line and exits 1 once its reader is gone (uutils on Ubuntu 26.04) must not lose the stamp it already
+# passed on: a fresh log read `unstamped`, which refuses the close. The pause lets a reader that stops after line 1 exit first.
+mkdir -p "$WORK/linetr"; cat > "$WORK/linetr/tr" <<SH
+#!/usr/bin/env bash
+trap '' PIPE; n=0
+while IFS= read -r l; do
+  if (( n++ == 1 )); then sleep 0.3; fi
+  printf '%s\\n' "\$l" 2>/dev/null || { echo "tr: write error: Broken pipe" >&2; exit 1; }
+done < <("$(type -P tr)" "\$@")
+[[ -z "\$l" ]] || printf '%s' "\$l" 2>/dev/null || exit 1   # the last line, when it has no newline
+SH
+chmod +x "$WORK/linetr/tr"; printf 'HEAD %s %s\n$ x\n# on y\nout\nexit 0\n' "$C1" "$T" > "$ED/small.log"; printf 'no stamp\n$ x\nexit 0\n' > "$ED/none.log"; : > "$ED/empty.log"
+PATH="$WORK/linetr:$PATH" ev check "$ID"; assert_eq 0 "$code"
+assert_contains "$out" "fresh small.log exit=0"; assert_contains "$out" "fresh big.log exit=0"
+for n in bigline1 none empty; do assert_contains "$out" "unstamped $n.log"; done
 rm -rf "$ED"
 # symlinked log: never followed
 if ln -s "$WORK/outside/x.log" "$WORK/lnk" 2>/dev/null && [[ -L "$WORK/lnk" ]]; then

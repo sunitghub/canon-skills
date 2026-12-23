@@ -55,7 +55,7 @@ case "$ld" in *"-X main.commit="?*) ;; *) echo "go stub: no commit stamp" >&2; e
 printf '#!/bin/sh\n[ "$1" = --version ] && { echo "0.3.0 (built)"; exit 0; }\ntouch "%s"\n# toolchain=%s\n' "$STUB_MARK" "${GOTOOLCHAIN:-}" > "$out"
 EOF
 chmod +x "$STUBS"/* "$WORK/gostub/go"
-BASEPATH="/usr/bin:/bin"   # no go on it
+BASEPATH="$(path_without go "$WORK/nogo" /usr/bin:/bin)"   # no go on it, even where the host keeps one in /usr/bin (t-3c34)
 export STUB_LOG="$WORK/curl.log" STUB_MARK="$MARK"
 
 manifest() { # <sha> [target]   (writes the manifest the clone carries; the two older programs' lines stay in it, as in canon)

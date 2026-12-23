@@ -29,11 +29,11 @@ cat > "$STUBDIR/open" <<'SH'
 #!/usr/bin/env bash
 echo "STUB-OPEN $*" >> "$SC_OPEN_LOG"
 SH
-chmod +x "$STUBDIR/open"
+chmod +x "$STUBDIR/open"; cp "$STUBDIR/open" "$STUBDIR/xdg-open"   # open_browser takes xdg-open first where the host has one (t-3c34)
 export SC_OPEN_LOG="$WORK/open.log"; : > "$SC_OPEN_LOG"
 export CANON_HOME="$WORK/.canon"
 # t-15d8: the Go board built from this checkout; SPRINT_CHECK_BIN keeps the launcher from fetching into the real tools/
-export SPRINT_CHECK_BIN="$(build_board "$WORK/bin")" SPRINT_CHECK_NO_BROWSER=1 COCKPIT_STATE_DIR="$WORK/state"
+SPRINT_CHECK_BIN="$(build_board "$WORK/bin")"; export SPRINT_CHECK_BIN SPRINT_CHECK_NO_BROWSER=1 COCKPIT_STATE_DIR="$WORK/state"
 
 SRV_PID=""
 cleanup() { [[ -n "$SRV_PID" ]] && kill "$SRV_PID" 2>/dev/null || true; rm -rf "$WORK"; }
@@ -44,10 +44,10 @@ trap cleanup EXIT
   >"$WORK/cold.log" 2>&1 &
 SRV_PID=$!
 
-for i in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/projects" && break; sleep 0.1; done
+for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/api/projects" && break; sleep 0.1; done
 # poll for the register + open_browser calls to land after the server answers,
 # instead of a fixed sleep (flaky under load — reviewer-caught, t-4700)
-for i in $(seq 1 50); do [[ -s "$SC_OPEN_LOG" ]] && break; sleep 0.1; done
+for _ in $(seq 1 50); do [[ -s "$SC_OPEN_LOG" ]] && break; sleep 0.1; done
 
 n="$(lsof -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | sort -u | wc -l | tr -d ' ')"
 [[ "$n" == "1" ]] || fail "sprint-check-delegate: expected exactly 1 listener after cold start, found $n"

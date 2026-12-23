@@ -14,6 +14,7 @@ compute_hook_status() {
   # canon installs no Claude Code hooks (settings.json) anymore — only a git-native
   # pre-commit hook for sprint/ticket projects. Anything legacy in settings.json is
   # migrated away by `add`/`init`, not reported here as an "issue."
+  # shellcheck disable=SC2154  # the caller's locals, as said above
   if $_has_sprint || $_has_ticket; then
     _hook_names+=("pre-commit (git)")
     local _pc_hooks _pc_hook
@@ -169,12 +170,13 @@ cmd_list() {
     prev_cat="$category"
 
     # Word-wrap description; indent continuation lines to align under DESCRIPTION
-    local first rest
+    local first rest="" wrapped
     if (( ${#desc} > desc_w )); then
-      first=$(printf '%s' "$desc" | fold -s -w "$desc_w" | head -1)
-      rest=$(printf '%s' "$desc" | fold -s -w "$desc_w" | tail -n +2)
+      wrapped=$(printf '%s' "$desc" | fold -s -w "$desc_w")   # read whole, then split: a reader that stopped at line 1 ended the list where fold fails on a closed pipe (t-3c34)
+      first="${wrapped%%$'\n'*}"
+      if [[ "$wrapped" == *$'\n'* ]]; then rest="${wrapped#*$'\n'}"; fi
     else
-      first="$desc"; rest=""
+      first="$desc"
     fi
 
     printf "${cyan}%-${skill_w}s${reset}  ${dim}%-${cat_w}s${reset}  %s\n" \
