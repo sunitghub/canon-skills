@@ -282,7 +282,7 @@ cat > "$cov_project/scripts/test.sh" <<'EOF'
 if [[ "${1:-}" == "--list" ]]; then printf '%s\n' tests/a.sh tests/b.sh tests/c.sh; exit 0; fi
 printf 'args:[%s]\n' "$*" >> "$RUNS_LOG"   # absolute: a full run goes to a clean copy (t-e398)
 pwd -P >> "$RUNS_LOG.pwd"
-[[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit 1; }
+[[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit "${PC_CODE:-1}"; }
 exit 0
 EOF
 chmod +x "$cov_project/scripts/test.sh"
@@ -405,14 +405,14 @@ cov_kept="$(cd "$cov_project" && cd "$(git rev-parse --git-common-dir)" && pwd -
 for _i in 1 2 3 4; do
   tag_commit
   assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
-  [[ "$cov_out" != *"not cached"* && -n "$cov_pwd" && "$cov_pwd" != "$cov_proj_real" ]] || fail "t-e84b: off the tag the covering suites did not run in a copy: '$cov_pwd': $cov_out"
+  [[ "$cov_out" != *"not cached"* && "$cov_out" != *"running the suites"* && -n "$cov_pwd" && "$cov_pwd" != "$cov_proj_real" ]] || fail "t-e84b: off the tag the covering suites did not run in a copy: '$cov_pwd': $cov_out"
   assert_file_exists "$cov_kept/$(git -C "$cov_project" rev-parse 'HEAD^{tree}').log"
 done
 assert_eq 3 "$(find "$cov_kept" -type f | wc -l | tr -d ' ')"
 # the same tree again: nothing runs, the hook says so, the commit goes on. retry: undo the commit, keep the index, commit again
 retry() { git -C "$1" reset -q --soft HEAD~1; rm -f "$1/runs.log" "$1/runs.log.pwd"; set +e; rt_out="$(cd "$1" && RUNS_LOG="$1/runs.log" git -c user.email=t@t -c user.name=t commit -m again 2>&1)"; rt_rc=$?; set -e; }
 rt_reused() { retry "$1"; assert_eq 0 "$rt_rc"; assert_contains "$rt_out" "[pre-commit] reused the kept pass of tree $(git -C "$1" rev-parse 'HEAD^{tree}' | cut -c1-12)"; [[ ! -e "$1/runs.log" ]] || fail "t-e84b: a reused tree ran its suites: $rt_out"; }
-rt_runs() { retry "$1"; assert_eq 0 "$rt_rc"; [[ -e "$1/runs.log" && "$rt_out" != *reused* ]] || fail "t-e84b: $2 was reused: $rt_out"; }
+rt_runs() { retry "$1"; assert_eq 0 "$rt_rc"; [[ "$2" != "a symlinked "[fp]* ]] || assert_contains "$rt_out" "[pre-commit] not cached: "; [[ -e "$1/runs.log" && "$rt_out" != *reused* ]] || fail "t-e84b: $2 was reused: $rt_out"; }
 rt_cases() {   # rt_cases <project> <cache folder>: each condition of a hook reuse, alone
   local pr="$1" k="$2" log; log="$k/$(git -C "$pr" rev-parse 'HEAD^{tree}').log"
   rt_reused "$pr"
@@ -429,7 +429,9 @@ cov_log="$cov_kept/$(git -C "$cov_project" rev-parse 'HEAD^{tree}').log"; sed '2
 git -C "$cov_project" tag -f v9.9.9 HEAD >/dev/null
 tag_commit PC_FAIL=1
 [[ "$cov_rc" -ne 0 ]] || fail "t-a76d: a failing covering run at the tag did not block the commit"
-assert_contains "$cov_out" "BLOCKED — test suite failed (clean copy of the staged tree)"; assert_contains "$cov_out" "FAIL: fixture"
+assert_contains "$cov_out" "BLOCKED — test suite failed (clean copy of the staged tree)"; assert_contains "$cov_out" "FAIL: fixture"; assert_contains "$cov_out" "CANON_PRECOMMIT_IN_PLACE=1 git commit"
+tag_commit PC_FAIL=1 PC_CODE=125   # a suite's own 125 is a failure, never read as "not cached"
+[[ "$cov_rc" -ne 0 ]] || fail "t-e84b: a run that exited 125 did not block"; assert_contains "$cov_out" "BLOCKED — test suite failed (clean copy of the staged tree)"
 git -C "$cov_project" reset -q HEAD -- docs/guide.md; git -C "$cov_project" checkout -q -- docs/guide.md
 # the subset in place, each with its reason (no commit yet: the "first" case below)
 printf 'w\n' >> "$cov_project/src/app.sh"; tag_commit; git -C "$cov_project" checkout -q -- src/app.sh
@@ -439,6 +441,11 @@ assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: CANO
 tag_commit CANON_PRECOMMIT_IN_PLACE=1 PC_FAIL=1; [[ "$cov_rc" -ne 0 ]] || fail "t-e84b: a failing in-place covering run did not block"; git -C "$cov_project" reset -q HEAD -- docs/guide.md; git -C "$cov_project" checkout -q -- docs/guide.md
 mkdir -p "$cov_project/docs/tmp-rel"; tag_commit TMPDIR=docs/tmp-rel   # a relative TMPDIR: evidence-copy refuses to copy into the checkout
 assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: the clean copy could not run the command"; assert_eq "$cov_proj_real" "$cov_pwd"
+# a suite name precommit cannot match: in place, never a false "test suite failed"
+cp "$cov_project/scripts/test.sh" "$scratch_home/runner.keep"; sed 's|tests/c.sh; exit 0|tests/c.sh tests/a+b.sh; exit 0|' "$scratch_home/runner.keep" > "$cov_project/scripts/test.sh"; : > "$cov_project/tests/a+b.sh"
+printf 'docs/*.md tests/a+b.sh\n' > "$cov_project/tests/suite-map.txt"; git -C "$cov_project" add -A; git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m odd
+tag_commit; assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a+b.sh]" "$cov_runs"; assert_contains "$cov_out" "[pre-commit] not cached: precommit runs"; assert_eq "$cov_proj_real" "$cov_pwd"
+git -C "$cov_project" revert --no-edit HEAD~1 >/dev/null 2>&1 || git -C "$cov_project" -c user.email=t@t -c user.name=t revert --no-edit HEAD~1 >/dev/null
 printf 'u\n' > "$cov_project/untracked.txt"; tag_commit; rm -f "$cov_project/untracked.txt"
 assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: untracked files (the copy would not have them) (the covering suites run in place)"
 assert_eq "$cov_proj_real" "$cov_pwd"

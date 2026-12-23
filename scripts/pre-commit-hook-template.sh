@@ -171,6 +171,7 @@ elif [[ -x "$TEST_RUNNER" ]]; then
     if [ "$_pc_rc" -ne 0 ]; then
       echo "[pre-commit] BLOCKED — test suite failed (clean copy of the staged tree):"
       echo "$test_output"
+      echo "  A suite that needs an untracked or ignored file fails there: CANON_PRECOMMIT_IN_PLACE=1 git commit ... runs it in your folder."
       exit 1
     fi
     case "$test_output" in "evidence: reused "*) echo "[pre-commit] ${test_output#evidence: }" ;; esac

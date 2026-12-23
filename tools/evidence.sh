@@ -257,10 +257,14 @@ scope_suites() {
 
 if [[ "$mode" == scope-audit ]]; then scope_audit; exit $?; fi
 
-# on_line — a log's line 3: this machine and the bash running this script (t-c542: canon-go machine, else uname)
+# on_line — a log's line 3: this machine and the bash running this script (t-c542: canon-go machine, else uname), and the folder when the
+# command ran below the repo root (t-e84b: `scripts/test.sh` there is another command, so its log never stands in for a root run); a run in
+# evidence-copy.sh's clean copy ends `; clean copy`: only that one is known to have needed no untracked or ignored file
 on_line() {
-  local os; os="$(machine_line)" && [[ -n "$os" ]] || os="$(uname -srm 2>/dev/null)" || os=unknown
-  printf '# on %s; bash %s.%s.%s' "${os:-unknown}" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}"
+  local os in; in="$(git rev-parse --show-prefix 2>/dev/null)" || in="?"
+  os="$(machine_line)" && [[ -n "$os" ]] || os="$(uname -srm 2>/dev/null)" || os=unknown
+  printf '# on %s; bash %s.%s.%s%s' "${os:-unknown}" "${BASH_VERSINFO[0]}" "${BASH_VERSINFO[1]}" "${BASH_VERSINFO[2]}" "${in:+; in $(printf '%q' "$in")}"
+  [[ ! -f "$root/../.canon-clean-copy" ]] || printf '; clean copy'
 }
 
 # write_log <log> <command...> — the stamp's writer (t-e398: one owner for `stamp` and the id-less `stamp-to`): runs the command at HEAD and
@@ -360,9 +364,10 @@ if [[ "$mode" == precommit ]]; then
   cmd_text="$(printf '%q ' "$@")"; cmd_text="${cmd_text% }"
   if [[ "\$ $cmd_text" =~ $only_re ]]; then scope=only kind="only-suites"
   elif [[ "\$ $cmd_text" =~ $full_re ]]; then scope=full kind="full-suite"
-  else refuse "precommit runs the full suite or its --only suites only (scripts/test.sh [--jobs N] [--only <label>]...), not: $cmd_text"; fi
+  else nocache "precommit runs the full suite or its --only suites only (scripts/test.sh [--jobs N] [--only <label>]...), not: $cmd_text"; fi
   git -C "$root" diff --quiet 2>/dev/null || nocache "unstaged changes (the copy holds only the staged tree)"
   [[ -z "$(git -C "$root" ls-files --others --exclude-standard 2>/dev/null)" ]] || nocache "untracked files (the copy would not have them)"
+  [[ ! -e "$root/.gitmodules" ]] || nocache "submodules (the copy would not have their files)"
   tree="$(git -C "$root" write-tree 2>/dev/null)" || nocache "git write-tree failed"
   cdir="$(cache_dir "$kind")" || nocache "no git common dir"
   out="$cdir/$tree.log"
@@ -374,13 +379,15 @@ if [[ "$mode" == precommit ]]; then
   for p in "$(dirname "$cdir")" "$cdir"; do [[ ! -L "$p" ]] || nocache "$p is a symlink"; done   # <git dir>/canon and its cache folder
   mkdir -p "$cdir" 2>/dev/null || nocache "could not make $cdir"
   [[ ! -L "$out" ]] || nocache "$out is a symlink"
-  rm -f -- "$out"
+  rm -f -- "$out" 2>/dev/null || nocache "could not replace $out"
   set +e; bash "$SCRIPT_DIR/evidence-copy.sh" --at "$tmpc" --out "$out" -- "$@"; rc=$?; set -e
   [[ -f "$out" && ! -L "$out" ]] || nocache "the clean copy could not run the command (evidence-copy exit $rc)"
   emit_test_run pre-commit "$out" "$rc" "$tree" "$root" "$scope" || true   # t-fe6e
-  [[ "$scope" == full ]] || cat -- "$out"   # the hook shows a failing covering run
+  # what the hook shows when the run failed: a covering run whole, a full run's failed suites and where its log is
+  if [[ "$scope" == only ]]; then cat -- "$out" || true
+  elif (( rc )); then LC_ALL=C grep -a -E '^FAIL(ED)?: ' -- "$out" | cut -c1-400 || true; echo "evidence: the whole log: $out"; fi
   # keep the newest 3; delete only a <tree>.log directly in the cache (a planted name with a newline must not aim rm elsewhere)
-  ls -t -- "$cdir"/*.log 2>/dev/null | tail -n +4 | while IFS= read -r f; do
+  { ls -t -- "$cdir"/*.log 2>/dev/null || true; } | { grep -E '/[0-9a-f]{40,64}\.log$' || true; } | tail -n +4 | while IFS= read -r f; do
     if [[ "$f" == "$cdir/"* && "${f##*/}" =~ ^[0-9a-f]{40,64}\.log$ && -f "$f" && ! -L "$f" ]]; then rm -f -- "$f"; fi   # a skip must not fail the run (set -e)
   done
   exit "$rc"
@@ -416,14 +423,14 @@ if [[ "$mode" == stamp ]]; then
   # the card's events read keeps only the board's project and its worktrees, so the clone's test-sh stamp never ended its row
   proj="$root"; [[ -z "${CANON_TICKETS_DIR:-}" ]] || proj="$(cd "$tdir/.." 2>/dev/null && pwd -P)" || proj="$root"
   # t-e398, t-e84b: a stamp copies a kept green run of the same content instead of running the suites again (reusable_log), newest first, on a
-  # clean tree. An --only stamp: the hook's covering runs. test-sh: the hook's full runs, then the 5 newest test-sh.log of any ticket made on
-  # this machine; not with CANON_TICKETS_DIR set (evidence-copy.sh's inner stamp, whose caller may have a modified tree).
+  # clean tree. An --only stamp: the hook's covering runs. test-sh: the hook's full runs, then the 5 newest test-sh.log of any ticket, made in
+  # a clean copy on this machine (inside such a copy line 3 already ends so and none matches: its caller's tree may be modified). Never below the repo root (`scripts/test.sh` is another file there) or with submodules (git may hide a changed one).
   cands=() kind="" on=""
   if [[ "$name" == test-sh ]]; then kind="full-suite"; elif [[ "\$ $cmd_text" =~ $only_re ]]; then kind="only-suites"; fi
-  if [[ -n "$kind" ]] && ! tracked_dirty; then
+  if [[ -n "$kind" && -z "$(git rev-parse --show-prefix 2>/dev/null)" && ! -e "$root/.gitmodules" ]] && ! tracked_dirty; then
     if cdir="$(cache_dir "$kind")"; then while IFS= read -r f; do cands+=("$f"); done < <(ls -t -- "$cdir"/*.log 2>/dev/null); fi
-    if [[ "$kind" == full-suite && -z "${CANON_TICKETS_DIR:-}" && "\$ $cmd_text" =~ $full_re ]]; then
-      on="$(on_line)"
+    if [[ "\$ $cmd_text" =~ $full_re ]]; then
+      on="$(on_line); clean copy"
       while IFS= read -r f; do cands+=("$f"); done < <(ls -t -- "$tdir"/*/evidence/test-sh.log 2>/dev/null | sed -n '1,5p')
     fi
   fi

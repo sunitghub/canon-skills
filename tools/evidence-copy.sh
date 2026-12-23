@@ -120,7 +120,7 @@ fi
 set +e
 run="$D/repo/$prefix"; [[ -d "$run" ]] || run="$D/repo"
 if [[ -n "$at" ]]; then
-  echo "evidence: running the full suite in a clean copy of the staged tree (commit ${sha:0:7}) at $D/repo (removed afterwards)" >&2
+  echo "evidence: running the suites in a clean copy of the staged tree (commit ${sha:0:7}) at $D/repo (removed afterwards)" >&2
   # the project's tickets folder, as a stamp passes it: without it the suites run 5x slower in the copy (t-e398: 1225 s vs 238 s, tests/sprint.sh)
   if [[ -d "$tdir" ]]; then (cd "$run" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp-to "$out" -- "$@")
   else (cd "$run" && "$SCRIPT_DIR/evidence.sh" stamp-to "$out" -- "$@"); fi
