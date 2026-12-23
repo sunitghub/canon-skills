@@ -46,6 +46,9 @@ SH
 chmod +x "$W/linefold/fold"; want="$(COLUMNS=80 "$SPRINT" skills list)"
 rc=0; got="$(COLUMNS=80 PATH="$W/linefold:$PATH" "$SPRINT" skills list 2>&1)" || rc=$?
 assert_eq 0 "$rc" "skills list with a fold that fails on a closed pipe"; assert_eq "$want" "$got"
+# wrapped at any width, the list says the same words as with no wrapping (line 2 is the ruler, as wide as the terminal)
+words() { COLUMNS="$1" "$SPRINT" skills list | sed 2d | tr -s ' \n' '\n\n'; }
+for c in 80 300; do [[ "$(words "$c")" == "$(words 5000)" ]] || fail "skills list at $c columns lost or repeated words"; done
 same "skills unknown subcommand" "$P" skills no-such-subcommand
 [[ "$LAST_RC" != 0 ]] || fail "an unknown skills subcommand must keep skills.sh's non-zero exit"
 same "skills unknown subcommand (not a project)" "$NOT" skills no-such-subcommand

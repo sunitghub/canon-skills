@@ -279,7 +279,7 @@ done < <("$(type -P tr)" "\$@")
 [[ -z "\$l" ]] || printf '%s' "\$l" 2>/dev/null || exit 1   # the last line, when it has no newline
 SH
 chmod +x "$WORK/linetr/tr"; printf 'HEAD %s %s\n$ x\n# on y\nout\nexit 0\n' "$C1" "$T" > "$ED/small.log"; printf 'no stamp\n$ x\nexit 0\n' > "$ED/none.log"; : > "$ED/empty.log"
-real_path="$PATH"; PATH="$WORK/linetr:$PATH"; ev check "$ID"; PATH="$real_path"; assert_eq 0 "$code"
+PATH="$WORK/linetr:$PATH" ev check "$ID"; assert_eq 0 "$code"
 assert_contains "$out" "fresh small.log exit=0"; assert_contains "$out" "fresh big.log exit=0"
 for n in bigline1 none empty; do assert_contains "$out" "unstamped $n.log"; done
 rm -rf "$ED"
