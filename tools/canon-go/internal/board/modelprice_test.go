@@ -240,6 +240,11 @@ func TestSaveCacheRate(t *testing.T) {
 // or a refusal, never a panic or a saved bad price.
 func TestPriceInputsMalformed(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
+	served := ""
+	o := stub(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, served)
+	})
 	bits := []string{"<", ">", "<script>", "$", "from ", "1.2", "999999999999999999999999999999999999999999", "claude-", "opus-5", "-5", " ", "\r\n", "\u00a0", "\u2028", "\x00", "&#36;", "gpt-6-", "sol"}
 	for range 500 {
 		var b strings.Builder
@@ -250,12 +255,25 @@ func TestPriceInputsMalformed(t *testing.T) {
 			got := parseDocsPage(prov, b.String())
 			doc := priceDoc()
 			p := buildProposal(doc, mergeFinds(got), nil)
-			lookupModelPages(prov, b.String(), got, fetchOpts{})
+			lookupModelPages(prov, b.String(), got, o) // a broken source address
 			for _, e := range p.Price {
 				if !(e.In > 0 && e.Out > 0) {
 					t.Fatalf("%q offered %+v", b.String(), e)
 				}
 			}
+		}
+	}
+	for range 300 { // broken per-model pages, served to the lookup
+		var b strings.Builder
+		b.WriteString("claude-opus-5 ")
+		for range r.Intn(60) {
+			b.WriteString(bits[r.Intn(len(bits))])
+		}
+		served = b.String()
+		got := []found{{Provider: "anthropic", ID: "claude-opus-5"}}
+		lookupModelPages("anthropic", "https://ok.test/models/overview", got, o)
+		if got[0].ID != "claude-opus-5" {
+			t.Fatalf("%q changed the id: %+v", served, got[0])
 		}
 	}
 	for _, v := range []any{nil, "1", true, []any{}, map[string]any{}, -1.0, 0.0} {

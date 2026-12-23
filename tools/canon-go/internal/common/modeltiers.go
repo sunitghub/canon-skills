@@ -340,7 +340,8 @@ func FillNewSteps(doc map[string]any) bool {
 }
 
 // LoadModelTiers reads the registry: the person's copy (userFile) when it parses, else the seed (seedFile); a copy saved before a
-// key existed gets the seed's (sources, copilot_models), and an old shape is read migrated (written so on its next save). Read-only.
+// key existed gets the seed's (sources, copilot_models), a model with no price or cache rate gets the seed's (fillFromSeed), and an
+// old shape is read migrated (written so on its next save). Read-only.
 func LoadModelTiers(userFile, seedFile string) map[string]any {
 	doc, _ := LoadModelTiersDropped(userFile, seedFile)
 	return doc

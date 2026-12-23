@@ -409,7 +409,7 @@ func mergeFinds(finds []found) []found {
 // sourceStatus is what Refresh reports per saved source.
 type sourceStatus struct {
 	Index  int    `json:"index"`
-	Status string `json:"status"` // "checked just now" or a one-line refusal
+	Status string `json:"status"` // "checked just now", "no models found", "no prices found" or a one-line refusal
 	OK     bool   `json:"ok"`
 	Found  int    `json:"found"`
 }

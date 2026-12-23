@@ -17431,6 +17431,18 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await box.locator('input[data-sel="p:claude-opus-5-5"]').check();
       await box.locator('.mt-prop-apply').click();
       await expect.poll(() => applied).toEqual([{ add: [], retire: [], price: [{ id: 'claude-opus-5-5', input_price: 5, output_price: 25 }] }]);
+      // a ticked shipped model is sent with price_only and its rate: without them it would land as a normal entry presets move to
+      await page.locator('#mt-sources .mt-rf-all').click();
+      await box.locator('input[data-sel="a:claude-opus-7"]').check();
+      await box.locator('.mt-prop-apply').click();
+      await expect.poll(() => applied[1]).toEqual({ add: [{ id: 'claude-opus-7', provider: 'anthropic', name: 'Claude Opus 7', input_price: 4, output_price: 20, price_only: true, cache_read_rate: 0.05 }], retire: [] });
+      // the alias suggestion never names a price_only model: with no alias holder, Sonnet 5.5 is offered, not the newer shipped 5.6
+      const unbound = JSON.parse(canonical);
+      delete unbound.presets;
+      for (const m of unbound.models.anthropic) if (m.id === 'claude-sonnet-5-5') delete m.alias;
+      expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: unbound })).ok()).toBe(true);
+      await openAdmin();
+      await expect(page.locator('#mt-alias-alert [data-bind="sonnet"]')).toContainText('Claude Sonnet 5.5');
     } finally {
       await restoreModelTiers(page, canonical);
     }
