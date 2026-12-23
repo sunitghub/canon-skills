@@ -298,6 +298,8 @@ printf 'HEAD 0 T\n$ true\n# on %s; bash 3.2.57\nexit 0\n' "$(uname -srm)" > ".ti
 printf 'HEAD 0 T\n$ true\n# on Evil\x1b[2J\x07 1.0 \xc2\x9b%s; bash 5\r\nexit 0\n' "$(head -c 3000 /dev/zero | tr '\0' x)" > ".tickets/$id/evidence/hostile.log"
 mkdir -p ".tickets/$id/evidence/old" && printf 'HEAD 0 T\n$ true\n# on Hidden 1 x; bash 5\nexit 0\n' > ".tickets/$id/evidence/old/hidden.log"
 printf '/tmp/x\n' > ".tickets/$id/.cockpit-cwd"
+# t-9527: a gate's snapshot holds the whole audit log: never exported
+printf 'audit_row {}\n' > ".tickets/$id/gate-snapshot.txt"; printf 'TMPDIR=/tmp/x\n' > ".tickets/$id/gate-snapshot.txt.scope"
 mkdir -p ".tickets/$id/.before-import" && printf 'old plan\n' > ".tickets/$id/.before-import/plan.md"   # t-41ff: a backup is never exported
 st_before="$(git status --porcelain)"; idx_before="$(git ls-files -s | cksum)"
 # A public repo: refused, nothing pushed.

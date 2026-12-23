@@ -4191,7 +4191,7 @@ cmd_export() {
   # shellcheck disable=SC2064  # expand now: $idx is local
   trap "rm -f '$idx'" EXIT
   local tree commit
-  (cd "$root" && find "$rel" -path "$rel/.before-import" -prune -o -type f ! -name '.cockpit-*' -print0 | GIT_INDEX_FILE="$idx" xargs -0 git add -f --) || { echo "export: could not stage $rel" >&2; exit 1; }
+  (cd "$root" && find "$rel" -path "$rel/.before-import" -prune -o -type f ! -name '.cockpit-*' ! -name 'gate-snapshot.txt*' -print0 | GIT_INDEX_FILE="$idx" xargs -0 git add -f --) || { echo "export: could not stage $rel" >&2; exit 1; }
   tree="$(cd "$root" && GIT_INDEX_FILE="$idx" git write-tree)" || exit 1
   commit="$(git -C "$root" commit-tree "$tree" -m "canon results: $id")" || exit 1
   git -C "$root" push --force origin "$commit:refs/heads/canon-results/$id" >&2 || { echo "export: push to origin failed" >&2; exit 1; }
