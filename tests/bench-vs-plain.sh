@@ -378,10 +378,12 @@ assert_eq "20.00 0.00 10.00 2.00 8.00 n/a" "$(acts)" "activity: a background tes
 is_test() { new; at 00 user; at 01 assistant "$(use b Bash "$1")"; at 03 user "$(res b)"; at 04 user; [[ "$(acts | cut -d' ' -f3)" == 2.00 ]]; }
 for c in 'node --test' 'cd x && FOO=1 node --test-reporter=tap --test t.js' 'npm test' 'npm run test' 'timeout 60 bash scripts/test.sh --only x' 'sprint evidence stamp t-1 test-sh -- node --test' '/c/tools/sprint fast-evidence t-1' 'out=$(node --test 2>&1)' \
   'if node --test; then echo ok; fi' '! node --test' 'for i in 1 2; do node --test; done' 'while npm test; do :; done' 'if x; then npm test; else node --test; fi' '"$X/sprint" fast-evidence t-1' "'/a b/node' --test" \
-  "bash -c 'cd x && node --test'" 'bash -lc "npm test"' 'bash -x scripts/test.sh' 'timeout -k 5 60 npm test' 'out="$(node --test 2>&1)"' 'time env FOO=1 npm test'; do
+  "bash -c 'cd x && node --test'" 'bash -lc "npm test"' 'bash -x scripts/test.sh' 'timeout -k 5 60 npm test' 'out="$(node --test 2>&1)"' 'time env FOO=1 npm test' 'time -p node --test' 'env -i PATH=/bin npm test' 'env -u HOME -i npm test' 'out=`node --test`' 'echo "`npm test`"' \
+  'if x; then y; elif npm test; then z; fi' 'until npm test; do x; done' 'if x; then y; else npm test; fi' '/usr/bin/npm test' 'exec npm test' 'command npm test' 'nohup npm test' 'env --ignore-environment npm test' \
+  'zsh -f scripts/test.sh' 'bash --norc -x -c "npm test"' "sh -c 'npm test'" 'timeout -s KILL 60 npm test' 'timeout --foreground 60 npm test' 'FOO="a b" ./tools/sprint fast-evidence t-1'; do
   is_test "$c" || fail "minutes.js: not counted as a test: $c"; done
 for c in 'sprint start "x" --quick --test "node --test"' "cat > plan.md <<'E'"$'\nnode --test\nE' 'git commit -m "npm test"' 'node todo.js list' 'cat scripts/test.sh' 'sprint evidence list' \
-  'node todo.js add "--test"' 'echo "if node --test; then"' "bash -c 'echo npm test'" '# node --test' 'git commit -m "x; npm test"'; do
+  'node todo.js add "--test"' 'echo "if node --test; then"' "bash -c 'echo npm test'" '# node --test' 'git commit -m "x; npm test"' "echo 'see \`npm test\`'" 'sudo npm test' 'ls | xargs node --test'; do   # the last two: forms README.md does not list
   ! is_test "$c" || fail "minutes.js: counted as a test: $c"; done
 
 # stages: a repeated approval, a close event before it, another ticket's events, a spec check that is not the close, a run past UTC midnight
