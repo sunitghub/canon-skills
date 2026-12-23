@@ -8,7 +8,7 @@ hidden: true
 
 # Sprint Start — checklist
 
-The normal path. `start.md` holds each rule's full text: read only the section the last table names.
+`start.md` holds each rule's full text: read only the section the last table names.
 
 ## Steps
 
@@ -22,7 +22,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
    skipping `superseded-by:` fragments; Start context HANDOFF; when `sprint start` says 5 or more rows are UNPROMOTED, offer the user `/promote-learnings`; closed tickets that touched the files you will
    change.
-5. **Research:** inspect the files and callers; confirm the ticket's premise in the code; note bullets in `research.md`.
+5. **Research:** inspect files and callers; confirm the ticket's premise in code; bullets in `research.md`.
 6. **acceptance.md:**
    - `## Criteria`: binary conditions naming the exact field, value or output.
      State each criterion's limit: a closed list, a command yielding it, or a bound (t-6387).
@@ -35,8 +35,9 @@ The normal path. `start.md` holds each rule's full text: read only the section t
      follow-up ticket.
    - A criterion only a person can judge starts with `[manual]` (`sprint manual-qa` records it). A fix changing a criterion amends it, same step.
    - `## Test Plan`: a command or check per criterion. Each line names the prod path it protects (a shipped command, a board or daemon route, the release, a close gate); a test with
-     none, or repeating another, is not added. Each path, variant or theme a line names is graded alone.
-     Evidence lives in `.tickets/<id>/evidence/`, written with
+     none, or repeating another, is not added. Each path, variant or theme named is graded alone.
+     A suite fast evidence runs cites `test-sh-fast.log`: no stamp of its own.
+     Evidence: `.tickets/<id>/evidence/`, written with
      `sprint evidence stamp <id> <name> -- <command>` on a clean tracked tree.
    - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit: an unregistered file never runs (P-071).
 7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer

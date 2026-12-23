@@ -486,6 +486,16 @@ fe_cache="$(cd "$FE" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/canon/
 assert_contains "$(event_line evidence.stamped "$feid")" '"reused":"1"'
 assert_eq "$n_before" "$(test_runs "$FE" | grep -c '^trigger')" "a reused stamp: no second test.run"
 rm -rf "$fe_cache"
+# t-e84b: so do an --only stamp that reuses the hook's covering run and a hook run that reuses its own kept pass
+fe_only="${fe_cache%/*}/only-suites"; mkdir -p "$fe_only"; n_suites="$(cat "$EV"/*.jsonl | grep -c '"kind":"test.suite"')"; n_stamps="$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')"
+{ printf 'HEAD %s 2026-12-02T00:00:00Z\n$ scripts/test.sh --only tests/a.sh\n# on test\n' "$(git -C "$FE" rev-parse HEAD)"; bash "$FE/fake-suite.sh"; printf 'exit 0\n'; } > "$fe_only/$fe_tree.log"
+(cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" test-sh-fast -- scripts/test.sh --only tests/a.sh >/dev/null 2>&1)
+assert_contains "$(event_line evidence.stamped "$feid")" '"data":{"exit":"0","name":"test-sh-fast","reused":"1","seconds":"0","ticket":"'"$feid"'"}'
+assert_eq "$((n_stamps + 1))" "$(cat "$EV"/*.jsonl | grep -c '"kind":"evidence.stamped"')" "a reused --only stamp: one evidence.stamped"
+assert_contains "$(cd "$FE" && "$ROOT/tools/evidence.sh" precommit -- scripts/test.sh --only tests/a.sh 2>&1)" "evidence: reused the kept pass"
+assert_eq "$n_before" "$(test_runs "$FE" | grep -c '^trigger')" "a reused covering run: no test.run"
+assert_eq "$n_suites" "$(cat "$EV"/*.jsonl | grep -c '"kind":"test.suite"')" "a reused covering run: no test.suite"
+rm -rf "$fe_only"
 # --clean-copy: the copy's stamp names the real project and HEAD's tree
 (cd "$FE" && "$ROOT/tools/evidence.sh" stamp "$feid" suite-cc --clean-copy -- bash fake-suite.sh 0 >/dev/null 2>&1)
 assert_contains "$(test_runs "$FE" | grep '^trigger' | tail -1)" "trigger=stamp name=suite-cc ticket=$feid tree=$fe_tree version=1.2.3 scope=full"

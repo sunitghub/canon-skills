@@ -150,33 +150,19 @@ elif [[ -x "$TEST_RUNNER" ]]; then
   fi
   [ "${#ONLY_ARGS[@]}" -gt 0 ] || echo "[pre-commit] Running test suite..."
   _t0=$SECONDS
-  # t-e398: a full run on a clean tree goes to a clean copy of the staged tree and is kept by tree (evidence.sh precommit), so the
-  # ticket's test-sh stamp of the same content copies it instead of running the suite again. Anything else runs in place, as before.
+  # t-e398, t-e84b: on a clean tree the run (full or covering) goes to a clean copy of the staged tree and its log is kept by tree
+  # (evidence.sh precommit), so a ticket's stamp, or a second try at this commit, reuses it. Anything else runs in place. The copy's HEAD is
+  # a child of this one, so a gate-file edit on the release tag does not read as a changed release install there (t-a76d).
   _cached=0 _why="" _pc_rc=0
-  # t-a76d: with HEAD exactly on the release tag v<VERSION> a gate file's edit makes canon-go read this checkout as a changed release install, so
-  # every suite that reaches `sprint complete` is refused. The commit ends that state, so the covering suites run in the same clean copy (HEAD = a child).
-  _at_tag=""
-  if [ "${#ONLY_ARGS[@]}" -gt 0 ]; then
-    _ver="" _tagc=""
-    [ ! -f "$GIT_ROOT/VERSION" ] || _ver="$(tr -d ' \t\r\n' < "$GIT_ROOT/VERSION" 2>/dev/null || true)"
-    [ -z "$_ver" ] || _tagc="$(git rev-parse -q --verify "refs/tags/v$_ver^{commit}" 2>/dev/null || true)"
-    # a non-empty tag commit: with no tag and no commit yet both sides are empty, which must never read as "at the tag"
-    if [ -n "$_tagc" ] && [ "$_tagc" = "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" ]; then
-      _at_tag="v$_ver"
-      echo "[pre-commit] HEAD is release tag $_at_tag: covering suites run in a clean copy of the staged tree"
-    fi
+  if [ "${CANON_PRECOMMIT_IN_PLACE:-}" = 1 ]; then _why="CANON_PRECOMMIT_IN_PLACE=1"
+  elif [ ! -f "$CANON_ROOT/tools/evidence.sh" ]; then _why="this install has no tools/evidence.sh"
+  else
+    test_output="$(env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$CANON_ROOT/tools/evidence.sh" precommit -- scripts/test.sh ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)" || _pc_rc=$?
+    _last="$(printf '%s\n' "$test_output" | tail -n1)"
+    if [ "$_pc_rc" -eq 125 ] && [ "${_last#not cached: }" != "$_last" ]; then _why="${_last#not cached: }"   # it could not run the suite at all
+    else _cached=1; fi
   fi
-  if [ "${#ONLY_ARGS[@]}" -eq 0 ] || [ -n "$_at_tag" ]; then
-    if [ "${CANON_PRECOMMIT_IN_PLACE:-}" = 1 ]; then _why="CANON_PRECOMMIT_IN_PLACE=1"
-    elif [ ! -f "$CANON_ROOT/tools/evidence.sh" ]; then _why="this install has no tools/evidence.sh"
-    else
-      test_output="$(env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$CANON_ROOT/tools/evidence.sh" precommit -- scripts/test.sh ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)" || _pc_rc=$?
-      _last="$(printf '%s\n' "$test_output" | tail -n1)"
-      if [ "$_pc_rc" -eq 125 ] && [ "${_last#not cached: }" != "$_last" ]; then _why="${_last#not cached: }"   # it could not run the suite at all
-      else _cached=1; fi
-    fi
-    [ "$_cached" = 1 ] || echo "[pre-commit] not cached: $_why ($([ -n "$_at_tag" ] && echo "the covering suites" || echo "the full suite") run in place)"
-  fi
+  [ "$_cached" = 1 ] || echo "[pre-commit] not cached: $_why ($([ "${#ONLY_ARGS[@]}" -gt 0 ] && echo "the covering suites" || echo "the full suite") run in place)"
   # git exports its own repo into a hook (GIT_INDEX_FILE and GIT_PREFIX always, GIT_DIR from a linked worktree, GIT_WORK_TREE when the caller set it). A suite that runs
   # `git init`/`config`/`worktree` in a temp dir would act on THIS repo instead (t-ce0b). Only the suite is cleaned: the checks
   # above and below need the commit's own index (evidence.sh precommit keeps it: its write-tree reads the commit's index; its copy unsets them).
@@ -185,8 +171,10 @@ elif [[ -x "$TEST_RUNNER" ]]; then
     if [ "$_pc_rc" -ne 0 ]; then
       echo "[pre-commit] BLOCKED — test suite failed (clean copy of the staged tree):"
       echo "$test_output"
+      echo "  A suite that needs an untracked or ignored file fails there: CANON_PRECOMMIT_IN_PLACE=1 git commit ... runs it in your folder."
       exit 1
     fi
+    case "$test_output" in "evidence: reused "*) echo "[pre-commit] ${test_output#evidence: }" ;; esac
   else
     _ip_rc=0
     test_output="$(env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_AUTHOR_DATE bash "$TEST_RUNNER" ${ONLY_ARGS[@]+"${ONLY_ARGS[@]}"} 2>&1)" || _ip_rc=$?
