@@ -7035,15 +7035,15 @@ test.describe('cockpit in board (t-ddc8)', () => {
       expect(tb.y >= lb.y && tb.y + tb.height <= lb.y + lb.height + 1, `tip ${JSON.stringify(tb)} inside the list ${JSON.stringify(lb)}`).toBe(true);
       const read = async () => (await tip.textContent()) || '';
       const first = await read();
-      const m = first.match(/^Checked GitHub (\d+)s ago · next look in (\d+)s$/);
+      const m = first.match(/^Checked GitHub (\d+)s ago\. Next in (\d+)s$/);
       expect(m, `the line: ${first}`).not.toBeNull();
       await page.clock.runFor(1000);
-      await expect.poll(read).toBe(`Checked GitHub ${+m[1] + 1}s ago · next look in ${+m[2] - 1}s`);
+      await expect.poll(read).toBe(`Checked GitHub ${+m[1] + 1}s ago. Next in ${+m[2] - 1}s`);
       // a poll that is due says "now", and while it runs "checking now…"; never a negative count
       release = 'hold';
       await page.clock.runFor((+m[2] - 1) * 1000);
-      await expect.poll(read).toMatch(/· (next look now|checking now…)$/);
-      await expect.poll(read).toMatch(/checking now…$/);
+      await expect.poll(read).toMatch(/\. (Next now|Checking now…)$/);
+      await expect.poll(read).toMatch(/Checking now…$/);
       expect(await read()).not.toMatch(/-\d/);
       if (typeof release === 'function') release();
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -7061,13 +7061,13 @@ test.describe('cockpit in board (t-ddc8)', () => {
           cloudTipLine(checked, t0 - 5e3, false, t0), cloudTipLine(checked, t0 + 20e3, true, t0), cloudTipLine(null, t0 + 20e3, false, t0), cloudTipLine(checked, 0, false, t0)];
       });
       expect(lines).toEqual([
-        'Checked GitHub 40s ago · next look in 20s',
-        'Checked GitHub 40s ago · next look in 1s',            // a part second rounds up, never "in 0s"
-        'Checked GitHub 40s ago · next look now',              // due
-        'Checked GitHub 40s ago · next look now',              // overdue: never "in -5s"
-        'Checked GitHub 40s ago · checking now…',
-        'Not checked on GitHub yet · next look in 20s',
-        'Checked GitHub 40s ago · next look now',              // nothing scheduled yet
+        'Checked GitHub 40s ago. Next in 20s',
+        'Checked GitHub 40s ago. Next in 1s',            // a part second rounds up, never "in 0s"
+        'Checked GitHub 40s ago. Next now',              // due
+        'Checked GitHub 40s ago. Next now',              // overdue: never "in -5s"
+        'Checked GitHub 40s ago. Checking now…',
+        'Not checked on GitHub yet. Next in 20s',
+        'Checked GitHub 40s ago. Next now',              // nothing scheduled yet
       ]);
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
@@ -7082,7 +7082,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       await page.keyboard.press('Tab');                                  // keyboard modality, so focus shows :focus-visible
       await row.focus();
       await expect(tip).toBeVisible();
-      await expect(tip).toHaveText(/^Checked GitHub \d+s ago · (next look (in \d+s|now)|checking now…)$/);
+      await expect(tip).toHaveText(/^Checked GitHub \d+s ago\. (Next (in \d+s|now)|Checking now…)$/);
       await row.evaluate(e => e.blur());
       await expect(tip).toBeHidden();
       await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -26105,14 +26105,14 @@ test.describe('desktop shell (t-ac13)', () => {
       const DONE = 'Done \u00b7 waiting for your next prompt', W = 'Working \u00b7 ';
       await expect.poll(() => look(row)).toEqual(['Build', '', 'dk-spin', 'Working']);
       for (const [over, want] of [
-        [{ state: 'done', state_secs: 70 }, ['Build', 'done 1m', 'dk-done', DONE]],
-        [{ state: 'done', state_secs: 130, bg_tasks: 1, bg_shells: 1 }, ['Build', '1 shell 2m', 'dk-spin', W + '1 background shell']],
-        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 2 }, ['Build', '2 shells 2m', 'dk-spin', W + '2 background shells']],
-        [{ state: 'done', state_secs: 130, bg_tasks: 1 }, ['Build', '1 task 2m', 'dk-spin', W + '1 background task']],
-        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 1 }, ['Build', '2 tasks 2m', 'dk-spin', W + '2 background tasks']],
-        [{ state: 'idle', state_secs: 300 }, ['Build', 'idle 5m', '', '']],
+        [{ state: 'done', state_secs: 70 }, ['Build', '1m', 'dk-done', DONE]],
+        [{ state: 'done', state_secs: 130, bg_tasks: 1, bg_shells: 1 }, ['Build', '2m', 'dk-spin', W + '1 background shell']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 2 }, ['Build', '2m', 'dk-spin', W + '2 background shells']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 1 }, ['Build', '2m', 'dk-spin', W + '1 background task']],
+        [{ state: 'done', state_secs: 130, bg_tasks: 2, bg_shells: 1 }, ['Build', '2m', 'dk-spin', W + '2 background tasks']],
+        [{ state: 'idle', state_secs: 300 }, ['Build', '5m', '', '']],
         [{ state: 'needs-you', state_secs: 60 }, ['Build', '', 'dk-need', 'Needs you']],
-        [{ state: 'done', state_secs: 20 }, ['Build', 'done <1m', 'dk-done', DONE]],
+        [{ state: 'done', state_secs: 20 }, ['Build', '<1m', 'dk-done', DONE]],
         [{ state: 'working', state_secs: 1 }, ['Build', '', 'dk-spin', 'Working']],
       ]) {
         sessions[0] = ses(1, 't-aa01', over);
@@ -26127,9 +26127,11 @@ test.describe('desktop shell (t-ac13)', () => {
       const sessions = [ses(1, 't-aa01'), ses(2, 't-aa02'), ses(3, 's-ab12', { state: 'idle', state_secs: 300, title: 'Try it' })];
       await page.addInitScript(() => { const now = Date.now.bind(Date); window.__skip = 0; Date.now = () => now() + window.__skip; });
       await openDesktop(page, { realBoardTickets: false, sprints, sessions, boardTickets: [tk('t-aa01', 1), tk('t-aa02', 2)], beforeGoto: () => page.route(/\/api\/v1\/sprint\/t-aa01/, async r => { await (fail ? r.fulfill({ status: 500, body: '' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: 't-aa01', events: sprints['t-aa01'] }) })); reads++; }) });
-      await expect.poll(() => look(rowOf(page, 't-aa02'))).toEqual(['(open)', 'done 1m', 'dk-done', 'Done \u00b7 waiting for your next prompt']);
-      await expect.poll(() => look(rowOf(page, 's-ab12'))).toEqual(['(open)', 'idle 5m', '', '']);
+      await expect.poll(() => look(rowOf(page, 't-aa02'))).toEqual(['(open)', '1m', 'dk-done', 'Done \u00b7 waiting for your next prompt']);
+      await expect.poll(() => look(rowOf(page, 's-ab12'))).toEqual(['Scratch', '5m', '', '']);
       await expect(rowOf(page, 't-aa02').locator('.dk-open')).toHaveAttribute('aria-label', 'Session open');
+      await expect(rowOf(page, 't-aa02').locator('small')).toHaveAttribute('title', 'Last turn ended 1m ago');   // the row shows the time alone
+      await expect(rowOf(page, 's-ab12').locator('small')).toHaveAttribute('title', 'Idle for 5m');
       await expect.poll(() => reads).toBeGreaterThan(0);
       expect((await look(rowOf(page, 't-aa01')))[0]).toBe('');   // not known yet: not "no sprint"
       const next = async () => { const n = reads; await page.evaluate(() => { window.__skip += 11e3; }); await expect.poll(() => reads, { timeout: 15000 }).toBeGreaterThan(n); };
@@ -26160,7 +26162,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const theme = async mode => { await page.locator('#dk-fbtns #theme-btn').click(); await page.locator(`#theme-pop [data-mode="${mode}"]`).click(); await page.keyboard.press('Escape'); await expect(page.locator('html')).toHaveAttribute('data-theme', new RegExp(mode)); };
       for (const mode of ['dark', 'light']) {
         await theme(mode);
-        for (const w of [230, 200]) {
+        for (const w of [420, 290, 230, 200]) {
           await page.evaluate(px => document.documentElement.style.setProperty('--side-w', px + 'px'), w);
           for (const id of ids) {
             const bad = await rowOf(page, id).evaluate(r => {
@@ -26183,6 +26185,10 @@ test.describe('desktop shell (t-ac13)', () => {
             });
             expect(bad, `${id} at ${w}px ${mode}`).toEqual([]);
           }
+          // three columns: the info starts at one place on every row, whatever stands beside it
+          const lefts = await page.locator('.dk-tk > .dk-stage, .dk-tk[data-id] > .dk-open').evaluateAll(els => els.map(e => Math.round(e.getBoundingClientRect().left)));
+          expect(lefts.length).toBe(8);
+          expect(Math.max(...lefts) - Math.min(...lefts), `info column at ${w}px: ${lefts}`).toBeLessThanOrEqual(1);
           if (process.env.T_BDBA_SHOTS) await page.locator('.dk-side').screenshot({ path: path.join(process.env.T_BDBA_SHOTS, `sidebar-${mode}-${w}.png`) });
         }
       }
@@ -27409,11 +27415,12 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect.poll(() => page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id || e.dataset.scr)))
         .toEqual(['t-wk01', 't-nd02', 's-ab12', 's-tm01', 't-dn03', 't-ps04', 't-ps05']);
       const row = page.locator('.dk-scr[data-pid="proj-a"][data-scr="s-ab12"]');
-      await expect(row).toContainText('Scratch s-ab12');   // "Scratch <id>", as the user asked; the title stays in the tooltip
+      await expect(row).toContainText('s-ab12Scratch');   // the id, then Scratch in the info column; the title stays in the tooltip
       await expect(row).toHaveAttribute('title', /Try the export/);
       await expect(row.locator('.scr-badge')).toHaveCount(0);   // the agent's mark alone: the leaf says Scratch already (VM walk: drop the pencil)
       await expect(row.locator('small')).toHaveText('');   // t-bdba: no age while working
-      await expect(row.locator('.dk-open')).toHaveCount(1);   // no sprint: the open icon
+      await expect(row.locator('.dk-stage')).toHaveText('Scratch');   // no sprint: the info column says Scratch, with no open icon beside it
+      await expect(row.locator('.dk-open')).toHaveCount(0);
       await expect(row.locator('.ag-mk-claude')).toHaveCount(1);
       await expect(row.locator('.dk-spin')).toHaveCount(1);
       await row.click();
@@ -28977,7 +28984,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();
       await cloud(page, 't-cl01').hover();
       await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toHaveCount(1);   // one line only (user 12-09): no title line over it
-      await expect(cloud(page, 't-cl01').locator('[data-cloud-tip]')).toHaveText(/^Checked GitHub \d+s ago · (next look in \d+s|next look now|checking now…)$/);
+      await expect(cloud(page, 't-cl01').locator('[data-cloud-tip]')).toHaveText(/^Checked GitHub \d+s ago\. (Next (in \d+s|now)|Checking now…)$/);
       await expect(cloud(page, 't-cl02').locator('.dk-ctip')).toBeHidden();   // only the hovered row
       await page.mouse.move(900, 600);
       await expect(cloud(page, 't-cl01').locator('.dk-ctip')).toBeHidden();

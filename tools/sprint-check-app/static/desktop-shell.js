@@ -146,12 +146,12 @@ function sprintAt(pid, t) {
   }
   return w || UNREAD;
 }
-// t-bdba: what a live row says beside its id: the sprint's stage, else (no open sprint, or a scratch session) the open icon; nothing while the
+// t-bdba: a live ticket row's info column: the sprint's stage, else (no open sprint) the open icon; nothing while the
 // first sprint read is out. It does not depend on the session's activity, so it holds between turns.
 const OPEN_ICON = '<svg class="dk-open" viewBox="0 0 16 16" role="img" aria-label="Session open"><title>Session open</title><rect x="1.8" y="3" width="12.4" height="10" rx="2"/><path d="M4.6 6.4L6.8 8l-2.2 1.6M8.4 10h3"/></svg>';
 function stageSlot(t, s, pid) {
   if (!s) return '';
-  const stage = t ? sprintAt(pid, t).stage : '';
+  const stage = sprintAt(pid, t).stage;
   if (stage === null) return '';
   return stage ? `<span class="dk-stage" title="${escAttr('Sprint stage: ' + stage)}">${esc(stage)}</span>` : OPEN_ICON;
 }
@@ -172,17 +172,17 @@ function stateSlot(t, s, pid) {   // t is null for a scratch session
   if (t.status === 'in_progress') return '<i class="dk-pause" title="Paused: needs resume"></i>';
   return '';
 }
-// t-bdba: a live row's age says what it counts: "done 1m", "idle 5m", "1 shell 2m" (since the turn ended). None while working (state_secs is only
-// the time since the last output then) or beside Needs you.
-function sessionAge(t, s, pid) {
+// A row's age is the time alone (user: a word beside it crowded the row): the marker says the state, the tooltip what the age counts. A live row
+// has none while working (state_secs is only the time since the last output then) or beside Needs you.
+function ageSlot(t, s, nowMs, pid) {   // t is null for a scratch session
+  if (!s) {
+    const ms = createdMs(t);
+    return `<small>${ms ? esc(ageShort(Math.max(0, (nowMs - ms) / 1000))) : ''}</small>`;
+  }
   const v = sessionView(s);
-  if (v.since === null || !['done', 'idle'].includes(v.state) || waitsOn(t, v, pid)) return '';
-  return (v.bgTasks ? taskText(v) : v.short) + ' ' + ageShort(v.since);
-}
-function rowAge(t, s, nowMs, pid) {
-  if (s) return sessionAge(t, s, pid);
-  const ms = createdMs(t);
-  return ms ? ageShort(Math.max(0, (nowMs - ms) / 1000)) : '';
+  if (v.since === null || !['done', 'idle'].includes(v.state) || waitsOn(t, v, pid)) return '<small></small>';
+  const age = ageShort(v.since), tip = v.state === 'idle' && !v.bgTasks ? `Idle for ${age}` : `Last turn ended ${age} ago`;
+  return `<small title="${escAttr(tip)}">${esc(age)}</small>`;
 }
 
 // ── render: sidebar ──────────────────────────────────────────────────────────
@@ -287,8 +287,8 @@ function renderSidebar() {
       const v = sessionView(s); if (!v.scratch) continue;
       const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
       scratchHTML += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
-        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${v.agent === 'term' ? `<span class="dk-scrw">${esc(v.scrTitle || 'Terminal')}</span>` : `<span class="dk-scrw">Scratch </span><span>${esc(v.scratch)}</span>`}`
-        + `${stageSlot(null, s, p.id)}<small>${esc(sessionAge(null, s, p.id))}</small><span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
+        + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${v.agent === 'term' ? `<span class="dk-scrw">${esc(v.scrTitle || 'Terminal')}</span>` : `${esc(v.scratch)}<span class="dk-stage">Scratch</span>`}`
+        + `${v.agent === 'term' ? OPEN_ICON : ''}${ageSlot(null, s, now, p.id)}<span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
     }
     const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
     // t-73da (user 12-09): everything running sits at the top: live ticket sessions, then live scratch sessions and Terminals, then the
@@ -300,7 +300,7 @@ function renderSidebar() {
       const agent = (s && s.agent) || t.agent || 'claude';
       h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
-        + `${stageSlot(t, s, p.id)}<small>${esc(rowAge(t, s, now, p.id))}</small><span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
+        + `${stageSlot(t, s, p.id)}${ageSlot(t, s, now, p.id)}<span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
       if (i + 1 === nLive) h += runningHTML;   // after the live ticket rows
     }
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)

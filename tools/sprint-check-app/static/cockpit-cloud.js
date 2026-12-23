@@ -53,7 +53,7 @@ export function cloudRowsFor(pid){ return ((cloudRows.get(pid)||{}).rows||[]).sl
 // which projects the poll asks: the desktop sidebar lists every registered project, the web Cockpit only its open tabs
 const cloudIds=()=>IS_DESKTOP ? getProjects().map(p=>p.id) : openTabs.map(t=>t.id).filter(id=>getProjects().some(p=>p.id===id));
 let cloudTimer=0, cloudFast=0;
-let cloudNextAt=0, cloudInflight=false;   // t-a7e0: when the next poll is due, and whether one is running (the row's "next look" line)
+let cloudNextAt=0, cloudInflight=false;   // t-a7e0: when the next poll is due, and whether one is running (the row's "Next in" line)
 function cloudRow(pid,r){
   if(!r || typeof r!=='object' || !TICKET_ID_RE.test(String(r.id||'')) || !Object.prototype.hasOwnProperty.call(CLOUD,r.state)) return null;
   const provider=r.provider===undefined ? 'github' : r.provider;   // today's server rows name none: GitHub
@@ -105,14 +105,14 @@ export function startCloudPolling(){
   pollCloud();
 }
 // t-a7e0 (item 7): what a Cloud row's hover/focus line says: when the provider was last read for this ticket (the server's checked)
-// and when the shell next asks, counted live while the line is shown. Never negative: a poll that is due says "now", one running "checking now…".
+// and when the shell next asks, counted live while the line is shown. Never negative: a poll that is due says "now", one running "Checking now…".
 export function cloudTipText(r, now=Date.now()){ return cloudTipLine(r.checked, cloudNextAt, cloudInflight, now, providerOf(r).name); }
 // The line itself, from plain values (the spec checks each case with exact times): a due or overdue poll says "now", never a count below 1.
 export function cloudTipLine(checked, nextAt, inflight, now, name='GitHub'){
   const ago=checked===null ? 'Not checked on '+name+' yet' : 'Checked '+name+' '+secsAgo(Math.max(0,Math.round((now-checked)/1000)))+' ago';
-  if(inflight) return ago+' · checking now…';
+  if(inflight) return ago+'. Checking now…';
   const n=Math.ceil((nextAt-now)/1000);
-  return ago+' · next look '+(nextAt && n>0 ? 'in '+n+'s' : 'now');
+  return ago+'. Next '+(nextAt && n>0 ? 'in '+n+'s' : 'now');
 }
 function secsAgo(s){ return s<60 ? s+'s' : ageShort(s); }
 let cloudTipRow=null, cloudTipTimer=0;   // the row whose line is shown (hovered or focused), and the 1 s ticker while it is
