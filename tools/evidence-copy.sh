@@ -129,6 +129,6 @@ else
   (cd "$run" && CANON_TICKETS_DIR="$tdir" "$SCRIPT_DIR/evidence.sh" stamp "$id" "$name" -- "$@")
 fi
 rc=$?
-[[ -n "$at" ]] || "$SCRIPT_DIR/evidence.sh" keep "$tdir/$id/evidence/$name.log" "$rc"   # t-d729: it says why when it does not; the stamp's exit stands
+[[ -n "$at" ]] || "$SCRIPT_DIR/evidence.sh" keep "$D/stamp.log"   # t-d729: it says why when it does not; the stamp's exit stands
 set -e
 exit "$rc"

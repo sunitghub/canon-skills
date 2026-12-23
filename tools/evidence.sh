@@ -283,6 +283,7 @@ write_log() {
   fi
   if [[ -s "$tmp" && -n "$(tail -c1 "$tmp")" ]]; then printf '\n' >> "$tmp"; fi
   printf 'exit %s\n' "$RC" >> "$tmp"
+  [[ ! -f "$root/../.canon-clean-copy" ]] || cp -- "$tmp" "$root/../stamp.log" || true   # t-d729: for `keep`, from this run itself: <log> may be under .tickets/
   chmod 644 "$tmp"; mv -f "$tmp" "$log"; trap - EXIT   # mktemp makes it 0600; the other logs are 0644
   HEAD_SHA="$head_sha"
 }
@@ -409,13 +410,13 @@ if [[ "$mode" == stamp-to ]]; then
   exit "$RC"
 fi
 
-# --- keep (t-d729): `keep <absolute log path> <the stamp's exit>`, run by evidence-copy.sh in the caller's folder after a ticket's clean-copy
-# stamp: a passing full run's log goes to the cache under its commit's tree, so other tickets' stamps and the hook reuse it. The exit is the
-# stamp's own: after a refusal the log at that path is an older one, which a commit may have put there. Always exits 0; the stamp stands.
+# --- keep (t-d729): `keep <absolute log path>`, run by evidence-copy.sh in the caller's folder after a ticket's clean-copy stamp: a passing
+# full run's log goes to the cache under its commit's tree, so other tickets' stamps and the hook reuse it. The log is write_log's copy beside
+# the clean copy (none after a refusal), never the ticket's, which a merge can swap meanwhile. Always exits 0; the stamp stands.
 if [[ "$mode" == keep ]]; then
-  [[ $# -eq 2 && "$1" == /* ]] || usage
+  [[ $# -eq 1 && "$1" == /* ]] || usage
   log="$1"
-  [[ "$2" == 0 && "$(line2_of "$log")" =~ $full_re ]] || exit 0
+  [[ -f "$log" && "$(tail -n1 -- "$log")" == "exit 0" && "$(line2_of "$log")" =~ $full_re ]] || exit 0
   not_kept() { echo "evidence: not kept: $*" >&2; exit 0; }
   [[ -z "$(git rev-parse --show-prefix 2>/dev/null)" ]] || not_kept "the stamp ran below the repo root"
   [[ ! -e "$root/.gitmodules" ]] || not_kept "submodules (git may hide a changed one)"
@@ -427,7 +428,8 @@ if [[ "$mode" == keep ]]; then
   [[ ! -e "$out" || -f "$out" ]] || not_kept "$out is not a plain file"
   mkdir -p "$cdir" 2>/dev/null || not_kept "could not make $cdir"
   tmp="$(mktemp "$cdir/.keep.XXXXXX" 2>/dev/null)" || not_kept "could not write in $cdir"
-  { cp -- "$log" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$out"; } 2>/dev/null || { rm -f -- "$tmp"; not_kept "could not write $out"; }
+  trap 'rm -f -- "$tmp"' EXIT
+  { cp -- "$log" "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$out"; } 2>/dev/null || not_kept "could not write $out"
   prune_cache "$cdir"
   exit 0
 fi

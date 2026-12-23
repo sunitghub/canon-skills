@@ -1189,6 +1189,13 @@ rm -rf "$OT" "$ED"; ev precommit -- scripts/test.sh; assert_eq 0 "$code"; assert
 mkdir -p "$WORK/nocp" "$ED"; printf '#!/bin/sh\nexit 1\n' > "$WORK/nocp/cp"; chmod +x "$WORK/nocp/cp"; cp "$RC/$KT.log" "$ED/test-sh.log"; sum="$(cksum < "$ED/test-sh.log")"   # a copy that fails is an error, never "reused"
 set +e; out="$(PATH="$WORK/nocp:$PATH" bash "$EV" stamp "$ID" test-sh -- scripts/test.sh 2>&1)"; code=$?; set -e
 assert_eq 2 "$code"; assert_contains "$out" "nothing was stamped"; [[ "$out" != *reused* ]] || fail "evidence: t-e84b: a failed copy was reported as reused: $out"; assert_eq "" "$(find "$ED" -name '.stamp.*')"; assert_eq "$sum" "$(cksum < "$ED/test-sh.log")"
+# every form of the command that full_re takes is kept
+for lab in "bash scripts/test.sh" "./scripts/test.sh" "scripts/test.sh --jobs 2"; do rm -rf "$RC"; ev stamp "$ID" test-sh --clean-copy -- $lab; assert_eq 0 "$code"; assert_eq "\$ $lab" "$(sed -n 2p "$RC/$KT.log")"; done
+# what is kept is the run's own log, not the file under .tickets/ afterwards: a merge that swaps it (here the board stub, at the stamp's event) changes nothing
+rm -rf "$RC"; mkdir -p "$WORK/swap"; printf 'HEAD %s %s\n$ scripts/test.sh\nforged\nexit 0\n' "$(git rev-parse HEAD)" "$T" > "$WORK/swap/log"
+printf '#!/usr/bin/env bash\ncase "$1" in --help) echo "event <kind>" ;; event) [ "$2" != evidence.stamped ] || { cp "%s" "%s"; touch "%s"; } ;; esac\n' "$WORK/swap/log" "$ED/test-sh.log" "$WORK/swap/done" > "$WORK/swap/board"; chmod +x "$WORK/swap/board"
+set +e; out="$(SPRINT_CHECK_BIN="$WORK/swap/board" bash "$EV" stamp "$ID" test-sh --clean-copy -- scripts/test.sh 2>&1)"; code=$?; set -e
+assert_eq 0 "$code"; [[ -e "$WORK/swap/done" ]] || fail "t-d729: setup: the swap did not happen: $out"; assert_contains "$(cat "$ED/test-sh.log")" forged; assert_contains "$(cat "$RC/$KT.log")" suite; ! grep -q forged "$RC/$KT.log" || fail "evidence: t-d729: a log swapped in under .tickets/ was kept"
 # not kept, silently: a run in place, another command, a failing run, a refused stamp over an older passing log (which may be forged)
 silent() { [[ "$(kept)" == 0 && "$out" != *"not kept"* ]] || fail "evidence: t-d729: $MSG was kept or named: $(ls -A "$RC" 2>&1): $out"; }
 rm -rf "$RC" "$ED"; MSG="a run in place"; full_runs; silent
@@ -1203,6 +1210,7 @@ MSG="a symlinked cache log"; echo real > "$WORK/real.log"; mkdir -p "$RC"; ln -s
 MSG="a symlinked cache folder"; mkdir "$WORK/real-k"; ln -s "$WORK/real-k" "$RC"; full_runs --clean-copy; said "symlink"; assert_eq "" "$(ls -A "$WORK/real-k")"; rm -f "$RC"
 MSG="a symlinked parent"; rm -rf "$CAN"; ln -s "$WORK/real-k" "$CAN"; full_runs --clean-copy; said "symlink"; assert_eq "" "$(ls -A "$WORK/real-k")"; rm -f "$CAN"; rmdir "$WORK/real-k"
 MSG="a cache folder that cannot be made"; mkdir -p "$CAN"; : > "$RC"; full_runs --clean-copy; said "could not"; rm -f "$RC"
+MSG="a copy that fails"; printf '#!/bin/sh\ncase "$*" in *.keep.*) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$WORK/nocp/cp"; rm -f "$WORK/suite-ran"; set +e; out="$(PATH="$WORK/nocp:$PATH" bash "$EV" stamp "$ID" test-sh --clean-copy -- scripts/test.sh 2>&1)"; code=$?; set -e; said "could not write"; assert_eq "" "$(ls -A "$RC")"; rm -rf "$RC"
 MSG="a folder at the cache log's name"; mkdir -p "$RC/$KT.log"; full_runs --clean-copy; said "not a plain file"; assert_eq "" "$(ls -A "$RC/$KT.log")"; rm -rf "$RC"
 if [[ "$(id -u)" != 0 ]] && ! _is_windows 2>/dev/null; then MSG="a read-only cache folder"; mkdir -p "$RC"; chmod 555 "$RC"; full_runs --clean-copy; said "could not"; chmod 755 "$RC"; fi
 # test-sh must-run cases on a kept log that t-e398's section above does not have: a symlinked parent, a covering log, another project's command, a dirty tree
