@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-23-2026 02:56
+learnings-sweep last run: 12-23-2026 08:27
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-23 | [t-d729](.tickets/t-d729/learnings.md) | Four close gates passed a rule that trusted a log's own text (its machine line) as proof of who wrote it; the push security review found it. A guard that skips work needs a source its attacker cannot write, not a field to match; and `git ls-files` is no such guard on macOS, where a path in another case reads untracked. Break-it: read the run's own output, never re-read it from a shared path. | UNPROMOTED |
 | 2026-12-23 | [t-e84b](.tickets/t-e84b/learnings.md) | Reviewer: a kept test log could stand in for a clean-copy run although it was made in the folder with an untracked file present, so a commit whose clean copy fails read green: before reusing a result, record how it was made and require the same way. Mutation triage: two survivors called equivalent by reading (`return 1` to `return 0`) were real gaps; probe each one. | UNPROMOTED |
 | 2026-12-22 | [t-6387](.tickets/t-6387/learnings.md) | Reviewer: tests that pin a protocol rule by a few fragments let its other clauses be deleted or flipped with the suite green, the one that keeps grading strict included: when a doc rule is the guard, assert each clause and prove each by removing it | UNPROMOTED |
 | 2026-12-22 | [t-e590](.tickets/t-e590/learnings.md) | Three evaluations failed on one criterion that promised every way to run a test command, read by a regex: each fix added forms and the next grader found more. A criterion over an open-ended set names its limit when it is written. Reviewer: splitting a suite into sections left two refusal tests passing on a missing fixture: after a split, check that every fixture a section reads is written in it | UNPROMOTED |
