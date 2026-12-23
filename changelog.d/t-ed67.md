@@ -1,3 +1,0 @@
-- Changed: the desktop sidebar's rows have three columns: the id, the info (the sprint's stage, Scratch or the open-session icon) and the time. The info starts at the same place on every row, and stages are in title case (t-ed67).
-- Changed: a sidebar row shows the time alone, larger. Its tooltip says what it counts, such as "Idle for 5m" (t-ed67).
-- Changed: a cloud row's line is shorter: "Checked GitHub 1m ago. Next in 3s" (t-ed67).

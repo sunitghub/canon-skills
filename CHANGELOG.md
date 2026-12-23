@@ -11,6 +11,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 - Changed: the pre-commit hook runs the suites your change needs in a clean copy of what you staged, and keeps the passing log. Trying the same commit again runs nothing (t-e84b).
 - Changed: `sprint fast-evidence` and test stamps reuse a passing log of the same content instead of running the same suites again; they print `reused` (t-e84b).
 - Note: a suite that needs an ignored build file fails in the clean copy. Commit with `CANON_PRECOMMIT_IN_PLACE=1` to run it in your folder as before. The new hook arrives with `canon update` (t-e84b).
+- Changed: a passing `--clean-copy` run of the full suite is kept in the git folder, so another ticket's stamp and the pre-commit hook reuse it. A test log under `.tickets/` is never reused, because a commit can put one there (t-d729).
+- Changed: the desktop sidebar's rows have three columns: the id, the info (the sprint's stage, Scratch or the open-session icon) and the time. The info starts at the same place on every row, and stages are in title case (t-ed67).
+- Changed: a sidebar row shows the time alone, larger. Its tooltip says what it counts, such as "Idle for 5m" (t-ed67).
+- Changed: a cloud row's line is shorter: "Checked GitHub 1m ago. Next in 3s" (t-ed67).
 
 ## [0.91.139] - 2026-12-22
 
