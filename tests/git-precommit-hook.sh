@@ -626,7 +626,7 @@ assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') f
 fe_commit docs/g.md
 assert_eq 0 "$fe_rc"
 assert_eq "pre-commit $(git -C "$fe_project" rev-parse 'HEAD^{tree}') only 1" "$(fe_runs | tail -1)" "--only coverage: scope only"
-RUNS_LOG=/dev/null; retry "$fe_project"; assert_contains "$rt_out" "[pre-commit] reused the kept pass"   # t-e84b: a reuse logs no run
+retry "$fe_project"; assert_contains "$rt_out" "[pre-commit] reused the kept pass"   # t-e84b: a reuse logs no run
 assert_eq 5 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit (t-6a0f: the registration's own commit goes through the hook too)"
 unset CANON_HOME
 
