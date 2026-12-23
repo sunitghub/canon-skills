@@ -81,6 +81,53 @@ func HaikuClass(id string, m map[string]any) bool {
 	return strings.EqualFold(AliasOf(m), "haiku") || strings.Contains(strings.ToLower(id), "haiku")
 }
 
+// t-8cdd: a cache read costs a share of the input price that differs by model (the entry's cache_read_rate).
+const DefaultCacheReadRate = 0.1
+
+// CacheReadRate reads an entry's cache_read_rate: ok only for a number above 0 and at most 1.
+func CacheReadRate(m map[string]any) (float64, bool) {
+	r, ok := m["cache_read_rate"].(float64)
+	return r, ok && r > 0 && r <= 1
+}
+
+// PriceOnly (t-8cdd): a model shipped for its price. No canon preset, alias suggestion or Refresh replacement moves anything to it.
+func PriceOnly(m map[string]any) bool { b, _ := m["price_only"].(bool); return b }
+
+// fillFromSeed (t-8cdd) gives a model of the person's copy that the seed also has the seed's prices when both of its own are 0 or
+// missing, and the seed's cache_read_rate when it has none. It changes nothing else and adds no model.
+func fillFromSeed(doc, seed map[string]any) {
+	models, _ := doc["models"].(map[string]any)
+	shipped, _ := seed["models"].(map[string]any)
+	for prov, raw := range models {
+		list, _ := raw.([]any)
+		seedList, _ := shipped[prov].([]any)
+		byID := map[string]map[string]any{}
+		for _, e := range seedList {
+			if m, ok := e.(map[string]any); ok {
+				byID[fmt.Sprint(m["id"])] = m
+			}
+		}
+		for _, e := range list {
+			m, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			s := byID[fmt.Sprint(m["id"])]
+			if s == nil {
+				continue
+			}
+			in, _ := m["input_price"].(float64)
+			out, _ := m["output_price"].(float64)
+			if in == 0 && out == 0 && s["input_price"] != nil && s["output_price"] != nil {
+				m["input_price"], m["output_price"] = s["input_price"], s["output_price"]
+			}
+			if _, has := m["cache_read_rate"]; !has && s["cache_read_rate"] != nil {
+				m["cache_read_rate"] = s["cache_read_rate"]
+			}
+		}
+	}
+}
+
 // MigrateTierDefaults rewrites a registry saved before the reshape (defaults.eval and defaults.light by provider) in memory: the old
 // Review & Eval pick becomes the reviewer and the evaluator for both agents, the old light pick the light for both, plan and build come
 // from the seed's defaults. Every carried pick must pass today's rules (a model the agent can run, not legacy, never a Haiku evaluator):
@@ -371,6 +418,9 @@ func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 		if u, ok := found[len(found)-1]["copilot_models"]; ok {
 			found[0]["copilot_models"] = u
 		}
+	}
+	if len(found) > 1 { // t-8cdd: found[0] is the person's copy, the last the seed
+		fillFromSeed(found[0], found[len(found)-1])
 	}
 	// t-8f6d: a user file saved before the per-step, per-agent defaults is read in the new shape (written so on its next save);
 	// t-aba6: and its Copilot picks in Copilot's own ids.

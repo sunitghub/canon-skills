@@ -90,7 +90,7 @@ func PresetCandidates(doc map[string]any, agent string, copilotIDs []string) []s
 	list, _ := models["anthropic"].([]any)
 	for _, raw := range list {
 		m, _ := raw.(map[string]any)
-		if id, _ := m["id"].(string); id != "" && !IsLegacy(m) {
+		if id, _ := m["id"].(string); id != "" && !IsLegacy(m) && !PriceOnly(m) { // t-8cdd
 			out = append(out, id)
 		}
 	}

@@ -36,6 +36,7 @@
         "alias": "fable",
         "desc": "For demanding reasoning and long-horizon agentic work.",
         "id": "claude-fable-5-1",
+        "cache_read_rate": 0.025,
         "input_price": 10,
         "name": "Claude Fable 5.1",
         "output_price": 50,
@@ -50,6 +51,7 @@
         "alias": "opus",
         "desc": "For long-running agentic coding and knowledge work.",
         "id": "claude-opus-5-5",
+        "cache_read_rate": 0.05,
         "input_price": 4,
         "name": "Claude Opus 5.5",
         "output_price": 20,
@@ -63,6 +65,7 @@
       {
         "desc": "Speed and capability for everyday coding, agent, and enterprise work.",
         "id": "claude-sonnet-5-5",
+        "cache_read_rate": 0.05,
         "input_price": 2,
         "name": "Claude Sonnet 5.5",
         "output_price": 10,
@@ -107,6 +110,51 @@
         "input_price": 1,
         "name": "Claude Haiku 4.5",
         "output_price": 5,
+        "reasoning": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "desc": "For demanding reasoning and long-horizon agentic work.",
+        "id": "claude-fable-5-2",
+        "cache_read_rate": 0.025,
+        "input_price": 8,
+        "name": "Claude Fable 5.2",
+        "output_price": 40,
+        "price_only": true,
+        "reasoning": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "desc": "For long-running agentic coding and knowledge work.",
+        "id": "claude-opus-5-6",
+        "cache_read_rate": 0.05,
+        "input_price": 4,
+        "name": "Claude Opus 5.6",
+        "output_price": 20,
+        "price_only": true,
+        "reasoning": [
+          "minimal",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
+      {
+        "desc": "Speed and capability for everyday coding, agent, and enterprise work.",
+        "id": "claude-sonnet-5-6",
+        "cache_read_rate": 0.05,
+        "input_price": 2,
+        "name": "Claude Sonnet 5.6",
+        "output_price": 10,
+        "price_only": true,
         "reasoning": [
           "minimal",
           "low",

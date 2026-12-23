@@ -80,7 +80,7 @@ func (a *tsAgg) add(c *tsCall, p tsPrices) {
 	if plain < 0 {
 		plain = 0
 	}
-	a.usd += (float64(c.in)*pr[0] + float64(c.cr)*pr[0]*0.1 + float64(c.cw5+plain)*pr[0]*1.25 + float64(c.cw1h)*pr[0]*2 + float64(c.out)*pr[1]) / 1e6
+	a.usd += (float64(c.in)*pr[0] + float64(c.cr)*pr[0]*pr[2] + float64(c.cw5+plain)*pr[0]*1.25 + float64(c.cw1h)*pr[0]*2 + float64(c.out)*pr[1]) / 1e6
 }
 
 // tsPairs is "name:n" pairs joined by commas, cut at a pair (never mid-name) to fit max bytes.
@@ -148,10 +148,10 @@ func (a *tsAgg) fields(d map[string]string, denied string) {
 	d["denied_tools"] = denied
 }
 
-// tsPrices is the Admin model registry's price per million tokens (input, output), by id and by alias.
-type tsPrices struct{ id, alias map[string][2]float64 }
+// tsPrices is the Admin model registry's price per million tokens (input, output) and cache-read rate, by id and by alias.
+type tsPrices struct{ id, alias map[string][3]float64 }
 
-func (p tsPrices) of(model string) ([2]float64, bool) {
+func (p tsPrices) of(model string) ([3]float64, bool) {
 	if v, ok := p.id[model]; ok {
 		return v, true
 	}
@@ -165,7 +165,7 @@ func tsLoadPrices() tsPrices {
 		exe, _ := os.Executable()
 		seed = filepath.Join(installToolsDir(exe), "sprint-check-app", "model-tiers.json")
 	}
-	p := tsPrices{id: map[string][2]float64{}, alias: map[string][2]float64{}}
+	p := tsPrices{id: map[string][3]float64{}, alias: map[string][3]float64{}}
 	models, _ := common.LoadModelTiers(common.ModelTiersUserFile(), seed)["models"].(map[string]any)
 	for _, list := range models {
 		for _, e := range anySlice(list) {
@@ -176,10 +176,14 @@ func tsLoadPrices() tsPrices {
 			if id == "" || in <= 0 && out <= 0 || in < 0 || out < 0 {
 				continue
 			}
-			p.id[id] = [2]float64{in, out}
+			rate, ok := common.CacheReadRate(m)
+			if !ok {
+				rate = common.DefaultCacheReadRate
+			}
+			p.id[id] = [3]float64{in, out, rate}
 			if al, _ := m["alias"].(string); al != "" {
 				if _, taken := p.alias[al]; !taken {
-					p.alias[al] = [2]float64{in, out}
+					p.alias[al] = [3]float64{in, out, rate}
 				}
 			}
 		}
