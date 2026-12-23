@@ -49,6 +49,7 @@ f="$STUB_ASSETS/$(basename "$url")"
 cp "$f" "$out"
 EOF2
 chmod +x "$STUBS"/*
+BASEPATH="$(path_without go "$WORK/nogo" /usr/bin:/bin)"   # no go on it, even where the host keeps one in /usr/bin (t-3c34)
 export STUB_LOG="$WORK/curl.log" STUB_ASSETS="$A"
 
 manifest() { # [canon-go sha]: the manifest the install carries: the older programs' lines (same key: they must not be used) and canon-go's
@@ -57,7 +58,7 @@ manifest() { # [canon-go sha]: the manifest the install carries: the older progr
 }
 run_fetch() { # [script-dir]; sets out, rc
   rm -f "$MARK"; : > "$STUB_LOG"
-  set +e; out="$(PATH="$STUBS:/usr/bin:/bin" bash "${1:-$R}/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e
+  set +e; out="$(PATH="$STUBS:$BASEPATH" bash "${1:-$R}/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e
 }
 clean() { rm -rf "$E" "$D" "$B" "$H" "$R"/tools/.*-win.exe.*; unset STUB_CURL_RC || true; }
 no_leftovers() { local f; for f in "$R/tools"/.*-win.exe.*; do [[ -e "$f" ]] && fail "temp file left behind: $f"; done; return 0; }
@@ -122,7 +123,7 @@ aa="$(printf 'x%.0s' {1..64} | tr x a)"
 printf '%s canon-go-windows-amd64 %s\n%s windows-amd64 %s\n%s canon-go-windows-amd64 %s\n%s sprint-check-windows-amd64 %s\n' \
   "111111111111" "$aa" "$k" "$sd" "$k" "$se" "222222222222" "$sb" > "$Z/tools/cockpit-daemon.sha256"
 rm -f "$Z"/tools/*-win.exe; rm -f "$MARK"; : > "$STUB_LOG"
-set +e; out="$(PATH="$STUBS:/usr/bin:/bin" bash "$Z/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e
+set +e; out="$(PATH="$STUBS:$BASEPATH" bash "$Z/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e
 [[ "$rc" == 0 ]] || fail "a zip install (no .git) could not fetch ($rc): $out"
 assert_contains "$(cat "$STUB_LOG")" "canon-go-$k/canon-go-windows-amd64.exe"; refute_contains "$(cat "$STUB_LOG")" "111111111111"; refute_contains "$(cat "$STUB_LOG")" "222222222222"
 cmp -s "$Z/tools/canon-go-win.exe" "$A/canon-go-windows-amd64.exe" || fail "zip install did not get the exe"
@@ -147,7 +148,7 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
 printf '#!/bin/sh\n# built\n' > "$out"
 EOF2
 chmod +x "$WORK/gostub/go"
-run_fetch_go() { rm -f "$MARK"; : > "$STUB_LOG"; set +e; out="$(PATH="$WORK/gostub:$STUBS:/usr/bin:/bin" bash "$R/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e; }
+run_fetch_go() { rm -f "$MARK"; : > "$STUB_LOG"; set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$R/tools/fetch-daemon.sh" 2>&1)"; rc=$?; set -e; }
 clean; manifest; printf 'OLD' > "$E"; export STUB_CURL_RC=22 STUB_GO_FAIL=1; run_fetch_go
 [[ "$rc" == 1 ]] || fail "a failing source build must exit 1 (got $rc): $out"; assert_eq OLD "$(cat "$E")"; no_leftovers
 assert_contains "$out" "building from source failed"

@@ -53,6 +53,26 @@ TOOLS_DIR="$ROOT/tools"
   CANON_DEV="$ROOT/tools/canon-dev.sh"
 }
 
+# path_without <cmd> <linkdir> <path>: print <path> with <cmd> on none of it, for a suite that needs a host without it (t-3c34). Every folder
+# that holds <cmd> gives way to <linkdir>, links to all its other entries (what <linkdir> already holds wins). -L beside -e: a dangling link
+# reads as missing to -e, so a second folder with the same one (/usr/bin, then /bin) linked it again and ln failed.
+path_without() {
+  local cmd="$1" dest="$2" out="$2" d f n dirs; mkdir -p "$dest"
+  IFS=: read -ra dirs <<<"$3"
+  for d in "${dirs[@]}"; do
+    if [[ -x "$d/$cmd" ]]; then
+      for f in "$d"/*; do n="${f##*/}"; [[ "$n" == "$cmd" || -e "$dest/$n" || -L "$dest/$n" ]] || ln -s "$f" "$dest/$n"; done
+    else out+=":$d"; fi
+  done
+  printf '%s\n' "$out"
+}
+
+# as_plain_user <command...>: run it so that file modes bind it. Root (a cloud container) ignores them through CAP_DAC_OVERRIDE, so a
+# `chmod a-w` check showed nothing there; the child runs without that capability and gets the same refusal as any user (t-3c34).
+as_plain_user() {
+  if [[ "$(id -u)" == 0 ]]; then setpriv --bounding-set=-dac_override,-dac_read_search -- "$@"; else "$@"; fi
+}
+
 # link_real_bins <dir> <tool>...: symlink each tool into <dir>, for a suite that runs with PATH=<dir> only (t-a1e2). It links the first
 # `type -aP` match that is not a `#!` script: a Claude cloud session puts Claude Code's rm-guard (`#!/bin/sh`) first on PATH, and it runs the
 # next rm on PATH by name, which <dir> alone lacks (exit 127). When every match is a script it links the first and says so on stderr; a

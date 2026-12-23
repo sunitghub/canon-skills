@@ -495,7 +495,7 @@ classify_one() {
   BASEONLY=0; SPECQ=0; CODE="?"; STAMP=""; SHOWN=""; CHG=""
   base="$(safe "${f##*/}")"
   if [[ -L "$f" || ! -f "$f" ]]; then KIND=unstamped; LINE="unstamped $base exit=?"; return 0; fi
-  first="$(head -c 512 -- "$f" | LC_ALL=C tr -d '\000' | head -n1 | tr -d '\r')" || first=""   # `|| …`: head exiting early may SIGPIPE a writer, which pipefail would turn into a silent exit
+  first="$(head -c 512 -- "$f" | LC_ALL=C tr -d '\000' | sed -n '1p' | tr -d '\r')" || first=""   # sed reads to the end: after `head -n1` a tr that fails on the closed pipe (uutils) lost the stamp (t-3c34)
   last="$(tail -c 256 -- "$f" | LC_ALL=C tr -d '\000' | tail -n1 | tr -d '\r')" || last=""
   if [[ "$last" =~ $exit_re ]]; then CODE="${BASH_REMATCH[1]}"; fi
   if [[ ! "$first" =~ $stamp_re ]]; then KIND=unstamped; CODE="?"; LINE="unstamped $base exit=?"; return 0; fi

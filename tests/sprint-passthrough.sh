@@ -34,6 +34,18 @@ same "skills list (not a project)" "$NOT" skills list
 # pipeline are skipped like gate-snapshot/evidence, so `sprint skills list` works wherever skills.sh does
 same "skills list (system folder /)" "/" skills list
 [[ "$LAST_RC" == 0 ]] || fail "sprint skills list must run in /, as skills.sh does (the project check must skip it)"
+# t-3c34: a fold that writes line by line and exits 1 once its reader is gone (uutils on Ubuntu 26.04) ended `skills list` half way, at random
+mkdir -p "$W/linefold"; cat > "$W/linefold/fold" <<SH
+#!/usr/bin/env bash
+trap '' PIPE; n=0
+while IFS= read -r l || [[ -n "\$l" ]]; do
+  if (( n++ == 1 )); then sleep 0.05; fi
+  printf '%s\\n' "\$l" 2>/dev/null || exit 1
+done < <("$(type -P fold)" "\$@")
+SH
+chmod +x "$W/linefold/fold"; want="$(COLUMNS=80 "$SPRINT" skills list)"
+rc=0; got="$(COLUMNS=80 PATH="$W/linefold:$PATH" "$SPRINT" skills list 2>&1)" || rc=$?
+assert_eq 0 "$rc" "skills list with a fold that fails on a closed pipe"; assert_eq "$want" "$got"
 same "skills unknown subcommand" "$P" skills no-such-subcommand
 [[ "$LAST_RC" != 0 ]] || fail "an unknown skills subcommand must keep skills.sh's non-zero exit"
 same "skills unknown subcommand (not a project)" "$NOT" skills no-such-subcommand

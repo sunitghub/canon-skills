@@ -659,7 +659,7 @@ printf '#!/usr/bin/env bash\nif [[ "${1:-}" == --help ]]; then "%s" --help | gre
 co_lines() { cat "$CANON_HOME"/events/*.jsonl | grep -cE '"kind":"complete\.'; }; co_n="$(co_lines)"
 rc=0; out="$(SPRINT_CHECK_BIN="$co_dir/old-board" "$SPRINT" complete 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_eq "$co_out" "$out" "an old board: the close says the same"; assert_eq "$co_n" "$(co_lines)" "an old board is sent no complete.* event"
-chmod a-w "$CANON_HOME"/events/*.jsonl; rc=0; out="$("$SPRINT" complete 2>&1)" || rc=$?; chmod u+w "$CANON_HOME"/events/*.jsonl
+chmod a-w "$CANON_HOME"/events/*.jsonl; rc=0; out="$(as_plain_user "$SPRINT" complete 2>&1)" || rc=$?; chmod u+w "$CANON_HOME"/events/*.jsonl
 assert_eq 1 "$rc"; assert_eq "$co_out" "$out" "an unwritable log: the close says the same"; assert_eq "$co_n" "$(co_lines)" "the log really was unwritable"
 # TERM and Ctrl-C (INT to the group, as a terminal sends it) inside the attempt: a git that hangs once complete.started is out
 for co_sig in TERM INT; do

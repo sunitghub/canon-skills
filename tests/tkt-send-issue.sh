@@ -432,20 +432,14 @@ unset STUB_FAIL STUB_LABEL
 
 # No gh on PATH: refused with the install hint, ticket byte-identical. The real gh is hidden by a PATH of links to
 # everything else in the dirs that hold it.
-nogh="$stub/nogh"; mkdir "$nogh"; path_nogh=""
-IFS=: read -ra dirs <<<"$PATH"
-for dir in "${dirs[@]}"; do
-  [[ "$dir" == "$stub" ]] && continue
-  if [[ -x "$dir/gh" ]]; then
-    for f in "$dir"/*; do [[ "${f##*/}" == gh || -e "$nogh/${f##*/}" ]] || ln -s "$f" "$nogh/${f##*/}"; done
-  else path_nogh="$path_nogh:$dir"; fi
-done
+path_nogh=":$PATH:"; path_nogh="${path_nogh//":$stub:"/:}"; path_nogh="${path_nogh#:}"   # without the stubs' own folder
+path_nogh="$(path_without gh "$stub/nogh" "${path_nogh%:}")"
 before="$(cksum < ".tickets/$id3/ticket.md")"
-rc=0; ng="$(PATH="$nogh$path_nogh" "$TKT" send-issue "$id3" 2>&1)" || rc=$?
+rc=0; ng="$(PATH="$path_nogh" "$TKT" send-issue "$id3" 2>&1)" || rc=$?
 [[ "$rc" == 1 ]] || fail "no gh should exit 1, got $rc: $ng"
 assert_contains "$ng" "send-issue: needs the GitHub CLI"
 [[ "$(cksum < ".tickets/$id3/ticket.md")" == "$before" ]] || fail "ticket changed although gh is missing"
-PATH="$nogh$path_nogh" command -v gh >/dev/null && fail "the test PATH still finds gh"
+PATH="$path_nogh" command -v gh >/dev/null && fail "the test PATH still finds gh"
 
 # Origins: ssh forms parse; anything not on GitHub is refused before any gh call.
 for u in git@github.com:acme/app.git ssh://git@github.com/acme/app; do

@@ -33,13 +33,7 @@ printf '#!/usr/bin/env bash\necho 000\n' > "$W/bin/curl"
 chmod +x "$W/bin/gh" "$W/bin/curl"
 # A PATH dir that holds gh is replaced by links to its other entries (never curl: the stub is copied in, not written
 # through a link to the real one).
-cp "$W/bin/curl" "$W/nogh/curl"; NOGH_PATH="$W/nogh"
-IFS=: read -ra dirs <<< "$PATH"
-for d in "${dirs[@]}"; do
-  if [[ -x "$d/gh" ]]; then
-    for f in "$d"/*; do n="${f##*/}"; [[ "$n" != gh && ! -e "$W/nogh/$n" ]] && ln -s "$f" "$W/nogh/$n"; done
-  else NOGH_PATH+=":$d"; fi
-done
+cp "$W/bin/curl" "$W/nogh/curl"; NOGH_PATH="$(path_without gh "$W/nogh" "$PATH")"
 export STUB_LOG="$W/log"
 
 doctor() { "$TKT" github-doctor --json; }

@@ -264,7 +264,8 @@ assert_contains "$out" "finish: push: origin/main was rewritten (force-pushed: c
 [[ "$out" != *"Push first merges"* ]] || fail "--check promised a merge into a force-pushed origin: $out"
 refuse_merge "a force-pushed origin" "origin/main was rewritten (force-pushed"
 # Only behind, not diverged (pushed from another clone, origin/main here stale): a fast-forward, never a needless merge commit.
-mkmerge behind b.txt b; git push -q "$O3" main:main   # by path: origin/main here is not updated
+mkmerge behind b.txt b; stale="$(git rev-parse origin/main)"; git push -q "$O3" main:main
+git update-ref refs/remotes/origin/main "$stale"   # git 2.56 moves origin/main on a push by path too (2.53 does not): put it back (t-3c34)
 (cd "$C3" && git pull -q && echo x > x.txt && git add -A && git commit -qm "after it" && git push -q origin main)
 out="$("$TKT" finish "$id6" --push --yes < /dev/null 2>&1)" || fail "finish --push failed when only behind: $out"
 assert_contains "$out" "(fast-forward)"; [[ "$out" != *"Merge origin/main"* ]] || fail "a merge commit when only behind: $out"

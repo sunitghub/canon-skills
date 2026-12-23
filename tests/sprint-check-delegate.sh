@@ -29,7 +29,7 @@ cat > "$STUBDIR/open" <<'SH'
 #!/usr/bin/env bash
 echo "STUB-OPEN $*" >> "$SC_OPEN_LOG"
 SH
-chmod +x "$STUBDIR/open"
+chmod +x "$STUBDIR/open"; cp "$STUBDIR/open" "$STUBDIR/xdg-open"   # open_browser takes xdg-open first where the host has one (t-3c34)
 export SC_OPEN_LOG="$WORK/open.log"; : > "$SC_OPEN_LOG"
 export CANON_HOME="$WORK/.canon"
 # t-15d8: the Go board built from this checkout; SPRINT_CHECK_BIN keeps the launcher from fetching into the real tools/
