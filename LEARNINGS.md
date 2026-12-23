@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-22-2026 15:09
+learnings-sweep last run: 12-22-2026 19:18
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-22 | [t-e590](.tickets/t-e590/learnings.md) | Three evaluations failed on one criterion that promised every way to run a test command, read by a regex: each fix added forms and the next grader found more. A criterion over an open-ended set names its limit when it is written. Reviewer: splitting a suite into sections left two refusal tests passing on a missing fixture: after a split, check that every fixture a section reads is written in it | UNPROMOTED |
 | 2026-12-22 | [t-bdba](.tickets/t-bdba/learnings.md) | An automated review on commit found what the inline security review passed: after the row's shown state was loosened (an old question reads done), Save & End used the same rule and could type into a background agent's permission prompt. A guard before typing, killing or deleting reads the raw state, never the one derived for display | UNPROMOTED |
 | 2026-12-22 | [t-88d6](.tickets/t-88d6/learnings.md) | Reviewer: once a row ended only on its own finish event, a repeated run under a shared agent id that logged no second finish would have stayed running: before making one event the only end of a state, check that every path that starts the state writes it, repeats included | UNPROMOTED |
 | 2026-12-22 | [t-9cc4](.tickets/t-9cc4/learnings.md) | Evaluator: a rename's browser check was filtered to the panel's own case titles and missed a case on another page that pinned the old name (one failed grading, 16 minutes): after renaming a label, search the whole spec for the old text in every quoting and run every case that shows it | UNPROMOTED |
