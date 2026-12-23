@@ -1,0 +1,268 @@
+package board
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// t-8cdd. Protects sprint token-spend --record's cost_usd: cache reads are priced at the model's cache_read_rate, filled from the
+// seed for a saved copy that has none, else 0.1. Values are worked out by hand in the ticket's acceptance C1.
+func TestTokenSpendCostUSDCacheRate(t *testing.T) {
+	f := newTSFix(t)
+	old := modelTiersPath
+	modelTiersPath = filepath.Join(f.home, "seed.json")
+	defer func() { modelTiersPath = old }()
+	f.write(modelTiersPath, `{"models":{"anthropic":[{"id":"claude-sonnet-5-6","input_price":2,"output_price":10,"cache_read_rate":0.05},{"id":"claude-opus-5-6","input_price":4,"output_price":20,"cache_read_rate":0.05}]}}`)
+	f.write(filepath.Join(f.home, "cockpit", "model-tiers.json"), `{"models":{"anthropic":[{"id":"claude-sonnet-5-6","input_price":2,"output_price":10},{"id":"claude-opus-5-6","input_price":4,"output_price":20},{"id":"claude-fable-5-2","input_price":8,"output_price":40,"cache_read_rate":0.025},{"id":"claude-bad","input_price":2,"output_price":10,"cache_read_rate":7}]}}`)
+	f.events("t-aaaa", "10:00:00", "11:00:00", "12:00:00")
+	f.ev("t-aaaa", "10:30:00", "plan.approved")
+	f.ev("t-aaaa", "10:50:00", "close.started")
+	f.plan("t-aaaa", "10:30:00")
+	usage := func(ts, id, model string, in, cw, cr, out int) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"model":"%s","id":"%s","content":[],"usage":{"input_tokens":%d,"cache_creation_input_tokens":%d,"cache_read_input_tokens":%d,"output_tokens":%d}},"timestamp":"2026-10-01T%s.000Z","cwd":"CWD"}`, model, id, in, cw, cr, out, ts)
+	}
+	f.main("s1",
+		usage("10:10:00", "msg_1", "claude-sonnet-5-6", 0, 0, 1000000, 0),              // plan: $0.10
+		usage("10:40:00", "msg_2", "claude-fable-5-2", 0, 0, 1000000, 0),               // build: $0.20
+		usage("10:55:00", "msg_3", "claude-bad", 0, 0, 1000000, 0),                     // wrapup: a bad rate reads 0.1: $0.20
+		usage("11:30:00", "msg_4", "claude-opus-5-6", 100000, 100000, 1000000, 100000), // close: 0.4 + 0.5 + 0.2 + 2.0 = $3.10
+	)
+	f.run("--ticket", "t-aaaa", "--record")
+	st := f.steps()
+	want(t, st["plan"], "cost_usd=0.1000")
+	want(t, st["build"], "cost_usd=0.2000")
+	want(t, st["wrapup"], "cost_usd=0.2000")
+	want(t, st["close"], "cost_usd=3.1000")
+}
+
+func priceDoc() map[string]any {
+	var doc map[string]any
+	_ = json.Unmarshal([]byte(`{"models":{"anthropic":[
+	 {"id":"claude-opus-5-5","name":"Claude Opus 5.5","alias":"opus","input_price":4,"output_price":20},
+	 {"id":"claude-haiku-5-5","name":"Claude Haiku 5.5","alias":"haiku","input_price":0,"output_price":0},
+	 {"id":"claude-sonnet-5-5","name":"Claude Sonnet 5.5","alias":"sonnet","input_price":2,"output_price":10}],"openai":[]},"defaults":{}}`), &doc)
+	return doc
+}
+
+// t-8cdd. Protects POST /api/admin/model-tiers/refresh: the offer table for a model the registry already has (acceptance C6).
+func TestProposalPriceTable(t *testing.T) {
+	for name, c := range map[string]struct {
+		f    found
+		want bool
+	}{
+		"a different price":            {found{ID: "claude-opus-5-5", In: 5, Out: 25, PriceKnow: true}, true},
+		"the same price":               {found{ID: "claude-opus-5-5", In: 4, Out: 20, PriceKnow: true}, false},
+		"from over a set price":        {found{ID: "claude-opus-5-5", In: 5, Out: 25, PriceKnow: true, From: true}, false},
+		"no price":                     {found{ID: "claude-opus-5-5"}, false},
+		"a price of 0":                 {found{ID: "claude-opus-5-5", In: 0, Out: 25, PriceKnow: true}, false},
+		"firm over 0/0":                {found{ID: "claude-haiku-5-5", In: 1, Out: 5, PriceKnow: true}, true},
+		"from over 0/0":                {found{ID: "claude-haiku-5-5", In: 1, Out: 5, PriceKnow: true, From: true}, true},
+		"a model not in the registry":  {found{ID: "claude-opus-9", In: 1, Out: 5, PriceKnow: true}, false},
+		"the other provider's same id": {found{ID: "claude-opus-5-5", Provider: "openai", In: 1, Out: 5, PriceKnow: true}, false},
+	} {
+		if c.f.Provider == "" {
+			c.f.Provider = "anthropic"
+		}
+		got := buildProposal(priceDoc(), []found{c.f}, nil).Price
+		if (len(got) == 1) != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if c.want && len(got) == 1 && (got[0].In != c.f.In || got[0].From != c.f.From || got[0].ID != c.f.ID) {
+			t.Errorf("%s: %+v", name, got[0])
+		}
+	}
+	// two pages that disagree offer nothing, in either order and even when a third agrees with one of them
+	a := found{Provider: "anthropic", ID: "claude-opus-5-5", In: 5, Out: 25, PriceKnow: true}
+	b := a
+	b.Out = 30
+	for _, set := range [][]found{{a, b}, {b, a}, {a, b, a}} {
+		if got := buildProposal(priceDoc(), mergeFinds(set), nil).Price; len(got) != 0 {
+			t.Errorf("disagreeing pages: %+v", got)
+		}
+	}
+	fromToo := a
+	fromToo.From = true
+	if got := buildProposal(priceDoc(), mergeFinds([]found{a, fromToo}), nil).Price; len(got) != 0 {
+		t.Errorf("a from on one of two copies still counts: %+v", got)
+	}
+}
+
+// t-8cdd. Protects Refresh's shipped offers: a price_only seed model the registry lacks is the only row for its id, replaces nothing
+// and takes the seed's price; other seed models are not offered; a price_only entry neither retires nor is retired or replaced.
+func TestProposalSeedOffersAndPriceOnly(t *testing.T) {
+	var seed map[string]any
+	_ = json.Unmarshal([]byte(`{"models":{"anthropic":[
+	 {"id":"claude-sonnet-5-6","name":"Claude Sonnet 5.6","price_only":true,"input_price":2,"output_price":10,"cache_read_rate":0.05},
+	 {"id":"claude-sonnet-4","name":"Claude Sonnet 4","input_price":3,"output_price":15}]}}`), &seed)
+	p := buildProposal(priceDoc(), []found{{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "page", In: 9, Out: 9, PriceKnow: true}}, seed)
+	if len(p.Add) != 1 || !p.Add[0].PriceOnly || p.Add[0].Replaces != "" || p.Add[0].In != 2 || p.Add[0].CacheRate != 0.05 || len(p.Retire) != 0 {
+		t.Fatalf("shipped offer: %+v", p)
+	}
+	held := priceDoc()
+	list := held["models"].(map[string]any)["anthropic"].([]any)
+	held["models"].(map[string]any)["anthropic"] = append(list, map[string]any{"id": "claude-sonnet-5-6", "name": "s", "price_only": true})
+	p = buildProposal(held, []found{{Provider: "anthropic", ID: "claude-sonnet-5-7", Name: "S7"}}, seed)
+	if len(p.Retire) != 0 || len(p.Add) != 1 || p.Add[0].Replaces != "claude-sonnet-5-5" {
+		t.Errorf("a price_only entry is left alone: %+v", p)
+	}
+}
+
+// t-8cdd. Protects POST /api/admin/model-tiers/refresh: the per-model page lookup for Anthropic's overview, and the statuses.
+func TestRefreshModelPageLookupAndStatuses(t *testing.T) {
+	var paths []string
+	o := stub(t, func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/docs/models/overview":
+			fmt.Fprint(w, `<p>claude-opus-5-5</p>`+strings.Repeat(" x", 200)+`<p>claude-fable-9</p>`)
+		case "/docs/models/opus-5-5/overview":
+			fmt.Fprint(w, `<p>claude-opus-9-9 $1 $1</p>`+strings.Repeat(" x", 200)+`<p>claude-opus-5-5 $5 $25</p>`)
+		case "/empty":
+			fmt.Fprint(w, `<p>nothing here</p>`)
+		case "/bare":
+			fmt.Fprint(w, `<p>claude-opus-5-5</p>`)
+		case "/many/models/overview":
+			for i := range 20 {
+				fmt.Fprintf(w, `<p>claude-m-%d</p>`, i)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	doc := priceDoc()
+	src := func(u string) any { return map[string]any{"url": u, "kind": "docs", "provider": "anthropic"} }
+	doc["sources"] = []any{src("https://ok.test/docs/models/overview"), src("https://ok.test/empty"), src("https://ok.test/bare")}
+	res, st := refreshSources(doc, -1, o)
+	if st[0].Status != "checked just now" || st[1].Status != "no models found" || st[2].Status != "no prices found" || !st[1].OK {
+		t.Errorf("statuses: %+v", st)
+	}
+	p := res["proposal"].(proposal)
+	if len(p.Price) != 1 || p.Price[0].ID != "claude-opus-5-5" || p.Price[0].In != 5 || p.Price[0].Out != 25 {
+		t.Errorf("only that id's price is taken from its page: %+v", p.Price)
+	}
+	if len(p.Add) != 1 || p.Add[0].ID != "claude-fable-9" || p.Add[0].PriceKnow {
+		t.Errorf("a failed lookup leaves the id unpriced: %+v", p.Add)
+	}
+	paths = nil
+	doc["sources"] = []any{src("https://ok.test/many/models/overview")}
+	refreshSources(doc, -1, o)
+	if len(paths) != 1+maxModelPages {
+		t.Errorf("%d requests, want the source and %d model pages", len(paths), maxModelPages)
+	}
+}
+
+// t-8cdd. Protects POST /api/admin/model-tiers/apply: only the ticked prices change, a bad one refuses the whole batch and leaves
+// the file as it was, and each change is logged.
+func TestApplyPrices(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CANON_HOME", dir)
+	old := modelTiersPath
+	modelTiersPath = filepath.Join(dir, "seed.json")
+	defer func() { modelTiersPath = old }()
+	doc := regDoc()
+	if res := saveModelTiers(doc); res["ok"] != true {
+		t.Fatal(res)
+	}
+	before, _ := os.ReadFile(modelTiersUserFile())
+	post := func(body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		handlePost(w, httptest.NewRequest(http.MethodPost, "/api/admin/model-tiers/apply", strings.NewReader(body)))
+		return w
+	}
+	for _, bad := range []string{`{"id":"nope","input_price":1,"output_price":2}`, `{"id":"claude-sonnet-5","input_price":0,"output_price":2}`,
+		`{"id":"claude-sonnet-5","input_price":-1,"output_price":2}`, `{"id":"claude-sonnet-5","input_price":"1","output_price":2}`, `{"id":"claude-sonnet-5","output_price":2}`} {
+		w := post(`{"price":[{"id":"claude-opus-5-5","input_price":6,"output_price":7},` + bad + `]}`)
+		if now, _ := os.ReadFile(modelTiersUserFile()); w.Code != http.StatusBadRequest || string(now) != string(before) {
+			t.Errorf("%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	if w := post(`{"price":[{"id":"claude-opus-5-5","input_price":6,"output_price":7}]}`); w.Code != http.StatusOK {
+		t.Fatal(w.Body)
+	}
+	after := loadModelTiers()
+	if entry(t, after, "claude-opus-5-5")["input_price"] != 6.0 || entry(t, after, "claude-sonnet-5")["input_price"] != nil {
+		t.Errorf("only the ticked price changes: %v", after["models"])
+	}
+	logs, _ := filepath.Glob(filepath.Join(dir, "events", "*.jsonl"))
+	var all []byte
+	for _, f := range logs {
+		b, _ := os.ReadFile(f)
+		all = append(all, b...)
+	}
+	if !strings.Contains(string(all), `"model.price.claude-opus-5-5"`) || !strings.Contains(string(all), `"6/7"`) {
+		t.Errorf("no price event: %s", all)
+	}
+	// an add carries price_only and its rate, and moves nothing; a bad rate is refused
+	if w := post(`{"add":[{"id":"claude-sonnet-5-6","provider":"anthropic","name":"S","input_price":2,"output_price":10,"price_only":true,"cache_read_rate":0.05}]}`); w.Code != http.StatusOK {
+		t.Fatal(w.Body)
+	}
+	if m := entry(t, loadModelTiers(), "claude-sonnet-5-6"); m["price_only"] != true || m["cache_read_rate"] != 0.05 || m["alias"] != "" {
+		t.Errorf("shipped add: %v", m)
+	}
+	if w := post(`{"add":[{"id":"claude-x-1","provider":"anthropic","name":"X","cache_read_rate":2}]}`); w.Code != http.StatusBadRequest {
+		t.Errorf("a bad rate on an add: %d", w.Code)
+	}
+}
+
+// t-8cdd. Protects Admin Save and Edit: a rate that is not in (0, 1] is refused and names the model; the shipped seed and a copy
+// saved before the rate existed both save.
+func TestSaveCacheRate(t *testing.T) {
+	t.Setenv("CANON_HOME", t.TempDir())
+	for _, bad := range []any{0.0, -1.0, 1.01, "x", []any{}} {
+		doc := regDoc()
+		entry(t, doc, "claude-opus-5-5")["cache_read_rate"] = bad
+		if res := saveModelTiers(doc); res["ok"] != false || !strings.Contains(fmt.Sprint(res["error"]), "claude-opus-5-5") {
+			t.Errorf("%v: %v", bad, res)
+		}
+	}
+	for name, doc := range map[string]map[string]any{"old copy": regDoc(), "seed": nil} {
+		if doc == nil {
+			b, _ := os.ReadFile("../../../sprint-check-app/model-tiers.json")
+			if err := json.Unmarshal(b, &doc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if res := saveModelTiers(doc); res["ok"] != true {
+			t.Errorf("%s: %v", name, res)
+		}
+	}
+}
+
+// t-8cdd. Protects the same two routes from input canon does not control: random and broken pages and payload values end in a result
+// or a refusal, never a panic or a saved bad price.
+func TestPriceInputsMalformed(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	bits := []string{"<", ">", "<script>", "$", "from ", "1.2", "999999999999999999999999999999999999999999", "claude-", "opus-5", "-5", " ", "\r\n", "\u00a0", "\u2028", "\x00", "&#36;", "gpt-6-", "sol"}
+	for range 500 {
+		var b strings.Builder
+		for range r.Intn(60) {
+			b.WriteString(bits[r.Intn(len(bits))])
+		}
+		for _, prov := range []string{"anthropic", "openai"} {
+			got := parseDocsPage(prov, b.String())
+			doc := priceDoc()
+			p := buildProposal(doc, mergeFinds(got), nil)
+			lookupModelPages(prov, b.String(), got, fetchOpts{})
+			for _, e := range p.Price {
+				if !(e.In > 0 && e.Out > 0) {
+					t.Fatalf("%q offered %+v", b.String(), e)
+				}
+			}
+		}
+	}
+	for _, v := range []any{nil, "1", true, []any{}, map[string]any{}, -1.0, 0.0} {
+		for _, p := range []map[string]any{{"id": v, "input_price": 1.0, "output_price": 1.0}, {"id": "claude-opus-5-5", "input_price": v, "output_price": 1.0}, {"id": "claude-opus-5-5", "input_price": 1.0, "output_price": v}} {
+			if _, err := applyPrices(priceDoc(), []map[string]any{p}); err == nil {
+				t.Errorf("%v should be refused", p)
+			}
+		}
+	}
+}

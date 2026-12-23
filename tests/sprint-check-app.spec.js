@@ -17000,7 +17000,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     await expect(page.locator('#mt-agent option')).toHaveText(['Claude Code', 'Copilot CLI']);
     // Anthropic tab active by default with the 6 seeded models (t-99b2: the 5.5 models sit before their predecessors)
     await expect(page.locator('.mt-tab.active')).toContainText('Anthropic');
-    await expect(page.locator('.mt-grid .mt-card .mt-card-name')).toHaveText(['Claude Fable 5.1', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Sonnet 5', 'Claude Haiku 5.5', 'Claude Haiku 4.5']);
+    await expect(page.locator('.mt-grid .mt-card .mt-card-name')).toHaveText(['Claude Fable 5.1', 'Claude Opus 5.5', 'Claude Sonnet 5.5', 'Claude Sonnet 5', 'Claude Haiku 5.5', 'Claude Haiku 4.5', 'Claude Fable 5.2', 'Claude Opus 5.6', 'Claude Sonnet 5.6']);
     const haiku55 = page.locator('.mt-card[data-id="claude-haiku-5-5"]');
     await expect(haiku55.locator('.mt-card-price')).toHaveText([/\$0\.1$/, /\$0\.5$/]);
     // t-99b2: Light defaults to Haiku 5.5; the Default badge moves with it, and Haiku 4.5 keeps none.
@@ -17386,6 +17386,56 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     }
   });
 
+  // t-8cdd. Protects Admin > Model Tiers Refresh and Apply: a price change and a shipped model arrive unticked, ticking one enables Apply and
+  // posts only it, a source that gave no price says so (also after a reload), and a card's cache-read rate is shown, edited and checked.
+  test('Model Tiers: price rows arrive unticked, a priceless source says so, and the cache rate is edited and checked (t-8cdd)', async ({ page }) => {
+    const canonical = readCanonicalModelTiers();
+    try {
+      const proposal = { retire: [], current: [], add: [{ provider: 'anthropic', id: 'claude-opus-7', name: 'Claude Opus 7', input_price: 4, output_price: 20, price_known: true, price_only: true, cache_read_rate: 0.05 }],
+        price: [{ provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5', old_input_price: 4, old_output_price: 20, input_price: 5, output_price: 25 }] };
+      const applied = [];
+      await page.route('**/api/admin/model-tiers/refresh', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(refreshStub(proposal)) }));
+      await page.route('**/api/admin/model-tiers/apply', async r => { applied.push(JSON.parse(r.request().postData())); await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, data: JSON.parse(canonical) }) }); });
+      const reg = JSON.parse(canonical);
+      Object.assign(reg.sources[0], { checked_at: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), last_ok: true, last_status: 'no prices found' });
+      expect((await page.request.post(BASE + '/api/admin/model-tiers', { data: reg })).ok()).toBe(true);
+      const openAdmin = async () => { await page.goto(BASE + '/cockpit'); await page.waitForLoadState('networkidle'); await page.locator('#nav-admin').click(); };
+      await openAdmin();
+      const tag = page.locator('#mt-sources .mt-src-row').first().locator('.mt-tag');
+      await expect(tag).toContainText('no prices found');
+      await openAdmin();
+      await expect(tag).toContainText('no prices found');
+
+      const card = page.locator('.mt-grid .mt-card[data-id="claude-opus-5-5"]');
+      await expect(card.locator('.mt-card-rate')).toContainText('0.05');
+      await card.locator('.mt-edit').click();
+      const rate = page.locator('.mt-card.editing input[data-field="cache_read_rate"]');
+      await rate.fill('2');
+      await page.locator('.mt-card.editing .mt-save').click();
+      await expect(page.locator('.mt-card.editing .mt-card-err')).toContainText('claude-opus-5-5: the cache read rate');
+      await rate.fill('0.2');
+      await page.locator('.mt-card.editing .mt-save').click();
+      await expect(card.locator('.mt-card-rate')).toContainText('0.2');
+
+      await page.locator('#mt-sources .mt-rf-all').click();
+      const box = page.locator('#mt-proposal');
+      await expect(box.locator('input[data-sel="a:claude-opus-7"]')).not.toBeChecked();
+      await expect(box.locator('input[data-sel="p:claude-opus-5-5"]')).not.toBeChecked();
+      await expect(box).toContainText('$4 / $20 \u2192 $5 / $25');
+      await expect(box.locator('.mt-prop-apply')).toBeDisabled();
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await test.info().attach(`proposal-${theme}.png`, { body: await box.screenshot(), contentType: 'image/png' });
+        await test.info().attach(`card-${theme}.png`, { body: await card.screenshot(), contentType: 'image/png' });
+      }
+      await box.locator('input[data-sel="p:claude-opus-5-5"]').check();
+      await box.locator('.mt-prop-apply').click();
+      await expect.poll(() => applied).toEqual([{ add: [], retire: [], price: [{ id: 'claude-opus-5-5', input_price: 5, output_price: 25 }] }]);
+    } finally {
+      await restoreModelTiers(page, canonical);
+    }
+  });
+
   // Protects Admin > Model Tiers on a board older than the page: its Refresh, Apply and Remove-with-a-move routes answer 404, and the page says the
   // board needs updating (not "couldn't reach the board"), keeps working, and changes nothing.
   test('Model Tiers: a board without the new routes is named as out of date, not as unreachable (t-d40b)', async ({ page }) => {
@@ -17625,7 +17675,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await expect(move).toContainText('Claude Sonnet 5 holds the alias sonnet and the Spec check default for Claude Code and the Reviewer default for Claude Code');
       await expect(page.locator('#cconfirm')).not.toHaveClass(/show/);          // no plain confirm: it must not just delete
       // an alias holder may only move to a model with no alias of its own
-      await expect(move.locator('select option')).toHaveText(['Claude Sonnet 5.5', 'Claude Haiku 5.5']);
+      await expect(move.locator('select option')).toHaveText(['Claude Sonnet 5.5', 'Claude Haiku 5.5', 'Claude Fable 5.2', 'Claude Opus 5.6', 'Claude Sonnet 5.6']);
       await move.locator('select').selectOption('claude-sonnet-5-5');
       await move.locator('.mt-move-retire').click();
       await expect(page.locator('.mt-grid .mt-card[data-id="claude-sonnet-5"]')).toHaveCount(0);

@@ -250,6 +250,7 @@ function mtRender(){
         ${aliasRow}
         <div class="mt-card-price"><span>Input/MTok</span><span>$${esc(m.input_price)}</span></div>
         <div class="mt-card-price"><span>Output/MTok</span><span>$${esc(m.output_price)}</span></div>
+        ${m.cache_read_rate==null?'':`<div class="mt-card-price mt-card-rate"><span>Cache read × input</span><span>${esc(m.cache_read_rate)}</span></div>`}
         <div class="mt-card-actions"><button type="button" class="mt-edit b-neutral"${mtEditing?' disabled':''} aria-label="Edit ${escAttr(m.name)}">Edit</button><a class="b-danger">Remove</a></div>
       </div>`;
   }).join('') + `<div class="mt-add-card b-accent">+ Add ${esc(MT_PROVIDER_LABEL[mtProvider])} model</div>`;
@@ -526,6 +527,7 @@ function mtEditCard(m,badge,hasAlias){
       <div class="mt-card-id">${esc(m.id)}</div>
       ${hasAlias?f('alias','Gate-model alias',m.alias||''):''}
       <div class="mt-field-row">${f('input_price','Input $/MTok',m.input_price,'number')}${f('output_price','Output $/MTok',m.output_price,'number')}</div>
+      ${f('cache_read_rate','Cache read x input',m.cache_read_rate,'number')}
       <div class="mt-card-err" role="alert"></div>
       <div class="mt-card-actions"><button type="button" class="mt-cancel b-close">Cancel</button><button type="button" class="mt-save b-primary">Save</button></div>
     </div>`;
@@ -551,10 +553,12 @@ async function mtSaveEdit(){
   if(!v.name) err='Name can’t be empty.';
   else if('alias' in v && v.alias && !MT_ID_RE.test(v.alias)) err='Alias may only contain letters, digits, "." "_" "-".';
   else if(price(v.input_price)===null||price(v.output_price)===null) err='Prices must be numbers of 0 or more.';
+  else if(v.cache_read_rate!==''&&!(Number(v.cache_read_rate)>0&&Number(v.cache_read_rate)<=1)) err=model.id+': the cache read rate must be above 0 and at most 1.';
   if(err){ card.querySelector('.mt-card-err').textContent=err; return; }
   model.name=v.name; model.desc=v.desc;
   if('alias' in v) model.alias=v.alias;
   model.input_price=price(v.input_price); model.output_price=price(v.output_price);
+  if(v.cache_read_rate==='') delete model.cache_read_rate; else model.cache_read_rate=Number(v.cache_read_rate);   // blank: the shipped rate, else 0.1 (t-8cdd)
   mtEditing=null;
   if(await withBusy(card.querySelector('.mt-save'),'Saving\u2026',()=>mtSave())){ mtRender(); toast('Saved'); }
 }
@@ -600,7 +604,7 @@ function mtHeld(prov,m){
 function mtLineModel(alias){
   const ver=id=>(id.match(/\d+/g)||[]).map(Number).filter(n=>n<100);
   const cmp=(a,b)=>{ for(let i=0;i<Math.max(a.length,b.length);i++){ const d=(a[i]||0)-(b[i]||0); if(d) return d; } return 0; };
-  const c=mtActive('anthropic').filter(m=>m.id.startsWith('claude-'+alias+'-')&&!m.alias);
+  const c=mtActive('anthropic').filter(m=>m.id.startsWith('claude-'+alias+'-')&&!m.alias&&!m.price_only);
   return c.sort((x,y)=>cmp(ver(y.id),ver(x.id)))[0]||null;
 }
 function mtUnbound(){ const held=new Set(mtActive('anthropic').map(m=>m.alias).filter(Boolean)); return MT_ALIASES.filter(a=>!held.has(a)); }
@@ -678,6 +682,7 @@ function mtAgo(iso){
 function mtSaved(s){
   if(!s.checked_at) return {status:'never checked',ok:false,checked:false};
   const when=mtAgo(s.checked_at), full=new Date(s.checked_at).toLocaleString();
+  if(s.last_ok&&/^no /.test(s.last_status||'')) return {status:s.last_status+' \u00b7 '+when,ok:false,checked:true,title:s.last_status+' \u00b7 '+full};   // t-8cdd: read, nothing to use
   if(s.last_ok) return {status:'checked '+when,ok:true,checked:true,title:'checked '+full};
   return {status:'failed \u00b7 '+when,ok:false,checked:true,title:(s.last_status||'failed')+' \u00b7 '+full};
 }
@@ -713,7 +718,7 @@ async function mtRefresh(index){
       if(res.data){ mtData=res.data; mtStatus={}; }   // the registry now carries when each source was checked
       else (res.sources||[]).forEach(s=>{ mtStatus[s.index]={status:s.status,ok:s.ok,checked:true}; });
       mtProp=res.proposal||null; mtSel={};
-      if(mtProp){ mtProp.add.forEach(a=>{ mtSel['a:'+a.id]=true; if(a.replaces) mtSel['r:'+a.id]=true; }); mtProp.retire.forEach(x=>{ mtSel['t:'+x.old]=true; }); }
+      if(mtProp){ mtProp.add.filter(a=>!a.price_only).forEach(a=>{ mtSel['a:'+a.id]=true; if(a.replaces) mtSel['r:'+a.id]=true; }); mtProp.retire.forEach(x=>{ mtSel['t:'+x.old]=true; }); }
     }
   }catch(e){ toast("Couldn't reach the board"); }
   mtBusy=false; mtRender();
@@ -722,7 +727,8 @@ function mtPriceNote(a){ return a.price_known?(a.price_from?'the page says "from
 function mtRenderProposal(){
   const el=document.getElementById('mt-proposal'); if(!el) return;
   if(!mtProp){ el.innerHTML=''; return; }
-  const n=mtApplyCount(), none=!mtProp.add.length&&!mtProp.retire.length;
+  const prices=mtProp.price||[], n=mtApplyCount(), none=!mtProp.add.length&&!mtProp.retire.length&&!prices.length;
+  const priceRows=prices.map(p=>`<label class="mt-chg"><input type="checkbox" data-sel="p:${escAttr(p.id)}"${mtSel['p:'+p.id]?' checked':''}><span><b>Price of ${esc(p.name)}</b>${p.price_from?' <span class="mt-tag warn">confirm price</span>':''}<small>$${esc(p.old_input_price||0)} / $${esc(p.old_output_price||0)} \u2192 $${esc(p.input_price)} / $${esc(p.output_price)}</small></span></label>`).join('');
   const addRows=mtProp.add.map(a=>`<label class="mt-chg"><input type="checkbox" data-sel="a:${escAttr(a.id)}"${mtSel['a:'+a.id]?' checked':''}><span><b>Add ${esc(a.name)}</b>${(a.price_from||!a.price_known)?' <span class="mt-tag warn">confirm price</span>':''}<small>${esc(a.id)} \u00b7 ${esc(mtPriceNote(a))}</small></span></label>${a.replaces?`<label class="mt-chg sub"${mtSel['a:'+a.id]?'':' style="opacity:.45"'}><input type="checkbox" data-sel="r:${escAttr(a.id)}"${mtSel['r:'+a.id]&&mtSel['a:'+a.id]?' checked':''}${mtSel['a:'+a.id]?'':' disabled'}><span><b>Replaces ${esc(a.replaces_name)}</b>${a.changes_gate_model?' <span class="mt-tag warn">changes the gate model</span>':''}<small>Moves its alias and any default to ${esc(a.name)}; the old entry goes to Legacy.</small></span></label>`:''}`).join('');
   const chain={}; mtPairs().retire.forEach(r=>{ chain[r.old]=r.new; });
   const endOf=id=>{ const seen=new Set([id]); while(chain[id]&&!seen.has(chain[id])){ id=chain[id]; seen.add(id); } return id; };   // t-f094: where Apply sends it
@@ -730,7 +736,7 @@ function mtRenderProposal(){
     const note=endA?`${esc(x.new_name)} is replaced by ${esc(endA.name)} in this batch; its alias and defaults move to ${esc(endA.name)} and the old entry goes to Legacy.`:`${esc(x.new_name)} is already in your registry; its alias and defaults move there and the old entry goes to Legacy.`;
     return `<label class="mt-chg"><input type="checkbox" data-sel="t:${escAttr(x.old)}"${mtSel['t:'+x.old]?' checked':''}><span><b>Retire ${esc(x.old_name)}</b>${x.changes_gate_model?' <span class="mt-tag warn">changes the gate model</span>':''}<small>${note}</small></span></label>`; }).join('');
   const cur=mtProp.current.length?`<div class="mt-prop-h">Already current</div>${mtProp.current.map(c=>`<div class="mt-chg"><span>\u2713</span><span><b>${esc(c)}</b><small>no newer model of its line</small></span></div>`).join('')}`:'';
-  el.innerHTML=`<div class="mt-prop" role="group" aria-label="Refresh proposal"><header><b>${none?'Nothing new found':[mtProp.add.length?mtProp.add.length+' new model'+(mtProp.add.length===1?'':'s'):'',mtProp.retire.length?mtProp.retire.length+' to retire':''].filter(Boolean).join(', ')}</b><span class="mt-tag">nothing is saved until you apply</span></header>${addRows}${retRows}${cur}<footer><span>Adding comes first, so a model exists before anything moves to it. A ticket that pins a model id is never changed. Saved to this machine's registry, not the tracked seed.</span><button type="button" class="mt-prop-dismiss b-close">Dismiss</button>${none?'':`<button type="button" class="mt-prop-apply b-primary"${n?'':' disabled'}>Apply ${n} selected</button>`}</footer></div>`;
+  el.innerHTML=`<div class="mt-prop" role="group" aria-label="Refresh proposal"><header><b>${none?'Nothing new found':[mtProp.add.length?mtProp.add.length+' new model'+(mtProp.add.length===1?'':'s'):'',prices.length?prices.length+' price change'+(prices.length===1?'':'s'):'',mtProp.retire.length?mtProp.retire.length+' to retire':''].filter(Boolean).join(', ')}</b><span class="mt-tag">nothing is saved until you apply</span></header>${addRows}${priceRows}${retRows}${cur}<footer><span>Adding comes first, so a model exists before anything moves to it. A ticket that pins a model id is never changed. Saved to this machine's registry, not the tracked seed.</span><button type="button" class="mt-prop-dismiss b-close">Dismiss</button>${none?'':`<button type="button" class="mt-prop-apply b-primary"${n?'':' disabled'}>Apply ${n} selected</button>`}</footer></div>`;
   el.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('change',()=>{ mtSel[b.dataset.sel]=b.checked; if(b.dataset.sel.startsWith('a:')&&!b.checked) mtSel['r:'+b.dataset.sel.slice(2)]=false; mtRenderProposal(); }));
   el.querySelector('.mt-prop-dismiss').addEventListener('click',()=>{ mtProp=null; mtRenderProposal(); });
   const ap=el.querySelector('.mt-prop-apply'); if(ap) ap.addEventListener('click',()=>withBusy(ap,'Applying\u2026',()=>mtApply()));
@@ -738,8 +744,10 @@ function mtRenderProposal(){
 function mtApplyCount(){
   if(!mtProp) return 0;
   const {adds,retire}=mtPairs();
-  return adds.length+retire.length;
+  return adds.length+retire.length+mtPrices().length;
 }
+// t-8cdd: the ticked price rows; a price row is never ticked by Refresh itself.
+function mtPrices(){ return (mtProp.price||[]).filter(p=>mtSel['p:'+p.id]); }
 // The ticked adds and the retire pairs Apply sends. A replace whose old model is another add left unticked moves to the model that add
 // would have replaced (t-f094), so no pair names a model that is never added; the board resolves chains (X -> X.1 -> X.2) itself.
 function mtPairs(){
@@ -755,7 +763,7 @@ async function mtApply(){
   const {adds,retire}=mtPairs();
   const n=mtApplyCount();
   try{
-    const res=await mtPost('/api/admin/model-tiers/apply',{add:adds.map(a=>({id:a.id,provider:a.provider,name:a.name,input_price:a.input_price,output_price:a.output_price})),retire});
+    const res=await mtPost('/api/admin/model-tiers/apply',{add:adds.map(a=>({id:a.id,provider:a.provider,name:a.name,input_price:a.input_price,output_price:a.output_price,price_only:a.price_only,cache_read_rate:a.cache_read_rate})),retire,...(mtPrices().length?{price:mtPrices().map(p=>({id:p.id,input_price:p.input_price,output_price:p.output_price}))}:{})});
     if(res.old){ toast(MT_OLD_BOARD); return; }
     if(!res.ok){ toast(res.error||"Couldn't apply"); await mtLoad(); return; }
     mtData=res.data; mtProp=null; mtSel={}; await mtLoadOptions(); mtRender(); toast('Saved '+n+' change'+(n===1?'':'s'));   // reload the options: an add or a moved default changes what the pickers offer (t-9bc6)

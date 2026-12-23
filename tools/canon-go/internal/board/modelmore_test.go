@@ -265,7 +265,7 @@ func TestBuildProposalOrderLegacyAndCustomEntries(t *testing.T) {
 	m["openai"] = append(m["openai"].([]any), map[string]any{"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol"})
 	p := buildProposal(doc, []found{
 		{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6"}, {Provider: "anthropic", ID: "claude-aaa-1", Name: "A"},
-		{Provider: "openai", ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"}, {Provider: "anthropic", ID: "claude-fable-5-1", Name: "F"}})
+		{Provider: "openai", ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"}, {Provider: "anthropic", ID: "claude-fable-5-1", Name: "F"}}, nil)
 	var ids []string
 	for _, e := range p.Add {
 		ids = append(ids, e.ID)
@@ -296,7 +296,7 @@ func TestBuildProposalOrderLegacyAndCustomEntries(t *testing.T) {
 	// the same version under two ids (dated and undated) retires neither and is listed current, not dropped
 	d2 := proposalDoc()
 	d2["models"].(map[string]any)["anthropic"] = append(d2["models"].(map[string]any)["anthropic"].([]any), map[string]any{"id": "claude-haiku-4-5", "name": "Claude Haiku 4.5 undated"})
-	for _, r := range buildProposal(d2, nil).Retire {
+	for _, r := range buildProposal(d2, nil, nil).Retire {
 		if strings.HasPrefix(r.Old, "claude-haiku-4-5") {
 			t.Errorf("equal versions retire nothing: %+v", r)
 		}
@@ -304,7 +304,7 @@ func TestBuildProposalOrderLegacyAndCustomEntries(t *testing.T) {
 	// a registry entry of another provider with the same line word is not a candidate
 	d3 := proposalDoc()
 	d3["models"].(map[string]any)["openai"] = append(d3["models"].(map[string]any)["openai"].([]any), map[string]any{"id": "gpt-4.9-haiku", "name": "GPT-4.9 Haiku"})
-	e := buildProposal(d3, []found{{Provider: "anthropic", ID: "claude-haiku-5-9", Name: "H"}}).Add[0]
+	e := buildProposal(d3, []found{{Provider: "anthropic", ID: "claude-haiku-5-9", Name: "H"}}, nil).Add[0]
 	if e.Replaces != "claude-haiku-4-5-20251001" {
 		t.Errorf("only the same provider's line counts: %+v", e)
 	}
@@ -342,7 +342,7 @@ func TestApplyProposalEntryShapeAndBoundaries(t *testing.T) {
 
 func TestWireFormatOfProposalAndStatus(t *testing.T) {
 	p := proposal{Add: []proposalEntry{{found: found{Provider: "anthropic", ID: "a", Name: "A", In: 1, Out: 2, PriceKnow: true, From: true}, Replaces: "b", ReplacesAll: "B", Gate: true}},
-		Retire: []retireEntry{{Old: "o", OldName: "O", New: "n", NewName: "N", Gate: true}}, Current: []string{"C"}}
+		Retire: []retireEntry{{Old: "o", OldName: "O", New: "n", NewName: "N", Gate: true}}, Current: []string{"C"}, Price: []priceEntry{{ID: "p"}}}
 	b, _ := json.Marshal(map[string]any{"proposal": p, "sources": []sourceStatus{{Index: 1, Status: "s", OK: true, Found: 2}}})
 	var back map[string]any
 	_ = json.Unmarshal(b, &back)
@@ -355,11 +355,14 @@ func TestWireFormatOfProposalAndStatus(t *testing.T) {
 		return strings.Join(ks, ",")
 	}
 	prop := back["proposal"].(map[string]any)
-	if keys(prop) != "add,current,retire" {
+	if keys(prop) != "add,current,price,retire" {
 		t.Errorf("proposal keys: %s", keys(prop))
 	}
 	if k := keys(prop["add"].([]any)[0].(map[string]any)); k != "changes_gate_model,id,input_price,name,output_price,price_from,price_known,provider,replaces,replaces_name" {
 		t.Errorf("add keys: %s", k)
+	}
+	if k := keys(prop["price"].([]any)[0].(map[string]any)); k != "id,input_price,name,old_input_price,old_output_price,output_price,price_from,provider" {
+		t.Errorf("price keys: %s", k)
 	}
 	if k := keys(prop["retire"].([]any)[0].(map[string]any)); k != "changes_gate_model,new,new_name,old,old_name" {
 		t.Errorf("retire keys: %s", k)

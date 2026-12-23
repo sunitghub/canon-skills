@@ -956,12 +956,28 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 				pairs = append(pairs, [2]string{fmt.Sprint(m["old"]), fmt.Sprint(m["new"])})
 			}
 		}
+		var prices []map[string]any
+		for _, p := range anySlice(payload["price"]) {
+			if m, ok := p.(map[string]any); ok {
+				prices = append(prices, m)
+			}
+		}
+		var changed []priceChange
 		res := auditTiers(r, "apply", func() map[string]any {
-			return registryMove(func(doc map[string]any) error { return applyProposal(doc, adds, pairs) })
+			return registryMove(func(doc map[string]any) (err error) {
+				if changed, err = applyPrices(doc, prices); err != nil {
+					return err
+				}
+				return applyProposal(doc, adds, pairs)
+			})
 		})
 		status := http.StatusOK
 		if ok, _ := res["ok"].(bool); !ok {
 			status = http.StatusBadRequest
+		} else {
+			for _, c := range changed { // t-8cdd: one event per applied price
+				emitSetting(r, "model.price."+c.id, c.old, c.new)
+			}
 		}
 		sendJSONStatus(w, res, status)
 		return
@@ -6243,6 +6259,23 @@ func modelTiersValid(data map[string]any) bool {
 // retiredSourcesKey is the field GET /api/admin/model-tiers adds when its read dropped retired sources (t-a324); a save strips it.
 const retiredSourcesKey = "retired_api_sources"
 
+// cacheRateProblem (t-8cdd) names the first model whose cache_read_rate a save cannot hold, or "". No rate (or null) is fine.
+func cacheRateProblem(data map[string]any) string {
+	models, _ := data["models"].(map[string]any)
+	for _, list := range models {
+		for _, e := range anySlice(list) {
+			m, _ := e.(map[string]any)
+			if m["cache_read_rate"] == nil {
+				continue
+			}
+			if _, ok := common.CacheReadRate(m); !ok {
+				return fmt.Sprintf("%v: the cache read rate must be above 0 and at most 1", m["id"])
+			}
+		}
+	}
+	return ""
+}
+
 func saveModelTiers(data map[string]any) map[string]any {
 	if reset, ok := data["reset"].(bool); ok && reset && len(data) == 1 {
 		if err := os.Remove(modelTiersUserFile()); err != nil && !os.IsNotExist(err) {
@@ -6260,6 +6293,9 @@ func saveModelTiers(data map[string]any) map[string]any {
 		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
 	}
 	if why := common.MyPresetsProblem(data, canonPresetIDs(), canonPresetNames()...); why != "" {
+		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
+	}
+	if why := cacheRateProblem(data); why != "" { // t-8cdd
 		return map[string]any{"ok": false, "error": "invalid model-tiers payload: " + why}
 	}
 	if !modelTiersValid(data) {

@@ -2,8 +2,13 @@ package board
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
+	"net/url"
+	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,7 +20,8 @@ import (
 // t-d40b: what Refresh does with the pages it fetched. A source is a docs page (HTML with model ids and prices); t-a324 retired the
 // Models API kind, so Refresh reads no key and sends none. The result is a PROPOSAL: models the
 // registry does not have, each with an optional "replaces X" (same line, higher version), a flag when a price is unconfirmed, and the
-// models already current. Nothing is written until the user applies it (applyProposal).
+// models already current. Nothing is written until the user applies it (applyProposal). t-8cdd: it also proposes price changes for
+// models the registry has, and offers the seed's price_only models it lacks.
 
 // found is one model a source mentions.
 type found struct {
@@ -26,6 +32,7 @@ type found struct {
 	Out       float64 `json:"output_price"`
 	PriceKnow bool    `json:"price_known"`
 	From      bool    `json:"price_from"` // the page says "from $x": a floor, not the price
+	disputed  bool    // t-8cdd: two pages of the run gave different prices, so none is taken
 }
 
 var (
@@ -126,6 +133,21 @@ type proposalEntry struct {
 	Replaces    string `json:"replaces,omitempty"`      // id of the active model of the same line and a lower version
 	ReplacesAll string `json:"replaces_name,omitempty"` // its display name
 	Gate        bool   `json:"changes_gate_model,omitempty"`
+	// t-8cdd: a shipped offer: the seed's price_only model with its cache-read rate
+	PriceOnly bool    `json:"price_only,omitempty"`
+	CacheRate float64 `json:"cache_read_rate,omitempty"`
+}
+
+// priceEntry (t-8cdd) is a price change offered for a model the registry has.
+type priceEntry struct {
+	Provider string  `json:"provider"`
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	OldIn    float64 `json:"old_input_price"`
+	OldOut   float64 `json:"old_output_price"`
+	In       float64 `json:"input_price"`
+	Out      float64 `json:"output_price"`
+	From     bool    `json:"price_from"`
 }
 
 // retireEntry is an active model that a newer active model of its line (already in the registry) supersedes.
@@ -141,13 +163,14 @@ type proposal struct {
 	Add     []proposalEntry `json:"add"`
 	Retire  []retireEntry   `json:"retire"`
 	Current []string        `json:"current"` // "Claude Opus 5.5": no newer model of its line
+	Price   []priceEntry    `json:"price"`
 }
 
 // buildProposal compares what the sources found with the registry. A model is offered when no registry entry (active or legacy) has its id.
 // Same line, higher version replaces the highest lower active one, counting the other adds (t-f094); a line neither has is never mapped. The registry's own
 // active entries where a newer active one of the same line exists are offered for retirement, so a registry that already holds both
 // Sonnet 5 and Sonnet 5.5 can be tidied without a fetch.
-func buildProposal(doc map[string]any, finds []found) proposal {
+func buildProposal(doc map[string]any, finds []found, seed map[string]any) proposal {
 	models, _ := doc["models"].(map[string]any)
 	type reg struct {
 		id, name string
@@ -155,6 +178,8 @@ func buildProposal(doc map[string]any, finds []found) proposal {
 		line     string
 		legacy   bool
 		prov     string
+		held     bool // t-8cdd: price_only, so it never replaces and is never replaced
+		in, out  float64
 	}
 	var all []reg
 	have := map[string]bool{}
@@ -165,14 +190,16 @@ func buildProposal(doc map[string]any, finds []found) proposal {
 			id := fmt.Sprint(m["id"])
 			line, ver, _ := lineAndVersion(id)
 			have[id] = true
-			all = append(all, reg{id, fmt.Sprint(m["name"]), ver, line, common.IsLegacy(m), prov})
+			in, _ := m["input_price"].(float64)
+			out, _ := m["output_price"].(float64)
+			all = append(all, reg{id, fmt.Sprint(m["name"]), ver, line, common.IsLegacy(m), prov, common.PriceOnly(m), in, out})
 		}
 	}
 	best := func(pool []reg, prov, line string, below []int) *reg { // the highest active entry of the line, strictly below `below` when given
 		var b *reg
 		for i := range pool {
 			r := &pool[i]
-			if r.prov != prov || r.legacy || r.line != line || (below != nil && !versionLess(r.ver, below)) {
+			if r.prov != prov || r.legacy || r.held || r.line != line || (below != nil && !versionLess(r.ver, below)) {
 				continue
 			}
 			if b == nil || versionLess(b.ver, r.ver) {
@@ -193,17 +220,47 @@ func buildProposal(doc map[string]any, finds []found) proposal {
 		}
 		return false
 	}
-	p := proposal{Add: []proposalEntry{}, Retire: []retireEntry{}, Current: []string{}}
+	p := proposal{Add: []proposalEntry{}, Retire: []retireEntry{}, Current: []string{}, Price: []priceEntry{}}
+	// t-8cdd: the shipped offers first: a page that lists the same id adds no row of its own
+	offered := map[string]bool{}
+	shipped, _ := seed["models"].(map[string]any)
+	for prov, raw := range shipped {
+		for _, e := range anySlice(raw) {
+			m, _ := e.(map[string]any)
+			id, _ := m["id"].(string)
+			if id == "" || have[id] || !common.PriceOnly(m) || common.IsLegacy(m) {
+				continue
+			}
+			in, _ := m["input_price"].(float64)
+			out, _ := m["output_price"].(float64)
+			rate, _ := common.CacheReadRate(m)
+			offered[id] = true
+			p.Add = append(p.Add, proposalEntry{found: found{Provider: prov, ID: id, Name: fmt.Sprint(m["name"]), In: in, Out: out, PriceKnow: in > 0 && out > 0}, PriceOnly: true, CacheRate: rate})
+		}
+	}
+	for _, f := range finds { // t-8cdd: price changes, by the ticket's table
+		for _, r := range all {
+			if r.id != f.ID || r.prov != f.Provider || !f.PriceKnow || f.In <= 0 || f.Out <= 0 {
+				continue
+			}
+			set := r.in > 0 || r.out > 0
+			if (f.From && set) || (r.in == f.In && r.out == f.Out) {
+				continue
+			}
+			p.Price = append(p.Price, priceEntry{r.prov, r.id, r.name, r.in, r.out, f.In, f.Out, f.From})
+		}
+	}
+	sort.Slice(p.Price, func(i, j int) bool { return p.Price[i].ID < p.Price[j].ID })
 	// t-f094: an add replaces the highest lower model of its line among the registry and the other adds, so X.1 and X.2 found together
 	// chain X -> X.1 -> X.2 instead of both replacing X
 	withAdds := append([]reg{}, all...)
 	for _, f := range finds {
-		if line, ver, ok := lineAndVersion(f.ID); ok && !have[f.ID] {
-			withAdds = append(withAdds, reg{f.ID, f.Name, ver, line, false, f.Provider})
+		if line, ver, ok := lineAndVersion(f.ID); ok && !have[f.ID] && !offered[f.ID] {
+			withAdds = append(withAdds, reg{id: f.ID, name: f.Name, ver: ver, line: line, prov: f.Provider})
 		}
 	}
 	for _, f := range finds {
-		if have[f.ID] {
+		if have[f.ID] || offered[f.ID] {
 			continue
 		}
 		e := proposalEntry{found: f}
@@ -216,7 +273,7 @@ func buildProposal(doc map[string]any, finds []found) proposal {
 	}
 	sort.Slice(p.Add, func(i, j int) bool { return p.Add[i].ID < p.Add[j].ID })
 	for _, r := range all {
-		if r.legacy || r.line == "" {
+		if r.legacy || r.held || r.line == "" {
 			continue
 		}
 		newest := best(all, r.prov, r.line, nil) // never nil: r itself is an active entry of this line
@@ -255,6 +312,16 @@ func applyProposal(doc map[string]any, adds []map[string]any, retire [][2]string
 		if prov == "anthropic" {
 			entry["alias"] = ""
 		}
+		if common.PriceOnly(a) {
+			entry["price_only"] = true
+		}
+		if _, has := a["cache_read_rate"]; has {
+			rate, ok := common.CacheReadRate(a)
+			if !ok {
+				return fmt.Errorf("%s: the cache read rate must be above 0 and at most 1", id)
+			}
+			entry["cache_read_rate"] = rate
+		}
 		list, _ := models[prov].([]any)
 		models[prov] = append(list, entry)
 	}
@@ -289,13 +356,47 @@ func applyProposal(doc map[string]any, adds []map[string]any, retire [][2]string
 	return nil
 }
 
+// priceChange is one applied price change, for the audit event.
+type priceChange struct{ id, old, new string }
+
+// applyPrices (t-8cdd) sets the ticked models' prices. An unknown id, or a price that is not a number above 0, refuses the whole
+// batch (the caller saves nothing), so a missing price never overwrites a set one.
+func applyPrices(doc map[string]any, prices []map[string]any) ([]priceChange, error) {
+	var done []priceChange
+	for _, p := range prices {
+		id := fmt.Sprint(p["id"])
+		_, m := common.RegistryModel(doc, id)
+		if m == nil {
+			return nil, fmt.Errorf("%q is not in the registry", id)
+		}
+		in, okIn := p["input_price"].(float64)
+		out, okOut := p["output_price"].(float64)
+		if !okIn || !okOut || !(in > 0) || !(out > 0) || math.IsInf(in, 0) || math.IsInf(out, 0) {
+			return nil, fmt.Errorf("%s: both prices must be numbers above 0", id)
+		}
+		oldIn, _ := m["input_price"].(float64)
+		oldOut, _ := m["output_price"].(float64)
+		m["input_price"], m["output_price"] = in, out
+		done = append(done, priceChange{id, fmt.Sprintf("%g/%g", oldIn, oldOut), fmt.Sprintf("%g/%g", in, out)})
+	}
+	return done, nil
+}
+
 // mergeFinds keeps one find per id. The same model from two pages: the copy that has a price wins whichever came first; two
-// copies alike on that point keep the first.
+// copies alike on that point keep the first. t-8cdd: two priced copies that differ leave the model with no price.
 func mergeFinds(finds []found) []found {
 	byID := map[string]found{}
 	for _, f := range finds {
-		if cur, ok := byID[f.ID]; !ok || (!cur.PriceKnow && f.PriceKnow) {
+		cur, ok := byID[f.ID]
+		switch {
+		case !ok || (!cur.PriceKnow && f.PriceKnow && !cur.disputed):
 			byID[f.ID] = f
+		case cur.PriceKnow && f.PriceKnow && (cur.In != f.In || cur.Out != f.Out):
+			cur.In, cur.Out, cur.PriceKnow, cur.From, cur.disputed = 0, 0, false, false, true
+			byID[f.ID] = cur
+		case cur.PriceKnow && f.PriceKnow && f.From:
+			cur.From = true
+			byID[f.ID] = cur
 		}
 	}
 	merged := make([]found, 0, len(byID))
@@ -335,11 +436,64 @@ func refreshSources(doc map[string]any, only int, fetchO fetchOpts) (map[string]
 			continue
 		}
 		got := parseDocsPage(prov, string(body))
+		lookupModelPages(prov, u, got, fetchO)
 		finds = append(finds, got...)
-		st = append(st, sourceStatus{i, "checked just now", true, len(got)})
+		status := "checked just now"
+		switch {
+		case len(got) == 0:
+			status = statusNoModels
+		case !slices.ContainsFunc(got, func(f found) bool { return f.PriceKnow }):
+			status = statusNoPrices
+		}
+		st = append(st, sourceStatus{i, status, true, len(got)})
 	}
 	merged := mergeFinds(finds)
-	return map[string]any{"proposal": buildProposal(doc, merged)}, st
+	return map[string]any{"proposal": buildProposal(doc, merged, seedModelTiers())}, st
+}
+
+// The statuses of a source that was read and gave nothing to use; cockpit-admin.js shows any "no ..." status as it is.
+const (
+	statusNoModels = "no models found"
+	statusNoPrices = "no prices found"
+)
+
+// maxModelPages is how many per-model pages one source's refresh may open.
+const maxModelPages = 8
+
+// lookupModelPages (t-8cdd): Anthropic's models overview lists ids without prices; each model has its own page beside it
+// (/models/opus-5-6/overview) with them. Only that id's price is taken; a page that fails leaves the id unpriced.
+func lookupModelPages(provider, source string, got []found, fetchO fetchOpts) {
+	u, err := url.Parse(source)
+	if provider != "anthropic" || err != nil || !strings.HasSuffix(u.Path, "/models/overview") {
+		return
+	}
+	base, tried := strings.TrimSuffix(u.Path, "overview"), 0
+	for i := range got {
+		if got[i].PriceKnow || tried == maxModelPages {
+			continue
+		}
+		tried++
+		u.Path, u.RawPath, u.RawQuery, u.Fragment = base+strings.TrimPrefix(got[i].ID, "claude-")+"/overview", "", "", ""
+		body, err := guardedGet(context.Background(), u.String(), fetchO)
+		if err != nil {
+			continue
+		}
+		for _, f := range parseDocsPage(provider, string(body)) {
+			if f.ID == got[i].ID && f.PriceKnow {
+				got[i] = f
+				break
+			}
+		}
+	}
+}
+
+// seedModelTiers is the shipped registry file, read for the models Refresh may offer from it; empty when it cannot be read.
+func seedModelTiers() map[string]any {
+	var doc map[string]any
+	if b, err := os.ReadFile(modelTiersPath); err == nil && json.Unmarshal(b, &doc) != nil {
+		return nil
+	}
+	return doc
 }
 
 // recordChecks writes when each source that Refresh visited was checked and how it went into the saved source itself (checked_at, last_ok,

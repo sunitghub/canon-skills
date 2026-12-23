@@ -91,7 +91,7 @@ func TestBuildProposal(t *testing.T) {
 		{Provider: "openai", ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol"},                // same family, higher version
 		{Provider: "openai", ID: "gpt-6.1-nova", Name: "GPT-6.1 Nova"},              // a new family: not mapped to Sol or Luna
 	}
-	p := buildProposal(proposalDoc(), finds)
+	p := buildProposal(proposalDoc(), finds, nil)
 	by := map[string]proposalEntry{}
 	for _, e := range p.Add {
 		by[e.ID] = e
@@ -118,7 +118,7 @@ func TestBuildProposal(t *testing.T) {
 	}
 	// a replacement that would change the gate model is flagged on its add row too
 	doc := proposalDoc()
-	e := buildProposal(doc, []found{{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6"}}).Add[0]
+	e := buildProposal(doc, []found{{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "Claude Sonnet 5.6"}}, nil).Add[0]
 	if e.Replaces != "claude-sonnet-5-5" || e.Gate {
 		t.Errorf("5.6 replaces the highest lower active one, 5.5, which is not the default: %+v", e)
 	}
@@ -217,7 +217,7 @@ func TestApplyProposalResolvesAChainedRetire(t *testing.T) {
 
 // t-f094: with registry {X} and finds X.1 and X.2, each add replaces the highest lower model of its line among the registry and the other adds.
 func TestBuildProposalChainsAddsOfOneLine(t *testing.T) {
-	p := buildProposal(proposalDoc(), []found{{Provider: "openai", ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"}, {Provider: "openai", ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol"}})
+	p := buildProposal(proposalDoc(), []found{{Provider: "openai", ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol"}, {Provider: "openai", ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol"}}, nil)
 	by := map[string]string{}
 	for _, e := range p.Add {
 		by[e.ID] = e.Replaces
@@ -239,7 +239,7 @@ func TestBuildProposalChainsAddsOfOneLine(t *testing.T) {
 	doc = proposalDoc()
 	m := doc["models"].(map[string]any)
 	m["openai"] = append(m["openai"].([]any), map[string]any{"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol", "legacy": true})
-	p = buildProposal(doc, []found{{Provider: "openai", ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol"}})
+	p = buildProposal(doc, []found{{Provider: "openai", ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol"}}, nil)
 	if len(p.Add) != 0 || !slices.Contains(p.Current, "GPT-6 Sol") {
 		t.Errorf("a legacy find adds nothing and GPT-6 Sol stays current: %v %v", p.Add, p.Current)
 	}
