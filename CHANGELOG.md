@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.139] - 2026-12-22
+
+- Changed: the spec check flags an acceptance criterion with no limit ("every", "any", or a description nobody can list) and proposes one (t-6387).
+- Changed: for a criterion with no limit, the evaluator lists all the misses it found, how much it checked and a proposed limit. Grading is as strict as before (t-6387).
+- Added: after a second evaluator fail, `sprint` reminds the agent to ask you whether the criterion is wrong before a third run (t-6387).
+
 ## [0.91.138] - 2026-12-22
 
 - After updating, use Admin > **Restart Daemon** once no session you need is running. Claude sessions started after that get the new done timing (t-bdba).
