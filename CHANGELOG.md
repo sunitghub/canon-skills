@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.141] - 2026-12-23
+
+- Fixed: on Linux with uutils tools, `sprint check-evidence` no longer loses a log's stamp, and `sprint skills list` keeps every wrapped line of a description (t-3c34).
+- Fixed: a close gate is no longer refused because another session logged its own gate run in the same checkout. An overwrite of the audit log, or a change to this ticket's rows, still stops it (t-9527).
+- Changed: `tkt export` leaves the gate snapshot file out of what it pushes (t-9527).
+
 ## [0.91.140] - 2026-12-23
 
 - Changed: the pre-commit hook runs the suites your change needs in a clean copy of what you staged, and keeps the passing log. Trying the same commit again runs nothing (t-e84b).
