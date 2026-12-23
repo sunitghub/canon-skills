@@ -17410,6 +17410,9 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await expect(card.locator('.mt-card-rate')).toContainText('0.05');
       await card.locator('.mt-edit').click();
       const rate = page.locator('.mt-card.editing input[data-field="cache_read_rate"]');
+      await test.info().attach('edit-dark.png', { body: await page.locator('.mt-card.editing').screenshot(), contentType: 'image/png' });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+      await test.info().attach('edit-light.png', { body: await page.locator('.mt-card.editing').screenshot(), contentType: 'image/png' });
       await rate.fill('2');
       await page.locator('.mt-card.editing .mt-save').click();
       await expect(page.locator('.mt-card.editing .mt-card-err')).toContainText('claude-opus-5-5: the cache read rate');
@@ -17420,6 +17423,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
       await page.locator('#mt-sources .mt-rf-all').click();
       const box = page.locator('#mt-proposal');
       await expect(box.locator('input[data-sel="a:claude-opus-7"]')).not.toBeChecked();
+      await expect(box).toContainText('cache read 0.05 \u00d7 input');
       await expect(box.locator('input[data-sel="p:claude-opus-5-5"]')).not.toBeChecked();
       await expect(box).toContainText('$4 / $20 \u2192 $5 / $25');
       await expect(box.locator('.mt-prop-apply')).toBeDisabled();

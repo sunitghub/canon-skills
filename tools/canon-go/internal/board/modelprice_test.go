@@ -112,6 +112,26 @@ func TestProposalSeedOffersAndPriceOnly(t *testing.T) {
 	if len(p.Retire) != 0 || len(p.Add) != 1 || p.Add[0].Replaces != "claude-sonnet-5-5" {
 		t.Errorf("a price_only entry is left alone: %+v", p)
 	}
+	// a newer active model of the line never retires a held one
+	newer := priceDoc()
+	newer["models"].(map[string]any)["anthropic"] = []any{
+		map[string]any{"id": "claude-sonnet-5-6", "name": "s6", "price_only": true},
+		map[string]any{"id": "claude-sonnet-5-7", "name": "s7"}}
+	if p = buildProposal(newer, nil, nil); len(p.Retire) != 0 {
+		t.Errorf("a price_only entry is never retired: %+v", p.Retire)
+	}
+	// a page listing the shipped id and a newer one: the newer never replaces the shipped offer
+	p = buildProposal(priceDoc(), []found{{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "S6"}, {Provider: "anthropic", ID: "claude-sonnet-5-7", Name: "S7"}}, seed)
+	for _, a := range p.Add {
+		if a.ID == "claude-sonnet-5-7" && a.Replaces != "claude-sonnet-5-5" {
+			t.Errorf("a shipped offer is never replaced: %+v", a)
+		}
+	}
+	// the wire keys the page reads to leave a shipped offer unticked and send it back as price_only
+	b, _ := json.Marshal(p.Add)
+	if !strings.Contains(string(b), `"price_only":true`) || !strings.Contains(string(b), `"cache_read_rate":0.05`) {
+		t.Errorf("shipped offer keys: %s", b)
+	}
 }
 
 // t-8cdd. Protects POST /api/admin/model-tiers/refresh: the per-model page lookup for Anthropic's overview, and the statuses.
@@ -127,6 +147,8 @@ func TestRefreshModelPageLookupAndStatuses(t *testing.T) {
 			fmt.Fprint(w, `<p>claude-opus-9-9 $1 $1</p>`+strings.Repeat(" x", 200)+`<p>claude-opus-5-5 $5 $25</p>`)
 		case "/empty":
 			fmt.Fprint(w, `<p>nothing here</p>`)
+		case "/priced/models/overview":
+			fmt.Fprint(w, `<p>claude-opus-5-5 $5 $25</p>`)
 		case "/bare":
 			fmt.Fprint(w, `<p>claude-opus-5-5</p>`)
 		case "/many/models/overview":
@@ -152,6 +174,12 @@ func TestRefreshModelPageLookupAndStatuses(t *testing.T) {
 		t.Errorf("a failed lookup leaves the id unpriced: %+v", p.Add)
 	}
 	paths = nil
+	doc["sources"] = []any{src("https://ok.test/priced/models/overview")}
+	refreshSources(doc, -1, o)
+	if len(paths) != 1 {
+		t.Errorf("an id that already has a price is not looked up: %v", paths)
+	}
+	paths = nil
 	doc["sources"] = []any{src("https://ok.test/many/models/overview")}
 	refreshSources(doc, -1, o)
 	if len(paths) != 1+maxModelPages {
@@ -168,6 +196,10 @@ func TestApplyPrices(t *testing.T) {
 	modelTiersPath = filepath.Join(dir, "seed.json")
 	defer func() { modelTiersPath = old }()
 	doc := regDoc()
+	if res := saveModelTiers(doc); res["ok"] != true {
+		t.Fatal(res)
+	}
+	entry(t, doc, "claude-opus-5-5")["input_price"], entry(t, doc, "claude-opus-5-5")["output_price"] = 4.0, 5.0
 	if res := saveModelTiers(doc); res["ok"] != true {
 		t.Fatal(res)
 	}
@@ -197,7 +229,7 @@ func TestApplyPrices(t *testing.T) {
 		b, _ := os.ReadFile(f)
 		all = append(all, b...)
 	}
-	if !strings.Contains(string(all), `"model.price.claude-opus-5-5"`) || !strings.Contains(string(all), `"6/7"`) {
+	if !strings.Contains(string(all), `"model.price.claude-opus-5-5"`) || !strings.Contains(string(all), `"old":"4/5"`) || !strings.Contains(string(all), `"new":"6/7"`) {
 		t.Errorf("no price event: %s", all)
 	}
 	// an add carries price_only and its rate, and moves nothing; a bad rate is refused
@@ -245,7 +277,8 @@ func TestPriceInputsMalformed(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, served)
 	})
-	bits := []string{"<", ">", "<script>", "$", "from ", "1.2", "999999999999999999999999999999999999999999", "claude-", "opus-5", "-5", " ", "\r\n", "\u00a0", "\u2028", "\x00", "&#36;", "gpt-6-", "sol"}
+	rows := 0
+	bits := []string{"claude-opus-5-5 $5 $25 ", "claude-haiku-5-5 ", "$0 ", "$7 ", "<", ">", "<script>", "$", "from ", "1.2", "999999999999999999999999999999999999999999", "claude-", "opus-5", "-5", " ", "\r\n", "\u00a0", "\u2028", "\x00", "&#36;", "gpt-6-", "sol"}
 	for range 500 {
 		var b strings.Builder
 		for range r.Intn(60) {
@@ -257,11 +290,15 @@ func TestPriceInputsMalformed(t *testing.T) {
 			p := buildProposal(doc, mergeFinds(got), nil)
 			lookupModelPages(prov, b.String(), got, o) // a broken source address
 			for _, e := range p.Price {
+				rows++
 				if !(e.In > 0 && e.Out > 0) {
 					t.Fatalf("%q offered %+v", b.String(), e)
 				}
 			}
 		}
+	}
+	if rows == 0 {
+		t.Fatal("no price row was ever offered, so the assertion above checked nothing")
 	}
 	for range 300 { // broken per-model pages, served to the lookup
 		var b strings.Builder
@@ -269,10 +306,10 @@ func TestPriceInputsMalformed(t *testing.T) {
 		for range r.Intn(60) {
 			b.WriteString(bits[r.Intn(len(bits))])
 		}
-		served = b.String()
+		served = "claude-opus-9 $1 $2 " + strings.Repeat(" x", 200) + b.String()
 		got := []found{{Provider: "anthropic", ID: "claude-opus-5"}}
 		lookupModelPages("anthropic", "https://ok.test/models/overview", got, o)
-		if got[0].ID != "claude-opus-5" {
+		if got[0].ID != "claude-opus-5" || (got[0].PriceKnow && got[0].In == 1 && got[0].Out == 2) {
 			t.Fatalf("%q changed the id: %+v", served, got[0])
 		}
 	}

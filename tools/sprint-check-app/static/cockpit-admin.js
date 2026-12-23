@@ -527,7 +527,7 @@ function mtEditCard(m,badge,hasAlias){
       <div class="mt-card-id">${esc(m.id)}</div>
       ${hasAlias?f('alias','Gate-model alias',m.alias||''):''}
       <div class="mt-field-row">${f('input_price','Input $/MTok',m.input_price,'number')}${f('output_price','Output $/MTok',m.output_price,'number')}</div>
-      ${f('cache_read_rate','Cache read x input',m.cache_read_rate,'number')}
+      ${f('cache_read_rate','Cache read × input',m.cache_read_rate,'number')}
       <div class="mt-card-err" role="alert"></div>
       <div class="mt-card-actions"><button type="button" class="mt-cancel b-close">Cancel</button><button type="button" class="mt-save b-primary">Save</button></div>
     </div>`;
@@ -723,7 +723,7 @@ async function mtRefresh(index){
   }catch(e){ toast("Couldn't reach the board"); }
   mtBusy=false; mtRender();
 }
-function mtPriceNote(a){ return a.price_known?(a.price_from?'the page says "from $'+a.input_price+' / $'+a.output_price+'"':'$'+a.input_price+' in / $'+a.output_price+' out per MTok'):'no price found; set it with Edit after adding'; }
+function mtPriceNote(a){ const rate=a.cache_read_rate?' · cache read '+a.cache_read_rate+' × input':''; return a.price_known?(a.price_from?'the page says "from $'+a.input_price+' / $'+a.output_price+'"':'$'+a.input_price+' in / $'+a.output_price+' out per MTok')+rate:'no price found; set it with Edit after adding'; }
 function mtRenderProposal(){
   const el=document.getElementById('mt-proposal'); if(!el) return;
   if(!mtProp){ el.innerHTML=''; return; }
