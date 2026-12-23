@@ -61,7 +61,7 @@ path_without() {
   IFS=: read -ra dirs <<<"$3"
   for d in "${dirs[@]}"; do
     if [[ -x "$d/$cmd" ]]; then
-      for f in "$d"/*; do n="${f##*/}"; [[ "$n" == "$cmd" || -e "$dest/$n" || -L "$dest/$n" ]] || ln -s "$f" "$dest/$n"; done
+      for f in "$d"/*; do n="${f##*/}"; [[ "$n" == "$cmd" || -e "$dest/$n" || -L "$dest/$n" ]] || ln -s "$f" "$dest/$n" || return 1; done   # said here: set -e is off inside a caller's $(...)
     else out+=":$d"; fi
   done
   printf '%s\n' "$out"
