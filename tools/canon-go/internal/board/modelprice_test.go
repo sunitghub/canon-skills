@@ -78,6 +78,43 @@ func TestProposalPriceTable(t *testing.T) {
 			t.Errorf("%s: %+v", name, got[0])
 		}
 	}
+	// one side of a price is enough to differ, and enough to count as set
+	for name, c := range map[string]struct {
+		in, out float64 // the registry's price
+		f       found
+		want    bool
+	}{
+		"only the input differs":         {4, 20, found{In: 5, Out: 20, PriceKnow: true}, true},
+		"only the output differs":        {4, 20, found{In: 4, Out: 25, PriceKnow: true}, true},
+		"from over an input-only price":  {4, 0, found{In: 5, Out: 25, PriceKnow: true, From: true}, false},
+		"from over an output-only price": {0, 20, found{In: 5, Out: 25, PriceKnow: true, From: true}, false},
+		"a page output of 0":             {4, 20, found{In: 5, Out: 0, PriceKnow: true}, false},
+		"a price not marked known":       {4, 20, found{In: 5, Out: 25}, false},
+	} {
+		doc := priceDoc()
+		entry(t, doc, "claude-opus-5-5")["input_price"], entry(t, doc, "claude-opus-5-5")["output_price"] = c.in, c.out
+		c.f.Provider, c.f.ID = "anthropic", "claude-opus-5-5"
+		if got := buildProposal(doc, []found{c.f}, nil).Price; (len(got) == 1) != c.want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// merging copies of one id: a difference on either side disputes it for good; a "from" on either copy sticks
+	p5 := found{ID: "x", In: 5, Out: 25, PriceKnow: true}
+	p6, bare, from := p5, found{ID: "x"}, p5
+	p6.In, from.From = 6, true
+	if m := mergeFinds([]found{p5, p6, bare, p5})[0]; m.PriceKnow || m.From || m.In != 0 || m.Out != 0 {
+		t.Errorf("an input-only difference is a dispute that lasts: %+v", m)
+	}
+	for _, set := range [][]found{{p5, from}, {from, p5}} {
+		if m := mergeFinds(set)[0]; !m.PriceKnow || !m.From || m.In != 5 {
+			t.Errorf("a from on either copy sticks: %+v", m)
+		}
+	}
+	for _, set := range [][]found{{p5, bare}, {bare, p5}, {p5, p5}} {
+		if m := mergeFinds(set)[0]; !m.PriceKnow || m.From || m.In != 5 || m.Out != 25 {
+			t.Errorf("%+v: %+v", set, m)
+		}
+	}
 	// two pages that disagree offer nothing, in either order and even when a third agrees with one of them
 	a := found{Provider: "anthropic", ID: "claude-opus-5-5", In: 5, Out: 25, PriceKnow: true}
 	b := a
@@ -104,6 +141,9 @@ func TestProposalSeedOffersAndPriceOnly(t *testing.T) {
 	p := buildProposal(priceDoc(), []found{{Provider: "anthropic", ID: "claude-sonnet-5-6", Name: "page", In: 9, Out: 9, PriceKnow: true}}, seed)
 	if len(p.Add) != 1 || !p.Add[0].PriceOnly || p.Add[0].Replaces != "" || p.Add[0].In != 2 || p.Add[0].CacheRate != 0.05 || len(p.Retire) != 0 {
 		t.Fatalf("shipped offer: %+v", p)
+	}
+	if o := p.Add[0]; !o.PriceKnow || o.Out != 10 || o.Name != "Claude Sonnet 5.6" || o.Provider != "anthropic" {
+		t.Errorf("the offer carries the seed's name and prices: %+v", o)
 	}
 	held := priceDoc()
 	list := held["models"].(map[string]any)["anthropic"].([]any)
@@ -178,6 +218,12 @@ func TestRefreshModelPageLookupAndStatuses(t *testing.T) {
 	refreshSources(doc, -1, o)
 	if len(paths) != 1 {
 		t.Errorf("an id that already has a price is not looked up: %v", paths)
+	}
+	paths = nil
+	doc["sources"] = []any{src("https://ok.test/bare")}
+	refreshSources(doc, -1, o)
+	if len(paths) != 1 {
+		t.Errorf("only a models overview has model pages: %v", paths)
 	}
 	paths = nil
 	doc["sources"] = []any{src("https://ok.test/many/models/overview")}
