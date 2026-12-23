@@ -384,10 +384,9 @@ rel_out="$(bash "$ROOT/tools/covering-suites.sh" "$rel_repo" --staged)"
 [[ "$rel_out" != *ALL$'\t'* ]] || fail "t-0fe6: a staged release commit runs the full suite: $rel_out"
 grep -q "^LABEL	tests/changelog-release.sh	.*changelog.d/t-rel1.md" <<<"$rel_out" || fail "t-0fe6: the deleted fragment is not a staged path under changelog-release: $rel_out"
 
-# ── Covering suites at a release tag (t-a76d) ────────────────────────────────
-# Prod path: the first commit after a release that edits a gate file. With HEAD exactly on the tag v<VERSION> canon-go reads the checkout as a
-# changed release install and refuses every suite that reaches `sprint complete`, so the hook runs the covering subset in the clean copy it
-# already uses for the full suite (HEAD = a child, off the tag). Off the tag the subset runs in place, as before.
+# ── Covering suites in a clean copy (t-a76d, t-e84b) ─────────────────────────
+# Prod path: every covering-suite commit. On a clean tree the subset runs in the clean copy of the staged tree (HEAD = a child, so at the release
+# tag v<VERSION> a gate-file edit does not read as a changed release install) and its log is kept for the ticket's stamp and a second try.
 printf 'docs/*.md @named tests/c.sh\n' > "$cov_project/tests/suite-map.txt"; printf '9.9.9\n' > "$cov_project/VERSION"
 git -C "$cov_project" add tests/suite-map.txt VERSION; git -C "$cov_project" -c user.email=t@t -c user.name=t commit -q --no-verify -m "tag fixture"
 git -C "$cov_project" tag -f v9.9.9 HEAD >/dev/null
@@ -399,27 +398,52 @@ tag_commit() {   # tag_commit [env...]: change docs/guide.md, stage it, commit t
 }
 tag_commit
 assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
-assert_contains "$cov_out" "[pre-commit] HEAD is release tag v9.9.9: covering suites run in a clean copy of the staged tree"
 [[ -n "$cov_pwd" && "$cov_pwd" != "$cov_proj_real" ]] || fail "t-a76d: at the tag the covering suites did not run in a copy: '$cov_pwd'"
 assert_eq "[pre-commit] exit 0" "$(printf '%s\n' "$cov_out" | grep '^\[pre-commit\]' | tail -n1)"
-# HEAD is now one commit past the tag: in place, no tag line
-tag_commit
-assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
-[[ "$cov_out" != *"release tag"* ]] || fail "t-a76d: off the tag the hook named a release tag: $cov_out"
-assert_eq "$cov_proj_real" "$cov_pwd"
+# HEAD is now one commit past the tag: the copy too, and the log is kept by the committed tree, the newest 3
+cov_kept="$(cd "$cov_project" && cd "$(git rev-parse --git-common-dir)" && pwd -P)/canon/only-suites"
+for _i in 1 2 3 4; do
+  tag_commit
+  assert_eq 0 "$cov_rc"; assert_eq "args:[--only tests/a.sh --only tests/c.sh]" "$cov_runs"
+  [[ "$cov_out" != *"not cached"* && -n "$cov_pwd" && "$cov_pwd" != "$cov_proj_real" ]] || fail "t-e84b: off the tag the covering suites did not run in a copy: '$cov_pwd': $cov_out"
+  assert_file_exists "$cov_kept/$(git -C "$cov_project" rev-parse 'HEAD^{tree}').log"
+done
+assert_eq 3 "$(find "$cov_kept" -type f | wc -l | tr -d ' ')"
+# the same tree again: nothing runs, the hook says so, the commit goes on. retry: undo the commit, keep the index, commit again
+retry() { git -C "$1" reset -q --soft HEAD~1; rm -f "$1/runs.log" "$1/runs.log.pwd"; set +e; rt_out="$(cd "$1" && RUNS_LOG="$1/runs.log" git -c user.email=t@t -c user.name=t commit -m again 2>&1)"; rt_rc=$?; set -e; }
+rt_reused() { retry "$1"; assert_eq 0 "$rt_rc"; assert_contains "$rt_out" "[pre-commit] reused the kept pass of tree $(git -C "$1" rev-parse 'HEAD^{tree}' | cut -c1-12)"; [[ ! -e "$1/runs.log" ]] || fail "t-e84b: a reused tree ran its suites: $rt_out"; }
+rt_runs() { retry "$1"; assert_eq 0 "$rt_rc"; [[ -e "$1/runs.log" && "$rt_out" != *reused* ]] || fail "t-e84b: $2 was reused: $rt_out"; }
+rt_cases() {   # rt_cases <project> <cache folder>: each condition of a hook reuse, alone
+  local pr="$1" k="$2" log; log="$k/$(git -C "$pr" rev-parse 'HEAD^{tree}').log"
+  rt_reused "$pr"
+  sed '$s/.*/exit 1/' "$log" > "$scratch_home/x.log"; cp "$scratch_home/x.log" "$log"; rt_runs "$pr" "a failed log"
+  sed "1s/ [0-9a-f]\{40\} / $(git -C "$pr" rev-parse HEAD~1) /" "$log" > "$scratch_home/x.log"; cp "$scratch_home/x.log" "$log"; rt_runs "$pr" "a log whose commit has another tree"
+  rm -f "$scratch_home/real.log"; mv "$log" "$scratch_home/real.log"; ln -s "$scratch_home/real.log" "$log"; rt_runs "$pr" "a symlinked log"; rm -f "$log"; cp "$scratch_home/real.log" "$log"; rt_reused "$pr"
+  mv "$k" "$scratch_home/real-k"; ln -s "$scratch_home/real-k" "$k"; rt_runs "$pr" "a symlinked folder"; rm -f "$k"; mv "$scratch_home/real-k" "$k"
+  mv "$(dirname "$k")" "$scratch_home/real-c"; ln -s "$scratch_home/real-c" "$(dirname "$k")"; rt_runs "$pr" "a symlinked parent"; rm -f "$(dirname "$k")"; mv "$scratch_home/real-c" "$(dirname "$k")"
+  rt_reused "$pr"
+}
+rt_cases "$cov_project" "$cov_kept"
+cov_log="$cov_kept/$(git -C "$cov_project" rev-parse 'HEAD^{tree}').log"; sed '2s/ --only tests\/c.sh//' "$cov_log" > "$scratch_home/x.log"; cp "$scratch_home/x.log" "$cov_log"; rt_runs "$cov_project" "a log missing a wanted suite"
 # a failing run at the tag blocks, with the clean-copy message
 git -C "$cov_project" tag -f v9.9.9 HEAD >/dev/null
 tag_commit PC_FAIL=1
 [[ "$cov_rc" -ne 0 ]] || fail "t-a76d: a failing covering run at the tag did not block the commit"
 assert_contains "$cov_out" "BLOCKED — test suite failed (clean copy of the staged tree)"; assert_contains "$cov_out" "FAIL: fixture"
 git -C "$cov_project" reset -q HEAD -- docs/guide.md; git -C "$cov_project" checkout -q -- docs/guide.md
-# an untracked file: the copy cannot hold it, so the subset runs in place with the reason
+# the subset in place, each with its reason (no commit yet: the "first" case below)
+printf 'w\n' >> "$cov_project/src/app.sh"; tag_commit; git -C "$cov_project" checkout -q -- src/app.sh
+assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: unstaged changes"; assert_eq "$cov_proj_real" "$cov_pwd"
+tag_commit CANON_PRECOMMIT_IN_PLACE=1
+assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: CANON_PRECOMMIT_IN_PLACE=1 (the covering suites run in place)"; assert_eq "$cov_proj_real" "$cov_pwd"
+tag_commit CANON_PRECOMMIT_IN_PLACE=1 PC_FAIL=1; [[ "$cov_rc" -ne 0 ]] || fail "t-e84b: a failing in-place covering run did not block"; git -C "$cov_project" reset -q HEAD -- docs/guide.md; git -C "$cov_project" checkout -q -- docs/guide.md
+mkdir -p "$cov_project/docs/tmp-rel"; tag_commit TMPDIR=docs/tmp-rel   # a relative TMPDIR: evidence-copy refuses to copy into the checkout
+assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: the clean copy could not run the command"; assert_eq "$cov_proj_real" "$cov_pwd"
 printf 'u\n' > "$cov_project/untracked.txt"; tag_commit; rm -f "$cov_project/untracked.txt"
 assert_eq 0 "$cov_rc"; assert_contains "$cov_out" "[pre-commit] not cached: untracked files (the copy would not have them) (the covering suites run in place)"
 assert_eq "$cov_proj_real" "$cov_pwd"
 
-# the two states where the tag cannot be read must never read as "at the tag": no VERSION file (no stray shell error either) and a first
-# commit with a VERSION but no tag (both rev-parse answers empty, which compare equal)
+# no VERSION file, and a first commit (no commit yet: in place, with its reason): neither prints a stray shell error
 for _tv in noversion first; do
   tv_project="$scratch_home/tag-$_tv"; mkdir -p "$tv_project/scripts" "$tv_project/tests" "$tv_project/docs"
   cp "$cov_project/scripts/test.sh" "$tv_project/scripts/"; printf 'docs/guide.md\n' > "$tv_project/tests/a.sh"; : > "$tv_project/tests/b.sh"; : > "$tv_project/tests/c.sh"; printf 'g\n' > "$tv_project/docs/guide.md"
@@ -432,9 +456,9 @@ for _tv in noversion first; do
   git -C "$tv_project" add -A
   set +e; tv_out="$(cd "$tv_project" && RUNS_LOG="$tv_project/runs.log" git -c user.email=t@t -c user.name=t commit -m "tag case $_tv" 2>&1)"; tv_rc=$?; set -e
   assert_eq 0 "$tv_rc"; assert_contains "$tv_out" "[pre-commit] Covering suites (tests/suite-map.txt)"
-  [[ "$tv_out" != *"release tag"* ]] || fail "t-a76d: $_tv: the hook read an unreadable tag as the release tag: $tv_out"
   [[ "$tv_out" != *"No such file"* ]] || fail "t-a76d: $_tv: a stray shell error from the VERSION read: $tv_out"
-  assert_eq "$(cd "$tv_project" && pwd -P)" "$(cat "$tv_project/runs.log.pwd")"
+  if [[ "$_tv" == first ]]; then assert_contains "$tv_out" "[pre-commit] not cached: no commit yet"; assert_eq "$(cd "$tv_project" && pwd -P)" "$(cat "$tv_project/runs.log.pwd")"
+  else [[ "$tv_out" != *"not cached"* ]] || fail "t-e84b: a clean tree ran in place: $tv_out"; fi
 done
 
 # ── Cached full run (t-e398) ─────────────────────────────────────────────────
@@ -507,6 +531,7 @@ git -C "$pc_project" reset -q HEAD -- app.sh; git -C "$pc_project" checkout -q -
 pc_commit; pc_commit; pc_commit; pc_commit
 assert_eq 3 "$(find "$pc_cache" -name '*.log' -type f | wc -l | tr -d ' ')"
 assert_file_exists "$pc_cache/$(git -C "$pc_project" rev-parse 'HEAD^{tree}').log"
+rt_cases "$pc_project" "$pc_cache"   # t-e84b: the full run, same conditions
 # must-reject: a planted cache name with a newline names a second path (relative to the repo root); the prune never deletes it
 printf 'keep\n' > "$pc_project/runs.log.victim.log"
 pc_plant="$pc_cache/x"$'\n'"runs.log.victim.log"; : > "$pc_plant"; touch -t 200001010000 "$pc_plant"
@@ -556,7 +581,7 @@ assert_contains "$broken_out" "$broken/.git/hooks/pre-commit not found (not a gi
 
 # ── Test-run events (t-fe6e) ────────────────────────────────────────────────
 # Prod path: every `git commit` through canon's hook logs the suite run as test.run + test.suite (tests/events.sh pins the fields): the
-# clean-copy run as trigger=pre-commit with the staged tree; an in-place run (a fallback, or --only coverage) through `evidence.sh emit-run`
+# clean-copy run as trigger=pre-commit with the staged tree; an in-place run (a fallback) through `evidence.sh emit-run`
 # as pre-commit-in-place, with the tree only when nothing unstaged or untracked was there. The hook's exit is the same either way.
 fe_project="$(make_project)"
 trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$cov_project" "$pc_project" "$fe_project" "$scratch_home"' EXIT
@@ -600,7 +625,8 @@ fe_commit app.sh CANON_PRECOMMIT_IN_PLACE=1
 assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') full 2" "$(fe_runs | tail -1)" "an in-place run of a clean tree: its tree"
 fe_commit docs/g.md
 assert_eq 0 "$fe_rc"
-assert_eq "pre-commit-in-place $(git -C "$fe_project" rev-parse 'HEAD^{tree}') only 1" "$(fe_runs | tail -1)" "--only coverage: scope only"
+assert_eq "pre-commit $(git -C "$fe_project" rev-parse 'HEAD^{tree}') only 1" "$(fe_runs | tail -1)" "--only coverage: scope only"
+RUNS_LOG=/dev/null; retry "$fe_project"; assert_contains "$rt_out" "[pre-commit] reused the kept pass"   # t-e84b: a reuse logs no run
 assert_eq 5 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit (t-6a0f: the registration's own commit goes through the hook too)"
 unset CANON_HOME
 

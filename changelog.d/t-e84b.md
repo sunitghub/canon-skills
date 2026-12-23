@@ -1,0 +1,3 @@
+- Changed: the pre-commit hook runs the suites your change needs in a clean copy of what you staged, and keeps the passing log. Trying the same commit again runs nothing (t-e84b).
+- Changed: `sprint fast-evidence` and test stamps reuse a passing log of the same content instead of running the same suites again; they print `reused` (t-e84b).
+- Note: a suite that needs an ignored build file fails in the clean copy. Commit with `CANON_PRECOMMIT_IN_PLACE=1` to run it in your folder as before. The new hook arrives with `canon update` (t-e84b).
