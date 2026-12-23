@@ -144,9 +144,9 @@ if [[ -f "$LOG" ]] && grep -qF -e "\"agent_id\":\"$AGENT_ID\"" "$LOG"; then
 fi
 printf '{"ts":"%s","agent_id":"%s","agent_type":"%s"%s}\n' "$TS" "$AGENT_ID" "$AGENT_TYPE" "$EXTRA" >> "$LOG"
 
-# Prune to last 500 lines (~75KB cap)
-if [[ "$(wc -l < "$LOG")" -gt 500 ]]; then
-  tail -n 500 "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"
+# Prune to the newest rows (~75KB cap)
+if [[ "$(wc -l < "$LOG")" -gt "$AUDIT_LOG_CAP" ]]; then
+  tail -n "$AUDIT_LOG_CAP" "$LOG" > "${LOG}.tmp" && mv "${LOG}.tmp" "$LOG"
 fi
 
 # t-8854: a close gate's run is also a gate.finished event, with the verdict its own report states (unknown if none yet).

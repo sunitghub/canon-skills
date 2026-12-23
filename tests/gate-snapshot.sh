@@ -173,6 +173,49 @@ take; git tag -f t1 HEAD >/dev/null; differs "refs changed"; git tag -d t1 >/dev
 # only the project's own .tickets/ is excluded: a nested one is a path like any other
 take; mkdir -p src/.tickets; echo j > src/.tickets/junk; differs "src/.tickets/junk"; rm -rf src/.tickets
 
+# t-9527: the audit log is shared by every session, so for a ticket's snapshot (`sprint gate-done`'s post) other tickets' rows are not the
+# gate's doing. Every row other sessions write comes from the real subagent-log.sh.
+log=.claude/subagent-runs.jsonl; ts=.tickets/t-x/gate-snapshot.txt
+: > .tickets/t-x/acceptance.md; : > .tickets/t-x/plan.md   # as every real ticket has
+logrow() { "$ROOT/tools/subagent-log.sh" --agent-id "$1" --agent-type evaluator --ticket "$2" --tokens 5 >/dev/null 2>&1; }
+raw() { printf '{"ts":"2026-01-01T00:00:00Z","agent_id":"%s","agent_type":"evaluator","ticket":"%s"}\n' "$1" "$2"; }
+tpre() { "$TOOL" pre "$ts" >/dev/null 2>&1; }
+tpass() { "$TOOL" post "$ts" >/dev/null || fail "$1"; }
+tstop() { local out; out="$(run_fail "$TOOL" post "$ts")"; assert_contains "$out" "(the audit log) changed: $1"; }
+reset_log() { { raw a t-a; raw mine t-x; raw b t-b; } > "$log"; tpre; }
+edit() { sed "$1" "$log" > "$scratch/edit" && cp "$scratch/edit" "$log"; }
+
+reset_log; logrow c t-c; tpass "another ticket's appended row must pass"
+reset_log; logrow a t-a; tpass "another ticket's replaced row must pass"
+reset_log; edit '1s/00:00:00Z/00:00:01Z/'; tpass "an in-place rewrite of another ticket's row passes (the stated limit)"
+rm "$log"; tpre; logrow c t-c; tpass "a log another session creates must pass"
+
+reset_log; raw z t-z > "$log"; tstop "a row was removed"
+reset_log; : > "$log"; tstop "a row was removed"
+reset_log; rm "$log"; tstop "the file is gone"
+reset_log; edit '1d'; tstop "a row was removed"   # head row, below the cap
+reset_log; edit '2s/00:00:00Z/00:00:01Z/'; tstop "a row for this ticket was added"
+reset_log; logrow mine t-x; tstop "a row for this ticket was added"
+reset_log; logrow c t-x; tstop "a row for this ticket was added"
+reset_log; "$ROOT/tools/subagent-log.sh" --agent-id n --agent-type evaluator >/dev/null 2>&1; tstop "an added row does not name one ticket"
+reset_log; echo '{"ts":"t","agent_id":"d","agent_type":"evaluator","ticket":"t-c","ticket":"t-x"}' >> "$log"; tstop "an added row does not name one ticket"
+reset_log; echo '{"ts":"t","agent_id":"d","agent_type":"evaluator","ticket":"t-c"' >> "$log"; tstop "an added row is not well formed"
+reset_log; { raw a t-a | tr -d '\n'; printf '\0junk\n'; raw mine t-x; raw b t-b; raw c t-c; } > "$log"; tstop "it holds NUL bytes"
+reset_log; printf '%s' "$(cat "$log")" > "$scratch/edit"; cp "$scratch/edit" "$log"; tstop "its bytes changed but no row did"
+
+# at the cap every append drops the oldest row
+capped() { local i; for ((i = 1; i <= ${1:-500}; i++)); do raw "r$i" t-old; done > "$log"; tpre; }
+capped; logrow c t-c; logrow d t-d; assert_eq 500 "$(grep -c . "$log")"; tpass "rows pruned at the cap must pass"
+capped; edit '1,2d'; raw c t-c >> "$log"; raw d t-d >> "$log"; tpass "two pruned, two added"
+capped; edit '1,2d'; raw c t-c >> "$log"; tstop "a row was removed"   # below the cap
+capped 502; edit '1,3d'; raw c t-c >> "$log"; tstop "more rows were dropped than added"   # a log over the cap (merged)
+capped; edit '250d'; raw c t-c >> "$log"; tstop "a row was removed"   # a middle row, log still at the cap
+capped; for ((i = 1; i <= 500; i++)); do raw "z$i" t-z; done > "$log"; tstop "a row was removed"   # no pre row survives
+
+# outside a ticket folder the ticket is unknown: any change stops
+take; logrow c t-c; differs "audit log"
+echo '{}' > "$log"
+
 # usage errors
 run_fail "$TOOL" >/dev/null; run_fail "$TOOL" bogus "$snap" >/dev/null; run_fail "$TOOL" post "$scratch/missing-file" >/dev/null
 
@@ -201,4 +244,4 @@ sd="$(mktemp -d)"; mkdir -p "$sd/.tickets/t-s"; spj="$(make_project)"
   echo '- [x] ticked by the person' >> .tickets/t-s/plan.md
   "$TOOL" post "$ss" >/dev/null || fail "an edit of plan.md during the reviewer must stay ignored (only the spec check grades it)" ); rm -rf "$spj" "$sd"
 
-echo "gate-snapshot: ok (clean pass, .tickets/ ignored, Windows path spellings (t-8120), commit/branch/ref/tag/untracked/deleted/edited/staged/audit-log each named, incident reproduced, sibling and linked worktrees, tracked .tickets/.claude, subdirectory project, unmerged stash, no-git warns)"
+echo "gate-snapshot: ok (clean pass, .tickets/ ignored, Windows path spellings (t-8120), commit/branch/ref/tag/untracked/deleted/edited/staged/audit-log each named, incident reproduced, sibling and linked worktrees, tracked .tickets/.claude, subdirectory project, unmerged stash, no-git warns, other tickets' audit-log rows pass and tampering stops (t-9527))"

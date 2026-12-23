@@ -177,6 +177,8 @@ MERGE_SAFE_CLOSE_ALT='HANDOFF\.md$|DECISIONS\.md$|DECISIONS-archive\.md$'
 # a changed or removed line is a rewrite and needs a re-grade. Nothing else under .claude/ is late-safe. tools/sprint's close-time
 # list builds its regex from this name.
 MERGE_SAFE_AUDIT_LOG='.claude/subagent-runs.jsonl'
+# The log keeps its newest rows only: subagent-log.sh prunes to this, gate-snapshot.sh tells a pruned row from a removed one by it.
+AUDIT_LOG_CAP=500
 
 # _handoff_block_ok <file>: t-dfaf: is the Recent activity block in this HANDOFF.md copy exactly what canon writes? One BEGIN and one END marker
 # line, in that order (a second block or a stray marker is not a line the pattern below allows), and between them only the fixed header, the fixed "Written by canon" line, the empty-state line, blank lines and

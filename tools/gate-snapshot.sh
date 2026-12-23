@@ -5,7 +5,11 @@
 # the branch, commit junk, write files and overwrite the audit log (live: t-1b74 round 1). `git status --porcelain` alone shows none
 # of the first, and misses a second edit to an already-modified file. This records, and compares, what a read-only gate must not move:
 #   the branch, HEAD, every ref, the porcelain lines (untracked files expanded), a digest of the uncommitted tracked content
-#   (`git diff HEAD`), and a digest of .claude/subagent-runs.jsonl. `.tickets/` is ignored: the gate writes its report there.
+#   (`git diff HEAD`), and .claude/subagent-runs.jsonl (digest and rows). `.tickets/` is ignored: the gate writes its report there.
+# The audit log is shared by every session on the checkout (t-9527). For a snapshot at .tickets/<id>/, `post` passes a change that rows of
+# OTHER tickets explain: an appended row, a replaced one (same agent_id and ticket), the oldest rows pruned at AUDIT_LOG_CAP. It stops
+# on anything else: an overwrite, a removed row, an added row naming this ticket, no ticket or not well formed. Limit: a gate's own
+# row naming another ticket, or a same-agent_id, same-ticket rewrite of another ticket's row, passes. A snapshot elsewhere: any change stops.
 # `pre` also prints a recovery hash (`git stash create`, non-destructive); on a difference `post` names each one and exits 1: stop and
 # surface it, never auto-apply the hash. Where git cannot be asked (no repository, no commit yet) both modes warn and exit 0.
 # Not seen: the content of untracked files, and anything outside the repository.
@@ -58,9 +62,11 @@ digest() {  # stdin -> sha256 hex (sha256sum, shasum, else cksum)
   fi
 }
 
+audit_log() { echo "$(project_root)/.claude/subagent-runs.jsonl"; }
+
 snapshot() {
   local audit_file proot prel others EXCLUDES
-  audit_file="$(project_root)/.claude/subagent-runs.jsonl"
+  audit_file="$(audit_log)"
   # this project's path relative to the repository root (empty when the project is the repository)
   proot="$(cd "$(project_root)" && pwd -P)"
   # asked of git itself (it ends in "/"): comparing `pwd -P` with --show-toplevel never matches on Windows (/tmp/x vs C:/.../x, t-7301)
@@ -73,7 +79,10 @@ snapshot() {
   echo "branch=$(git -C "$root" symbolic-ref -q --short HEAD || echo DETACHED)"
   echo "head=$(git -C "$root" rev-parse HEAD)"
   echo "diff=$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)"
-  if [[ -f "$audit_file" ]]; then echo "audit=$(digest < "$audit_file")"; else echo "audit=absent"; fi
+  if [[ -f "$audit_file" ]]; then
+    echo "audit=$(digest < "$audit_file")"
+    awk '{ print "audit_row " $0 }' "$audit_file"   # awk, not sed: it ends an unterminated last row
+  else echo "audit=absent"; fi
   git -C "$root" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | while read -r name sha; do
     if grep -qxF "$name" <<< "$others"; then
       # t-525d: a Cockpit Scratch session adds and removes scratch/<n> with its worktree (daemon createScratchWorktree): not a gate's doing; a scratch/<n> anywhere else still shows
@@ -84,6 +93,60 @@ snapshot() {
 }
 
 field() { sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>
+
+# audit_rows_verdict <pre snapshot> <now snapshot> <ticket id> — "ok" when other tickets' rows explain the whole difference, else why not.
+audit_rows_verdict() {
+  OWN="$3" CAP="$AUDIT_LOG_CAP" awk '
+    function val(s, k) { return match(s, "\"" k "\":\"[^\"]*\"") ? substr(s, RSTART + length(k) + 4, RLENGTH - length(k) - 5) : "" }
+    function stop(why) { print why; done = 1; exit }
+    !sub(/^audit_row /, "") { next }
+    FILENAME == ARGV[1] { pre[++np] = $0; next }
+    { now[++nn] = $0 }
+    END {
+      if (done) exit
+      j = 1
+      for (i = 1; i <= nn; i++) {
+        for (k = j; k <= np && pre[k] != now[i]; k++) ;
+        if (k > np) { add[++na] = now[i]; continue }
+        for (; j < k; j++) gone[++ng] = j
+        if (!first) first = k
+        j = k + 1
+      }
+      for (; j <= np; j++) gone[++ng] = j
+      if (!na && !ng) stop("its bytes changed but no row did")
+      for (i = 1; i <= na; i++) {
+        r = add[i]
+        if (r !~ /^[{]"ts":"[^"\\]*","agent_id":"[^"\\]*","agent_type":"[^"\\]*"(,"[a-z_]+":("[^"\\]*"|[0-9]+([.][0-9]+)?))*[}]$/) stop("an added row is not well formed")
+        c = r; if (gsub(/"ticket":/, "", c) != 1 || val(r, "ticket") == "") stop("an added row does not name one ticket")
+        if (val(r, "ticket") == ENVIRON["OWN"]) stop("a row for this ticket was added")
+        by[val(r, "agent_id") SUBSEP val(r, "ticket")] = i
+      }
+      for (g = 1; g <= ng; g++) {
+        r = pre[gone[g]]; key = val(r, "agent_id") SUBSEP val(r, "ticket")
+        # `by` never holds this ticket: an added row naming it has already stopped
+        if (key in by) { replaced[by[key]] = 1; continue }
+        # pruned rows sit above every survivor; with no survivor `first` is 0 and this stops
+        if (nn != ENVIRON["CAP"] + 0 || gone[g] > first) stop("a row was removed or edited")
+        pruned++
+      }
+      for (i in replaced) nr++
+      if (pruned > na - nr) stop("more rows were dropped than added")
+      print "ok"
+    }
+  ' <(cat "$1") <(cat "$2")
+}
+
+# audit_change — prints why the audit log's change since `pre` stops the gate; nothing when it is other sessions' rows.
+audit_change() {
+  local tdir log why
+  tdir="$(cd "$(dirname "$file")" 2>/dev/null && pwd -P)" || tdir=""
+  log="$(audit_log)"
+  if [[ "$(basename "$(dirname "$tdir")")" != .tickets || ! -f "$tdir/ticket.md" ]]; then echo "changed"; return 0; fi
+  if [[ ! -f "$log" ]]; then echo "changed: the file is gone"; return 0; fi
+  if [[ "$(wc -c < "$log")" -ne "$(tr -d '\000' < "$log" | wc -c)" ]]; then echo "changed: it holds NUL bytes"; return 0; fi
+  why="$(audit_rows_verdict "$file" "$now" "$(basename "$tdir")")" || why="the row comparison failed"
+  [[ "$why" == ok ]] || echo "changed: ${why:-the row comparison said nothing}"
+}
 
 # emit_gate_started — gate.started for the ticket whose folder holds the snapshot file (.tickets/<id>/…): its role, the
 # attempt (eval_fail_count + 1) and a hash of acceptance.md + plan.md. Observer-only; nothing for a file outside a ticket.
@@ -247,7 +310,10 @@ if [[ -n "$st_added$st_gone" ]]; then
   [[ -z "$st_gone" ]] || printf '%s\n' "$st_gone" | sed 's/^status /  was: /'
 fi
 [[ "$(field "$file" diff)" == "$(field "$now" diff)" ]] || say "uncommitted content of tracked files changed (a path already modified before the dispatch counts too)"
-[[ "$(field "$file" audit)" == "$(field "$now" audit)" ]] || say ".claude/subagent-runs.jsonl (the audit log) changed"
+if [[ "$(field "$file" audit)" != "$(field "$now" audit)" ]]; then
+  ac="$(audit_change)"
+  [[ -z "$ac" ]] || say ".claude/subagent-runs.jsonl (the audit log) $ac"
+fi
 sd="$(field "$file" specdocs)"
 [[ -z "$sd" || "$sd" == "$(spec_docs)" ]] || say "acceptance.md or plan.md changed during the spec check (it may write only spec-review.md)"
 

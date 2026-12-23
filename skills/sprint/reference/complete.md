@@ -380,8 +380,8 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
    read-only by contract (`shared-gate-protocol.md ## Tools`), so any change outside the ticket's own `.tickets/<id>/` files is out-of-scope by definition,
    and an after-only check misses a discard (see below). `sprint gate-prompt` runs this for you immediately **before** dispatching (by hand only when no gate-prompt is used): `sprint gate-snapshot pre .tickets/<id>/gate-snapshot.txt --role reviewer|evaluator` (a fixed path inside the ticket folder, so it survives separate Bash calls and the tool ignores it; `--role` names the gate for the `gate.started` event, t-8854; a reviewer or evaluator that `sprint gate-prompt` would refuse is refused by `pre` too, with the same reason, before the snapshot, the gate scope or `gate.started` is written, t-40a9; from a land worktree, which has no `.tickets/` of its own, the path is the main checkout's, t-597f). With `--role` it also prints `the gate writes its report to <absolute path>`: give the gate that path, never `.tickets/<id>/…`, which a gate resolves from its own folder and, in a land worktree, turns into a `.tickets/` that hides the ticket (`post` and `sprint complete` then stop and name the files). It records
    the branch, HEAD, every ref, every branch and tag with its sha (a branch checked out in another worktree keeps only its name: a commit there is that session's work, not the gate's), the
-   porcelain lines (untracked files expanded), a digest of the uncommitted tracked content (`git diff HEAD`) and a digest of the project's
-   `.claude/subagent-runs.jsonl` (only this project's own `.tickets/` and that audit log are excluded from the tree comparison), and prints a recovery hash (`git stash create` — non-destructive; "nothing to recover" means no uncommitted tracked changes).
+   porcelain lines (untracked files expanded), a digest of the uncommitted tracked content (`git diff HEAD`) and the project's
+   `.claude/subagent-runs.jsonl`, digest and rows (only this project's own `.tickets/` and that audit log are excluded from the tree comparison), and prints a recovery hash (`git stash create` — non-destructive; "nothing to recover" means no uncommitted tracked changes).
    Immediately **after** the gate completes, before reading its report, run `sprint gate-snapshot post .tickets/<id>/gate-snapshot.txt`, and only then `sprint subagent-log` (its append to `.claude/subagent-runs.jsonl` is a change the tool flags; run the next `pre` after it). Exit 0 means nothing moved; exit 1 names each
    difference (`BRANCH changed`, `HEAD moved`, `refs changed`, `working-tree paths changed`, `uncommitted content … changed`, the audit log). On any difference:
    - **Stop and surface it to the user with the PRE recovery hash** — do not silently continue, and do not auto-apply the stash (its content may conflict with
@@ -396,9 +396,14 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
      checkout as its working directory and renamed the branch, committed junk, wrote files in and outside the repo and overwrote the audit log. Porcelain status
      alone showed none of the first three.
 
+   **The audit log is shared (t-9527):** every session on the checkout appends to it, so for a snapshot at `.tickets/<id>/` `post` passes a change
+   that other tickets' rows explain (an appended row, one replaced under the same `agent_id` and `ticket`, the oldest rows pruned at the
+   500-row cap) and stops on an overwrite, a removed row, or an added row that names this ticket, no ticket or is not well formed. A snapshot
+   elsewhere stops on any change. A stop from a row without `ticket` (a hand `subagent-log` without `--ticket`) is this rule, not tampering.
+
    Where git cannot be asked (no repository, or no commit yet) the tool prints a "skipped" warning and exits 0 for both `pre` and `post` — log that no
    corruption/discard detection ran for that dispatch (the same no-baseline fallback shape as `shared-gate-protocol.md ## Base-ref derivation`). **Known
-   limits:** the content of untracked files and anything outside the repository are not compared (new untracked paths are), and the tool detects, it does
+   limits:** a gate's own row naming another ticket, or a same-`agent_id`, same-`ticket` rewrite of another ticket's row, passes (it looks like another session's); the content of untracked files and anything outside the repository are not compared (new untracked paths are), and the tool detects, it does
    not prevent: a sandbox or read-only checkout for the gate would.
 
 **Cloud tickets and the Mac (t-278d).** A non-board, non-Go ticket is planned (user-approved),
