@@ -203,6 +203,13 @@ reset_log; echo '{"ts":"t","agent_id":"d","agent_type":"evaluator","ticket":"t-c
 reset_log; { raw a t-a | tr -d '\n'; printf '\0junk\n'; raw mine t-x; raw b t-b; raw c t-c; } > "$log"; tstop "it holds NUL bytes"
 reset_log; printf '%s' "$(cat "$log")" > "$scratch/edit"; cp "$scratch/edit" "$log"; tstop "its bytes changed but no row did"
 
+# the same three, and a middle row, on a log holding no row of this ticket
+others() { { raw a t-a; raw b t-b; raw d t-d; } > "$log"; tpre; }
+others; raw z t-z > "$log"; tstop "a row was removed"
+others; : > "$log"; tstop "a row was removed"
+others; rm "$log"; tstop "the file is gone"
+others; edit '2d'; tstop "a row was removed"
+
 # at the cap every append drops the oldest row
 capped() { local i; for ((i = 1; i <= ${1:-500}; i++)); do raw "r$i" t-old; done > "$log"; tpre; }
 capped; logrow c t-c; logrow d t-d; assert_eq 500 "$(grep -c . "$log")"; tpass "rows pruned at the cap must pass"

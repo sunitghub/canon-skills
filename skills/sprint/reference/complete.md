@@ -399,7 +399,7 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
    **The audit log is shared (t-9527):** every session on the checkout appends to it, so for a snapshot at `.tickets/<id>/` `post` passes a change
    that other tickets' rows explain (an appended row, one replaced under the same `agent_id` and `ticket`, the oldest rows pruned at the
    500-row cap) and stops on an overwrite, a removed row, or an added row that names this ticket, no ticket or is not well formed. A snapshot
-   elsewhere stops on any change. A stop from a row without `ticket` (a hand `subagent-log` without `--ticket`) is this rule, not tampering.
+   elsewhere stops on any change. A log over the cap (rows merged in from another copy) stops one gate at its next prune; the gate after it passes. A stop from a row without `ticket` (a hand `subagent-log` without `--ticket`) is this rule, not tampering.
 
    Where git cannot be asked (no repository, or no commit yet) the tool prints a "skipped" warning and exits 0 for both `pre` and `post` — log that no
    corruption/discard detection ran for that dispatch (the same no-baseline fallback shape as `shared-gate-protocol.md ## Base-ref derivation`). **Known
