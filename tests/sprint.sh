@@ -1198,12 +1198,15 @@ eval_id="$("$TKT" create "eval-verdict state machine test" -t task -p 3)"
 assert_grep "^eval_fail_count: 0$" ".tickets/$eval_id/ticket.md"
 
 echo "fail: first attempt" > ".tickets/$eval_id/eval-report.md"
-v1="$("$SPRINT" eval-verdict "$eval_id")"
-assert_contains "$v1" "eval_fail_count=1"
+second_fail="failed 2 times on this ticket: if the same criterion failed twice, ask the person whether it is wrong before a third run"   # t-6387
+v1="$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
+assert_eq "$eval_id: eval_fail_count=1" "$v1"                  # no notice on a first fail
 assert_grep "^eval_fail_count: 1$" ".tickets/$eval_id/ticket.md"
 
-v2="$("$SPRINT" eval-verdict "$eval_id")"
-assert_contains "$v2" "eval_fail_count=2"
+v2_err="$(mktemp)"
+v2="$("$SPRINT" eval-verdict "$eval_id" 2>"$v2_err")"          # exits 0: the notice never blocks
+assert_eq "$eval_id: eval_fail_count=2" "$v2"
+assert_eq 1 "$(grep -cF -- "$second_fail" "$v2_err")"; rm -f "$v2_err"
 
 echo "pass: fixed it" > ".tickets/$eval_id/eval-report.md"
 v3="$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
@@ -1214,6 +1217,7 @@ echo "fail: regressed" > ".tickets/$eval_id/eval-report.md"
 v4="$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
 assert_contains "$v4" "eval_fail_count=3"
 assert_contains "$v4" "failed 3 times on this ticket — retry budget exhausted"
+[[ "$v4" != *"before a third run"* ]] || fail "eval-verdict: the second-fail notice printed at the third fail (t-6387)"
 assert_grep "^eval_fail_count: 3$" ".tickets/$eval_id/ticket.md"
 
 echo "pass: fixed again" > ".tickets/$eval_id/eval-report.md"

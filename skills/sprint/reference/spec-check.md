@@ -48,6 +48,8 @@ Grade every criterion under `acceptance.md ## Criteria`, then the plan:
    never touches, or behavior no step builds, is a gap.
 6. **Changed after approval.** If `plan.md` already carries `Approved: sha256:` and a criterion reads differently from what the
    ticket's decisions say, flag it: a criterion changed without the person (t-aba6: a reviewer fix changed criterion 5).
+7. **Bounded.** A criterion that promises a set nobody can list ("every", "any", "never", "no X it does not Y", or a description with no list and no trigger word, such as "a Bash call whose command runs X") is a gap, unless it names a closed list, a file or command that yields the list, or a stated limit: propose the limit in the fix.
+   Ask of each criterion: could a grader who tries harder find one more true miss? Such a criterion fails on a new miss in each evaluator run (t-6387: t-d3c6 took nine runs, t-e590 three).
 
 **`[manual]` criteria.** A criterion starting with `[manual]` is judged by the person and recorded with `sprint manual-qa`, on any
 ticket (Manual or not: `sprint check-evidence` asks for that record before the evaluator runs). It needs no Test Plan command, so never

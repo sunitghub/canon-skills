@@ -1,6 +1,6 @@
 ---
 name: complete-checklist
-description: One-page sprint-close checklist for a normal or high-risk Claude Code sprint; points to complete.md for other cases
+description: One-page sprint-close checklist for a Claude Code sprint; points to complete.md for other cases
 category: dev
 tags: [workflow, close, gates, sprint]
 hidden: true
@@ -21,7 +21,7 @@ A broad "continue"/"finish" is not approval.
      `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
-   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped` + evidence; inline gates, break-it: `sprint wrapup-start <id> <gate>` first, then `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`);
+   - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped`; inline gates, break-it: `sprint wrapup-start <id> <gate>` first, then `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`);
      `reviewer` ≠ `code-reviewer`.
    - No push to `origin/main` until reviewer and evaluator report.
 2. **Reviewer** (advisory; high-risk always, normal if switched on). `sprint gate-prompt <id> reviewer`;
@@ -37,8 +37,9 @@ A broad "continue"/"finish" is not approval.
    `mutation-test` row filled; `sprint check-evidence <id>` ok (`[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see); `eval_fail_count` below 3;
    `sprint gate-prompt <id> evaluator` (records the snapshot); `Agent` with `subagent_type: "canon-evaluator"`; then, before fix commits,
    `sprint gate-done <id> evaluator`: post, the run-id skew check (over 400 s: discard,
-   re-dispatch; nothing logged), the transcript and graded-head checks (refused, with the cause), subagent-log, eval-verdict, the row.
-   - `fail`, `partial` or `not-run`: surface it, stop. A tracked change after grading needs a fresh
+   re-dispatch), the transcript and graded-head checks, subagent-log, eval-verdict, the row.
+   - `fail`, `partial` or `not-run`: surface it, stop. Same criterion failed twice, or unsure: ask the person before a third run.
+     A tracked change after grading needs a fresh
      evaluator (`graded-head:`), except the late docs (`.tickets/`, LEARNINGS, DECISIONS, HANDOFF).
    - `sprint second-eval <id>` names a model: complete.md "Second evaluator".
    - **Heavy stamps** (`test-stamp`) after the pass: `sprint evidence stamp <id> test-sh --clean-copy -- <project test command>`
@@ -56,7 +57,7 @@ A broad "continue"/"finish" is not approval.
 
 ## Gate dispatch inputs
 
-- **Prompt and model:** `sprint gate-prompt <id> <reviewer|evaluator|evaluator2>` prints the whole prompt, or refuses
+- **Prompt:** `sprint gate-prompt <id> <reviewer|evaluator|evaluator2>` prints the prompt, or refuses
   (`missed:` lines) until earlier steps are done; stderr names the `model` to pass
   (none: omit it). Pass the prompt verbatim; add no report shape, verdict line, run-id or changed-files list.
 - `Plan` fallback, Copilot gates: `sprint relay-report <id> [reviewer]` writes the report (takes no input);

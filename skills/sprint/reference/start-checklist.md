@@ -22,9 +22,11 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
    skipping `superseded-by:` fragments; Start context HANDOFF; when `sprint start` says 5 or more rows are UNPROMOTED, offer the user `/promote-learnings`; closed tickets that touched the files you will
    change.
-5. **Research:** inspect the files and callers; confirm the ticket's premise in the code (the bug reproduces, the thing is missing); note bullets in `research.md`.
+5. **Research:** inspect the files and callers; confirm the ticket's premise in the code; note bullets in `research.md`.
 6. **acceptance.md:**
-   - `## Criteria`: binary conditions naming the exact field, value or output. Never cite `summary.md` or
+   - `## Criteria`: binary conditions naming the exact field, value or output.
+     State each criterion's limit: a closed list, or a command that yields it (t-6387).
+     Never cite `summary.md` or
      `eval-report.md` (not yet written when graded). A gitignored file
      (`DECISIONS.md`) is named as such, with "read it directly".
      A behavior criterion may read `When <trigger>, <system> <does response>.`; a doc or file stays free text. Ask about an ambiguous trigger, never guess it.
@@ -36,7 +38,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
      none, or repeating another, is not added. Each path, variant or theme a line names is graded alone.
      Evidence lives in `.tickets/<id>/evidence/`, written with
      `sprint evidence stamp <id> <name> -- <command>` on a clean tracked tree.
-   - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit (`scripts/test.sh --list` prints its label): an unregistered file never runs (P-071).
+   - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit: an unregistered file never runs (P-071).
 7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer
    each ticket open question or write `carried forward: <question>`), and the tier with its reason.
    Write the tier now as `Tier: <tier>` in `## Sign-off` (t-fdab).
@@ -56,7 +58,7 @@ The normal path. `start.md` holds each rule's full text: read only the section t
 
 - `plan.md` and `acceptance.md` are the source of truth; a scope change needs the user.
 - Tick each box when its evidence exists, never in bulk.
-- A changed or new criterion: update the Test Plan in the same pass (and `## Approach` if needed).
+- A changed or new criterion: update the Test Plan in the same pass.
 
 ## Read the detail when
 

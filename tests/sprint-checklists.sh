@@ -98,4 +98,24 @@ grep -qF -- '--waived-by "<their name>" --reason "<their words>"' "$CM" || fail 
 grep -qF 'says who wrote the steps and carries the evaluator' "$CM" || fail "sprint-checklists: complete.md lost the summary's who-wrote-the-steps rule (t-a238)"
 grep -qF 'grade the `[manual]` criteria it covers `waived`' "$EV" || fail "sprint-checklists: eval.md lost the waived grade (t-a238)"
 
+# t-6387 — a criterion states its limit, or the evaluator finds new misses on each run (t-d3c6: 9 runs, t-e590: 3). Protects sprint start's
+# spec check, the evaluator's report and the close's retry rule. Each rule is read from the one line that states it, not from the whole file.
+has() {   # has <file> <text that starts the rule's line> <fragment>...
+  local f="$REF/$1" start="$2" line frag; shift 2
+  line="$(awk -v s="$start" '{ x = $0; sub(/^[[:space:]]+/, "", x) } index(x, s) == 1 { n++; l = x } END { if (n == 1) print l }' "$f")"
+  [[ -n "$line" ]] || fail "sprint-checklists: ${f##*/} does not have exactly one line starting '$start' (t-6387)"
+  for frag in "$@"; do grep -qF -- "$frag" <<<"$line" || fail "sprint-checklists: ${f##*/}, line '$start': lost '$frag' (t-6387)"; done
+}
+has spec-check.md '7. **Bounded.**' '"every", "any", "never", "no X it does not Y"' 'a description with no list' '"a Bash call whose command runs X"' 'is a gap' \
+  'a closed list, a file or command that yields the list, or a stated limit' 'propose the limit'
+has spec-check.md '6. **Changed after approval.**'
+has start.md '- **A criterion states its limit (t-6387).**' '"no claim it does not make"' '"each quoted string has a captured file"' 'a closed list, a file or command that yields the list, or a stated limit'
+has start-checklist.md "State each criterion's limit" 'a closed list, or a command that yields it'
+has eval.md '- **A criterion with no stated limit (t-6387).**' 'all the misses you found in one pass' '`Checked: <n> of <m> <what>`' '`sampled <n> of <m>`' \
+  'propose a limit' 'is `NOTICED`, not a miss' 'The grade rules do not change'
+has complete.md '**After a fail (t-6387).**' 'settle the limit with the person before you fix instances' '`## Evaluator fails`' \
+  'the same criterion failed twice, or you cannot tell' 'no third evaluator until the person has answered whether the criterion is wrong' \
+  'with no answer there, dispatch no evaluator' 'sweep every changed line of that kind'
+has complete-checklist.md '- `fail`, `partial` or `not-run`:' 'Same criterion failed twice, or unsure: ask the person before a third run.'
+
 echo "PASS: sprint-checklists"

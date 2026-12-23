@@ -212,7 +212,7 @@ row as `(model: <id> — <source>)` for audit. (Applying the Admin default is co
 **Spec check (t-9b13).** On a high-risk sprint (or a normal one the project switches on), before you approve a plan, a fresh read-only agent (`canon-spec-checker`, following
 `skills/sprint/reference/spec-check.md`) grades `acceptance.md` and `plan.md`: is each criterion testable and covered by a Test Plan
 line, does any clause rest on something nothing enforces, does each decision in the ticket show up in a criterion, can the plan deliver
-them. It writes `spec-review.md` (READY or GAPS) and its findings go in the brief; it never blocks, and you decide at approval. It is the
+them, does each criterion have a limit (a closed list, not "no claim it does not make"). It writes `spec-review.md` (READY or GAPS) and its findings go in the brief; it never blocks, and you decide at approval. It is the
 `spec-check` node of the pipeline (a project can switch it off) and runs on Admin's Spec check pick (a ticket's `Gate model:`
 first). It runs before approval, so it is left out of the pipeline `sprint approve` pins.
 

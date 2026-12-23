@@ -3471,7 +3471,7 @@ cmd_eval_compare() {
 # eval-report.md (complete.md step 3), the same pattern as subagent-log.sh's
 # explicit post-dispatch call — not a hook, so it works whether or not the
 # orchestrating agent goes on to invoke `sprint complete` itself. Prints the
-# resulting count and, on a fail at 3 or more, a retry-budget-exhausted notice, but never blocks
+# resulting count and, on the second fail, a notice to ask the person, or at 3 or more a retry-budget-exhausted notice, but never blocks
 # on its own — _gate_eval_report_verdict (cmd_complete) is the actual close gate.
 # t-c723: a report with no `pass:`/`fail:` line but a verdict in another shape (`verdict: pass —`, `**pass:**`, `## pass`) is refused
 # (exit 1) naming the line it needs, and the count is left alone: the grade may be right, only its line is wrong.
@@ -3508,6 +3508,9 @@ cmd_eval_verdict() {
 
   set_or_add_field "$ticket_file" eval_fail_count "$new"
   echo "$id: eval_fail_count=$new"
+  if (( failed && new == 2 )); then   # t-6387: the count is per ticket, so the agent compares the two fails
+    echo "Sprint $id: evaluator has failed 2 times on this ticket: if the same criterion failed twice, ask the person whether it is wrong before a third run (complete.md \"After a fail\")." >&2
+  fi
   if (( failed && new >= 3 )); then
     echo "Sprint $id: evaluator has failed $new times on this ticket — retry budget exhausted. Diagnose the root cause outside the automated loop, or set eval_override: true with a dated waiver to close anyway." >&2
   fi
