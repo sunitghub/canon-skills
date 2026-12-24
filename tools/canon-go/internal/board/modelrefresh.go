@@ -344,6 +344,9 @@ func applyProposal(doc, seed map[string]any, adds []map[string]any, retire [][2]
 	for _, a := range adds {
 		id := fmt.Sprint(a["id"])
 		prov := fmt.Sprint(a["provider"])
+		if err := addFieldTypes(id, a); err != nil {
+			return err
+		}
 		if !modelIDRe.MatchString(id) || (prov != "anthropic" && prov != "openai") {
 			return fmt.Errorf("%q is not a model id of a known provider", id)
 		}
@@ -358,9 +361,6 @@ func applyProposal(doc, seed map[string]any, adds []map[string]any, retire [][2]
 		entry := map[string]any{"id": id, "name": fmt.Sprint(a["name"]), "desc": "", "reasoning": []any{}, "input_price": in, "output_price": out}
 		if prov == "anthropic" {
 			entry["alias"] = ""
-		}
-		if err := addFieldTypes(id, a); err != nil {
-			return err
 		}
 		shipped := shippedPriceOnly(seed, prov, id) // t-4ab3: a page loaded before price_only existed sends neither the flag nor the rate
 		if held, sent := a["price_only"].(bool); held || (!sent && shipped != nil) {
@@ -505,7 +505,7 @@ func refreshSources(doc map[string]any, only int, fetchO fetchOpts) (map[string]
 	seed, err := seedModelTiers()
 	res := map[string]any{"proposal": buildProposal(doc, merged, seed)}
 	if err != nil {
-		res["seed_error"] = "Canon's shipped model list could not be read, so its models are not offered: " + err.Error()
+		res["seed_error"] = "Canon's shipped model list could not be read, so a model it ships may be missing here or offered as an ordinary one: " + err.Error()
 	}
 	return res, st
 }

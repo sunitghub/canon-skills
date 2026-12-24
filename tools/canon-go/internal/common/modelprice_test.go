@@ -141,6 +141,11 @@ func TestAdoptedModelsAreReleased(t *testing.T) {
 	if _, m := RegistryModel(doc, "m-alias"); !reflect.DeepEqual(m, map[string]any{"id": "m-alias", "name": "A", "alias": "sonnet", "input_price": 1.0}) {
 		t.Errorf("only the flag goes: %v", m)
 	}
+	var raw map[string]any
+	json.Unmarshal([]byte(saved), &raw)
+	if ids := ReleaseAdopted(raw); !reflect.DeepEqual(ids, []string{"m-alias", "m-default"}) {
+		t.Errorf("the save names what it released: %v", ids)
+	}
 	if b, _ := os.ReadFile(user); string(b) != saved {
 		t.Error("a read must not write the file")
 	}

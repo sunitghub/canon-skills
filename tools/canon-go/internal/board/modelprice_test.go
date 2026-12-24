@@ -451,10 +451,12 @@ func TestApplyShippedFromTheSeed(t *testing.T) {
 		held       bool
 		rate       any
 	}{
-		"old page":          {shippedSonnet56, `{"add":[` + add + `}]}`, true, 0.05},
-		"sent values stay":  {shippedSonnet56, `{"add":[` + add + `,"price_only":false,"cache_read_rate":0.2}]}`, false, 0.2},
-		"no seed":           {"", `{"add":[` + add + `,"price_only":true}]}`, true, nil},
-		"adopted by retire": {shippedSonnet56, `{"add":[` + add + `}],"retire":[{"old":"claude-sonnet-5","new":"claude-sonnet-5-6"}]}`, false, 0.05},
+		"old page":             {shippedSonnet56, `{"add":[` + add + `}]}`, true, 0.05},
+		"sent values stay":     {shippedSonnet56, `{"add":[` + add + `,"price_only":false,"cache_read_rate":0.2}]}`, false, 0.2},
+		"no seed":              {"", `{"add":[` + add + `,"price_only":true}]}`, true, nil},
+		"not held in the seed": {strings.Replace(shippedSonnet56, `"price_only":true,`, "", 1), `{"add":[` + add + `}]}`, false, nil},
+		"another provider's":   {strings.Replace(shippedSonnet56, "anthropic", "openai", 1), `{"add":[` + add + `}]}`, false, nil},
+		"adopted by retire":    {shippedSonnet56, `{"add":[` + add + `}],"retire":[{"old":"claude-sonnet-5","new":"claude-sonnet-5-6"}]}`, false, 0.05},
 	} {
 		t.Run(name, func(t *testing.T) {
 			post, file := tiersBoard(t, regDoc(), c.seed)
@@ -478,7 +480,7 @@ func TestApplyMalformedLists(t *testing.T) {
 	refuse := func(field, body string) {
 		t.Helper()
 		code, res := post("/apply", body)
-		if code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(res["error"]), field) || file() != before {
+		if code != http.StatusBadRequest || res["ok"] != false || !strings.Contains(fmt.Sprint(res["error"]), field) || file() != before {
 			t.Errorf("%s: %d %v", body, code, res)
 		}
 	}
@@ -490,6 +492,7 @@ func TestApplyMalformedLists(t *testing.T) {
 	for _, field := range []string{"input_price", "output_price", "cache_read_rate", "price_only"} {
 		for _, bad := range []string{`null`, `"1"`, `[]`, `{}`} {
 			refuse(field, `{"add":[`+good+`,{"id":"claude-x-2","provider":"anthropic","name":"Y","`+field+`":`+bad+`}]}`)
+			refuse(field, `{"add":[{"id":"claude-opus-5-5","provider":"anthropic","name":"in the registry","`+field+`":`+bad+`}]}`)
 		}
 	}
 	r := rand.New(rand.NewSource(2))
@@ -510,11 +513,19 @@ func TestApplyMalformedLists(t *testing.T) {
 			continue
 		}
 		saved++
+		var sent struct{ Add []map[string]any }
 		var doc map[string]any
-		_ = json.Unmarshal([]byte(file()), &doc)
+		if json.Unmarshal([]byte(body), &sent) != nil || json.Unmarshal([]byte(file()), &doc) != nil {
+			t.Fatalf("accepted a body that does not parse: %s", body)
+		}
 		m := entry(t, doc, fmt.Sprintf("claude-f-%d", i))
-		in, okIn := m["input_price"].(float64)
-		if _, okOut := m["output_price"].(float64); !okIn || !okOut || in < 0 {
+		for _, k := range []string{"input_price", "output_price", "cache_read_rate"} { // what was accepted is a number, saved as sent
+			v, has := sent.Add[0][k]
+			if n, ok := v.(float64); has && (!ok || n < 0 || m[k] != n) {
+				t.Fatalf("%s saved %v", body, m)
+			}
+		}
+		if v, has := sent.Add[0]["price_only"]; has && v != common.PriceOnly(m) {
 			t.Fatalf("%s saved %v", body, m)
 		}
 	}
@@ -530,11 +541,12 @@ func TestApplyMalformedLists(t *testing.T) {
 // empty registry that would hide the seed once repaired.
 func TestRefreshBrokenSeed(t *testing.T) {
 	saved := func() map[string]any { d := regDoc(); d["sources"] = []any{}; return d } // no source, so no request leaves the test
-	for name, seed := range map[string]string{"missing": "", "not JSON": "{", "no models": `{"defaults":{}}`, "null": "null"} {
+	for name, c := range map[string][2]string{"missing": {"", "no such file"}, "not JSON": {"{", "unexpected end"}, "no models": {`{"defaults":{}}`, "no models"}, "null": {"null", "no models"}} {
+		seed, why := c[0], c[1]
 		t.Run(name, func(t *testing.T) {
 			post, file := tiersBoard(t, saved(), seed)
 			code, res := post("/refresh", `{}`)
-			if msg, _ := res["seed_error"].(string); code != http.StatusOK || res["ok"] != true || msg == "" || res["proposal"] == nil || res["data"] == nil {
+			if msg, _ := res["seed_error"].(string); code != http.StatusOK || res["ok"] != true || !strings.Contains(msg, "shipped model list") || !strings.Contains(msg, why) || res["proposal"] == nil || res["data"] == nil {
 				t.Errorf("with a saved copy: %d %v", code, res)
 			}
 			if err := os.Remove(modelTiersUserFile()); err != nil {
@@ -544,6 +556,11 @@ func TestRefreshBrokenSeed(t *testing.T) {
 				t.Errorf("with no saved copy: %v, file %q", res, file())
 			}
 		})
+	}
+	seed, _ := json.Marshal(saved())
+	fresh, freshFile := tiersBoard(t, nil, string(seed))
+	if _, res := fresh("/refresh", `{}`); res["data"] == nil || freshFile() == "" {
+		t.Errorf("a good seed and no saved copy: the check times are saved: %v", res)
 	}
 	post, _ := tiersBoard(t, saved(), shippedSonnet56)
 	if _, res := post("/refresh", `{}`); res["ok"] != true || res["data"] == nil {
