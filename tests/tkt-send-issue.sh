@@ -904,5 +904,7 @@ idf="$("$TKT" create "Quoted pin" -t task -p 3 -d x)"
 printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nSee:\n```\nApproved: sha256:%064d 2026-01-01T00:00:00Z\n```\n' 0 > ".tickets/$idf/plan.md"
 "$TKT" send-issue "$idf" --dry-run --plan-draft > "$stub/f.out" 2>&1 || fail "t-9285: a quoted pin read as an approval: $(cat "$stub/f.out")"
 assert_grep "^2. The plan above is a DRAFT" "$stub/f.out"
+printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Sign-off notes\nApproved: sha256:%064d 2026-01-01T00:00:00Z\n\n## Approach\nDo it.\n' 0 > ".tickets/$idf/plan.md"
+"$TKT" send-issue "$idf" --dry-run --plan-draft > "$stub/f.out" 2>&1 || fail "t-9285: a pin under another Sign-off heading read as an approval: $(cat "$stub/f.out")"
 
 echo "tkt-send-issue: ok"

@@ -1187,9 +1187,11 @@ _si_section() {
 SI_PARTS='Description|Acceptance|Plan|Research|Spec check|Working on this'
 # A line of the ticket's own text that reads like one of those headings goes with a space before it, so it cannot start a part on import
 # (t-9285: a "# Plan" in a description put its own Sign-off into the rebuilt plan).
+# The import drops invisible characters first, so such a text is cleaned the same way before the look.
 _si_or_none() {
+  local LC_ALL=C one=$'(^|\n)[^ -~\n]*#[^ -~\n]* '   # a one-# heading, whatever invisible bytes sit in it; only then: a program start is ~0.08 s in Git Bash
   if [[ -z "$1" ]]; then printf '(none yet)\n'
-  elif [[ $'\n'"$1" == *$'\n# '* ]]; then sed -E "s/^# ($SI_PARTS)"$'\r'"?\$/ &/" <<< "$1"   # only then: a program start is ~0.08 s in Git Bash
+  elif [[ "$1" =~ $one ]]; then tr -d '\r' <<< "$1" | _sync_clean body | sed -E "s/^# ($SI_PARTS)\$/ &/"
   else printf '%s\n' "$1"; fi
 }
 # _has_criteria <acceptance.md>: 0 when ## Criteria holds at least one item, a "- " bullet or a "1." numbered line, with text
@@ -1549,7 +1551,7 @@ cmd_send_issue() {
   local approved=false aout pbak="" appr; appr="$(_si_section "$plan" Approach)"
   # t-2bfe: approved means sprint approve's pin; a box ticked by hand goes through sprint approve like an unticked one
   local pin_re=$'(^|\n)[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} '
-  if [[ "$(_si_section "$plan" Sign-off)" =~ $pin_re ]]; then approved=true   # t-9285: there only, as sprint reads it
+  if [[ -f "$plan" && "$(awk '/^##[[:space:]]/ { s = ($0 ~ /^##[[:space:]]+Sign-off[[:space:]]*$/); next } s' "$plan")" =~ $pin_re ]]; then approved=true   # t-9285: there only, as sprint reads it
     ! $draft || { echo "send-issue: $id's plan is already approved, so it cannot go as a draft; send it without --plan-draft" >&2; exit 1; }
   elif $draft; then   # t-9285: sent unapproved on purpose: the cloud session runs the spec check and waits for the person's approval
     [[ -n "$appr" ]] || { echo "send-issue: $id has no plan to send as a draft (plan.md ## Approach is empty); send it without --plan-draft and the session drafts one" >&2; exit 1; }

@@ -20089,10 +20089,13 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     expect(seen.previews.length).toBe(n + 1);
   });
   test('a draft refused because the plan was approved meanwhile can go back to a normal send (t-9285)', async ({ page }) => {
-    await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: false, output: 'send-issue: the plan is already approved, so it cannot go as a draft; send it without --plan-draft' } : heldPreview('spec-check') });
+    const { id } = await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: false, output: 'send-issue: the plan is already approved, so it cannot go as a draft; send it without --plan-draft' } : heldPreview('spec-check') });
     await page.locator('#ck-gh-as-draft').click();
     await expect(page.locator('#ck-gh-preview')).toContainText('already approved');
     await expect(page.locator('#ck-gh-draft')).not.toContainText('waits for your approval');
+    // the tab's own redraw (it may still be mounting) keeps the draft
+    await page.evaluate(async tid => { const t = (await import('/static/board-core.js')).state.tickets.find(x => x.id === tid); await (await import('/static/board-worktree.js')).syncGithubPanel(t); }, id);
+    await expect(page.locator('#ck-gh-preview')).toContainText('already approved');
     await page.locator('#ck-gh-undraft').click();
     await expect(page.locator('#ck-gh-held')).toBeVisible();
   });
@@ -20433,8 +20436,8 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     const id = newTicketId(PROJECT_ROOT, 'gh6n');
     ghTicket(id);
     let written = false, previews = 0;
-    const pv = () => 'repo: acme/app (PRIVATE)\ntitle: ' + id + ': GitHub test\n--- body ---\n# Description\nx\n'
-      + (written ? '' : `send-issue: warning: ${id} has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval\nsend-issue: needs: plan\n`);
+    const pv = () => (written ? '' : `send-issue: warning: ${id} has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval\nsend-issue: needs: plan\n`)
+      + 'repo: acme/app (PRIVATE)\ntitle: ' + id + ': GitHub test\n--- body ---\n# Description\nx\n';
     await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
     await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
     await page.route(`**/api/ticket/${id}/github/send-preview*`, r => { previews++; return json(r, { ok: true, exit_code: 0, output: pv() }); });
@@ -20668,7 +20671,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     let cockpitPosts = 0, sendBody = null;
     await page.route('**/api/cockpit', r => { cockpitPosts++; return json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }); });
     await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
-    await page.route(`**/api/ticket/${id}/github/send-preview`, r => json(r, { ok: true, exit_code: 0, output: 'repo: acme/app (PRIVATE)\ntitle: ' + id + ': GitHub test\n--- body ---\n# Description\nsend-issue: warning: ' + id + ' has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval\n--- dry run: nothing was created ---' }));
+    await page.route(`**/api/ticket/${id}/github/send-preview`, r => json(r, { ok: true, exit_code: 0, output: 'send-issue: warning: ' + id + ' has no plan (plan.md ## Approach is empty): the session will draft it and wait for your approval\nrepo: acme/app (PRIVATE)\ntitle: ' + id + ': GitHub test\n--- body ---\n# Description\nx\n--- dry run: nothing was created ---' }));
     const prompt = `Work on Issue#57 for ticket ${id}. Read its section "Working on this" thoroughly before starting and follow it step by step. Work on a new branch, never main.`;
     await page.route(`**/api/ticket/${id}/github/send`, r => { sendBody = JSON.parse(r.request().postData() || '{}'); return json(r, { ok: true, exit_code: 0, output: `Sent ${id} as https://github.com/acme/app/issues/57\nIn a Claude cloud session on acme/app, type:\n${prompt}\nFrom a terminal: claude --cloud '${prompt}'` }); });
     await openBoard(page, id);

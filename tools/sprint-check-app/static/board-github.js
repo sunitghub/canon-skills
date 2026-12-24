@@ -1023,6 +1023,7 @@ export async function showGithubPanel(t, tab, { reload = false, draft = false } 
   if (!reload && !sent && !ghOut(t) && !panel.hidden && panel.querySelector('[data-gh-send]')?.dataset.ghSend === t.id) return;
   // t-32f9: so does a panel whose Commit and push form is open (a failed preview offers it, and would otherwise reload under it).
   if (!sent && !ghOut(t) && !panel.hidden && panel.querySelector('#ck-gh-cp')?.dataset.open === t.id) return;
+  if (!reload && !panel.hidden && panel.querySelector('#ck-gh-draft') && sendShown && sendShown.id === t.id) draft = true;   // t-9285: a redraw of a refused draft (its tab still mounting) stays one
   const gen = ++ghPanelGen;
   stopVerdictWatch();
   panel.hidden = false;
