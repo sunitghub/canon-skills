@@ -1,10 +1,12 @@
 # Learnings
 
-learnings-sweep last run: 12-24-2026 11:28
+learnings-sweep last run: 12-24-2026 12:48
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-24 | [t-e201](.tickets/t-e201/learnings.md) | A change to a matching rule left two older passages in the same doc stating the opposite (`complete.md`: "timestamp only, never `agent_id`"), steering agents to an id the close can refuse. Grep every statement of the old rule, not only the section you edit. | UNPROMOTED |
+| 2026-12-24 | [t-02ca](.tickets/t-02ca/learnings.md) | A test that loops hostile inputs over several positions can include cases that never reach the check: 2 of 39 were refused at the missing folder line, whatever they contained. Confirm each case gets as far as the guard it names. | UNPROMOTED |
 | 2026-12-24 | [t-e8fe](.tickets/t-e8fe/learnings.md) | A coverage check that filters its own input reports a clean result for what it dropped: the trace check counted only tests/ labels and printed `unselected=[]` while the Go suite was missing. Compare its total with the raw data. | UNPROMOTED |
 | 2026-12-24 | [t-cc4e](.tickets/t-cc4e/learnings.md) | A consent check that asks "was there ever a yes" ignores a later no: read the newest answer, and read a write back as that answer, or an older record hides a dropped one. | UNPROMOTED |
 | 2026-12-24 | [t-1a63](.tickets/t-1a63/learnings.md) | A count that any key press resets is not evidence that nothing runs: gating an irreversible action on a display-only field cleared a session with a live shell; read the event's own value, and treat "no report since" as unknown. | UNPROMOTED |
