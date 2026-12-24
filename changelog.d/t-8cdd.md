@@ -1,3 +1,0 @@
-- Fixed: cost estimates price cache reads at each model's own rate (0.025x to 0.1x of input) instead of 0.1x for all (t-8cdd).
-- Added: Claude Opus 5.6, Sonnet 5.6 and Fable 5.2 ship with their prices; your defaults and presets do not change (t-8cdd).
-- Changed: Admin > Model Tiers Refresh offers price changes for models you have (unticked), says "no prices found" or "no models found" instead of "checked", and Edit has a cache-read rate field (t-8cdd).

@@ -1,1 +1,0 @@
-- Changed: the desktop app is built on Wails 3.2.0, which stops macOS 26 and later from holding back painting while a page loads. It may fix the window that sometimes went blank after a Cockpit reload; that has not been reproduced (t-c7e2).
