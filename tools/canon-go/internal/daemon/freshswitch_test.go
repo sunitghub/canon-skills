@@ -302,15 +302,46 @@ func TestFreshSwitchAnswersARestartedSprint(t *testing.T) {
 		b.rest()
 		b.want(t, nil, []string{"close skipped prompt"}, "close")
 	})
-	t.Run("an ask from before this session, resumed since", func(t *testing.T) {
-		b := closed(t)
-		b.emit(t, "close.started")
-		b.ask(t, "close")
+	old := func(b *freshBed) { // the session was resumed after the ask
 		b.se.mu.Lock()
 		b.se.started = time.Now()
 		b.se.mu.Unlock()
+	}
+	t.Run("an ask from before this session, at close", func(t *testing.T) {
+		b := closed(t)
+		b.emit(t, "close.started")
+		b.ask(t, "close")
+		old(b)
 		b.rest()
 		b.want(t, nil, nil, "close")
+	})
+	t.Run("an ask from before this session, for the build after a close", func(t *testing.T) {
+		b := closed(t)
+		b.ask(t, "build")
+		old(b)
+		b.rest()
+		b.want(t, nil, nil, "close")
+	})
+	t.Run("an ask from before this session, at build", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.rest()
+		b.ask(t, "build")
+		old(b)
+		b.rest()
+		b.want(t, nil, nil, "build")
+	})
+	t.Run("a prompt came since, and the stage has another model: still nothing", func(t *testing.T) {
+		b := newFreshBed(t, "Tier: normal | Plan model: haiku | Build model: sonnet", true, true)
+		b.rest()
+		first := []string{"/model sonnet", "Plan approved: continue the build (t-ab12) on sonnet."}
+		b.want(t, first, nil, "build")
+		b.emit(t, "sprint.started")
+		b.ask(t, "build")
+		b.se.mu.Lock()
+		b.se.promptAt = time.Now()
+		b.se.mu.Unlock()
+		b.rest()
+		b.want(t, first, []string{"build skipped prompt"}, "build")
 	})
 }
 
