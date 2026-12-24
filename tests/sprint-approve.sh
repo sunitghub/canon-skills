@@ -102,6 +102,15 @@ printf '# Plan\n\n## Sign-off\nTier: normal\n\n## Approach\nx\n\n## Files\n- [ ]
 out="$(run_fail "$SPRINT" approve "$id")"; assert_contains "$out" "no '- [ ] Plan approved' box"
 [[ "$out" != *"You approved"* ]] || fail "a refused approve echoed the plan: $out"
 
+# 7b. t-9285: --ready answers what approve would (0 ready, 1 refused, 2 cannot check) and writes nothing. Protects tkt send-issue --dry-run.
+printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nx\n' > "$plan"
+ready() { local b; b="$(cd ".tickets/$id" && find . -type f -exec cksum {} + | sort)"; rc=0; out="$("$SPRINT" approve "$id" --ready 2>&1)" || rc=$?
+  assert_eq "$b" "$(cd ".tickets/$id" && find . -type f -exec cksum {} + | sort)"; }
+ready; assert_eq 0 "$rc"
+mv ".tickets/$id/spec-review.md" "$project/keep.md"; ready; assert_eq 1 "$rc"; assert_contains "$out" "missed: spec-check "; mv "$project/keep.md" ".tickets/$id/spec-review.md"
+rc=0; out="$(SPRINT_CHECK_BIN="$project/no-such-board" "$SPRINT" approve "$id" --ready 2>&1)" || rc=$?; assert_eq 2 "$rc"
+sed -i.bak '/Plan approved/d' "$plan"; rm -f "$plan.bak"; ready; assert_eq 1 "$rc"; assert_contains "$out" "no '- [ ] Plan approved' box"
+
 # 8. trailing spaces on Approach lines do not change the pin
 printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nstep one\n' > "$plan"
 "$SPRINT" approve "$id" >/dev/null

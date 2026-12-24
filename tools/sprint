@@ -1179,9 +1179,32 @@ cmd_repair_escapes() {
   echo "  The Approach changed, so run sprint approve $id again."
 }
 
+# _approve_refusals <id> <root> <plan.md>: everything that refuses an approval, in one place (t-9285: `sprint approve` and its read-only
+# --ready ask the same question). 0 when it may be approved, 1 when refused, 2 when a check cannot run; why goes to stderr. Writes nothing.
+_approve_refusals() {
+  local id="$1" root="$2" plan="$3" signoff wout wrc=0
+  _gate_ctrl_chars "$id" "$root/.tickets/$id" "sprint approve" || return 1   # t-7d5a: never pin corrupted text
+  signoff="$(_acceptance_section "Sign-off" "$plan")"
+  grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' <<< "$signoff" \
+    || { echo "sprint approve: plan.md has no '- [ ] Plan approved' box under ## Sign-off" >&2; return 1; }
+  # t-2bfe: every earlier ON pipeline node's produces must hold (the spec check's verdict); a skipped step or a check that cannot
+  # run is not approved, nothing written. This replaced t-d826's warning, which an agent read past twice (t-a5fc, t-6x4z).
+  wout="$(_walk "$root" "$root/.tickets/$id" --at approve-plan)" || wrc=$?
+  if (( wrc == 1 )); then
+    echo "sprint approve: $id is not approved: a step before approval has not run (nothing written)" >&2
+    printf '%s\n' "$wout" >&2
+    if [[ "$wout" == *"missed: spec-check "* && "$(_report_harness)" == copilot ]]; then
+      echo "sprint approve: under Copilot, when it returns: sprint relay-report $id speccheck" >&2
+    fi
+    return 1
+  elif (( wrc != 0 )); then
+    echo "sprint approve: cannot check the steps before approval, so $id is not approved (nothing written): $wout" >&2; return 2
+  fi
+}
+
 cmd_approve() {
-  local id="${1:-}" root plan digest stamp tmp signoff pstate="" prc=0
-  [[ -n "$id" && ( $# -eq 1 || ( $# -eq 2 && "$2" == --check ) ) ]] || { echo "Usage: sprint approve <ticket-id> [--check]" >&2; exit 1; }
+  local id="${1:-}" root plan digest stamp tmp pstate="" prc=0
+  [[ -n "$id" && ( $# -eq 1 || ( $# -eq 2 && ( "$2" == --check || "$2" == --ready ) ) ) ]] || { echo "Usage: sprint approve <ticket-id> [--check | --ready]" >&2; exit 1; }
   root="$(project_root)"
   plan="$root/.tickets/$id/plan.md"
   [[ -f "$plan" ]] || { echo "sprint approve: no plan.md for $id" >&2; exit 1; }
@@ -1191,24 +1214,9 @@ cmd_approve() {
     [[ -n "$pinned" ]] || exit 2
     [[ "$(_approach_digest "$plan")" == "$pinned" ]] && exit 0 || exit 1
   fi
-  _gate_ctrl_chars "$id" "$root/.tickets/$id" "sprint approve" || exit 1   # t-7d5a: never pin corrupted text
-  signoff="$(_acceptance_section "Sign-off" "$plan")"
-  grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' <<< "$signoff" \
-    || { echo "sprint approve: plan.md has no '- [ ] Plan approved' box under ## Sign-off" >&2; exit 1; }
-  # t-2bfe: every earlier ON pipeline node's produces must hold (the spec check's verdict); a skipped step or a check that cannot
-  # run is not approved, nothing written. This replaced t-d826's warning, which an agent read past twice (t-a5fc, t-6x4z).
-  local wout wrc=0
-  wout="$(_walk "$root" "$root/.tickets/$id" --at approve-plan)" || wrc=$?
-  if (( wrc == 1 )); then
-    echo "sprint approve: $id is not approved: a step before approval has not run (nothing written)" >&2
-    printf '%s\n' "$wout" >&2
-    if [[ "$wout" == *"missed: spec-check "* && "$(_report_harness)" == copilot ]]; then
-      echo "sprint approve: under Copilot, when it returns: sprint relay-report $id speccheck" >&2
-    fi
-    exit 1
-  elif (( wrc != 0 )); then
-    echo "sprint approve: cannot check the steps before approval, so $id is not approved (nothing written): $wout" >&2; exit 1
-  fi
+  # t-9285: --ready writes nothing and asks what an approval now would answer: 0 yes, 1 refused, 2 cannot tell (tkt send-issue --dry-run)
+  if [[ "${2:-}" == --ready ]]; then _approve_refusals "$id" "$root" "$plan"; exit; fi
+  _approve_refusals "$id" "$root" "$plan" || exit 1
   digest="$(_approach_digest "$plan")"
   # t-1a63: only a first approval begins the build, and the cheap path has no turn to spend on a stop
   local fresh=""

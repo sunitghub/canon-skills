@@ -720,8 +720,17 @@ mkrepo "$W/lite-cloud"; cd "$W/lite-cloud"; export STUB_CLOUD=1
 "$TKT" import-issue 57 --body-file "$W/old-lite-body.md" >/dev/null
 grep -q '^demo:' ".tickets/$plain/ticket.md" && fail "importing an old Lite issue wrote a demo line"
 assert_grep '^# Plain one · with a dot$' ".tickets/$plain/ticket.md"
+cd "$W"
+# t-9285: a plan sent as a draft arrives unapproved: same ## Approach, no pin, no tick, no spec check. Protects send-issue --plan-draft + import-issue.
+unset STUB_CLOUD; cd "$W/lite-mac"; dr="$("$TKT" create "Draft plan" -t task)"
+printf '# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n\n## Approach\nStep one.\n' > ".tickets/$dr/plan.md"
+"$TKT" send-issue "$dr" --plan-draft >/dev/null 2>&1 || fail "t-9285: the draft send failed"
+cp "$STUB_BODY" "$W/draft-body.md"; cd "$W/lite-cloud"; export STUB_CLOUD=1
+"$TKT" import-issue 57 --body-file "$W/draft-body.md" >/dev/null
+assert_grep '^Step one\.$' ".tickets/$dr/plan.md"; assert_grep '^- \[ \] Plan approved$' ".tickets/$dr/plan.md"
+! grep -q '^Approved:' ".tickets/$dr/plan.md" || fail "t-9285: a draft arrived with an approval pin"
+[[ ! -e ".tickets/$dr/spec-review.md" ]] || fail "t-9285: a draft arrived with a spec check"
 cd "$W"; unset STUB_CLOUD
-
 
 # t-42ed: _evidence_os_lines on its own: a log that starts with this machine's first word is not foreign; with a board that has no `machine`
 # the line falls back to uname; a hostile machine line is cut and filtered.

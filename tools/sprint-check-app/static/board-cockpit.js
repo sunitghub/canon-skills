@@ -439,20 +439,23 @@ function closeLeaveConfirm() {
 
 // t-ccf5: open a Terminal as a pane next to the tab you are on ('below' or 'beside'): the Board when the overlay is closed, else the
 // open session tab. With no placement, no room, or a Terminal already on screen it is a full tab as before. An open Terminal tab is
-// reused (a second one adds nothing) unless opts.fresh (To Claude Cloud types into its own, new one).
+// reused (a second one adds nothing) unless opts.fresh (a Terminal step types into its own, new one).
+// t-9285: a typed line (opts.typeLine) always gets that new Terminal, in place of a pane already open (which stays as a tab), and a
+// smaller pane before it gives up on `placement`. Resolves true when the Terminal is that pane, false when it is a full tab.
 export async function openTerminalPane(placement, opts = {}) {
   const open = document.getElementById('cockpit-overlay').classList.contains('open');
-  if (open && activeTabId === paneTabId()) {   // the pane's Terminal is on screen: m / M only move it to the other side
+  const inPane = open && activeTabId === paneTabId(), tight = !!opts.typeLine;
+  if (inPane && !opts.typeLine) {   // the pane's Terminal is on screen: m / M only move it to the other side
     const h = paneHostId();
     if (placement && paneRoom(h, placement)) { setPane(h, activeTabId, placement); applyPane(activeTabId, true, cockpitTabs); }
-    return;
+    return !!placement;
   }
-  const host = open ? activeTabId : '';
-  const onTerm = open && state.scratch.get(activeTabId)?.term === true;
+  const host = inPane ? paneHostId() : open ? activeTabId : '';
+  const onTerm = open && !inPane && state.scratch.get(activeTabId)?.term === true;
   const existing = opts.fresh ? null : Object.keys(cockpitTabs).find(id => state.scratch.get(id)?.term === true && id !== host);
   const id = existing || newScratchId();
-  const placed = !!placement && !onTerm && paneRoom(host, placement);
-  if (placed) setPane(host, id, placement);
+  const placed = !!placement && !onTerm && paneRoom(host, placement, tight);
+  if (placed) setPane(host, id, placement, tight);
   if (existing) await openCockpit(existing); else await openScratch(id, { term: true, typeLine: opts.typeLine });
   // Next to a session tab, that tab stays the active one: its rail (a ticket's GitHub / Sent panel included) keeps the screen, and the
   // Terminal is the second pane. Opening the Terminal re-rendered the rail for the Terminal, so the host's is rebuilt.
@@ -464,6 +467,7 @@ export async function openTerminalPane(placement, opts = {}) {
     await openCockpit(host);
   }
   if (placed && cockpitTabs[id] && cockpitTabs[id].iframeEl) cockpitTabs[id].iframeEl.focus();   // the pane takes the keyboard, as a Terminal tab does
+  return placed;
 }
 
 // t-ccf5: prefix then P n / b: next / previous tab of this project, the Board first, wrapping. A Terminal pane beside the Board makes

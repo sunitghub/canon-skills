@@ -686,6 +686,9 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Query().Get("manual_after_merge") == "1" { // t-e790: a Manual ticket the person tests after the merge
 					args = append(args, "--manual-after-merge")
 				}
+				if r.URL.Query().Get("plan_draft") == "1" { // t-9285: the plan goes unapproved; the cloud session checks it and asks
+					args = append(args, "--plan-draft")
+				}
 				hint := ghVisibility.hint(groot)
 				if hint != "" {
 					args = append(args, "--visibility-hint", hint)
@@ -1169,6 +1172,9 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 			}
 			if b, _ := payload["manual_after_merge"].(bool); b { // t-e790: only a real true, as public
 				args = append(args, "--manual-after-merge")
+			}
+			if b, _ := payload["plan_draft"].(bool); b { // t-9285
+				args = append(args, "--plan-draft")
 			}
 			sendJSON(w, runTkt(eroot, args))
 			return

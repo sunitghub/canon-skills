@@ -18,6 +18,7 @@ const FAST_POLL_MS = 30000;      // t-d0ed: a card still waiting for its cloud s
 const MERGE_POLL_MS = 2000;
 const BODY_FIRST_CAP_MS = 6000;   // t-515d: the longest the checks wait for the issue body (the VM's body alone is ~4.2 s)
 const STALE_DAYS = 3;          // t-6f51: a send with no PR and no issue activity for this long reads as stale in the picker
+const VERDICT_POLL_MS = 8000;   // t-9285: how often a panel held on the spec check looks for its verdict
 const RECENT_S = 300;           // t-3741: a file written this recently starts unticked in Commit and push
 const AUTO_MERGE_KEY = 'canon.mergeWithoutAsking';   // t-7329: the Check & merge panel's checkbox, remembered by this browser (unchecking it forgets it)
 const MERGE_LOST_POLLS = 5;   // failed polls in a row before the merge dialog stops waiting
@@ -95,7 +96,7 @@ function cloudStarting(st) {
 }
 // t-1148: a ticket closed here whose only trace on GitHub is a branch or a send has nothing running there (the Cloud row says the same).
 const closedHere = (t, st) => t.status === 'closed' && (st.stage === 'branch' || st.stage === 'sent');
-// t-2560: on Windows To Claude Cloud copies the command; the message walks through the Terminal and su (t-df13).
+// t-2560: on Windows To Claude Cloud copies the command and types su; the message walks through the rest (t-df13).
 // t-d0ed (t-c8c8): canon cannot see a cloud session start, so it remembers on this machine that the command was copied for a ticket
 // (memory and localStorage, with the time); the card then offers a quieter `Started?` and asks before copying it again.
 const CLOUD_COPIED_KEY = 'canon-cloud-copied';
@@ -111,7 +112,7 @@ function recordCloudCopy(id) {
 // The project's root as a person types it: backslashes on Windows. The board has it from /api/git.
 const projectRootText = () => { const r = state.gitRoot || ''; return r && isWindowsBrowser() ? r.replace(/\//g, '\\') : r; };
 function toCloudTip() {
-  return isWindowsBrowser() ? 'Copies the command: open the Terminal (Ctrl+. then m), type su, paste it and press Enter'
+  return isWindowsBrowser() ? 'Copies the command and opens the Terminal with su typed: press Enter, approve the prompt, then paste it'
     : 'Open the Terminal with the command typed (you press Enter)';
 }
 
@@ -915,7 +916,10 @@ function swapPlaceRow() {
   bindPlaceRow();
 }
 function openFactoryGithub() {
-  if (window.parent === window) { showToast('GitHub is not set up for this project: run tkt github-doctor in a terminal'); return; }
+  if (window.parent === window) {
+    terminalStep('tkt github-doctor', showToast, () => 'GitHub is not set up for this project: press Enter in the Terminal to run tkt github-doctor, which lists what to fix.');
+    return;
+  }
   window.parent.postMessage({ source: 'canon-board', type: 'open-factory-github', tab: SHELL_TAB }, location.origin);
 }
 function bindPlaceRow() {
@@ -994,12 +998,13 @@ let ghPanelGen = 0;
 
 export function hideGithubPanel() {
   ghPanelGen++;
+  clearInterval(verdictTimer);
   const panel = document.getElementById('ck-gh-panel');
   if (panel) { panel.hidden = true; panel.innerHTML = ''; }
 }
 
-let sendShown = null, sendingId = '';   // t-6555: a send in flight is never redrawn under the person (a second Create could duplicate the issue)
-export async function showGithubPanel(t, tab, { reload = false } = {}) {
+let sendShown = null, sendingId = '', verdictTimer = null;   // t-6555: a send in flight is never redrawn under the person (a second Create could duplicate the issue)
+export async function showGithubPanel(t, tab, { reload = false, draft = false } = {}) {
   const panel = document.getElementById('ck-gh-panel');
   if (!panel) return;
   const sent = tab && tab.ghSent && tab.ghSent.id === t.id;
@@ -1011,6 +1016,7 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   // t-32f9: so does a panel whose Commit and push form is open (a failed preview offers it, and would otherwise reload under it).
   if (!sent && !ghOut(t) && !panel.hidden && panel.querySelector('#ck-gh-cp')?.dataset.open === t.id) return;
   const gen = ++ghPanelGen;
+  clearInterval(verdictTimer);
   panel.hidden = false;
   if (sent) return showSent(panel, t, tab);   // kept across tab switches until dismissed
   if (ghOut(t)) {
@@ -1023,17 +1029,19 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
       <p>A cloud agent works it there; this ticket does not run here until you take it back. Its card shows the next step.</p></div>`;
     return;
   }
-  sendShown = { id: t.id, tab };   // t-6555: which tab drew this Send view, so a doc save can redraw it in place
+  sendShown = { id: t.id, tab, draft };   // t-6555: which tab drew this Send view, so a doc save can redraw it in place
   panel.innerHTML = `<div class="ck-gh-box" data-gh-send="${esc(t.id)}"><h3>Send ${esc(t.id)} to GitHub</h3><p>Loading the preview…</p></div>`;
   let pv;
   // t-e790: a Manual ticket goes only on purpose: the preview is the --manual-after-merge issue, and Create waits for the checkbox
   const manual = String(t.manual) === 'true';
+  // t-9285: draft sends the plan unapproved (--plan-draft): the cloud session runs the spec check and waits for the approval
+  const query = [manual ? 'manual_after_merge=1' : '', draft ? 'plan_draft=1' : ''].filter(Boolean).join('&'), qs = query ? '?' + query : '';
   // t-515d: the body goes out alone (three parallel tkt runs made it 12 s on Windows, where process starts cost most); the checks start
   // when it answers, ok or not, or at BODY_FIRST_CAP_MS if it hangs, so the first paint is the body's own time.
   // t-74e5: the issue text alone (tkt send-issue --dry-run --body-only: no fetch, no gh) paints first when it beats the full preview; its
   // failure, or a reply after the full preview, a tab switch or a hide, changes nothing. Create stays off until the full preview answers.
   let previewDone = false;
-  const bodyP = getJSON(ghApi(t.id, 'send-body') + (manual ? '?manual_after_merge=1' : '')).then(b => {
+  const bodyP = getJSON(ghApi(t.id, 'send-body') + qs).then(b => {
     if (previewDone || !b || !b.ok || gen !== ghPanelGen || (tab && (tab !== cockpitState || !tab.ghPick))) return;
     const text = String(b.output || '').split(/\r?\n/).filter(l => !/^send-issue: /.test(l)).join('\n');
     panel.innerHTML = `<div class="ck-gh-box" data-gh-send="${esc(t.id)}"><h3>Send ${esc(t.id)} to GitHub</h3>
@@ -1048,7 +1056,7 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   // t-7b14: the Commit and push list starts with the preview, so Step 1 waits for the slower of the two, not their sum;
   // a clean tree never awaits it (a late reply is dropped) and the catch keeps a refused request from going unhandled.
   const cpP = getJSON(ghApi(t.id, 'commit-push-preview')).catch(() => ({ ok: false }));
-  try { pv = await getJSON(ghApi(t.id, 'send-preview') + (manual ? '?manual_after_merge=1' : '')); }
+  try { pv = await getJSON(ghApi(t.id, 'send-preview') + qs); }
   catch (e) { pv = { ok: false, output: String(e.message || e) }; }
   previewDone = true;
   if (gen !== ghPanelGen) return;   // a later call (the Sent panel, a tab switch) or a hide owns the panel now
@@ -1058,13 +1066,19 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
   const WARN = /^send-issue: warning: /;
   // t-6555: a fixed `needs:` token (never the warning's words, P-057) holds Create issue until the plan and the criteria are written
   const NEEDS = /^send-issue: needs: (plan|acceptance)$/;
+  // t-9285: the approval Create issue makes would be refused (sprint approve --ready): the token names why, approve's own words follow
+  const APPROVAL = /^send-issue: needs: (spec-check|approve-unknown|approve-refused)$/, REASON = /^send-issue: approve-says: /;
   const outLines = String(pv.output || '').split(/\r?\n/);
+  const held = outLines.map(l => (APPROVAL.exec(l) || [])[1]).find(Boolean) || '';
+  const heldWhy = outLines.filter(l => REASON.test(l)).map(l => l.replace(REASON, '')).join('\n');
+  const facts = pushFacts(outLines, 'send-issue: ');
   const needs = outLines.map(l => (NEEDS.exec(l) || [])[1]).filter(Boolean);
   const warns = outLines.filter(l => WARN.test(l) && !(needs.length && /has no (acceptance criteria|plan)/.test(l))).map(l => l.replace(WARN, ''));
-  const preview = outLines.filter(l => !WARN.test(l) && !NEEDS.test(l)).join('\n');
+  const preview = outLines.filter(l => !WARN.test(l) && !NEEDS.test(l) && !APPROVAL.test(l) && !REASON.test(l) && !PUSH_FACT.test(l)).join('\n');
   // t-32f9: unpushed commits refuse the send and uncommitted files only warn; either way the cloud would not see them, so offer
   // to commit and push from here (tkt commit-push, after a confirm that names the files and the branch).
   const localChanges = warns.some(w => /have uncommitted or untracked changes/.test(w));
+  const unpushed = !pv.ok && facts.commits.length > 0;
   const cpOffer = /are on no branch of origin/.test(pv.output || '') || localChanges;
   // t-6f51: a changed tracked file is something the cloud would miss, so Create issue waits for Commit and push (or an explicit
   // opt-out). t-eeb5: an untracked project file too (ToDo-Demo: index.html was never committed, the cloud's PR then added its own
@@ -1081,28 +1095,34 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
     const counted = files && files.filter(m => !/^\.tickets\//.test(m[2]));
     kinds = files ? { tracked: counted.filter(m => m[1] !== '??').length, untracked: counted.filter(m => m[1] === '??').length } : { tracked: 1, untracked: 0 };
   }
+  if (pv.ok) withoutNote = { id: '', text: '' };
   const needPush = pv.ok && (kinds.tracked > 0 || kinds.untracked > 0);
   panel.innerHTML = `<div class="ck-gh-box"${pv.ok ? ` data-gh-send="${esc(t.id)}"` : ''}>
       <h3>Send ${esc(t.id)} to GitHub</h3>
       <p>${pv.ok ? 'The issue, exactly as it will be created. Nothing is sent until you press Create issue.' : 'The preview failed, so nothing can be sent yet:'}</p>
       ${needs.length ? `<div class="ck-gh-note" id="ck-gh-needs" role="note"><p>Write ${needs.map(n => n === 'plan' ? 'the plan' : 'the acceptance criteria').join(' and ')} first: the cloud session starts from them, and Create issue approves the plan.</p><div class="ck-gh-actions">${needs.map(n => `<button type="button" data-gh-needs="${n}">Open ${n === 'plan' ? 'Plan' : 'Acceptance'} ↗</button>`).join('')}</div></div>` : ''}
+      ${held ? heldHTML(t, held, heldWhy) : ''}
+      ${draft && pv.ok ? `<div class="ck-gh-note" id="ck-gh-draft" role="note"><p>The plan goes as a draft, not approved: the cloud session runs the spec check, then waits for your approval before it builds.</p><div class="ck-gh-actions"><button type="button" id="ck-gh-undraft">Don\'t send as draft</button></div></div>` : ''}
       ${warns.length ? `<div class="ck-gh-note" id="ck-gh-note" role="note">${warns.map(w => `<p>${esc(w)}</p>`).join('')}</div>` : ''}
       ${manual ? `<div class="ck-gh-note" id="ck-gh-manual" role="note"><p>${esc(t.id)} is a Manual ticket: you test it by hand. The cloud does the rest; its [manual] criteria stay here, and the ticket stays open after the merge until you test the merged result and close it.</p></div>` : ''}
       ${localChanges ? `<h4 class="ck-gh-step" id="ck-gh-step1">Step 1: Commit and push — the cloud only sees what is on GitHub</h4>` : ''}
       ${localChanges && !kinds.tracked && kinds.untracked ? `<p id="ck-gh-untracked">${kinds.untracked} new file${kinds.untracked === 1 ? ' is' : 's are'} not tracked, so the cloud will not see ${kinds.untracked === 1 ? 'it' : 'them'}, and its PR would collide with ${kinds.untracked === 1 ? 'it' : 'them'} here. Commit and push first.</p>` : ''}
-      ${cpOffer ? `<div class="ck-gh-cp" id="ck-gh-cp"><div class="ck-gh-actions"><button type="button" id="ck-gh-cp-open">Commit and push…</button></div></div>` : ''}
+      ${unpushed ? `<p id="ck-gh-facts">${esc(factsLine(t, facts))}</p>` : ''}
+      ${cpOffer ? `<div class="ck-gh-cp" id="ck-gh-cp">${cpOpenHTML(t, facts, unpushed)}</div>` : ''}
       <pre class="ck-gh-pre" id="ck-gh-preview">${esc(preview)}</pre>
       ${needPush ? `<label class="ck-gh-public"><input type="checkbox" id="ck-gh-skip"> Send without these changes (the cloud will not see them)</label>` : ''}
       ${isPublic ? `<label class="ck-gh-public"><input type="checkbox" id="ck-gh-public"> This repository is public: anyone could read the ticket's notes. Send anyway.</label>` : ''}
       ${manual && pv.ok ? `<label class="ck-gh-public"><input type="checkbox" id="ck-gh-manual-ok"> Send it. Will test after merged</label>` : ''}
       ${localChanges ? `<h4 class="ck-gh-step" id="ck-gh-step2">Step 2: Create issue</h4>` : ''}
-      <div class="ck-gh-actions"><button type="button" class="ck-gh-create" id="ck-gh-create"${pv.ok && !needPush && !manual && !needs.length ? '' : ' disabled'}>Create issue</button><span class="ck-gh-status" id="ck-gh-status" role="status"></span></div>
+      <div class="ck-gh-actions"><button type="button" class="ck-gh-create" id="ck-gh-create"${pv.ok && !needPush && !manual && !needs.length && !held ? '' : ' disabled'}>Create issue</button><span class="ck-gh-status" id="ck-gh-status" role="status"></span></div>
     </div>`;
-  if (cpOffer) wireCommitPush(t, tab, gen);
+  if (cpOffer) wireCommitPush(t, tab, gen, facts, unpushed);
+  if (held) wireHeld(t, tab, gen, held);
+  document.getElementById('ck-gh-undraft')?.addEventListener('click', () => showGithubPanel(t, tab, { reload: true }));
   const create = document.getElementById('ck-gh-create');
   const skip = document.getElementById('ck-gh-skip');
   const mok = document.getElementById('ck-gh-manual-ok');
-  const canCreate = () => pv.ok && !needs.length && (!needPush || skip.checked) && (!manual || (mok && mok.checked));
+  const canCreate = () => pv.ok && !needs.length && !held && (!needPush || skip.checked) && (!manual || (mok && mok.checked));
   // t-6555: open the ticket at the doc it still needs (a ghost doc when the file does not exist yet); saving it re-reads this panel
   panel.querySelectorAll('[data-gh-needs]').forEach(b => b.addEventListener('click', () => {
     openModal(t.id);
@@ -1121,6 +1141,7 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
     let res;
     const body = {};
     if (pub) body.public = true;
+    if (draft) body.plan_draft = true;
     if (manual) body.manual_after_merge = true;   // t-e790: only reachable with the box ticked (canCreate)
     try { res = await postJSON(ghApi(t.id, 'send'), body); }
     catch (e) { res = { ok: false, output: String(e.message || e) }; }
@@ -1148,11 +1169,74 @@ export async function showGithubPanel(t, tab, { reload = false } = {}) {
 
 // t-32f9: the Send panel's Commit and push. The list is tkt commit-push --dry-run's, untracked files unticked (one may be a secret);
 // nothing runs until the confirm, which names every file and the branch. Then the send preview runs again.
-function wireCommitPush(t, tab, gen) {
-  const open = document.getElementById('ck-gh-cp-open');
-  open?.addEventListener('click', () => showCommitPush(t, tab, gen));
+// t-9285: what tkt says about the commits no branch of origin has (`unpushed:`, `unpushed-files:`, `overlap:`, `plan-files:`, `hold:`
+// lines, with send-issue's prefix in the preview and bare in commit-push's dry run). Fixed tokens, never the refusal's wording (P-057).
+const PUSH_FACT = /^send-issue: (unpushed|unpushed-files|overlap|plan-files|hold): /;
+function pushFacts(lines, prefix = '') {
+  const of = key => lines.filter(l => l.startsWith(prefix + key + ': ')).map(l => l.slice((prefix + key + ': ').length));
+  return {
+    commits: of('unpushed').map(l => /^(\d+) (\S+) (\S+)$/.exec(l)).filter(Boolean).map(m => ({ n: +m[1], id: m[2], status: m[3] })),
+    files: +(of('unpushed-files')[0] || 0), planFiles: +(of('plan-files')[0] || 0), overlap: of('overlap'),
+    holds: of('hold').map(l => { const m = /^ticket (\S+) (\S+)$/.exec(l); return m ? `${m[1]} is ${statusWord(m[2])}, and its commits would go too` : l === 'binaries' ? 'canon\'s binaries are not released for these commits' : l; }),
+  };
 }
-async function showCommitPush(t, tab, gen) {
+const statusWord = s => s.replace(/_/g, ' ');
+function factsLine(t, f) {
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const who = f.commits.map(c => plural(c.n, 'commit') + (c.id === '-' ? ' naming no ticket' : ` from ${c.id} (${c.status === 'unknown' ? 'no such ticket here' : statusWord(c.status)})`)).join(', ');
+  const shown = f.overlap.slice(0, 5).join(', ') + (f.overlap.length > 5 ? ` and ${f.overlap.length - 5} more` : '');
+  return `${who} · touch ${plural(f.files, 'file')}, ` + (f.overlap.length ? `${f.overlap.length} in ${t.id}'s plan: ${shown}` : f.planFiles ? `none in ${t.id}'s plan` : `and ${t.id}'s plan lists no files to compare`);
+}
+let withoutNote = { id: '', text: '' };   // Send without them's outcome: opening the Terminal draws this panel again
+function cpOpenHTML(t, f, unpushed) {
+  const why = f.holds.join('; ');
+  return `<div class="ck-gh-actions"><button type="button" id="ck-gh-cp-open"${why ? ` disabled title="${escAttr(why)}"` : ''}>${why ? `Commit and push: held, ${esc(why)}` : 'Commit and push…'}</button>`
+    + (unpushed ? '<button type="button" id="ck-gh-without" title="Opens the Terminal with the command typed (you press Enter): the cloud session will not see these commits">Send without them</button><span class="ck-gh-status" id="ck-gh-without-status" role="status">' + (withoutNote.id === t.id ? esc(withoutNote.text) : '') + '</span>' : '') + '</div>';
+}
+
+// t-9285: the approval would be refused, so the panel says why and offers ways on that work from here; the board never starts the check.
+function heldHTML(t, held, why) {
+  const lead = held === 'spec-check' ? `The spec check has not run. Create issue approves ${esc(t.id)}'s plan, which needs one.`
+    : held === 'approve-unknown' ? `Could not check whether ${esc(t.id)}'s plan can be approved, so Create issue is off.` : `${esc(t.id)}'s plan cannot be approved yet, so Create issue is off.`;
+  return `<div class="ck-gh-note" id="ck-gh-held" role="note"><p>${lead}</p>${held !== 'spec-check' && why ? `<pre class="ck-gh-pre">${esc(why)}</pre>` : ''}
+      <div class="ck-gh-actions">${held === 'spec-check' ? '<button type="button" id="ck-gh-spec-copy" title="Paste it into an agent session on this project">Copy prompt</button>' : ''}<button type="button" id="ck-gh-again">Check again</button><button type="button" id="ck-gh-as-draft" title="The cloud session runs the spec check and waits for your approval">Send as draft…</button><span class="ck-gh-status" id="ck-gh-held-status" role="status"></span></div></div>`;
+}
+const VERDICT = /^## Verdict[^\n]*\n\s*(READY|GAPS)\b(?!\s*\|)/m;
+function wireHeld(t, tab, gen, held) {
+  const again = draft => showGithubPanel(t, tab, { reload: true, draft });
+  document.getElementById('ck-gh-again').addEventListener('click', () => again(false));
+  document.getElementById('ck-gh-as-draft').addEventListener('click', () => again(true));
+  document.getElementById('ck-gh-spec-copy')?.addEventListener('click', async () => {
+    const text = `Run canon's spec check for ${t.id}: get the prompt with \`sprint gate-prompt ${t.id} speccheck\`, dispatch the canon-spec-checker agent with it, then run \`sprint gate-done ${t.id} speccheck\`. Show me its verdict and findings, then stop: do not approve the plan or start building.`;
+    const status = document.getElementById('ck-gh-held-status');
+    try { await navigator.clipboard.writeText(text); status.textContent = 'Copied. Paste it into an agent session on this project; this panel updates when the verdict is in.'; }
+    catch { status.textContent = `Copy was blocked. Ask an agent session on this project: ${text}`; }
+  });
+  if (held !== 'spec-check') return;
+  // The verdict is written by another session, so nothing here saves a doc: look for it while the panel waits. One re-read per text.
+  let seen = '';
+  verdictTimer = setInterval(async () => {
+    if (document.hidden || t.id === sendingId) return;
+    const cur = state.tickets.find(x => x.id === t.id), doc = cur && (cur.docs || []).find(d => docSlug(cur, d.file) === 'spec-review');
+    if (!doc) return;
+    let text = '';
+    try { text = String((await getJSON(`/api/doc/${encodeURIComponent(doc.file)}`)).content || ''); } catch { return; }   // tried again on the next tick
+    if (gen !== ghPanelGen || text === seen || !VERDICT.test(text.replace(/\r/g, ''))) return;
+    seen = text;
+    again(false);
+  }, VERDICT_POLL_MS);
+}
+
+function wireCommitPush(t, tab, gen, facts, unpushed) {
+  const open = document.getElementById('ck-gh-cp-open');
+  open?.addEventListener('click', () => showCommitPush(t, tab, gen, facts, unpushed));
+  document.getElementById('ck-gh-without')?.addEventListener('click', () => {
+    const line = `tkt send-issue ${t.id} --allow-unpushed` + (String(t.manual) === 'true' ? ' --manual-after-merge' : '');
+    terminalStep(line, msg => { withoutNote = { id: t.id, text: msg }; const s = document.getElementById('ck-gh-without-status'); if (s) s.textContent = msg; },
+      copied => `${copied ? 'Copied. It is also typed' : 'Copy was blocked, but the command is typed'} in the Terminal in ${terminalPlace()}: press Enter to send ${t.id} without these commits.`);
+  });
+}
+async function showCommitPush(t, tab, gen, sendFacts, unpushed) {
   const box = document.getElementById('ck-gh-cp');
   if (!box) return;
   box.dataset.open = t.id;
@@ -1165,6 +1249,7 @@ async function showCommitPush(t, tab, gen) {
   const lines = String(pv.output || '').split(/\r?\n/);
   const branch = (lines.find(l => l.startsWith('branch: ')) || '').slice('branch: '.length);
   const name = branch.split(' ')[0];
+  const holds = pushFacts(lines).holds;   // t-9285: tkt refuses this push too; the page may have loaded before the commits
   // t-420c: origin has commits this branch lacks: the "merge:" line says Commit and push brings them in first (a merge commit or a
   // fast-forward), and the commits follow, indented; a rewritten origin is refused, so the button waits.
   const mi = lines.findIndex(l => l.startsWith('merge: '));
@@ -1196,13 +1281,13 @@ async function showCommitPush(t, tab, gen) {
       ${canonOwn.size ? `<details class="ck-gh-cp-canon" id="ck-gh-cp-canon"><summary>canon's setup files (${files.filter(f => f.canon).length}) — not needed for the cloud</summary><ul class="ck-gh-cp-files">${files.map((f, i) => [f, i]).filter(([f]) => f.canon).map(([f, i]) => `<li><label><input type="checkbox" data-i="${i}"> <code>${esc(f.path)}</code> <span class="ck-gh-cp-st">${f.untracked ? 'new, not tracked' : 'changed'}</span></label></li>`).join('')}</ul></details>` : ''}
       <p class="ck-gh-cp-note" id="ck-gh-cp-note">This ticket's own files go in the issue below (Description, Acceptance, Plan, Research); the cloud session rebuilds <code>.tickets/${esc(t.id)}/</code> from it, so they are not committed here unless your project tracks them in git.</p>
       ${files.length ? `<label class="ck-gh-cp-msg">Commit message <input type="text" id="ck-gh-cp-msg" maxlength="200" value="${escAttr(`chore: ${t.id} work for the cloud session`)}"></label>` : ''}
-      <div class="ck-gh-actions"><button type="button" class="ck-gh-create" id="ck-gh-cp-go"${rewritten ? ' disabled' : ''}>Commit and push</button><button type="button" id="ck-gh-cp-cancel">Cancel</button><span class="ck-gh-status" id="ck-gh-cp-status" role="status"></span></div>
+      <div class="ck-gh-actions"><button type="button" class="ck-gh-create" id="ck-gh-cp-go"${rewritten || holds.length ? ' disabled' : ''}${holds.length ? ` title="${escAttr(holds.join('; '))}"` : ''}>${holds.length ? `Commit and push: held, ${esc(holds.join('; '))}` : 'Commit and push'}</button><button type="button" id="ck-gh-cp-cancel">Cancel</button><span class="ck-gh-status" id="ck-gh-cp-status" role="status"></span></div>
       <pre class="ck-gh-pre" id="ck-gh-cp-out" hidden></pre>`;
   // t-a1f8: the button names what is left to do, from the ticks and tkt's `ahead:` count (never its wording): something ticked → Commit and
   // push; nothing ticked with commits to push → Push; nothing at all → disabled. Without an `ahead:` line (an older tkt) it stays as it was.
   const go = document.getElementById('ck-gh-cp-go');
   const syncGo = () => {
-    if (rewritten || ahead === null) return;
+    if (rewritten || holds.length || ahead === null) return;
     const n = box.querySelectorAll('input[type=checkbox][data-i]:checked').length;
     go.textContent = n ? 'Commit and push' : ahead > 0 ? 'Push' : 'Nothing to send — go to Create issue';
     go.disabled = !n && ahead === 0;
@@ -1211,8 +1296,8 @@ async function showCommitPush(t, tab, gen) {
   syncGo();
   document.getElementById('ck-gh-cp-cancel').addEventListener('click', () => {
     delete box.dataset.open;
-    box.innerHTML = '<div class="ck-gh-actions"><button type="button" id="ck-gh-cp-open">Commit and push…</button></div>';
-    wireCommitPush(t, tab, gen);
+    box.innerHTML = cpOpenHTML(t, sendFacts, unpushed);
+    wireCommitPush(t, tab, gen, sendFacts, unpushed);
   });
   document.getElementById('ck-gh-cp-go').addEventListener('click', async () => {
     const status = document.getElementById('ck-gh-cp-status');
@@ -1250,33 +1335,37 @@ async function showCommitPush(t, tab, gen) {
   });
 }
 
-// t-0aa7: To Claude Cloud opens the board's Terminal with `tkt send-issue <id> --launch` typed and not sent (the ticket is already sent:
-// tkt then starts the session on its issue and creates nothing). On Windows the line is copied and the message says how to run it (Terminal, su, paste).
-// One handler for the Sent panel and a sent card (t-d7b7); `say` puts the outcome where the caller shows status.
-async function launchToCloud(t, say) {
-  if (!/^t-[a-z0-9]{4}$/.test(t.id)) return;
-  const typed = `tkt send-issue ${t.id} --launch`;
+// t-9285: the one way a board step hands a command to the Terminal: copy `copy`, open a new Terminal below, type `line` there (never sent)
+// and say what to do next. The Terminal page types only the lines it knows (daemon/web/cockpit.html, type-command): a new line goes there too.
+// `text(copied)` is the message; resolves to whether the copy worked.
+async function terminalStep(line, say, text, copy = line) {
   let copied = false;
-  try { await navigator.clipboard.writeText(typed); copied = true; } catch { copied = false; }
-  const root = projectRootText();
+  try { await navigator.clipboard.writeText(copy); copied = true; } catch { copied = false; }
+  const below = await openTerminalPane('below', { fresh: true, typeLine: line });
+  say(text(copied) + (below ? '' : '\nThe window is too short for a split, so the Terminal opened as its own tab.'));
+  return copied;
+}
+const terminalPlace = () => projectRootText() || 'the project\'s root folder';
+
+// t-0aa7: To Claude Cloud types `tkt send-issue <id> --launch` (the ticket is already sent: tkt then starts the session on its issue and
+// creates nothing). On Windows only the su route is proven (t-353a), so `su` is typed and the command is on the clipboard.
+// One handler for the Sent panel and a sent card (t-d7b7); `say` puts the outcome where the caller shows status.
+export async function launchToCloud(t, say) {
+  if (!/^t-[a-z0-9]{4}$/.test(t.id)) return;
+  const line = `tkt send-issue ${t.id} --launch`, here = terminalPlace();
   if (isWindowsBrowser()) {
     // t-e28c: numbered, one step per line; the heading says whether the command is on the clipboard
-    const run = [
-      'Press Ctrl+. then m to open the Terminal below as a split view.',
-      'Type su and press Enter, then approve the Windows prompt: you get a Git Bash shell.',
-      copied ? 'Paste the command in it and press Enter.' : `Type ${typed} and press Enter.`,
+    const copied = await terminalStep('su', say, ok => [ok ? 'Copied. The command is on your clipboard, and su is typed in the Terminal. Now:' : 'Copy was blocked, but su is typed in the Terminal. Now:', ...[
+      'Press Enter in the Terminal, then approve the Windows prompt: you get a Git Bash shell.',
+      ok ? 'Paste the command in it and press Enter.' : `Type ${line} and press Enter.`,
       'When the session is created, type exit, then press Ctrl+. and x, then Enter to close the Terminal.',
       'Close this panel. You can follow the rest of the progress on the board.',
-    ];
-    say([copied ? 'Copied. The command is on your clipboard. Now:' : 'Copy was blocked. Now:', ...run.map((l, i) => `${i + 1}. ${l}`)].join('\n'));
+    ].map((l, i) => `${i + 1}. ${l}`)].join('\n'), line);
     if (copied) recordCloudCopy(t.id);   // a blocked copy launched nothing: the card keeps To Claude Cloud
     return;
   }
-  // t-3d04: also copied, so it is ready to paste while the Terminal starts; t-ccf5: below, so the caller's panel stays on screen
-  await openTerminalPane('below', { fresh: true, typeLine: typed });
+  await terminalStep(line, say, copied => (copied ? `Copied. It is also typed in the Terminal in ${here}: press Enter. To run it elsewhere, paste it in a terminal window in ${here}.\nClose this panel once you have run the command. You can follow the rest of the progress on the board.` : `Copy was blocked, but the command is typed in the Terminal in ${here}: press Enter.`));
   recordCloudCopy(t.id);
-  const here = root || 'the project\'s root folder';
-  say(copied ? `Copied. It is also typed in the Terminal in ${here}: press Enter. To run it elsewhere, paste it in a terminal window in ${here}.\nClose this panel once you have run the command. You can follow the rest of the progress on the board.` : `Copy was blocked, but the command is typed in the Terminal in ${here}: press Enter.`);
 }
 
 function showSent(panel, t, tab) {
@@ -1285,16 +1374,16 @@ function showSent(panel, t, tab) {
       <h3>Sent ${esc(t.id)} as issue #${esc(n)}</h3>
       <p>Run it in the cloud:</p>
       <ol class="ck-gh-steps">
-        <li>One time only: in claude.ai/code create an environment named <b>canon</b>, set Network access to Limited with Allow package managers ticked, and paste the allowed domains and the setup script. Both are in Factory › GitHub (Copy domains, Copy setup script), or print them with <code>tkt cloud-env</code>.</li>
+        <li><span class="ck-gh-prose">One time only: in claude.ai/code create an environment named <b>canon</b>, set Network access to Limited with Allow package managers ticked, and paste the allowed domains and the setup script. Both are in Factory › GitHub (Copy domains, Copy setup script), or print them with <code>tkt cloud-env</code>.</span></li>
         <li>Start a Claude cloud session on the canon environment, one of:
           <div class="ck-gh-ways" id="ck-gh-hint">
-            ${cmd ? `<div class="ck-gh-way"><button type="button" class="ck-gh-create" id="ck-gh-to-cloud" title="${escAttr(toCloudTip())}">To Claude Cloud</button><span>To Claude Cloud: runs canon's command <code>tkt send-issue ${esc(t.id)} --launch</code> (on Windows it copies that line: paste it in the board's Terminal after <code>su</code>, steps below).</span></div>
+            ${cmd ? `<div class="ck-gh-way"><button type="button" class="ck-gh-create" id="ck-gh-to-cloud" title="${escAttr(toCloudTip())}">To Claude Cloud</button><span>To Claude Cloud: runs canon's command <code>tkt send-issue ${esc(t.id)} --launch</code> (on Windows it copies that line and types <code>su</code> in the Terminal: paste it after <code>su</code>, steps below).</span></div>
             <div class="ck-gh-way"><button type="button" id="ck-gh-copy-cmd" title="For a real terminal in this project; refused inside a Claude session">Copy command</button><span>Copy command: copies the <code>claude --cloud '…'</code> command, for a terminal you open yourself.</span></div>` : ''}
             ${line ? `<div class="ck-gh-way"><button type="button" id="ck-gh-copy">Copy prompt</button><span>Copy prompt: copies the text below, for claude.ai/code.</span><pre class="ck-gh-pre ck-gh-prompt" id="ck-gh-prompt">${esc(line)}</pre></div>` : `<div class="ck-gh-way"><span>Point it at issue #${esc(n)}.</span></div>`}
           </div>
           <span class="ck-gh-status" id="ck-gh-status" role="status"></span>
         </li>
-        <li>The card moves to In progress. When the session finishes it shows Results ready: press Import results, then Check &amp; merge.</li>
+        <li><span class="ck-gh-prose">The card moves to In progress. When the session finishes it shows Results ready: press Import results, then Check &amp; merge.</span></li>
       </ol>
       ${doctor.state === 'ready' ? '' : `<p class="ck-gh-prereq" id="ck-gh-prereq">First time on this repository? The cloud session needs the Claude GitHub App installed on it and the canon environment (Factory › GitHub › Cloud environment). After you change the environment's setup script, start a new session: an open one keeps the old script.</p>`}
     </div>`;
@@ -1396,6 +1485,6 @@ export function initGithub() {
     const id = e.detail && e.detail.id;
     if (!id || id === sendingId || !sendShown || sendShown.id !== id || !document.querySelector(`#ck-gh-panel [data-gh-send="${CSS.escape(id)}"]`)) return;
     const t = state.tickets.find(x => x.id === id);
-    if (t) showGithubPanel(t, sendShown.tab, { reload: true });
+    if (t) showGithubPanel(t, sendShown.tab, { reload: true, draft: sendShown.draft });
   });
 }

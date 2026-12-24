@@ -803,9 +803,58 @@ rc=0; out="$("$TKT" send-issue "$idr" 2>&1)" || rc=$?
 [[ "$rc" == 1 ]] || fail "t-2bfe: a hand-ticked plan with no spec check should exit 1: $out"
 assert_contains "$out" "could not approve $idr's plan, so nothing was sent: missed: spec-check"
 [[ "$(writes)" == 0 ]] || fail "t-2bfe: a refused approval still called gh: $(cat "$STUB_LOG")"; assert_eq "$pr" "$(cksum < ".tickets/$idr/plan.md")"
+assert_contains "$out" "Ask an agent session on this project to run the spec check for $idr, then send again"
+# t-9285: the dry run asks sprint approve's own question first, so the Send panel never offers a Create issue that will be refused.
+folder_sig() { (cd ".tickets/$1" && find . -type f -exec cksum {} + | sort); }
+events() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"plan.approved"' | grep -cF "\"ticket\":\"$idr\"" || true; }   # this ticket's only: suites run in parallel share the log
+b="$(folder_sig "$idr")"; e="$(events)"
+"$TKT" send-issue "$idr" --dry-run > "$stub/s.out" 2> "$stub/s.err" || fail "t-9285: the held dry run failed: $(cat "$stub/s.err")"
+assert_grep '^send-issue: needs: spec-check$' "$stub/s.err"
+! grep -q "approves $idr's plan first" "$stub/s.err" || fail "t-9285: a held dry run still promises the approval"
+assert_eq "$b" "$(folder_sig "$idr")"; assert_eq "$e" "$(events)"
+"$TKT" send-issue "$idr" --dry-run --body-only 2>/dev/null | sed -n '/^--- body ---$/,$p' > "$stub/s.body"
+sed -n '/^--- body ---$/,$p' "$stub/s.out" | cmp -s - "$stub/s.body" || fail "t-9285: a held ticket's --body-only body differs from the full dry run's"
+# no canon-go walk: could not check, never ready
+printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && echo "usage: canon-go"\nexit 0\n' > "$stub/oldboard"; chmod +x "$stub/oldboard"
+SPRINT_CHECK_BIN="$stub/oldboard" "$TKT" send-issue "$idr" --dry-run > /dev/null 2> "$stub/s.err" || fail "t-9285: dry run with no walk failed: $(cat "$stub/s.err")"
+assert_grep '^send-issue: needs: approve-unknown$' "$stub/s.err"; assert_grep '^send-issue: approve-says: .*has no walk' "$stub/s.err"
+! grep -q "plan first" "$stub/s.err" || fail "t-9285: an unchecked approval was promised"
+# refused for another reason (a BEL in the plan)
+cp ".tickets/$idr/plan.md" "$stub/plan.keep"; printf 'bell \a here\n' >> ".tickets/$idr/plan.md"
+"$TKT" send-issue "$idr" --dry-run > /dev/null 2> "$stub/s.err" || fail "t-9285: refused dry run failed: $(cat "$stub/s.err")"
+assert_grep '^send-issue: needs: approve-refused$' "$stub/s.err"; assert_grep '^send-issue: approve-says: .*control characters' "$stub/s.err"
+cp "$stub/plan.keep" ".tickets/$idr/plan.md"
+# the check off for this project: as before. A verdict, GAPS included: the token is gone.
+mkdir -p canon-config; printf 'extends: balanced\noff: [spec-check]\n' > canon-config/pipeline.yaml
+"$TKT" send-issue "$idr" --dry-run > /dev/null 2> "$stub/s.err" || fail "t-9285: dry run with the check off failed: $(cat "$stub/s.err")"
+rm -rf canon-config
+! grep -q '^send-issue: needs:' "$stub/s.err" || fail "t-9285: held with the spec check off: $(cat "$stub/s.err")"; assert_grep "approves $idr's plan first" "$stub/s.err"
+printf '# Spec check: %s\n\n## Verdict\nGAPS — one\n\n## Findings\n1. The gap text.\n' "$idr" > ".tickets/$idr/spec-review.md"
+"$TKT" send-issue "$idr" --dry-run > "$stub/s.out" 2> "$stub/s.err" || fail "t-9285: dry run after GAPS failed"
+! grep -q '^send-issue: needs:' "$stub/s.err" || fail "t-9285: held after a verdict"; assert_grep '^1. The gap text.$' "$stub/s.out"
+rm -f ".tickets/$idr/spec-review.md"
+# --plan-draft: sent without approving; the plan is untouched and the cloud session is told to check it and ask
+"$TKT" send-issue "$idr" --dry-run --plan-draft > "$stub/d.out" 2> "$stub/d.err" || fail "t-9285: draft dry run failed: $(cat "$stub/d.err")"
+! grep -q '^send-issue: needs:' "$stub/d.err" || fail "t-9285: a draft was held"
+b="$(cksum < ".tickets/$idr/plan.md")"; e="$(events)"
+out="$("$TKT" send-issue "$idr" --plan-draft 2>&1)" || fail "t-9285: the draft send failed: $out"
+assert_eq "$b" "$(cksum < ".tickets/$idr/plan.md")"; assert_eq "$e" "$(events)"
+assert_grep '^2. The plan above is a DRAFT: it is not approved' "$STUB_BODY"; assert_grep "sprint gate-prompt $idr speccheck" "$STUB_BODY"
+! grep -q 'The plan above is approved' "$STUB_BODY" || fail "t-9285: a draft's issue says it is approved"
+sed -n '/^--- body ---$/,/^--- dry run/p' "$stub/d.out" | sed '1d;$d' | cmp -s - "$STUB_BODY" || fail "t-9285: the draft preview is not the issue that was sent"
+idp="$("$TKT" create "Draft refusals" -t task -p 3)"; : > "$STUB_LOG"
+assert_contains "$(run_fail "$TKT" send-issue "$idp" --plan-draft 2>&1)" "has no plan to send as a draft"
+cp ".tickets/$idr/plan.md" ".tickets/$idp/plan.md"; pin_plan ".tickets/$idp/plan.md"
+assert_contains "$(run_fail "$TKT" send-issue "$idp" --plan-draft 2>&1)" "already approved, so it cannot go as a draft"
+"$TKT" send-issue "$idp" --dry-run >/dev/null 2> "$stub/s.err"; ! grep -q 'needs: \(spec-check\|approve\)' "$stub/s.err" || fail "t-9285: an approved plan was held"
+# a public repository: the refusal names the whole line, and that line works
+out="$(STUB_VIS=PUBLIC run_fail "$TKT" send-issue "$idp" --allow-unpushed 2>&1)"
+assert_contains "$out" "Send it anyway with: tkt send-issue $idp --allow-unpushed --public"; [[ "$(writes)" == 0 ]] || fail "t-9285: a refusal called gh"
+STUB_VIS=PUBLIC "$TKT" send-issue "$idp" --allow-unpushed --public >/dev/null 2>&1 || fail "t-9285: the line the refusal named does not work"
+echo "send-issue: approval asked before Create issue; --plan-draft; a refusal names the whole line (t-9285)"
 idz="$("$TKT" create "Nothing written" -t task -p 3)"
 "$TKT" send-issue "$idz" --dry-run > "$stub/z.out" 2> "$stub/z.err" || fail "t-6555: the empty dry run failed: $(cat "$stub/z.err")"
-assert_grep '^send-issue: needs: plan$' "$stub/z.err"; assert_grep '^send-issue: needs: acceptance$' "$stub/z.err"
+! grep -qE "needs: (spec-check|approve)" "$stub/z.err" || fail "t-9285: an unplanned ticket got an approval token"; assert_grep '^send-issue: needs: plan$' "$stub/z.err"; assert_grep '^send-issue: needs: acceptance$' "$stub/z.err"
 assert_grep "Then stop and wait for the user's approval of the plan" "$stub/z.out"
 echo "send-issue: dry run approves nothing; needs: plan / acceptance for an empty ticket (t-6555)"
 

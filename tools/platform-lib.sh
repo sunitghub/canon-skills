@@ -400,6 +400,13 @@ cap_read() {   # t-f1fc: bash regexes, no sed forks; `.*` first, so the last "ke
   return 0
 }
 
+# plan_files <plan.md>: every token under its ## Files, one per line, once (a file name, or a word beside it). t-9285: the one reader of
+# that section for cap_headroom and tkt's push facts.
+plan_files() {
+  awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next }
+            f { gsub(/\r/, ""); n = split($0, tk, /[ \t,;()`]+/); for (i = 1; i <= n; i++) { t = tk[i]; sub(/[.:]$/, "", t); if (t != "" && !seen[t]++) print t } }' "$1"   # t-f1fc: one awk (was awk | tr | tr | sed | awk): a program start is ~0.08 s in Git Bash
+}
+
 # cap_headroom <project root> <plan.md> [<source> <ticket> <stage>] — t-cc88: one line per file named under plan.md's ## Files that
 # has a tools/caps.tsv row with under 10% left or over it ("<file>: 895 of 900 words, 5 left: make room first"), so a plan sees a
 # nearly full file before editing it. A capped file the meter cannot measure says so; silence means room. With a stage, each line
@@ -419,8 +426,7 @@ cap_headroom() {
       if [[ -n "$row" && "$row" != "#"* && "$row" != - && -L "$root/$row" ]]; then filter=false; break; fi
     done <<< "$tsv"
   fi
-  while IFS= read -r tok; do toks+=("$tok"); done < <(awk '/^```/ { fence = !fence } !fence && /^## / { f = ($0 ~ /^## Files[[:space:]]*$/); next }
-            f { gsub(/\r/, ""); n = split($0, tk, /[ \t,;()`]+/); for (i = 1; i <= n; i++) { t = tk[i]; sub(/[.:]$/, "", t); if (t != "" && !seen[t]++) print t } }' "$plan")   # t-f1fc: one awk (was awk | tr | tr | sed | awk): a program start is ~0.08 s in Git Bash
+  while IFS= read -r tok; do toks+=("$tok"); done < <(plan_files "$plan")
   shopt -q nocasematch && nocase=true
   for tok in ${toks[@]+"${toks[@]}"}; do
     [ -f "$root/$tok" ] || continue

@@ -305,4 +305,43 @@ w="$("$TKT" send-issue "$qid" --dry-run 2>&1 || true)"
 [[ "$w" != *"have uncommitted or untracked changes"* ]] || fail "t-a1f8: only canon's own setup changed, yet send-issue warned: $w"
 git commit -q --allow-empty -m local; assert_contains "$(dry)" "ahead: 1"
 
+# t-9285: what the unpushed commits are, and the pushes that are held. Protects the Send panel's facts line, its Commit and push button and
+# `tkt commit-push` itself. A held push changes nothing: HEAD, index, tree, origin.
+git init -q --bare "$W/o3.git"; H="$W/h"; git clone -q "$W/o3.git" "$H" 2>/dev/null; cd "$H"; echo base > a.txt; printf '.tickets/\n' > .gitignore
+git add -A; git commit -qm base; git push -q origin HEAD:main; git branch -q -u origin/main
+me="$("$TKT" create "Mine" -t task)"; oth="$("$TKT" create "Theirs" -t task)"
+printf '# Plan\n\n## Approach\nx\n\n## Files\n- `a.txt`, src/ (new)\n- "../../etc/passwd" $(touch %s/pwned)\n' "$W" > ".tickets/$me/plan.md"
+st() { sed -i.bak "s/^status: .*/status: $1/" ".tickets/$oth/ticket.md"; rm -f ".tickets/$oth/ticket.md.bak"; }
+facts() { "$TKT" commit-push "$me" --dry-run 2>&1; }
+hsig() { printf '%s|%s|%s|%s\n' "$(git rev-parse HEAD)" "$(git ls-files -s | cksum)" "$(git status --porcelain=v1 -uall | cksum)" "$(git --git-dir="$W/o3.git" rev-parse main)"; }
+held() { local b rc=0; b="$(hsig)"; out="$("$TKT" commit-push "$me" "${@:2}" 2>&1)" || rc=$?; [[ "$rc" == 1 ]] || fail "should be held (got $rc): $out"; assert_contains "$out" "$1"; assert_eq "$b" "$(hsig)"; }
+[[ "$(facts)" != *unpushed* ]] || fail "t-9285: facts with nothing unpushed"
+echo two > b.txt; git add b.txt; git commit -qm "fix: theirs ($oth)"
+for s in open in_progress; do
+  st "$s"; out="$(facts)"
+  for l in "unpushed: 1 $oth $s" "unpushed-files: 1" "hold: ticket $oth $s"; do has_line "$out" "$l" || fail "t-9285: no '$l' in: $out"; done
+  [[ "$out" != *"overlap: "* ]] || fail "t-9285: overlap named with none: $out"
+  held "held: an unpushed commit belongs to $oth, which is $s"
+done
+for s in closed cancelled archived; do st "$s"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held on a $s ticket"; done
+git commit -q --amend -m "docs: $oth bare id"; st open; has_line "$(facts)" "hold: ticket $oth open" || fail "t-9285: a bare id does not hold"
+git commit -q --amend -m "fix($me): follow-up to $oth"; out="$(facts)"; [[ "$out" != *"hold: "* ]] || fail "t-9285: this ticket's own commit was held: $out"; has_line "$out" "unpushed: 1 $me open" || fail "t-9285: $out"
+git commit -q --amend -m "chore: t-zzzz <b>\"q\"</b> $(printf '\t')x"; has_line "$(facts)" "unpushed: 1 t-zzzz unknown" || fail "t-9285: an unknown id: $(facts)"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held on an unknown id"
+git commit -q --amend -m "chore: at-abcdx and xt-abcd name nothing"; has_line "$(facts)" "unpushed: 1 - -" || fail "t-9285: a word read as an id: $(facts)"
+mkdir -p src/deep; echo n > src/deep/n.js; echo c > a.txt; git add -A; git commit -qm "feat: more"; out="$(facts)"
+for l in "overlap: a.txt" "overlap: src/deep/n.js" "unpushed-files: 3" "unpushed: 2 - -"; do has_line "$out" "$l" || fail "t-9285: no '$l' in: $out"; done
+has_line "$out" "overlap: b.txt" && fail "t-9285: b.txt is not in the plan"
+[[ ! -e "$W/pwned" ]] || fail "t-9285: a plan's ## Files line was run"
+git remote set-url origin https://github.com/acme/app.git; s="$("$TKT" send-issue "$me" --dry-run 2>&1 || true)"; git remote set-url origin "$W/o3.git"
+has_line "$s" "send-issue: unpushed: 2 - -" || fail "t-9285: send-issue's refusal lists no facts: $s"
+"$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: a push with no hold failed"
+# binaries: the project ships them (check script and manifest committed); the check's answer decides, and only for commits that touch them
+mkdir -p scripts tools/canon-go; printf '#!/usr/bin/env bash\n[[ ! -e "%s/unreleased" ]]\n' "$W" > scripts/check-binaries-released.sh; echo m > tools/cockpit-daemon.sha256; echo g > tools/canon-go/x.go
+git add -A; git commit -qm "build: ship"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held though released"
+touch "$W/unreleased"; has_line "$(facts)" "hold: binaries" || fail "t-9285: unreleased binaries do not hold: $(facts)"; held "they are not released"
+rm "$W/unreleased"; "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: a released push failed"
+touch "$W/unreleased"; echo z >> a.txt; git commit -qam "chore: other file"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held for a commit that touches no binary source"
+"$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: push of a plain file was held"
+for f in tools/canon-go/x.go tools/canon-desktop/y desktop/z; do mkdir -p "$(dirname "$f")"; echo new >> "$f"; held "$f is source of canon's binaries" --file "$f" --message "chore: x"; done
+
 echo "tkt-commit-push: ok"

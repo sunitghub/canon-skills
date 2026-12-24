@@ -64,6 +64,10 @@ for P in "$GOP"; do
   expect_call "$srv send public"   "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"public":true}')" "send-issue t-ab12 --public"
   expect_call "$srv send public?"  "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"public":"yes"}')" "send-issue t-ab12"   # only a real true
   expect_call "$srv send manual"   "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"manual_after_merge":true}')" "send-issue t-ab12 --manual-after-merge"   # t-e790
+  expect_call "$srv send draft"    "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"plan_draft":true}')" "send-issue t-ab12 --plan-draft"   # t-9285
+  expect_call "$srv send draft?"   "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"plan_draft":"yes"}')" "send-issue t-ab12"
+  expect_call "$srv preview draft" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?plan_draft=1')" "send-issue t-ab12 --dry-run --plan-draft"
+  expect_call "$srv preview draft?" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?plan_draft=yes')" "send-issue t-ab12 --dry-run"
   expect_call "$srv send manual?"  "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"manual_after_merge":"yes"}')" "send-issue t-ab12"
   expect_call "$srv preview manual" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=1')" "send-issue t-ab12 --dry-run --manual-after-merge"
   expect_call "$srv preview manual?" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=yes')" "send-issue t-ab12 --dry-run"

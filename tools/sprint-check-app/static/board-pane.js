@@ -8,19 +8,22 @@ import { state } from './board-core.js';
 import { bindSplitHandle, clampRatio, validRatio } from './split-handle.js';
 
 const MIN = { below: 220, beside: 280 };   // the smallest either pane gets, px (the shell split's numbers)
+const TIGHT = 100;                          // t-9285: the same for a Terminal step's pane (a typed line) in a short window
+const PANEL_MAX = .6;                       // t-9285: the most of the split the GitHub panel takes by itself
 let pane = null;                            // {host, tab} or null
 let dir = 'below', ratio = .5;              // ratio = the host's share of its container
+let userSet = false;                        // t-9285: ratio came from the handle; until then a GitHub panel opens at its own height
 
 const key = () => 'canon-ck-pane:' + ((state.git && state.git.root) || '');
 function load() {
   let s = null; try { s = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) {}
-  if (s && typeof s === 'object') { dir = s.dir === 'beside' ? 'beside' : 'below'; ratio = validRatio(s.ratio); }
+  if (s && typeof s === 'object') { dir = s.dir === 'beside' ? 'beside' : 'below'; ratio = validRatio(s.ratio); userSet = 'set' in s ? s.set === true : ratio !== .5; }   // before `set`, every open stored .5
 }
-function save() { try { localStorage.setItem(key(), JSON.stringify({ dir, ratio })); } catch (e) {} }
+function save() { try { localStorage.setItem(key(), JSON.stringify({ dir, ratio: userSet ? ratio : .5, set: userSet })); } catch (e) {} }
 
 export const paneTabId = () => (pane ? pane.tab : null);
 export const paneHostId = () => (pane ? pane.host : null);
-export function setPane(host, tab, d) { load(); pane = { host, tab }; dir = d === 'beside' ? 'beside' : 'below'; save(); }
+export function setPane(host, tab, d, tight = false) { load(); pane = { host, tab, tight }; dir = d === 'beside' ? 'beside' : 'below'; save(); }
 export function clearPaneFor(id) { if (pane && (pane.tab === id || pane.host === id)) pane = null; }
 
 // The rectangle the two panes share: the window for the Board, the terminal area (#ck-term) for a session tab.
@@ -30,10 +33,21 @@ function boxOf(host) {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
 // Is there room for two panes of at least the minimum size in `d`? host '' = the Board, else a session tab.
-export function paneRoom(host, d) {
+export function paneRoom(host, d, tight = false) {
   if (host !== '' && !document.getElementById('cockpit-overlay').classList.contains('open')) return false;
   const b = boxOf(host), total = d === 'beside' ? b.width : b.height;
-  return total > 2 * (MIN[d] + 3) + (host === '' ? 120 : 0);   // beside the Board also needs the board itself to stay usable
+  return total > 2 * ((tight ? TIGHT : MIN[d]) + 3) + (host === '' ? 120 : 0);   // beside the Board also needs the board itself to stay usable
+}
+const minOf = () => (pane.tight && !paneRoom(pane.host, dir) ? TIGHT : MIN[dir]);
+
+// The share a GitHub panel opens at above a Terminal: the Send preview scrolls inside itself, so it takes the most; any other state its own height.
+function panelShare(total) {
+  const panel = document.getElementById('ck-gh-panel'), box = panel && !panel.hidden && panel.querySelector('.ck-gh-box');
+  if (!box) return .5;
+  if (box.querySelector('#ck-gh-preview')) return PANEL_MAX;
+  const pad = getComputedStyle(panel);
+  const h = box.lastElementChild.getBoundingClientRect().bottom - box.getBoundingClientRect().top + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom);
+  return Math.min(PANEL_MAX, (h + 3) / total);
 }
 
 // Which tab ids are on screen when `activeId` is the active tab (the overlay open or not)? One, or the pair.
@@ -49,8 +63,8 @@ export function applyPane(activeId, open, tabs) {
   const both = !!(pane && tabs[pane.tab] && (pane.host === '' || tabs[pane.host]));
   if (pane && !both) pane = null;
   const board = !!pane && pane.host === '', sess = !!pane && pane.host !== '';
-  const onBoard = !!(open && board && activeId === pane.tab && paneRoom('', dir));
-  const onSess = !!(open && sess && (activeId === pane.host || activeId === pane.tab) && paneRoom(pane.host, dir));
+  const onBoard = !!(open && board && activeId === pane.tab && paneRoom('', dir, pane.tight));
+  const onSess = !!(open && sess && (activeId === pane.host || activeId === pane.tab) && paneRoom(pane.host, dir, pane.tight));
   const wasBeside = ov.classList.contains('ck-pane-beside');
   ov.classList.toggle('ck-pane-below', onBoard && dir === 'below');
   ov.classList.toggle('ck-pane-beside', onBoard && dir === 'beside');
@@ -70,7 +84,8 @@ export function applyPane(activeId, open, tabs) {
   root.classList.toggle('pane-board-beside', onBoard && dir === 'beside');
   if (!on) { ov.style.removeProperty('--ckr'); term.style.removeProperty('--ckr'); root.style.removeProperty('--ckr'); return; }
   const b = boxOf(pane.host);
-  ratio = clampRatio(ratio, dir === 'beside' ? b.width : b.height, MIN[dir]);
+  if (!userSet) ratio = onSess && dir === 'below' ? panelShare(b.height) : .5;
+  ratio = clampRatio(ratio, dir === 'beside' ? b.width : b.height, minOf());
   (onBoard ? ov : term).style.setProperty('--ckr', ratio);
   if (onBoard) root.style.setProperty('--ckr', ratio);
   // the handle sits on the seam, in window coordinates
@@ -92,7 +107,10 @@ export function initPane(reapply) {
   bindSplitHandle(h, {
     active: paneOn, dir: () => (dir === 'below' ? 'v' : 'h'),
     box: () => boxOf(pane ? pane.host : ''), get: () => ratio,
-    set: r => { const b = boxOf(pane ? pane.host : ''); ratio = clampRatio(r, dir === 'beside' ? b.width : b.height, MIN[dir]); reapply(); }, done: save,
+    set: r => { const b = boxOf(pane ? pane.host : ''); userSet = true; ratio = clampRatio(r, dir === 'beside' ? b.width : b.height, pane ? minOf() : MIN[dir]); reapply(); }, done: save,
   });
   window.addEventListener('resize', reapply);
+  // the panel is drawn, and grows a status line, after the split opened: fit it again until the user sets a size
+  const panel = document.getElementById('ck-gh-panel');
+  if (panel) new MutationObserver(() => { if (paneOn() && !userSet) reapply(); }).observe(panel, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open'] });
 }

@@ -60,19 +60,20 @@ function fileURL(t, path, scoped) {
   return `/api/ticket-evidence-file?ticket=${encodeURIComponent(t.id)}&path=${encodeURIComponent(path)}${proj}`;
 }
 
-// [class, words] of a top-level log's chips. v: undefined while checking, null when there is no verdict for it.
-export function logChips(v) {
+// [class, words] of a top-level log's chips. v: undefined while checking, null when there is no verdict for it. t-9285: on a ticket that is
+// done, code moving on after its close says nothing about the run, so a stale log gets no chip for it (and never "Current").
+export function logChips(v, done = false) {
   if (v === undefined) return [['ev-dim', 'Checking…']];
   if (!v) return [['ev-dim', 'Not checked']];
   if (v.kind === 'unstamped') return [['ev-dim', 'Not stamped']];
   const out = [];
   if (v.exit !== '0') out.push(['ev-bad', 'Failed']);
-  if (v.kind === 'stale') out.push(['ev-warn', 'Code changed since']);
+  if (v.kind === 'stale') { if (!done) out.push(['ev-warn', 'Code changed since']); }
   else if (v.kind !== 'fresh' && v.kind !== 'covered') return [['ev-dim', 'Not checked']];
   else if (!out.length) out.push(['ev-ok', 'Current']);
   return out;
 }
-const chipsHTML = v => logChips(v).map(([c, w]) => `<span class="ev-chip ${c}">${w}</span>`).join('');
+const chipsHTML = (v, done) => logChips(v, done).map(([c, w]) => `<span class="ev-chip ${c}">${w}</span>`).join('');
 
 const logHTML = (f, judged) => `<div class="ev-log" data-path="${escAttr(f.path)}"><button class="ev-open" aria-expanded="false"><span class="ev-name">${esc(f.path)}</span>`
   + `<span class="mc-dim">${f.exit ? 'exit ' + esc(f.exit) + ' · ' : ''}${f.stamped ? 'stamped ' : ''}${esc(when(f.stamped || f.at))}</span></button>${judged ? `<span class="ev-chips">${chipsHTML(undefined)}</span>` : ''}</div>`;
@@ -141,7 +142,8 @@ export async function renderEvidencePane(t, seq) {
   const c = await getAnswer(t, true);
   if (seq !== modalState.renderSeq) return;
   const verdicts = new Map((c.ok ? c.verdicts : []).map(v => [v.name, v]));
-  body.querySelectorAll('.ev-chips').forEach(el => { el.innerHTML = chipsHTML(verdicts.get(el.closest('.ev-log').dataset.path) || null); });
+  const done = t.status !== 'open' && t.status !== 'in_progress';
+  body.querySelectorAll('.ev-chips').forEach(el => { el.innerHTML = chipsHTML(verdicts.get(el.closest('.ev-log').dataset.path) || null, done); });
   if (!c.ok) {
     const why = body.querySelector('.ev-why');
     why.textContent = "Couldn't check whether these logs are current: " + c.error;

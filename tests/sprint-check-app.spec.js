@@ -18870,6 +18870,24 @@ test.describe('ticket modal document tree (t-e946)', () => {
       await expect(page.locator('#m-docs .doc-tab.active')).toHaveText('Machines');
     });
 
+    // t-9285: once a ticket is done, code moving on after its close is not a failure of its runs
+    for (const [status, stale] of [['closed', []], ['cancelled', []], ['open', ['Code changed since']], ['in_progress', ['Code changed since']]]) {
+      test(`a stale log on a ${status} ticket (t-9285)`, async ({ page }) => {
+        const id = newTicketId(PROJECT_ROOT, 'ev-done');
+        writeTicket(id);
+        const f = path.join(PROJECT_ROOT, '.tickets', id, 'ticket.md');
+        fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/^status: .*$/m, `status: ${status}`));
+        const files = ['pass', 'bad', 'now'].map(n => ({ path: n + '.log', kind: 'log', at: '2026-12-01T10:00:00Z' }));
+        const verdicts = [['pass', 'stale', '0'], ['bad', 'stale', '1'], ['now', 'fresh', '0']].map(([n, kind, exit]) => ({ name: n + '.log', kind, exit }));
+        await page.route(/\/api\/ticket-evidence\?/, r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(/check=1/.test(r.request().url()) ? { ok: true, verdicts } : { ok: true, more: false, files }) }));
+        await openModalFor(page, id);
+        await evNode(page).click();
+        await expect(chips(page, 'now.log')).toHaveText(['Current']);   // the verdicts are in
+        await expect(chips(page, 'pass.log')).toHaveText(stale);
+        await expect(chips(page, 'bad.log')).toHaveText(['Failed', ...stale]);
+      });
+    }
+
     test('checking, then each verdict; a check or a folder that cannot be read says so; a project tab asks its own project (t-bdba)', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'ev-stub');
       writeTicket(id);
@@ -19784,6 +19802,276 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await page.locator('#board-search').fill(id);
   }
 
+
+  // ── t-9285: the panel fills its pane; its Terminal steps; what holds Commit and push and Create issue ──────────────
+  const TERM_PAGE = '<!doctype html><html><body>cockpit<script>window.__msgs=[];window.addEventListener("message",function(e){window.__msgs.push(e.data)});</script></body></html>';
+  const LONG = Array.from({ length: 300 }, (_, i) => `line ${i} of the issue`).join('\n');
+  const okPreview = 'repo: acme/app (PRIVATE)\n--- body ---\n' + LONG;
+  async function panelPage(page, { size = { width: 1400, height: 1000 }, preview = () => ({ ok: true, output: okPreview }), manual = false, send = null } = {}) {
+    const id = newTicketId(PROJECT_ROOT), seen = { previews: [], sends: [] };
+    ghTicket(id, { manual });
+    await page.setViewportSize(size);
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/api/worktrees**', r => json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]));
+    await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: TERM_PAGE }));
+    await page.route(`**/api/ticket/${id}/github/send-body**`, r => json(r, { ok: false, output: '' }));
+    await page.route(`**/api/ticket/${id}/github/commit-push-preview`, r => json(r, { ok: true, output: `commit-push: ${id} in /w\nbranch: main -> origin/main (1 commit(s) to push)\nahead: 1` }));
+    await page.route(`**/api/ticket/${id}/github/send-preview**`, r => { const q = new URL(r.request().url()).search; seen.previews.push(q); return json(r, { exit_code: 0, ...preview(id, q) }); });
+    await page.route(`**/api/ticket/${id}/github/send`, r => { seen.sends.push(JSON.parse(r.request().postData() || '{}'));
+      return json(r, send || { ok: true, output: `Sent ${id} as https://github.com/acme/app/issues/57\nIn a Claude cloud session on acme/app, type:\nWork on Issue#57 for ticket ${id}.\nFrom a terminal: claude --cloud 'x'\n` }); });
+    await page.addInitScript(() => { window.__copied = null; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copied = t; } }, configurable: true }); });
+    await openBoard(page, id);
+    await page.evaluate(async () => { (await import('/static/board-core.js')).state.isGitProject = true; });   // the fixture project is not a git repository
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await page.locator('#ck-worktree .ck-gh-row').click();
+    await expect(page.locator('#ck-gh-create')).toBeVisible();
+    return { id, seen };
+  }
+  const typedLines = async page => { const out = []; for (const f of page.frames().filter(x => x.url().includes('mode=term'))) out.push(await f.evaluate(() => (window.__msgs || []).filter(m => m && m.type === 'type-command').map(m => m.text))); return out.flat(); };
+  const fills = page => page.evaluate(() => {
+    const p = document.getElementById('ck-gh-panel'), b = p.querySelector('.ck-gh-box'), cs = getComputedStyle(p), pr = p.getBoundingClientRect(), br = b.getBoundingClientRect();
+    const ruler = document.createElement('div'); ruler.style.cssText = 'position:absolute;visibility:hidden;width:100ch'; b.append(ruler);
+    const wide = [...b.querySelectorAll('p, .ck-gh-prose, .ck-gh-way > span')].filter(e => { ruler.style.font = getComputedStyle(e).font; return e.getBoundingClientRect().width > ruler.getBoundingClientRect().width + 2; }).map(e => e.textContent.slice(0, 40));
+    ruler.remove();
+    const full = [...b.querySelectorAll('#ck-gh-preview, #ck-gh-prompt')].map(e => { const c = getComputedStyle(e.parentElement), r = e.parentElement.getBoundingClientRect(); return Math.abs(e.getBoundingClientRect().width - (r.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight))); });
+    return { left: Math.abs(br.left - pr.left - parseFloat(cs.paddingLeft)), right: Math.abs(p.clientWidth + pr.left - parseFloat(cs.paddingRight) - br.right), wide, full, over: p.scrollWidth - p.clientWidth };
+  });
+  for (const size of [{ width: 1400, height: 1000 }, { width: 700, height: 900 }]) {
+    test(`the GitHub panel fills the pane in every state at ${size.width}x${size.height} (t-9285) @webkit`, async ({ page }) => {
+      const { id } = await panelPage(page, { size });
+      const check = async boxes => { const f = await fills(page); expect(f.left).toBeLessThanOrEqual(2); expect(f.right).toBeLessThanOrEqual(2); expect(f.wide).toEqual([]); expect(f.over).toBeLessThanOrEqual(0); expect(f.full).toHaveLength(boxes); for (const d of f.full) expect(d).toBeLessThanOrEqual(2); };
+      await check(1);
+      await page.locator('#ck-gh-create').click();
+      await expect(page.locator('#ck-gh-sent')).toBeVisible();
+      await check(1);
+      for (const [status, words] of [['in_progress', 'is out on GitHub'], ['closed', 'is closed here']]) {
+        await page.evaluate(async ([tid, st]) => {
+          const t = { ...(await import('/static/board-core.js')).state.tickets.find(x => x.id === tid), status: st, github: 'acme/app#57', runs: 'github', merged: '' };
+          await (await import('/static/board-github.js')).showGithubPanel(t, null);
+        }, [id, status]);
+        await expect(page.locator('#ck-gh-panel')).toContainText(words);
+        await check(0);
+      }
+    });
+  }
+  test('the issue preview takes the height left over, and scrolls inside a short window (t-9285) @webkit', async ({ page }) => {
+    await panelPage(page);
+    const geo = () => page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(), pre = document.getElementById('ck-gh-preview');
+      return { pane: q('#ck-gh-panel').bottom, row: q('#ck-gh-create').bottom, rowTop: pre.nextElementSibling.getBoundingClientRect().top, preB: q('#ck-gh-preview').bottom, h: q('#ck-gh-preview').height, scrolls: pre.scrollHeight > pre.clientHeight + 10 }; });
+    let g = await geo();
+    expect(g.pane - g.row).toBeLessThanOrEqual(40); expect(g.pane - g.row).toBeGreaterThanOrEqual(0);
+    expect(g.rowTop - g.preB).toBeLessThanOrEqual(24); expect(g.scrolls).toBe(true); expect(g.h).toBeGreaterThan(500);
+    await page.setViewportSize({ width: 1400, height: 500 });
+    g = await geo();
+    expect(g.h).toBeGreaterThanOrEqual(160); expect(g.scrolls).toBe(true);
+  });
+  const share = page => page.evaluate(() => document.getElementById('ck-gh-panel').getBoundingClientRect().height + 3).then(async h => h / await page.evaluate(() => document.getElementById('ck-term').getBoundingClientRect().height));
+  test('a Terminal below leaves the panel its own height, up to 60%, until the user sets a size (t-9285) @webkit', async ({ page }) => {
+    await panelPage(page);
+    const below = () => page.evaluate(async () => { await (await import('/static/board-cockpit.js')).openTerminalPane('below'); });
+    await below();
+    await expect.poll(() => share(page).then(s => Math.abs(s - .6) < .004)).toBe(true);        // the Send preview
+    await page.locator('#ck-gh-create').click();
+    await expect(page.locator('#ck-gh-sent')).toBeVisible();
+    const want = () => page.evaluate(() => { const p = document.getElementById('ck-gh-panel'), b = p.querySelector('.ck-gh-box'), cs = getComputedStyle(p), H = document.getElementById('ck-term').getBoundingClientRect().height;
+      const h = b.lastElementChild.getBoundingClientRect().bottom - b.getBoundingClientRect().top + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      return Math.abs(p.getBoundingClientRect().height - Math.min(.6 * H - 3, Math.max(h, 220))); });
+    await expect.poll(want).toBeLessThanOrEqual(2);
+    await page.locator('#ck-pane-handle').focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp');
+    const set = await share(page);
+    await page.evaluate(() => { document.getElementById('ck-gh-status').textContent = 'a\nb\nc'; });   // a growing panel no longer moves the split
+    await page.waitForTimeout(100);
+    expect(Math.abs(await share(page) - set)).toBeLessThan(.004);
+    expect(await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('canon-ck-pane:')).map(([, v]) => JSON.parse(v).set))).toEqual([true]);
+    await page.reload(); await page.waitForLoadState('networkidle');
+    const kept = await page.evaluate(async () => { const m = await import('/static/board-cockpit.js'); await m.openTerminalPane('below'); return parseFloat(getComputedStyle(document.getElementById('cockpit-overlay')).getPropertyValue('--ckr')); });
+    expect(Math.abs(kept - set)).toBeLessThan(.01);
+  });
+
+  const unpushedOut = (id, facts) => `send-issue: 2 commit(s) in /w are on no branch of origin: the cloud session works from GitHub and will not see them.\n  Push them (git push) and send again.\n` + facts.map(f => 'send-issue: ' + f).join('\n');
+  for (const [name, facts, line, held] of [
+    ['another open ticket\'s commits', ['unpushed: 2 t-6dad in_progress', 'unpushed-files: 5', 'plan-files: 3', 'hold: ticket t-6dad in_progress'], '2 commits from t-6dad (in progress) · touch 5 files, none in ID\'s plan', 't-6dad is in progress, and its commits would go too'],
+    ['unreleased binaries', ['unpushed: 1 ID open', 'unpushed-files: 1', 'plan-files: 3', 'overlap: tools/canon-go/<b>x</b>.go', 'hold: binaries'], '1 commit from ID (open) · touch 1 file, 1 in ID\'s plan: tools/canon-go/<b>x</b>.go', 'canon\'s binaries are not released for these commits'],
+    ['a closed ticket\'s and nobody\'s commits', ['unpushed: 1 t-6dad closed', 'unpushed: 2 - -', 'unpushed: 1 t-zzzz unknown', 'unpushed-files: 2', 'plan-files: 0'], '1 commit from t-6dad (closed), 2 commits naming no ticket, 1 commit from t-zzzz (no such ticket here) · touch 2 files, and ID\'s plan lists no files to compare', ''],
+  ]) {
+    test(`unpushed commits: ${name} (t-9285)`, async ({ page }) => {
+      const { id } = await panelPage(page, { preview: tid => ({ ok: false, output: unpushedOut(tid, facts.map(f => f.replace('ID', tid))) }) });
+      await expect(page.locator('#ck-gh-facts')).toHaveText(line.replace(/ID/g, id));
+      await expect(page.locator('#ck-gh-preview')).not.toContainText('unpushed:');
+      const b = page.locator('#ck-gh-cp-open');
+      if (held) { await expect(b).toBeDisabled(); await expect(b).toHaveText('Commit and push: held, ' + held); } else { await expect(b).toBeEnabled(); await expect(b).toHaveText('Commit and push…'); }
+      await expect(page.locator('#ck-gh-without')).toBeEnabled();
+    });
+  }
+  test('Commit and push\'s own form holds too when its list says so (t-9285)', async ({ page }) => {
+    const { id } = await panelPage(page, { preview: tid => ({ ok: false, output: unpushedOut(tid, ['unpushed: 1 - -', 'unpushed-files: 1', 'plan-files: 1']) }) });
+    await page.route(`**/api/ticket/${id}/github/commit-push-preview`, r => json(r, { ok: true, output: `commit-push: ${id} in /w\nbranch: main -> origin/main (1 commit(s) to push)\nahead: 2\nunpushed: 1 t-6dad open\nhold: ticket t-6dad open` }));
+    await page.locator('#ck-gh-cp-open').click();
+    await expect(page.locator('#ck-gh-cp-go')).toBeDisabled();
+    await expect(page.locator('#ck-gh-cp-go')).toContainText('t-6dad is open');
+  });
+  for (const manual of [false, true]) {
+    test(`Send without them types the line below and sends nothing${manual ? ', a Manual ticket\'s flag included' : ''} (t-9285) @webkit`, async ({ page }) => {
+      const { id, seen } = await panelPage(page, { manual, preview: tid => ({ ok: false, output: unpushedOut(tid, ['unpushed: 2 t-6dad open', 'unpushed-files: 5', 'plan-files: 3', 'hold: ticket t-6dad open']) }) });
+      await page.locator('#ck-gh-without').click();
+      await expect(page.locator('#ck-term')).toHaveClass(/ck-split-below/);
+      await expect.poll(() => typedLines(page)).toEqual([`tkt send-issue ${id} --allow-unpushed${manual ? ' --manual-after-merge' : ''}`]);
+      await expect(page.locator('#ck-gh-without-status')).toContainText(`press Enter to send ${id} without these commits`);
+      expect(seen.sends).toEqual([]);
+    });
+  }
+
+  // To Claude Cloud always lands in a Terminal below. The Sent panel and the sent card share launchToCloud.
+  for (const [w, h] of [[1280, 900], [700, 900], [1280, 520]]) {
+    test(`To Claude Cloud opens below at ${w}x${h} (t-9285) @webkit`, async ({ page }) => {
+      const { id } = await panelPage(page, { size: { width: w, height: h } });
+      await page.locator('#ck-gh-create').click();
+      await page.locator('#ck-gh-to-cloud').click();
+      await expect(page.locator('#ck-term')).toHaveClass(/ck-split-below/);
+      await expect.poll(() => typedLines(page)).toEqual([`tkt send-issue ${id} --launch`]);
+      await expect(page.locator('#ck-gh-status')).not.toContainText('own tab');
+      const g = await page.evaluate(() => { const a = document.getElementById('ck-gh-panel').getBoundingClientRect(), b = document.querySelector('#ck-term iframe.ck-pane2').getBoundingClientRect(); return { gap: b.top - a.bottom, a: a.height, b: b.height }; });
+      expect(g.gap).toBeGreaterThanOrEqual(-1); expect(g.a).toBeGreaterThanOrEqual(99); expect(g.b).toBeGreaterThanOrEqual(99);
+    });
+  }
+  test('To Claude Cloud in a window too short to split opens a tab and says so (t-9285)', async ({ page }) => {
+    const { id } = await panelPage(page, { size: { width: 1280, height: 290 } });
+    expect(await page.evaluate(() => document.getElementById('ck-term').getBoundingClientRect().height)).toBeLessThan(206);
+    await page.locator('#ck-gh-create').dispatchEvent('click');
+    await expect(page.locator('#ck-gh-sent')).toBeAttached();
+    const said = page.evaluate(async tid => { const gh = await import('/static/board-github.js'); return new Promise(res => gh.launchToCloud({ id: tid }, res)); }, id);
+    expect(await said).toContain('the Terminal opened as its own tab');
+    await expect(page.locator('#ck-term')).not.toHaveClass(/ck-split/);
+    await expect.poll(() => typedLines(page)).toEqual([`tkt send-issue ${id} --launch`]);
+  });
+  for (const under of ['the Board', 'a session tab']) {
+    test(`a Terminal already open under ${under} keeps running when To Claude Cloud opens its own (t-9285)`, async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT);
+      ghTicket(id, { status: 'in_progress', github: 'acme/app#57' });
+      await routeStatus(page, id, { stage: 'sent' });
+      await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+      await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: TERM_PAGE.replace('window.__msgs=[]', 'window.__msgs=[];window.__stamp=performance.now()+":"+Date.now()') }));
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await openBoard(page, id);
+      await page.evaluate(async () => { (await import('/static/board-core.js')).state.isGitProject = true; });
+      if (under !== 'the Board') await page.locator('#btn-scratch').click();
+      const old = await page.evaluate(async () => { await (await import('/static/board-cockpit.js')).openTerminalPane('below'); return (await import('/static/board-pane.js')).paneTabId(); });
+      const stamp = () => page.locator(`iframe[data-tab-id="${old}"]`).elementHandle().then(e => e.contentFrame()).then(f => f.evaluate(() => window.__stamp));
+      await expect.poll(stamp).toBeTruthy();
+      const s0 = await stamp();
+      const said = await page.evaluate(async tid => { const gh = await import('/static/board-github.js'); return new Promise(res => gh.launchToCloud({ id: tid }, res)); }, id);
+      expect(said).not.toContain('own tab');
+      await expect.poll(() => typedLines(page)).toEqual([`tkt send-issue ${id} --launch`]);
+      expect(await page.evaluate(async () => (await import('/static/board-pane.js')).paneTabId())).not.toBe(old);
+      await expect(page.locator(under === 'the Board' ? '#cockpit-overlay' : '#ck-term')).toHaveClass(under === 'the Board' ? /ck-pane-below/ : /ck-split-below/);
+      expect(await stamp()).toBe(s0);                                                        // never reloaded
+      await expect(page.locator(`#ck-tab-strip-topbar .ck-tab-pill[data-tab-id="${old}"]`)).toHaveCount(1);
+    });
+  }
+  test('GitHub not set up, outside the Cockpit: the step opens a Terminal with tkt github-doctor typed (t-9285)', async ({ page }) => {
+    const id = newTicketId(PROJECT_ROOT);
+    ghTicket(id);
+    await page.route('**/api/github/doctor**', r => json(r, { ok: true, doctor: { checks: [{ id: 'gh', status: 'bad', title: 'Signed in', detail: '' }], cloud: {} } }));
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: TERM_PAGE }));
+    await openBoard(page, id);
+    await page.evaluate(async () => { (await import('/static/board-core.js')).state.isGitProject = true; });
+    await page.locator(`.card[data-id="${id}"] .card-start`).click();
+    await page.locator('#ck-gh-place.ck-gh-setup').click();
+    await expect.poll(() => typedLines(page)).toEqual(['tkt github-doctor']);
+    await expect(page.locator('#ck-term')).toHaveClass(/ck-split-below/);
+    await expect(page.locator('#drop-toast')).toContainText('press Enter in the Terminal to run tkt github-doctor');
+  });
+  test('one helper types a line in the Terminal (t-9285)', async () => {
+    const dir = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static'), calls = [];
+    for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.js'))) for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/(?<!function )openTerminalPane\([^;]*typeLine/g)) calls.push(f + ': ' + m[0]);
+    expect(calls).toEqual(["board-github.js: openTerminalPane('below', { fresh: true, typeLine"]);
+    expect(fs.readFileSync(path.join(dir, 'board-github.js'), 'utf8').match(/(?<!function )terminalStep\(/g)).toHaveLength(4);   // github-doctor, su, --launch, --allow-unpushed
+  });
+  // The REAL Terminal page's message branch and typeWhenReady, cut out of the daemon's cockpit.html beside a real xterm: the board's own
+  // specs use a stand-in page, which would take any line.
+  test('the Terminal page types only the lines canon\'s steps use, and never Enter (t-9285)', async ({ page }) => {
+    const web = path.join(__dirname, '..', 'tools', 'canon-go', 'internal', 'daemon', 'web'), src = fs.readFileSync(path.join(web, 'cockpit.html'), 'utf8');
+    const cut = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); expect(a).toBeGreaterThan(0); expect(b).toBeGreaterThan(a); return src.slice(a, b); };
+    const branch = cut('    } else if(d.type === "type-command"){', '    } else if(d.type === "offer-prompt"){'), fn = cut('  function typeWhenReady(text){', '  // t-6dad: a pane squeezed');
+    const typed = [];
+    await page.route('http://term.test/**', r => {
+      const u = new URL(r.request().url());
+      if (u.pathname === '/xterm.js') return r.fulfill({ status: 200, contentType: 'application/javascript', body: fs.readFileSync(path.join(web, 'vendor', 'xterm.js'), 'utf8') });
+      if (u.pathname.endsWith('/input')) { typed.push(r.request().postData()); return r.fulfill({ status: 200, body: '' }); }
+      return r.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><body><div id="terminal"></div><script src="/xterm.js"></script><script>
+        var MODE = "term", session = "s1", sessTok = "", authHeaders = function(){ return {}; };
+        var term = new Terminal({}); term.open(document.getElementById("terminal")); term.write("$ ");
+        ${fn}
+        window.addEventListener("message", function(e){ var d = e.data; if(!d || d.source !== "canon-cockpit") return; if(false){ ${branch} } });
+      </script></body>` });
+    });
+    await page.goto('http://term.test/');
+    const post = text => page.evaluate(t => window.postMessage({ source: 'canon-cockpit', type: 'type-command', text: t }, '*'), text);
+    const good = ['su', 'tkt github-doctor', 'tkt send-issue t-ab12 --launch', 'tkt send-issue t-ab12 --allow-unpushed', 'tkt send-issue t-ab12 --allow-unpushed --manual-after-merge'];
+    for (const bad of ['su\n', 'su\r', 'su root', ' su', 'sudo', 'tkt send-issue t-ab12', 'tkt send-issue t-ab12 --public', 'tkt send-issue t-ab12 --launch --yes', 'tkt send-issue t-ab12 --allow-unpushed\n', 'tkt send-issue t-ab12 --manual-after-merge', 'tkt github-doctor; rm -rf x', 'tkt close t-ab12', '', 7, null]) await post(bad);
+    for (const g of good) await post(g);
+    await expect.poll(() => typed.length).toBe(good.length);
+    await page.waitForTimeout(300);   // a refused line would have been typed by now: the prompt is up
+    expect([...typed].sort()).toEqual([...good].sort());
+  });
+
+  const heldPreview = (token, says = []) => ({ ok: true, output: [`send-issue: needs: ${token}`, ...says.map(s => 'send-issue: approve-says: ' + s), okPreview].join('\n') });
+  test('the spec check has not run: Create issue is held; Copy prompt, Check again and the verdict itself (t-9285)', async ({ page }) => {
+    let held = true;
+    const { id, seen } = await panelPage(page, { preview: () => held ? heldPreview('spec-check') : { ok: true, output: okPreview } });
+    const create = page.locator('#ck-gh-create'), note = page.locator('#ck-gh-held');
+    await expect(create).toBeDisabled();
+    await expect(note).toContainText('The spec check has not run');
+    await expect(page.locator('#ck-gh-needs')).toHaveCount(0);   // not "write the acceptance criteria"
+    await expect(page.locator('#ck-gh-preview')).not.toContainText('needs:');
+    await page.locator('#ck-gh-spec-copy').click();
+    const copied = await page.evaluate(() => window.__copied);
+    expect(copied).toContain(`Run canon's spec check for ${id}`); expect(copied).toContain(`sprint gate-prompt ${id} speccheck`);
+    await expect(page.locator('#ck-gh-held-status')).toContainText('Copied');
+    expect(page.frames().filter(f => f.url().includes('mode=term'))).toHaveLength(0);   // nothing was started
+    const n = seen.previews.length;
+    await page.locator('#ck-gh-again').click();
+    await expect.poll(() => seen.previews.length).toBe(n + 1);
+    await expect(note).toBeVisible();
+    // a report with no verdict changes nothing; one with a verdict is seen within 20 s
+    const file = path.join(PROJECT_ROOT, '.tickets', id, 'spec-review.md');
+    fs.writeFileSync(file, '# Spec check\n\n## Verdict\nREADY | GAPS — <one sentence>\n');
+    await page.waitForTimeout(17000);
+    expect(seen.previews.length).toBe(n + 1);
+    held = false;
+    fs.writeFileSync(file, '# Spec check\n\n## Verdict\nGAPS — one gap\n');
+    await expect(create).toBeEnabled({ timeout: 20000 });
+    await expect(note).toHaveCount(0);
+    expect(seen.sends).toEqual([]);
+  });
+  for (const [token, says, words] of [['approve-unknown', ['this install\'s canon-go has no walk (run canon update)'], 'Could not check'], ['approve-refused', ['control <b>characters</b>', '  Repair: sprint repair-escapes'], 'cannot be approved yet']]) {
+    test(`${token}: Create issue is held with approve's reason (t-9285)`, async ({ page }) => {
+      await panelPage(page, { preview: () => heldPreview(token, says) });
+      await expect(page.locator('#ck-gh-create')).toBeDisabled();
+      await expect(page.locator('#ck-gh-held')).toContainText(words);
+      await expect(page.locator('#ck-gh-held pre')).toHaveText(says.join('\n'));
+      await expect(page.locator('#ck-gh-spec-copy')).toHaveCount(0);
+      await expect(page.locator('#ck-gh-as-draft')).toBeVisible();
+    });
+  }
+  test('Send as draft shows the draft\'s own issue first, then sends it with the flag (t-9285)', async ({ page }) => {
+    const { id, seen } = await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: true, output: 'repo: acme/app (PRIVATE)\n2. The plan above is a DRAFT' } : heldPreview('spec-check') });
+    await page.locator('#ck-gh-as-draft').click();
+    await expect(page.locator('#ck-gh-preview')).toContainText('The plan above is a DRAFT');
+    await expect(page.locator('#ck-gh-draft')).toContainText('waits for your approval');
+    await expect(page.locator('#ck-gh-create')).toBeEnabled();
+    expect(seen.sends).toEqual([]);
+    await page.locator('#ck-gh-undraft').click();                                            // and back
+    await expect(page.locator('#ck-gh-create')).toBeDisabled();
+    await page.locator('#ck-gh-as-draft').click();
+    await expect(page.locator('#ck-gh-draft')).toBeVisible();
+    await page.locator('#ck-gh-create').click();
+    await expect(page.locator('#ck-gh-sent')).toContainText(`Sent ${id} as issue #57`);
+    expect(seen.sends).toEqual([{ plan_draft: true }]);
+  });
+
   test('a ticket out on GitHub shows in In progress with its stage chip and one stage button, not Start (t-718b)', async ({ page }) => {
     const id = newTicketId(PROJECT_ROOT, 'gh1');
     ghTicket(id, { github: 'acme/app#57' });
@@ -20019,18 +20307,22 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
       if (windows) {
         await expect.poll(() => page.evaluate(() => window.__copied)).toBe(line);
         // t-e28c: the steps the user takes, numbered one per line: Ctrl+. m, su, paste, exit and close it, close the panel
-        const STEPS = (third) => ['1. Press Ctrl+. then m to open the Terminal below as a split view.', '2. Type su and press Enter, then approve the Windows prompt: you get a Git Bash shell.', `3. ${third}`,
-          '4. When the session is created, type exit, then press Ctrl+. and x, then Enter to close the Terminal.', '5. Close this panel. You can follow the rest of the progress on the board.'];
+        const STEPS = (second) => ['1. Press Enter in the Terminal, then approve the Windows prompt: you get a Git Bash shell.', `2. ${second}`,
+          '3. When the session is created, type exit, then press Ctrl+. and x, then Enter to close the Terminal.', '4. Close this panel. You can follow the rest of the progress on the board.'];
+        await expect(page.locator('#ck-gh-status')).toContainText('Copied.');
         const winLines = (await page.locator('#ck-gh-status').textContent()).split('\n');
-        expect(winLines).toEqual(['Copied. The command is on your clipboard. Now:', ...STEPS('Paste the command in it and press Enter.')]);
+        expect(winLines).toEqual(['Copied. The command is on your clipboard, and su is typed in the Terminal. Now:', ...STEPS('Paste the command in it and press Enter.')]);
         expect(await page.locator('#ck-gh-status').evaluate(e => getComputedStyle(e).whiteSpace)).toBe('pre-line');   // the lines really break
-        await expect(page.locator('#ck-gh-hint span').nth(0)).toContainText('on Windows it copies that line: paste it in the board\'s Terminal after su');
-        expect(page.frames().filter(f => f.url().includes('mode=term'))).toHaveLength(0);   // no Terminal was opened
+        await expect(page.locator('#ck-gh-hint span').nth(0)).toContainText('on Windows it copies that line and types su in the Terminal: paste it after su');
+        // t-9285: the Terminal is open below with su typed, never sent
+        await expect(page.locator('#ck-term')).toHaveClass(/ck-split-below/);
+        const typedOn = f => f.evaluate(() => window.__msgs.filter(m => m.type === 'type-command').map(m => m.text));
+        await expect.poll(async () => typedOn(page.frames().find(f => f.url().includes('mode=term')))).toEqual(['su']);
         // a blocked copy gives the same route, typed instead of pasted
         await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('blocked'); } }, configurable: true }); });
         await page.locator('#ck-gh-to-cloud').click();
-        await expect(page.locator('#ck-gh-status')).toContainText('Copy was blocked.');
-        expect((await page.locator('#ck-gh-status').textContent()).split('\n')).toEqual(['Copy was blocked. Now:', ...STEPS(`Type ${line} and press Enter.`)]);
+        await expect(page.locator('#ck-gh-status')).toContainText('Copy was blocked');
+        expect((await page.locator('#ck-gh-status').textContent()).split('\n')).toEqual(['Copy was blocked, but su is typed in the Terminal. Now:', ...STEPS(`Type ${line} and press Enter.`)]);
       } else {
         await expect.poll(() => page.frames().some(f => f.url().includes('mode=term'))).toBe(true);
         const frame = page.frames().find(f => f.url().includes('mode=term'));
@@ -21254,7 +21546,7 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     ghTicket(id, { github: 'acme/app#57' });
     await routeStatus(page, id, { stage: 'sent' });
     await openBoard(page, id);
-    await expect(page.locator(`.card[data-id="${id}"] .card-gh-btn`, { hasText: 'To Claude Cloud' })).toHaveAttribute('title', /^Copies the command: open the Terminal \(Ctrl\+\. then m\), type su, paste it and press Enter$/);
+    await expect(page.locator(`.card[data-id="${id}"] .card-gh-btn`, { hasText: 'To Claude Cloud' })).toHaveAttribute('title', /^Copies the command and opens the Terminal with su typed: press Enter, approve the prompt, then paste it$/);
   });
 
   // t-d0ed (reviewer): a copy the browser blocked launched nothing, so the card keeps To Claude Cloud; a copy that worked becomes Started?.
@@ -21271,10 +21563,13 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await openBoard(page, id);
     const btn = page.locator(`.card[data-id="${id}"] .card-gh-btn`).first();
     await expect(btn).toHaveText('To Claude Cloud');
+    await page.route('**/api/cockpit', r => json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }));
+    await page.route('**/cockpit?**', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<html><body>cockpit</body></html>' }));
     await btn.click();
+    await expect(page.locator('#drop-toast')).toContainText('Copy was blocked, but su is typed');
     await expect(page.locator(`.card[data-id="${id}"] .card-gh-btn`).first(), 'blocked copy: nothing was launched').toHaveText('To Claude Cloud');
     await page.evaluate(() => { window.__allow = true; });
-    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).first().click();
+    await page.locator(`.card[data-id="${id}"] .card-gh-btn`).first().dispatchEvent('click');   // the Terminal pane covers the lower half
     await expect(page.locator(`.card[data-id="${id}"] .card-gh-btn`).first()).toHaveText('Started?');
   });
 

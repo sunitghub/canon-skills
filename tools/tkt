@@ -1288,10 +1288,51 @@ _si_launch() {
 
 # t-ced8: what the cloud session can and cannot see. It works from GitHub, so a commit on no branch of origin is invisible to it (refuse),
 # and so is an uncommitted change (warn). One owner: the board's preview and send run this command, so the Terminal and the dialog agree.
-# _si_check_pushed <root> <worktree> <allow-unpushed true|false> <id>: <worktree> is where the ticket's code lives (an in-progress ticket can
+# _push_facts <root> <worktree> <id> <prefix> — t-9285: what the commits on no branch of origin are, one fixed token per line (the Send panel
+# reads them; nobody parses the prose):
+#   unpushed: <n> <t-id or -> <status, unknown or ->   commits per ticket their subject names; a commit that names <id> is <id>'s own
+#   unpushed-files: <n>   plan-files: <n>   overlap: <path>   the files they touch, and which of them <id>'s plan lists under ## Files
+#   hold: ticket <t-id> <status>                        another ticket that is open or in progress: its work would be pushed too
+#   hold: binaries                                      they change a program canon ships and the release check refuses HEAD
+# Nothing when there is no such commit. The rule for a hold is here only: commit-push refuses on it and the panel shows it.
+_BIN_SRC='^(tools/canon-go|tools/canon-desktop|desktop)/'
+_push_facts() {
+  local root="$1" wt="$2" id="$3" pre="$4" tdir subj ids x f st head files toks n=0
+  tdir="$root/.tickets"
+  local log; log="$(git -C "$wt" log --format=%s HEAD --not --remotes=origin 2>/dev/null)" || return 1
+  [[ -n "$log" ]] || return 0
+  local tally; tally="$(while IFS= read -r subj; do
+      ids="$(LC_ALL=C grep -oE '(^|[^A-Za-z0-9-])t-[a-z0-9]{4}([^A-Za-z0-9-]|$)' <<< "$subj" | LC_ALL=C grep -oE 't-[a-z0-9]{4}' | sort -u)" || ids=""
+      if [[ -z "$ids" ]]; then echo -; elif grep -qxF -- "$id" <<< "$ids"; then echo "$id"; else printf '%s\n' "$ids"; fi
+    done <<< "$log" | sort | uniq -c)"
+  local holds=""
+  while read -r n x; do
+    st=-
+    if [[ "$x" != - ]]; then
+      st=unknown; [[ ! -f "$tdir/$x/ticket.md" ]] || st="$(get_field "$tdir/$x/ticket.md" status)"
+      [[ "$st" =~ ^[a-z_]+$ ]] || st=unknown
+      if [[ "$x" != "$id" && ( "$st" == open || "$st" == in_progress ) ]]; then holds+="${pre}hold: ticket $x $st"$'\n'; fi
+    fi
+    printf '%sunpushed: %s %s %s\n' "$pre" "$n" "$x" "$st"
+  done <<< "$tally"
+  files="$(git -C "$wt" -c core.quotePath=false log --format= --name-only HEAD --not --remotes=origin | sort -u | sed '/^$/d')" || return 1
+  printf '%sunpushed-files: %s\n' "$pre" "$(grep -c . <<< "$files" || true)"
+  toks=""; [[ ! -f "$tdir/$id/plan.md" ]] || toks="$(plan_files "$tdir/$id/plan.md" | LC_ALL=C grep -E '[./]' || true)"   # words beside a path ("(new)") are not files
+  printf '%splan-files: %s\n' "$pre" "$(grep -c . <<< "$toks" || true)"
+  if [[ -n "$toks" ]]; then   # a listed folder covers what is in it
+    awk -v pre="${pre}overlap: " 'NR == FNR { if ($0 != "") want[$0] = 1; next }
+      { hit = ($0 in want); for (w in want) { d = w; sub(/\/$/, "", d); if (index($0, d "/") == 1) hit = 1 } if (hit) print pre $0 }' <(printf '%s\n' "$toks") <(printf '%s\n' "$files")
+  fi
+  printf '%s' "$holds"
+  if grep -qE "$_BIN_SRC" <<< "$files"; then
+    head="$(git -C "$wt" rev-parse HEAD)"
+    _release_guard "$wt" "$head" x x x 2>/dev/null || echo "${pre}hold: binaries"
+  fi
+}
+# _si_check_pushed <root> <worktree> <allow-unpushed true|false> <id> <other flags given>: <worktree> is where the ticket's code lives (an in-progress ticket can
 # be bound to a linked worktree, whose commits and files are not the main checkout's); <root> is where .tickets/ lives.
 _si_check_pushed() {
-  local root="$1" wt="$2" allow="$3" id="$4" n dirty tracked
+  local root="$1" wt="$2" allow="$3" id="$4" flags="${5:-}" n dirty tracked
   git -C "$wt" rev-parse -q --verify HEAD >/dev/null 2>&1 || return 0   # no git, or no commit yet: nothing to be ahead
   # t-eeb5: a folder whose history is not GitHub's (copied, then a fresh `git init`) sends a cloud session that can only join the two
   # with --allow-unrelated-histories; that PR then collides with every file here. Checked against origin's branch as GitHub has it
@@ -1319,7 +1360,8 @@ _si_check_pushed() {
       echo "send-issue: warning: $n commit(s) are on no branch of origin; the cloud session will not see them (--allow-unpushed)" >&2
     else
       echo "send-issue: $n commit(s) in $wt are on no branch of origin: the cloud session works from GitHub and will not see them." >&2
-      echo "  Push them (git push) and send again. From a terminal, tkt send-issue $id --allow-unpushed sends anyway." >&2
+      echo "  Push them (git push) and send again. From a terminal, tkt send-issue $id --allow-unpushed$flags sends anyway." >&2
+      _push_facts "$root" "$wt" "$id" "send-issue: " >&2 || echo "send-issue: could not list those commits" >&2
       return 1
     fi
   fi
@@ -1344,14 +1386,30 @@ _si_live_session() {
   [[ "$j" =~ \"ticket\"[[:space:]]*:[[:space:]]*\"$1\" ]]
 }
 
+# _si_approval_note <root> <id> — t-9285: the dry run's answer to "would Create issue's approval pass?", from sprint approve itself. A fixed
+# token holds the Send panel; approve's own words follow for the two states it cannot name.
+_si_approval_note() {
+  local out rc=0 why
+  out="$(cd "$1" && bash "$SCRIPT_DIR/sprint" approve "$2" --ready 2>&1)" || rc=$?
+  if (( rc == 0 )); then echo "send-issue: warning: Create issue approves $2's plan first, so the cloud session builds it without waiting" >&2; return 0; fi
+  if [[ "$out" == *"missed: spec-check "* ]]; then echo "send-issue: needs: spec-check" >&2; return 0; fi
+  why=approve-unknown; (( rc != 1 )) || why=approve-refused
+  echo "send-issue: needs: $why" >&2
+  printf '%s\n' "${out:-sprint approve --ready exited $rc}" | sed 's/^/send-issue: approve-says: /' >&2
+}
+_si_spec_next() {   # <id> <approve's output>: a next step the person can take (t-ca00)
+  [[ "$2" == *"missed: spec-check "* ]] || return 0
+  echo "  Ask an agent session on this project to run the spec check for $1, then send again. Or send the plan as a draft, which the cloud session checks: tkt send-issue $1 --plan-draft" >&2
+}
 cmd_send_issue() {
-  local id="" dry=false public=false launch=false yes=false allow=false mam=false bodyonly=false hint=""
+  local id="" dry=false public=false launch=false yes=false allow=false mam=false bodyonly=false hint="" draft=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --dry-run) dry=true; shift ;;
       --body-only) bodyonly=true; shift ;;
       --visibility-hint) [[ $# -ge 2 ]] || { echo "send-issue: --visibility-hint needs <owner/repo>=PUBLIC|PRIVATE" >&2; exit 1; }; hint="$2"; shift 2 ;;
       --manual-after-merge) mam=true; shift ;;
+      --plan-draft) draft=true; shift ;;
       --public)  public=true; shift ;;
       --launch)  launch=true; shift ;;
       --yes)     yes=true; shift ;;
@@ -1360,7 +1418,7 @@ cmd_send_issue() {
       *)  [[ -z "$id" ]] && id="$1"; shift ;;
     esac
   done
-  [[ -z "$id" ]] && { echo "Usage: tkt send-issue <id> [--dry-run] [--public] [--allow-unpushed] [--manual-after-merge] [--launch [--yes]] [--dry-run --body-only] [--dry-run --visibility-hint <owner/repo>=PUBLIC|PRIVATE]" >&2; exit 1; }
+  [[ -z "$id" ]] && { echo "Usage: tkt send-issue <id> [--dry-run] [--public] [--allow-unpushed] [--manual-after-merge] [--launch [--yes]] [--plan-draft] [--dry-run --body-only] [--dry-run --visibility-hint <owner/repo>=PUBLIC|PRIVATE]" >&2; exit 1; }
   # t-74e5: the Send panel's two-step preview. Both only shorten a dry run: a real send always asks gh for the visibility itself.
   $bodyonly && ! $dry && { echo "send-issue: --body-only only goes with --dry-run" >&2; exit 1; }
   if [[ -n "$hint" ]]; then
@@ -1428,15 +1486,20 @@ cmd_send_issue() {
     open|in_progress) ;;
     *) echo "send-issue: $id is $st; only an open or in-progress ticket can be sent" >&2; exit 1 ;;
   esac
+  # t-9285: a refusal names the whole line to run next, so it keeps the flags this one had
+  local given=""
+  if $mam; then given+=" --manual-after-merge"; fi; if $draft; then given+=" --plan-draft"; fi
+  if $launch; then given+=" --launch"; fi; if $yes; then given+=" --yes"; fi
   if ! $bodyonly; then
     if [[ "$st" == in_progress ]] && _si_live_session "$id"; then
       echo "send-issue: $id has a live agent session: end it (or let it finish) before sending the ticket to the cloud" >&2; exit 1
     fi
     local wt; wt="$(_ticket_cwd_binding "$file")"; [[ -d "$wt" ]] || wt="$root"
-    _si_check_pushed "$root" "$wt" "$allow" "$id" || exit 1
+    _si_check_pushed "$root" "$wt" "$allow" "$id" "$($public && printf ' --public' || true)$given" || exit 1
   fi
 
   repo="$(_gh_origin_repo "$root" send-issue)" || exit 1
+  if $allow; then given=" --allow-unpushed$given"; fi
   local vis
   if $bodyonly; then   # no network, no live-session or push check: the body only; the full dry run answers the rest
     vis="${hint##*=}"; [[ -n "$hint" && "${hint%=*}" == "$repo" ]] || vis="NOT CHECKED"
@@ -1449,7 +1512,7 @@ cmd_send_issue() {
   # A dry run creates nothing, so it previews a public repo too (its repo: line says PUBLIC); the board asks from it (t-718b).
   if [[ "$vis" == PUBLIC ]] && ! $public && ! $dry; then
     echo "send-issue: $repo is PUBLIC: anyone could read this ticket's problem, plan and notes." >&2
-    echo "  Send it anyway with: tkt send-issue $id --public" >&2; exit 1
+    echo "  Send it anyway with: tkt send-issue $id$given --public" >&2; exit 1
   fi
 
   local acc="$tdir/acceptance.md" plan="$tdir/plan.md" res="$tdir/research.md"
@@ -1474,14 +1537,18 @@ cmd_send_issue() {
   local approved=false aout pbak="" appr; appr="$(_si_section "$plan" Approach)"
   # t-2bfe: approved means sprint approve's pin; a box ticked by hand goes through sprint approve like an unticked one
   if grep -qE '^[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} ' "$plan" 2>/dev/null; then approved=true
+    ! $draft || { echo "send-issue: $id's plan is already approved, so it cannot go as a draft; send it without --plan-draft" >&2; exit 1; }
+  elif $draft; then   # t-9285: sent unapproved on purpose: the cloud session runs the spec check and waits for the person's approval
+    [[ -n "$appr" ]] || { echo "send-issue: $id has no plan to send as a draft (plan.md ## Approach is empty); send it without --plan-draft and the session drafts one" >&2; exit 1; }
   elif [[ -n "$appr" ]] && grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' "$plan" 2>/dev/null; then
     if $dry; then
-      echo "send-issue: warning: Create issue approves $id's plan first, so the cloud session builds it without waiting" >&2; approved=true
+      approved=true   # the body Create issue would send, held or not; --body-only skips the question (it is the first paint)
+      if ! $bodyonly; then _si_approval_note "$root" "$id"; fi
     else
       # the plan as it was: a declined --launch or a failed create puts it back, so "nothing was created" stays true (reviewer)
       pbak="$(mktemp "${TMPDIR:-/tmp}/tkt-plan.XXXXXX")" && cp "$plan" "$pbak" || { echo "send-issue: could not keep a copy of plan.md" >&2; exit 1; }
       aout="$(cd "$root" && bash "$SCRIPT_DIR/sprint" approve "$id" 2>&1)" \
-        || { rm -f "$pbak"; echo "send-issue: could not approve $id's plan, so nothing was sent: ${aout##*$'\n'}" >&2; exit 1; }
+        || { rm -f "$pbak"; echo "send-issue: could not approve $id's plan, so nothing was sent: ${aout##*$'\n'}" >&2; _si_spec_next "$id" "$aout"; exit 1; }
       echo "send-issue: approved $id's plan (sending it is your review of it)"; approved=true
     fi
   fi
@@ -1535,6 +1602,11 @@ cmd_send_issue() {
     if $approved; then   # t-6555: approved at send (or before): build it, nobody is waiting to approve it again
       printf '2. The plan above is approved (its Sign-off is ticked): build it without waiting for another approval. Use canon'"'"'s plan,\n'
       printf '   not plan mode: plan mode has been observed to reach the close gates and stop them.\n'
+    elif $draft; then
+      printf '2. The plan above is a DRAFT: it is not approved. Edit nothing else until it is. Run the spec check on it as `sprint start` does\n'
+      printf '   (`sprint gate-prompt %s speccheck`, .claude/skills/sprint/reference/start-checklist.md step 9), put its findings beside the plan,\n' "$id"
+      printf '   then stop and wait for the user'"'"'s approval; when they give it, run `sprint approve %s` and build. Not plan mode: it has been\n' "$id"
+      printf '   observed to reach the close gates and stop them. If Acceptance above reads "(none yet)", draft it first.\n'
     else
       printf '2. Plan with canon'"'"'s own approval, not plan mode: plan mode has been observed to reach the close gates and stop them.\n'
       printf '   If Acceptance or Plan above read "(none yet)", draft them the way `sprint start` does (.tickets/%s/acceptance.md and\n' "$id"
@@ -3796,12 +3868,13 @@ cmd_commit_push() {
     ahead="$(git -C "$wt" rev-list --count "refs/remotes/origin/$b..HEAD")" || exit 1
   fi
   list="$(_cp_files "$wt" "$id")"
+  local facts; facts="$(_push_facts "$root" "$wt" "$id" "")" || { echo "commit-push: could not list the commits to push; nothing changed" >&2; exit 1; }
   if $dry; then
     echo "commit-push: $id in $wt"
     if $new; then echo "branch: $b -> origin/$b (new on origin)"; else echo "branch: $b -> origin/$b ($ahead commit(s) to push)"; echo "origin: $otip"; fi
     ! $diverged || _origin_merge_preview "$wt" "$b" "merge:" "Commit and push" || { echo "commit-push: git could not list origin's new commits" >&2; exit 1; }
     # t-a1f8: commits on no branch of origin, as send-issue counts them: the form's Push / Nothing to send rule reads this, not the line above
-    local nahead; if nahead="$(git -C "$wt" rev-list --count HEAD --not --remotes=origin 2>/dev/null)"; then echo "ahead: $nahead"; fi   # a git failure prints none: the form keeps its plain button
+    local nahead; if nahead="$(git -C "$wt" rev-list --count HEAD --not --remotes=origin 2>/dev/null)"; then echo "ahead: $nahead"; fi; [[ -z "$facts" ]] || printf '%s\n' "$facts"   # a git failure prints none: the form keeps its plain button
     [[ -z "$list" ]] || printf '%s\n' "$list" | while IFS=$'\t' read -r xy p; do
       printf 'file: %s %s\n' "$xy" "$p"
       if canon_own_change "$wt" "$xy" "$p"; then printf 'canon: %s\n' "$p"; fi   # t-a1f8: canon's own setup, unticked in its own group
@@ -3811,7 +3884,19 @@ cmd_commit_push() {
     done
     return 0
   fi
-  local f paths
+  # t-9285: never push another ticket's unfinished work, or a program canon ships before its release (rule: _push_facts); before any write
+  local h f; while IFS= read -r h; do
+    case "$h" in
+      "hold: ticket "*) h="${h#hold: ticket }"; echo "commit-push: held: an unpushed commit belongs to ${h% *}, which is ${h#* }; nothing changed. Finish or push that ticket first" >&2; exit 1 ;;
+      "hold: binaries") echo "commit-push: held: the unpushed commits change canon's binaries and they are not released; nothing changed. Run scripts/release-daemon.sh and commit its manifest first" >&2; exit 1 ;;
+    esac
+  done <<< "$facts"
+  if git -C "$wt" cat-file -e HEAD:scripts/check-binaries-released.sh 2>/dev/null; then
+    for f in ${files[@]+"${files[@]}"}; do
+      [[ ! "$f" =~ $_BIN_SRC ]] || { echo "commit-push: held: $f is source of canon's binaries, which this push would not release; nothing changed. Commit it, run scripts/release-daemon.sh, then push" >&2; exit 1; }
+    done
+  fi
+  local paths
   paths="$(printf '%s\n' "$list" | cut -f2-)"   # captured, not piped into grep -q (pipefail)
   if [[ ${#files[@]} -gt 0 ]]; then
     $msgset && [[ -n "$msg" ]] || { echo "commit-push: a commit needs --message; nothing changed" >&2; exit 1; }

@@ -500,9 +500,9 @@ function canonPrefixKeys(emit) {
       // a click (it can change nothing), and only on the board's say-so, never from the URL (t-9a49); agents keep the manual Start.
       if(MODE === "term" && SCRATCH && !session && !starting) start();
     } else if(d.type === "type-command"){
-      // t-0aa7: To Claude Cloud. The board types ONE line at the Terminal's prompt for the user to send: it never presses Enter, and
-      // this page accepts nothing but that exact line, so a page that is not the board cannot type anything else here.
-      if(MODE !== "term" || typeof d.text !== "string" || !/^tkt send-issue t-[a-z0-9]{4} --launch$/.test(d.text)) return;
+      // t-0aa7: the board types ONE line at the Terminal's prompt for the user to send: it never presses Enter, and this page accepts
+      // nothing but the lines its Terminal steps use (t-9285), so a page that is not the board cannot type anything else here.
+      if(MODE !== "term" || typeof d.text !== "string" || !/^(su|tkt github-doctor|tkt send-issue t-[a-z0-9]{4} (--launch|--allow-unpushed( --manual-after-merge)?))$/.test(d.text)) return;
       typeWhenReady(d.text);
     } else if(d.type === "offer-prompt"){
       // t-4bbd: the desktop's New task › Scratch request. Any local page may frame this one (frame-ancestors allows every
