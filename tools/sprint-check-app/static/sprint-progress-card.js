@@ -3,7 +3,7 @@
 // string from the nodes it is given, escapes every value, and sends nothing.
 import { esc } from './html-escape.js';
 
-const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Move to Done', 'board-spec': 'Board spec' };
+const LABEL = { start: 'Start', plan: 'Plan', 'spec-check': 'Spec check', 'approve-plan': 'Approve plan', build: 'Build', 'confirm-close': 'Confirm close', 'your-test': 'Your test', reviewer: 'Reviewer', eval: 'Evaluator', close: 'Move to Done', 'board-spec': 'Board spec', 'fresh-build': 'Fresh session', 'fresh-close': 'Fresh session' };
 export const TAG = { step: 'Step', gate: 'Gate', agent: 'Agent', you: 'You' };
 export const MODES = [['normal', 'Normal'], ['manual', 'Manual']];   // t-f38f: Lite and its Manual + Lite, and the cheap-path preview, are gone
 export const label = id => LABEL[id] || id;
@@ -51,7 +51,8 @@ const ROLE_NODE = { speccheck: 'spec-check', reviewer: 'reviewer', evaluator: 'e
 const tsOf = e => { const n = Date.parse(e && e.ts); return Number.isFinite(n) ? n : -Infinity; };
 const attemptOf = d => (d && d.attempt ? ` · attempt ${d.attempt}` : '');
 const SWITCH_FAIL = { // t-985c: a Build switch that did not start the build (t-d2ab's build.switch outcomes)
-  not_taken: d => `Build switch: the continue line was not taken (${d.attempts || '?'} tries); type continue`,
+  not_taken: d => d.line === 'clear' ? 'Build switch: Claude Code did not answer /clear; type sprint continue and the ticket id'   // t-1a63
+    : `Build switch: the continue line was not taken (${d.attempts || '?'} tries); type continue`,
   not_at_rest: d => `Build switch: the session was not ready (${d.reason || 'unknown'})`,
   write_error: () => 'Build switch: could not type into the session',
 };
@@ -391,6 +392,11 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
   // t-9cc4: the Board spec row exists only once a full board spec was stamped in this close
   const bs = stampOf(BOARD_ROW.id);
   if (bs) out[BOARD_ROW.id] = { state: bs.kind === 'evidence.started' ? '' : bs.kind === 'evidence.stamped' && String(d(bs).exit) === '0' ? 'done' : 'failed', runs: 0, model: '', end: bs.kind === 'evidence.started' ? undefined : tsOf(bs) };
+  // t-1a63: a fresh session's row exists only once the Cockpit tried one for that stage
+  for (const stage of ['build', 'close']) {
+    const e = run.filter(x => x.kind === 'session.fresh' && d(x).stage === stage && ['started', 'not_taken'].includes(d(x).outcome)).pop();
+    if (e) out['fresh-' + stage] = { state: d(e).outcome === 'started' ? 'done' : 'failed', runs: 0, model: '', end: tsOf(e) };
+  }
   // t-fdab: the yes to the close since the newest start (an older sprint run's yes does not count)
   const yes = last('close.confirmed'), st = last('sprint.started');
   out[CONFIRM_ROW.id] = { state: yes && (!st || evs.indexOf(yes) > evs.indexOf(st)) ? 'done' : '', runs: 0, model: '', end: yes ? tsOf(yes) : undefined };
@@ -475,6 +481,7 @@ export function stepStartTimes(nodes, events, mode = 'normal') {
       case 'implement.started': put('build', e); break;
       case 'build.switch': if (d.outcome === 'started' && d.stage !== 'close' && d.stage !== 'plan') put('build', e); break;   // t-beed: a switch back to Plan never dates Build
       case 'close.started': put(firstClosing(nodes, mode), e); break;
+      case 'session.fresh': if (d.outcome === 'started' || d.outcome === 'not_taken') put('fresh-' + d.stage, e); break;   // t-1a63
       case 'wrapup.gate_started': put(String(d.gate || ''), e); break;
       case 'gate.started': put(ROLE_NODE[String(d.role || '')], e); break;
       case 'evidence.started': if (from !== null && tsOf(e) >= from) put(stampRow(e, run), e); break;   // t-9cc4
@@ -509,8 +516,8 @@ export function groupRows(shown) {
   const ids = shown.map(n => n.id), b = ids.indexOf('build'), c = ids.indexOf('close');
   if (b < 0 || c < b) return shown;
   const r = ids.indexOf('reviewer'), split = r > b && r < c ? r : c;
-  const head = shown.slice(0, b + 1), mid = shown.slice(b + 1, c), lone = mid.filter(n => n.id === 'your-test');
-  const kids = mid.filter(n => n.id !== 'your-test');
+  const head = shown.slice(0, b + 1), mid = shown.slice(b + 1, c), own = n => n.id === 'your-test' || n.id === 'fresh-close', lone = mid.filter(own);   // t-1a63: a fresh session comes before the close's gates
+  const kids = mid.filter(n => !own(n));
   const w = kids.filter(n => ids.indexOf(n.id) < split), cl = kids.filter(n => ids.indexOf(n.id) >= split);
   return [...head, ...lone, ...(w.length ? [{ group: 'wrapup', label: GROUPS.wrapup, kids: w }] : []),
     ...(cl.length ? [{ group: 'close', label: GROUPS.close, kids: cl }] : []), ...shown.slice(c)];
@@ -556,6 +563,10 @@ export function progressCardHtml(nodes, mode, live) {
     const t = shown.findIndex(n => n.id === 'test-stamp'), c = shown.findIndex(n => n.id === 'close');
     if (c >= 0) shown.splice(t >= 0 ? t + 1 : c, 0, BOARD_ROW);
   }
+  // t-1a63: before Build, and after it (and Your test), before the close's gates
+  const freshRow = (id, at) => { if (live && live.rows && live.rows[id] && at >= 0) shown.splice(at, 0, { id, kind: 'step', on: true }); };
+  freshRow('fresh-build', shown.findIndex(n => n.id === 'build'));
+  freshRow('fresh-close', shown.findLastIndex(n => n.id === 'build' || n.id === 'your-test') + 1 || -1);
   const times = (live && live.times) || {}, now = (live && live.now) || Date.now();
   const at = t => Number.isFinite(t) ? when(t, now, times.start) : '';
   const timeSpan = (text, tip) => text ? `<span class="spc-t" title="${esc(tip)}">${esc(text)}</span>` : '';

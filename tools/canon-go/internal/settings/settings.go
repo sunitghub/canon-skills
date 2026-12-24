@@ -375,12 +375,57 @@ func validatePaging(v any) (any, error) {
 // a session to the person's Claude account, so it is never Shareable: a cloned repo's settings.json cannot turn it on.
 const RemoteControlKey = "claude.remote_control"
 
+// t-1a63: a Cockpit claude session that holds at least FreshMinKey tokens when its close (FreshCloseKey) or its build (FreshBuildKey)
+// begins is cleared and continues from the ticket files.
+const (
+	FreshCloseKey = "claude.fresh_close"
+	FreshBuildKey = "claude.fresh_build"
+	FreshMinKey   = "claude.fresh_min_tokens"
+)
+
+func validateFreshMin(v any) (any, error) {
+	n := 0.0
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case int:
+		n = float64(x)
+	case json.Number:
+		n, _ = x.Float64()
+	}
+	switch n {
+	case 150000, 250000, 350000, 600000:
+		return int(n), nil
+	}
+	return nil, errors.New("must be 150000, 250000, 350000 or 600000")
+}
+
+// Fresh is the project's fresh-session choice: the stages allowed ("close", "close,build", "build", or "" when both are off) and the
+// token limit. A settings file that cannot be used allows none, with the error.
+func Fresh(root string) (stages string, min int, err error) {
+	res, err := ProjectSet(root).Load()
+	if err != nil {
+		return "", 0, err
+	}
+	var on []string
+	for _, k := range []struct{ key, stage string }{{FreshCloseKey, "close"}, {FreshBuildKey, "build"}} {
+		if b, _ := res.Values[k.key].V.(bool); b {
+			on = append(on, k.stage)
+		}
+	}
+	min, _ = res.Values[FreshMinKey].V.(int)
+	return strings.Join(on, ","), min, nil
+}
+
 // ProjectSet is the settings of one project: `.canon/settings.json` (shared) and `.canon/settings.local.json` (local).
 func ProjectSet(root string) Set {
 	return Set{
 		Schema: Schema{
 			"terminal.paging": {Validate: validatePaging, Shareable: true, Default: "auto"},
 			RemoteControlKey:  {Validate: validateBool, Shareable: false, Default: false},
+			FreshCloseKey:     {Validate: validateBool, Shareable: false, Default: true},
+			FreshBuildKey:     {Validate: validateBool, Shareable: false, Default: false},
+			FreshMinKey:       {Validate: validateFreshMin, Shareable: false, Default: 150000},
 		},
 		Shared: filepath.Join(root, ".canon", "settings.json"),
 		Local:  filepath.Join(root, ".canon", "settings.local.json"),

@@ -962,3 +962,39 @@ func TestRemoteControlRefusesACaseVariantTrackedPath(t *testing.T) {
 		t.Fatalf("with GIT_LITERAL_PATHSPECS=1: %q, want %q", got, RemoteRefusedTracked)
 	}
 }
+
+// t-1a63 (C9). Protects /api/settings and the daemon's spawn: the fresh-session keys' defaults, the closed list of limits, and that a
+// repo's shared file sets none of them.
+func TestFreshSettings(t *testing.T) {
+	root := t.TempDir()
+	if st, n, err := Fresh(root); st != "close" || n != 150000 || err != nil {
+		t.Fatalf("defaults = %q %d %v", st, n, err)
+	}
+	set := ProjectSet(root)
+	for _, ok := range []any{float64(150000), float64(250000), float64(350000), float64(600000)} {
+		if _, err := set.SetLocal(FreshMinKey, ok); err != nil {
+			t.Errorf("%v refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []any{nil, "150000", true, float64(0), float64(-150000), float64(150001), 150000.5, float64(1e9), []any{}, map[string]any{}} {
+		if _, err := set.SetLocal(FreshMinKey, bad); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+	if _, n, _ := Fresh(root); n != 600000 {
+		t.Fatalf("a refused value changed the limit: %d", n)
+	}
+	for _, k := range []string{FreshCloseKey, FreshBuildKey} {
+		if _, err := set.SetLocal(k, "yes"); err == nil {
+			t.Errorf("%s accepted a string", k)
+		}
+	}
+	shared := t.TempDir()
+	write(t, filepath.Join(shared, ".canon", "settings.json"), `{"claude":{"fresh_close":false,"fresh_build":true,"fresh_min_tokens":600000}}`)
+	if st, n, err := Fresh(shared); st != "close" || n != 150000 || err != nil {
+		t.Fatalf("a shared file set it: %q %d %v", st, n, err)
+	}
+	if r, _ := ProjectSet(shared).Load(); len(r.Warnings) != 3 {
+		t.Fatalf("warnings = %q", r.Warnings)
+	}
+}

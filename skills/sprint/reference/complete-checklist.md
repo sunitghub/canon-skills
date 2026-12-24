@@ -17,8 +17,8 @@ A broad "continue"/"finish" is not approval.
 `sprint next <id>` names the next step.
 
 1. **Wrapup** (`skills/wrapup/SKILL.md`): code-simplifier (`skills/wrapup/gates/simplifier.md`), code-reviewer (`skills/wrapup/gates/reviewer.md`, inline), doc-audit (`skills/doc-audit/SKILL.md`, `tools/doc-check` first), docs.
-   - **Pre-gate:** `sprint pre-gate-check <id>` first, again after fixes (reviewer refuses stale/red: `check_red`); non-zero: stop. A `switches to the Close model` line: end the turn. A `Session context:` line: write any unrecorded deviation into
-     `plan.md`, stop, ask the user to `/clear`, then `sprint continue <id>`.
+   - **Pre-gate:** `sprint pre-gate-check <id>` first, again after fixes (reviewer refuses stale/red: `check_red`); non-zero: stop. A `switches to the Close model` or `Fresh session:` line: obey it, end the turn. `Session context:`: record deviations in
+     `plan.md`, ask the user to `/clear`, then `sprint continue <id>`.
    - **Skill eval** if `tools/skill-eval-scope.sh` lists a changed skill or gate agent: per `run <skill>`
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
    - `## Wrapup Gates` in `acceptance.md`: a row per gate (`ran`/`skipped`; inline gates, break-it: `sprint wrapup-start <id> <gate>` first, then `sprint wrapup-row <id> <gate> ran|skipped "<evidence>"`);

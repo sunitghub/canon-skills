@@ -60,5 +60,78 @@ rc_in="$(tail -1 <<< "$out")"; out2="$(CLAUDECODE='' pg)"
 log="$P/.tickets/$id/evidence/pre-gate.log"; [[ -f "$log" ]] || fail "no stamped pre-gate log: $out"
 ! grep -qF "Session context" "$log" || fail "the context line reached the stamped log: $log"
 
+# 6. t-1a63: a fresh session is asked for when the Cockpit allows the stage and the session holds the limit. Protects sprint approve,
+# sprint pre-gate-check and sprint continue. The board resolves the same model for every stage or none: the ask never depends on it.
+FRESH="[sprint] Fresh session:"
+asked() { grep -h '"kind":"session.fresh"' "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F "\"ticket\":\"$id\"" | grep -c '"outcome":"asked"' || true; }
+fresh_start() { # <title>: a started sprint with a commit and an approvable plan
+  newp; out="$(CLAUDECODE='' start "$1")"; id="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"
+  git -C "$P" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  printf '# Plan\n\n## Sign-off\nTier: normal\n\n- [ ] Plan approved\n\n## Approach\n1. do it\n\n## Decisions\n' > "$P/.tickets/$id/plan.md"
+}
+ck() { (export COCKPIT_TICKET="$id" COCKPIT_AGENT=claude COCKPIT_FRESH="${F-close,build}" COCKPIT_FRESH_MIN="${M-150000}"; "$@"); }   # a Cockpit session
+appr() { local rc=0; (cd "$P" && "$ROOT/tools/sprint" approve "$id" 2>&1) || rc=$?; echo "rc=$rc"; }
+norm() { sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z/TS/g; s/[0-9]+ ?m?s\b/N/g' | sort; }
+no_ask() { [[ "$2" != *"$FRESH"* && "$(asked)" == 0 ]] || fail "fresh: asked ($1): $2"; }
+
+session "$(usage 2 149000 998)"   # 150000, exactly the limit
+fresh_start closeat; out="$(ck pg)"
+assert_contains "$out" "$FRESH this one holds 150k tokens"; assert_contains "$out" "continues the close from the ticket files"
+assert_contains "$out" ".tickets/$id/plan.md ## Decisions, finish or stop your background shells, then end your turn now."
+[[ "$(asked)" == 1 ]] || fail "fresh: close ask not recorded once"
+ev="$(event_line session.fresh "$id")"; assert_contains "$ev" '"stage":"close"'; assert_contains "$ev" '"tokens":"150000"'
+! grep -qF "Fresh session" "$P/.tickets/$id/evidence/pre-gate.log" || fail "fresh: the ask reached the stamped log"
+again="$(ck pg)"; [[ "$again" != *"$FRESH"* && "$(asked)" == 1 ]] || fail "fresh: a second pre-gate asked again"
+rc_ask="$(tail -1 <<< "$out")"; fresh_start closeplain; out="$(F='' ck pg)"; no_ask "no stage allowed" "$out"
+[[ "$rc_ask" == "$(tail -1 <<< "$out")" ]] || fail "fresh: the ask changed pre-gate's exit: $rc_ask"
+
+session "$(usage 0 400000 0)"   # over the advice's 350000: the ask replaces the advice
+fresh_start closebig; out="$(ck pg)"; assert_contains "$out" "$FRESH this one holds 400k"
+[[ "$out" != *"$LINE"* ]] || fail "fresh: the /clear advice printed beside the ask: $out"
+# the event cannot be written: today's lines, the advice included, and no ask
+fresh_start closenoevent
+real="$SPRINT_CHECK_BIN"; stub="$W/board"; printf '#!/bin/sh\n[ "$1 $2" = "event session.fresh" ] && exit 2\nexec "%s" "$@"\n' "$real" > "$stub"; chmod +x "$stub"
+out="$(SPRINT_CHECK_BIN="$stub" ck pg)"; no_ask "event refused" "$out"; assert_contains "$out" "$LINE 400k tokens"
+
+session "$(usage 0 150000 0)"
+fresh_start build; out="$(ck appr)"
+assert_contains "$out" "$FRESH this one holds 150k tokens"; assert_contains "$out" "continues the build from the ticket files"
+[[ "$out" != *"keep building"* && "$out" == *"rc=0" ]] || fail "fresh: approve said keep building, or failed: $out"
+assert_contains "$(event_line session.fresh "$id")" '"stage":"build"'
+out="$(ck appr)"; [[ "$out" != *"$FRESH"* && "$(asked)" == 1 ]] || fail "fresh: a repeated approve asked again: $out"
+
+# nothing asked: each case, at approval and at the close, prints what the same session prints with neither variable set
+quiet() { # <name>: in the current session/env (F, M)
+  local a b
+  fresh_start "$1a"; a="$(ck appr)"; no_ask "$1, approve" "$a"; b="$(ck pg)"; no_ask "$1, close" "$b"
+  a="$(sed "s/$id/ID/g" <<< "$a")"; b="$(sed "s/$id/ID/g" <<< "$b")"
+  local pa="$P"; fresh_start "$1a"   # the same title: the same lines
+  local a2 b2; a2="$(unset COCKPIT_FRESH COCKPIT_FRESH_MIN; export COCKPIT_TICKET="$id" COCKPIT_AGENT=claude; appr)"; b2="$(unset COCKPIT_FRESH COCKPIT_FRESH_MIN; export COCKPIT_TICKET="$id" COCKPIT_AGENT=claude; pg)"
+  assert_eq "$(sed "s/$id/ID/g; s#$P#ROOT#g" <<< "$a2" | norm)" "$(sed "s#$pa#ROOT#g" <<< "$a" | norm)"
+  assert_eq "$(sed "s/$id/ID/g; s#$P#ROOT#g" <<< "$b2" | norm)" "$(sed "s#$pa#ROOT#g" <<< "$b" | norm)"
+}
+session "$(usage 0 149999 0)"; quiet under
+session; quiet unreadable
+session "$(usage 0 700000 0)"
+F=''; quiet bothoff; unset F
+M=''; quiet nolimit; M=15e4; quiet badlimit; unset M
+fresh_start buildoff; out="$(F=close ck appr)"; no_ask "build off at 700k" "$out"
+fresh_start closeoff; out="$(F=build ck pg)"; no_ask "close off at 700k" "$out"
+fresh_start terminal; out="$(COCKPIT_FRESH=close,build COCKPIT_FRESH_MIN=150000 pg)"; no_ask "not this ticket's Cockpit session" "$out"
+fresh_start cheap; sed -i.bak 's/^status:/quick: true\nstatus:/' "$P/.tickets/$id/ticket.md"; out="$(ck appr)"; no_ask "quick ticket" "$out"
+
+# 7. sprint continue: the close step for a session with no history, only once the close is confirmed and begun
+event() { "$SPRINT_CHECK_BIN" event "$1" --source sprint --project "$P" "ticket=$id" "${@:2}" >/dev/null; }
+cont() { (cd "$P" && "$ROOT/tools/sprint" continue "$id" 2>&1); }
+fresh_start resume; out="$(cont)"; [[ "$out" != *"close is under way"* ]] || fail "continue: a close before the yes"
+event close.started; out="$(cont)"; [[ "$out" != *"close is under way"* ]] || fail "continue: begun but never confirmed"
+fresh_start resume2; event close.confirmed; out="$(cont)"; [[ "$out" != *"close is under way"* ]] || fail "continue: confirmed but not begun"
+event close.started; out="$(cont)"
+assert_contains "$out" "the person confirmed it, so do not ask again."
+assert_contains "$out" "Next close step: skills/sprint/reference/complete-checklist.md step 1, after its pre-gate"
+event wrapup.gate_started gate=code-simplifier; out="$(cont)"
+want="$(cd "$P" && "$ROOT/tools/sprint" next "$id")"
+assert_contains "$out" "Next close step: $want"; [[ "$out" != *"checklist.md step 1, after"* ]] || fail "continue: sent a later close back to step 1"
+
 rm -rf "$W"
-echo "sprint-session-context: ok (start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist)"
+echo "sprint-session-context: ok (a fresh session is asked for at the limit, once per stage, and only when the Cockpit allows it; start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist)"

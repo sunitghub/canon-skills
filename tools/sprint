@@ -465,8 +465,18 @@ _gate_agents_check() {
 # silent outside Claude Code, with no transcript or no usage record; never changes an exit code.
 SESSION_CONTEXT_MAX=350000   # t-c9fb: at 150000 it fired mid-close on ordinary sessions, where a /clear costs more than it saves
 _session_context_check() {
+  local id="$1" when="$2" n
+  n="$(_session_context_tokens)"
+  (( ${n:-0} > SESSION_CONTEXT_MAX )) || return 0
+  echo "[sprint] Session context: $(( (n + 500) / 1000 ))k tokens; every step re-reads it."
+  if [[ "$when" == close ]]; then echo "  Cheaper: run /clear, then sprint continue $id, then sprint complete."
+  else echo "  Cheaper: run /clear, then sprint continue $id."; fi
+}
+
+# _session_context_tokens — the tokens this Claude Code session holds, or nothing when they cannot be read. Never fails.
+_session_context_tokens() {
   [[ -n "${CLAUDECODE:-}" && -n "${CLAUDE_CODE_SESSION_ID:-}" ]] || return 0
-  local id="$1" when="$2" cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" t rec n=0 f v
+  local cfg="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" t rec n=0 f v
   t="$(find "$cfg/projects/" -maxdepth 2 -name "$CLAUDE_CODE_SESSION_ID.jsonl" -type f 2>/dev/null | head -1 || true)"
   [[ -n "$t" ]] || return 0
   rec="$(grep -F '"type":"assistant"' "$t" 2>/dev/null | grep -F '"usage"' | tail -1 || true)"
@@ -475,10 +485,43 @@ _session_context_check() {
     v="$(grep -o "\"$f\":[0-9]*" <<< "$rec" | sed -n '1s/.*://p' || true)"
     n=$(( n + ${v:-0} ))
   done
-  (( n > SESSION_CONTEXT_MAX )) || return 0
-  echo "[sprint] Session context: $(( (n + 500) / 1000 ))k tokens; every step re-reads it."
-  if [[ "$when" == close ]]; then echo "  Cheaper: run /clear, then sprint continue $id, then sprint complete."
-  else echo "  Cheaper: run /clear, then sprint continue $id."; fi
+  echo "$n"
+}
+
+# _fresh_tokens <stage> <id> — t-1a63: the session's tokens when this Cockpit session may start <stage> fresh, else nothing: the daemon
+# allows the stage (COCKPIT_FRESH, set only for a claude session it can /clear), the ticket is the session's own, and it holds the limit.
+_fresh_tokens() {
+  local n min="${COCKPIT_FRESH_MIN:-}"
+  [[ "${COCKPIT_TICKET:-}" == "$2" && ",${COCKPIT_FRESH:-}," == *",$1,"* && "$min" =~ ^[1-9][0-9]{0,8}$ ]] || return 0
+  n="$(_session_context_tokens)"
+  if (( ${n:-0} >= min )); then echo "$n"; fi
+}
+
+# _fresh_ask <stage> <id> <tokens> — t-1a63: records session.fresh outcome=asked, which the daemon's switchStage answers at the next rest,
+# and tells the agent to stop. Fails with nothing printed when the event is not in the log: the agent must not stop for a daemon that
+# will never see the ask.
+_fresh_ask() {
+  local stage="$1" id="$2" n="$3" files=()
+  canon_event session.fresh sprint "$(project_root)" "ticket=$id" "stage=$stage" outcome=asked "tokens=$n"
+  event_files || return 1
+  awk -v t="\"ticket\":\"$id\"" -v s="\"stage\":\"$stage\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) ok = 0
+    else if (index($0, "\"kind\":\"session.fresh\"") && index($0, s)) ok = index($0, "\"outcome\":\"asked\"") > 0 } END { exit !ok }' "${files[@]}" || return 1
+  echo "[sprint] Fresh session: this one holds $(( (n + 500) / 1000 ))k tokens, so the Cockpit clears it and continues the $stage from the ticket files."
+  echo "  Write any deviation or decision not yet recorded to .tickets/$id/plan.md ## Decisions, finish or stop your background shells, then end your turn now."
+}
+
+# _closing_step <id> — t-1a63: for a sprint whose close is confirmed and begun, where a session with no history goes on; else nothing.
+_closing_step() {
+  local id="$1" files=() step
+  event_since_start "$id" close.confirmed && close_started_since_start "$id" || return 0
+  event_files || return 0
+  if awk -v t="\"ticket\":\"$id\"" 'index($0, t) { if (index($0, "\"kind\":\"close.started\"")) l = 0
+    else if ($0 ~ /"kind":"(wrapup|gate)\./) l = 1 } END { exit !l }' "${files[@]}"; then
+    step="$(cmd_next "$id" 2>/dev/null)" || step=""
+    step="${step:-run sprint next $id}"
+  else step="skills/sprint/reference/complete-checklist.md step 1, after its pre-gate (re-run sprint pre-gate-check $id if evidence/pre-gate.log is red or stale)"; fi
+  echo "The close is under way: the person confirmed it, so do not ask again."
+  echo "Next close step: $step"
 }
 
 cmd_continue() {
@@ -503,6 +546,8 @@ cmd_continue() {
   for f in ticket.md acceptance.md plan.md summary.md; do
     if [[ -f "$tdir/$f" ]]; then echo "  [ok]      $tdir/$f"; fi
   done
+  local closing; closing="$(_closing_step "$id")"
+  if [[ -n "$closing" ]]; then printf '\n%s\n' "$closing"; fi
   cat <<EOF
 
 Agent next steps:
@@ -1047,11 +1092,16 @@ _stage_model_line() {
 # cmd_pre_gate_check <id> — runs pre-gate-check.sh (its exit is this command's). t-3e06: when that run recorded the ticket's first
 # close.started of this sprint, the Close model line follows (the Cockpit switches the session when the turn ends); a re-run prints none.
 cmd_pre_gate_check() {
-  local id="${1:-}" before=1 rc=0 plan
+  local id="${1:-}" before=1 rc=0 plan fresh=""
   if [[ ! "$id" =~ ^t-[a-z0-9]{4}$ ]]; then exec bash "$SCRIPT_DIR/pre-gate-check.sh" "$@"; fi
-  _session_context_check "$id" close
   close_started_since_start "$id" || before=0
+  (( before )) || fresh="$(_fresh_tokens close "$id")"   # t-1a63: the clear replaces the /clear advice, so that waits for the run
+  [[ -n "$fresh" ]] || _session_context_check "$id" close
   bash "$SCRIPT_DIR/pre-gate-check.sh" "$@" || rc=$?
+  if [[ -n "$fresh" ]]; then
+    if close_started_since_start "$id" && _fresh_ask close "$id" "$fresh"; then return "$rc"; fi
+    _session_context_check "$id" close
+  fi
   if (( before == 0 )) && close_started_since_start "$id"; then
     plan="$(project_root)/.tickets/$id/plan.md"
     _stage_model_line close "$plan"
@@ -1144,6 +1194,9 @@ cmd_approve() {
     echo "sprint approve: cannot check the steps before approval, so $id is not approved (nothing written): $wout" >&2; exit 1
   fi
   digest="$(_approach_digest "$plan")"
+  # t-1a63: only a first approval begins the build, and the cheap path has no turn to spend on a stop
+  local fresh=""
+  if ! _plan_approved "$plan" && [[ "$(get_field "$root/.tickets/$id/ticket.md" quick 2>/dev/null)" != true ]]; then fresh="$(_fresh_tokens build "$id")"; fi
   # t-7e76: the project's pipeline is pinned with the plan; a pipeline the resolver refuses is not approved (nothing written)
   pstate="$(_pipeline_state "$root")" || prc=$?
   if (( prc == 2 )); then echo "sprint approve: $pstate" >&2; exit 1; fi
@@ -1163,7 +1216,7 @@ cmd_approve() {
   rm -f "$tmp"
   echo "Approved $id: pinned ## Approach as sha256:${digest:0:12} at $stamp"
   _approve_echo "$id" "$plan" "$root/.tickets/$id/acceptance.md"
-  close_started_since_start "$id" || _stage_model_line build "$plan"   # t-4025: mid-close the session already runs the Close model; no line, no "end your turn now"
+  if [[ -z "$fresh" ]] || ! _fresh_ask build "$id" "$fresh"; then close_started_since_start "$id" || _stage_model_line build "$plan"; fi   # t-4025: mid-close the session already runs the Close model; no line, no "end your turn now"
   # t-2a21: the Models line again (the Sign-off is filled now); a preset changed since start is recorded
   local run_agent run_summary run_preset ticket="$root/.tickets/$id/ticket.md" started
   run_agent="$(_run_agent)"

@@ -61,7 +61,7 @@ function build(box) {
     if (b.id === 'st-skrefresh') { const p = project(); if (p) refreshSkills(p.id, p.name, p.path, b).then(loadSkills); return; }
     if (b.id === 'st-dereg') { const p = project(); if (p) dereg(p.id, p.name); return; }
   });
-  box.addEventListener('change', ev => { if (ev.target.id === 'st-rc') saveRemoteControl(ev.target); });   // t-9c10
+  box.addEventListener('change', ev => { if (Object.hasOwn(CONFIG_KEYS, ev.target.id)) saveConfig(ev.target); });   // t-9c10, t-1a63
   // t-6276: Factory refreshes its own panels (GitHub, Pipeline); Settings redraws the chip and its own project pages
   document.addEventListener('canon-factory-project', () => {
     drawChip();
@@ -170,40 +170,58 @@ async function loadSkills() {
     <div class="cv-sess st-skills">${list}</div><div class="cv-acts">${noSprint ? '<button type="button" class="dk-b p" id="st-skreg" title="Add canon\'s sprint skill to this project (skills.sh add sprint)">Register sprint</button>' : ''}<button type="button" class="dk-b" id="st-skrefresh">Refresh skills</button></div>`;
 }
 // ── Config (t-9c10) ──────────────────────────────────────────────────────────
-// claude.remote_control of the project's .canon/settings.local.json, through /api/settings (loopback Origin, one setting.changed event).
+// claude.remote_control and the claude.fresh_* keys (t-1a63) of the project's .canon/settings.local.json, through /api/settings (loopback Origin, one setting.changed event).
 const RC_KEY = 'claude.remote_control';
+// t-1a63: with both fresh boxes off nothing is cleared whatever the limit says, so the limit is disabled and keeps its value
+const CONFIG_KEYS = { 'st-rc': RC_KEY, 'st-fc': 'claude.fresh_close', 'st-fb': 'claude.fresh_build', 'st-fm': 'claude.fresh_min_tokens' };
+const FRESH_LIMITS = [150000, 250000, 350000, 600000];
 let configGen = 0;
+const syncFreshLimit = () => { $('st-fm').disabled = !!$('st-fm').dataset.bad || !($('st-fc').checked || $('st-fb').checked); };
 async function loadConfig() {
   const sec = document.querySelector('.st-page[data-stsec="config"]'), p = project(); if (!sec || !p) return;
   const gen = ++configGen;
-  let on = false, problem = '';
+  let values = null, problem = '';
   try {
     const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id)), d = await r.json().catch(() => null);
     if (!r.ok || !d || d.ok === false) problem = (d && d.error) || `The settings could not be read (HTTP ${r.status}).`;
-    else { on = !!(d.values && d.values[RC_KEY] && d.values[RC_KEY].value); if (d.warnings && d.warnings.length) problem = d.warnings[0]; }
+    else { values = d.values || {}; if (d.warnings && d.warnings.length) problem = d.warnings[0]; }
   } catch (e) { problem = 'The settings could not be read: the board server did not answer.'; }
   if (gen !== configGen) return;   // a later project or save owns the page
+  const val = k => values && values[k] ? values[k].value : undefined;
+  const box = (id, dead) => { const on = val(CONFIG_KEYS[id]) === true; return `<input type="checkbox" id="${id}" data-was="${on ? '1' : ''}"${on ? ' checked' : ''}${dead(on) ? ' disabled' : ''}>`; };
+  const limit = val(CONFIG_KEYS['st-fm']) || FRESH_LIMITS[0], unread = () => !values;
   sec.innerHTML = `<h3>Config</h3><p class="st-src">Settings for <b>${esc(p.name)}</b> only, saved in its <code>.canon/settings.local.json</code> (not committed).</p>
     <div class="st-cfg">
-      <label class="st-opt"><input type="checkbox" id="st-rc" data-was="${on ? '1' : ''}"${on ? ' checked' : ''}${problem && !on ? ' disabled' : ''}> <b>Start Claude sessions with Remote Control on</b></label>
+      <label class="st-opt">${box('st-rc', on => problem && !on)} <b>Start Claude sessions with Remote Control on</b></label>
       <div class="cv-note">New Claude sessions start with <code>--remote-control &lt;ticket id&gt;</code>, so the Claude Code app lists them by ticket id. Off by default; applies to the next session. A Team or Enterprise organization can disable Remote Control: sessions then start but cannot be reached remotely.</div>
       <div class="cv-note" id="st-rc-msg" role="status">${esc(problem)}</div>
+    </div>
+    <div class="st-cfg" id="st-fresh">
+      <label class="st-opt">${box('st-fc', unread)} <b>Start large closes in a fresh Claude session</b></label>
+      <label class="st-opt">${box('st-fb', unread)} <b>Start large builds in a fresh Claude session</b></label>
+      <label class="st-opt">Start fresh when the session holds at least <select id="st-fm" data-was="${limit}"${values ? '' : ' data-bad="1"'}>${FRESH_LIMITS.map(n => `<option value="${n}"${n === limit ? ' selected' : ''}>${n / 1000}k tokens</option>`).join('')}</select></label>
+      <div class="cv-note">When the close or build begins, the Cockpit clears a session this large and continues from the ticket files, so later steps do not re-read the earlier conversation. It adds about a minute. Claude Code only; applies to the next session.</div>
+      <div class="cv-note" id="st-fresh-msg" role="status">${values ? '' : esc(problem)}</div>
     </div>`;
+  syncFreshLimit();
 }
-async function saveRemoteControl(box) {
+async function saveConfig(el) {
   const p = project(); if (!p) return;
-  const msg = $('st-rc-msg'), was = box.dataset.was === '1', want = box.checked;
-  box.disabled = true; msg.textContent = '';
+  const check = el.type === 'checkbox', msg = $(el.id === 'st-rc' ? 'st-rc-msg' : 'st-fresh-msg'), was = el.dataset.was, want = check ? el.checked : Number(el.value);
+  el.disabled = true; msg.textContent = '';
   let ok = false, why = '';
   try {
-    const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: RC_KEY, value: want }) });
+    const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: CONFIG_KEYS[el.id], value: want }) });
     const d = await r.json().catch(() => ({}));
     ok = r.ok && d.ok !== false; why = (d && d.error) || `HTTP ${r.status}`;
   } catch (e) { why = 'the board server did not answer'; }
-  box.disabled = false;
-  if (ok) { box.dataset.was = want ? '1' : ''; msg.textContent = 'Saved: applies to the next Claude session.'; document.dispatchEvent(new CustomEvent('canon-remote-control')); return; }
-  box.checked = was;
-  msg.textContent = `Could not save: ${why}`;
+  el.disabled = false;
+  if (ok) el.dataset.was = check ? (want ? '1' : '') : String(want);
+  else if (check) el.checked = was === '1';
+  else el.value = was;
+  if (el.id !== 'st-rc' && $('st-fm')) syncFreshLimit();
+  msg.textContent = ok ? 'Saved: applies to the next Claude session.' : `Could not save: ${why}`;
+  if (ok && el.id === 'st-rc') document.dispatchEvent(new CustomEvent('canon-remote-control'));
 }
 function renderDereg() {
   const sec = document.querySelector('.st-page[data-stsec="dereg"]'), p = project(); if (!sec || !p) return;

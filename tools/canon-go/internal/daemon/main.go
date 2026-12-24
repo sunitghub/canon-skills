@@ -144,8 +144,9 @@ type session struct {
 	ticketsDir   string    // t-ffb9: parent of the session's state dir, resolved once at spawn() — .tickets/ for a ticket, the daemon's scratch dir for a scratch session (t-47f1) — lets debugf (no *server access) find it without re-walking
 	agent        string    // t-391a: agent kind ("claude"/"pi"/"copilot") for the /sessions listing
 	remoteOn     bool      // t-94ca: spawned with --remote-control (state on)
+	remoteKept   bool      // t-1a63: Claude accepted Remote Control before a /clear; the new transcript never says so again (guarded by mu)
 	remoteSaid   bool      // t-94ca: its accepted/not-accepted event is written (guarded by mu)
-	convID       string    // t-b1c8: the conversation id given to claude (--session-id or --resume), which names its transcript; empty for other agents
+	convID       string    // t-b1c8: the conversation id given to claude (--session-id or --resume), which names its transcript; empty for other agents; t-1a63: replaced after a /clear (guarded by mu)
 	stage        string    // t-3425: "plan" or "build", the stage the session's model is for ("" for pi and term); t-3e06: "close" once the close began
 	cheap        bool      // t-17be: launched on the Build model for a ticket marked quick (Economy's mark), plan not yet approved (guarded by mu)
 	model        string    // t-3425: the model it runs on (passed as --model, or typed with /model at the switch)
@@ -186,6 +187,7 @@ type session struct {
 	menuSince     time.Time // t-7c4f: when a pending on-screen menu was first seen (zero when none)
 	promptHook    bool      // t-d2ab: this Claude Code session carries the daemon's UserPromptSubmit hook (its `prompt` ping)
 	promptAt      time.Time // t-d2ab: the last `prompt` ping (a submitted prompt); never a status
+	clearedAt     time.Time // t-1a63: the last accepted `clear` ping (Claude Code's SessionStart hook)
 	humanInputAt  time.Time // t-2e7e: bumped ONLY by a real POST /input (not PTY output/echo);
 	// lets an in-flight save-and-kill detect a human actually came back and abort
 	previewRoot string // t-b19b: symlink-validated dir under projectRoot or the session's own worktree cwd (t-8e73); set once via /preview-root
@@ -901,6 +903,13 @@ var termProgram = os.Executable
 // over a user's own setting; writeHookSettings also sets promptSuggestionEnabled for older versions.
 const promptSuggestionEnv = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
 
+// t-1a63: the stages (close, build) this daemon will start fresh for the session, and the token limit. sprint asks for a fresh session only
+// when both are set, so an agent the daemon cannot clear (or an older daemon) is never told to stop for one.
+const (
+	freshEnv    = "COCKPIT_FRESH"
+	freshMinEnv = "COCKPIT_FRESH_MIN"
+)
+
 // sessionEnv is the environment a session's process starts with: the restricted Terminal's own (termEnv); every agent
 // gets COCKPIT_TICKET and COCKPIT_AGENT; a claude session also gets prompt suggestions off, replacing any inherited value.
 // t-25f1: COCKPIT_SESSION is the session id, which tools/work-beat writes into .tickets/ACTIVE.beat so clearOwnBeat can tell
@@ -914,6 +923,9 @@ func sessionEnv(kind, ticket, sid string, environ []string, ga *githubAccess) []
 	env := make([]string, 0, len(environ)+4)
 	for _, kv := range environ {
 		if claude && strings.HasPrefix(kv, promptSuggestionEnv+"=") {
+			continue
+		}
+		if strings.HasPrefix(kv, freshEnv+"=") || strings.HasPrefix(kv, freshMinEnv+"=") { // t-1a63: only spawn sets them
 			continue
 		}
 		env = append(env, kv)
@@ -1190,6 +1202,14 @@ func (s *server) spawn(ticket, cwd, projectRoot, kind string) (*session, error) 
 	c := p.Command(bin, args...)
 	c.Dir = cwd
 	c.Env = sessionEnv(kind, ticket, sid, os.Environ(), ga)
+	if hookDir != "" { // t-1a63: a claude session whose hooks report a /clear
+		switch stages, min, ferr := settings.Fresh(projectRoot); {
+		case ferr != nil:
+			fmt.Fprintf(os.Stderr, "cockpit: fresh sessions off, settings unreadable: %v\n", ferr)
+		case stages != "":
+			c.Env = append(c.Env, freshEnv+"="+stages, freshMinEnv+"="+strconv.Itoa(min))
+		}
+	}
 	ghDir := ""
 	if ga != nil {
 		ghDir = ga.ghDir
@@ -1307,6 +1327,7 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		Model     string        `json:"model,omitempty"`     // t-45b1: the session's own model (the Plan pick at spawn, the Build pick after the switch)
 		Stage     string        `json:"stage,omitempty"`     // t-45b1: plan | switching | build (empty for pi and terminal)
 		convID    string        // t-b1c8: never sent; the id meterFor reads by
+		kept      bool          // t-1a63: never sent; Remote Control was accepted before a /clear
 		remoteOn  bool          // t-94ca: never sent; the session was spawned with --remote-control
 		started   time.Time     // t-94ca: never sent; the spawn time the bridge_status stamp is compared with
 	}
@@ -1320,7 +1341,7 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 			Session: se.sid, Ticket: se.ticket, ProjectRoot: se.projectRoot,
 			Cwd: se.cwd, Agent: se.agent, Status: se.status,
 			Started: se.started.UTC().Format(time.RFC3339), convID: se.convID,
-			Model: se.model, Stage: se.stage, remoteOn: se.remoteOn, started: se.started,
+			Model: se.model, Stage: se.stage, remoteOn: se.remoteOn, kept: se.remoteKept, started: se.started,
 		}
 		info.State, info.StateSecs, info.IdleSecs, info.Signal = sessionStateLocked(se, time.Now())
 		if info.State == "done" && !se.turnEndedAt.IsZero() {
@@ -1383,7 +1404,10 @@ func (s *server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		if !out[i].remoteOn {
 			continue
 		}
-		out[i].Remote = remoteVerdict(true, out[i].started, out[i].Meter, meterFirstSeen(out[i].convID), time.Now())
+		out[i].Remote = "accepted"
+		if !out[i].kept {
+			out[i].Remote = remoteVerdict(true, out[i].started, out[i].Meter, meterFirstSeen(out[i].convID), time.Now())
+		}
 		if out[i].Remote == "accepted" || out[i].Remote == "not-accepted" {
 			s.remoteVerdictEvent(out[i].Session, out[i].Remote)
 		}
@@ -1479,6 +1503,14 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleTurnEnd(w, r, se)
+		return
+	}
+	if action == "conversation" { // t-1a63: the SessionStart hook after a /clear, with the hook's own token
+		if !secureEqual(bearer(r), se.statusToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		s.handleConversation(w, r, se)
 		return
 	}
 	// t-b19b/t-8fbc: authenticated via a path-segment previewToken, never
@@ -4243,7 +4275,14 @@ func (s *server) writeHookSettings(sid, statusToken string) (string, error) {
 		return "", err
 	}
 	stopHook := []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "curl -K " + shellQuote(stopConf) + " >/dev/null 2>&1 || true"}}}}
-	hook := map[string]any{"hooks": map[string]any{"Notification": entries, "UserPromptSubmit": promptHook, "Stop": stopHook}, "promptSuggestionEnabled": false}
+	// t-1a63: a /clear starts a new conversation in the same process; SessionStart is the one hook that names its id.
+	clearConf := filepath.Join(dir, "conversation.conf")
+	if err := os.WriteFile(clearConf, []byte(fmt.Sprintf("url = \"http://%s/session/%s/conversation\"\nheader = \"Authorization: Bearer %s\"\nrequest = \"POST\"\ndata-binary = \"@-\"\nnoproxy = \"*\"\nsilent\nmax-time = 3\n", s.cfg.addr, sid, statusToken)), 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	clearHook := []any{map[string]any{"matcher": "clear", "hooks": []any{map[string]any{"type": "command", "command": "curl -K " + shellQuote(clearConf) + " >/dev/null 2>&1 || true"}}}}
+	hook := map[string]any{"hooks": map[string]any{"Notification": entries, "UserPromptSubmit": promptHook, "Stop": stopHook, "SessionStart": clearHook}, "promptSuggestionEnabled": false}
 	data, err := json.Marshal(hook)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -4912,6 +4951,49 @@ func (s *server) handleTurnEnd(w http.ResponseWriter, r *http.Request, se *sessi
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// convIDRe is a conversation id as Claude Code writes it: a lowercase UUID, so it carries no path or glob character.
+var convIDRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// handleConversation (t-1a63) receives Claude Code's SessionStart hook input after a /clear, the daemon's or the person's: the session is on
+// a new conversation, so a later resume and the meter must follow it. The agent can reach the hook's token, so an id that already names a
+// conversation is refused (measured: a /clear's own transcript does not exist yet when the hook runs): it could be another ticket's.
+func (s *server) handleConversation(w http.ResponseWriter, r *http.Request, se *session) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var in struct {
+		ID     string `json:"session_id"`
+		Source string `json:"source"`
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil || json.Unmarshal(body, &in) != nil || in.Source != "clear" || !convIDRe.MatchString(in.ID) || tierAgent(se.agent) != common.RegistryAgent {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if claudeConversationExists(in.ID) {
+		http.Error(w, "that conversation already exists", http.StatusConflict)
+		return
+	}
+	se.mu.Lock()
+	old, on, started := se.convID, se.remoteOn, se.started
+	se.mu.Unlock()
+	if in.ID == old {
+		http.Error(w, "not a new conversation", http.StatusConflict)
+		return
+	}
+	kept := on && remoteVerdict(true, started, meterFor(old), meterFirstSeen(old), time.Now()) == "accepted"
+	if err := os.WriteFile(filepath.Join(s.sessionStateDir(se.projectRoot, se.ticket), ".cockpit-session-id"), []byte(in.ID+"\n"), 0o600); err != nil {
+		se.debugf("clear: the new conversation id is not saved, a resume opens the old one: %v", err)
+	}
+	se.mu.Lock()
+	se.convID, se.clearedAt = in.ID, time.Now()
+	se.remoteKept = se.remoteKept || kept
+	se.clearTurnEndLocked()
+	se.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // runningTasks counts the running entries of a Stop input's background_tasks, and the shells among them; 0, 0 when it holds no such list.
 func runningTasks(body []byte) (tasks, shells int) {
 	var in struct {
@@ -4978,7 +5060,7 @@ func typeLine(se *session, text string) error {
 // switchStage (t-3425, user 2026-11-14: switch at approval; t-3e06: and at the close) moves a claude or copilot session to the model of
 // the stage its ticket has reached, when it reaches the prompt (awaiting-input): plan -> build once the plan carries sprint approve's
 // record, build -> close once the close began (closeBeganIn: sprint pre-gate-check's close.started). It types `/model <m>` once, then
-// one line that continues the work, and records implement.started (build) or build.switch stage=close outcome=started (close). Only at
+// one line that continues the work (t-1a63: /clear before both when sprint asked for a fresh session), and records implement.started (build) or build.switch stage=close outcome=started (close). Only at
 // rest (waitAtRestWhy): never while the agent works or the person types, never with a menu open; never twice for a stage (the session's
 // stage moves on); pi has no /model and is never switched. With no model for the stage nothing is typed and only the stage moves.
 func (s *server) switchStage(se *session) {
@@ -5027,13 +5109,6 @@ func (s *server) switchStage(se *session) {
 	if agent == "copilot" {
 		model = common.CopilotModelID(model)
 	}
-	if model == "" { // no model for the stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
-		done = true
-		se.mu.Lock()
-		se.stage, se.cheap = stage, false
-		se.mu.Unlock()
-		return
-	}
 	se.mu.Lock()
 	from := se.model
 	se.mu.Unlock()
@@ -5063,6 +5138,21 @@ func (s *server) switchStage(se *session) {
 		se.debugf("%s switch: %s line: not at rest (%s, %d ms since activity)", stage, line, why, ms)
 		report(line, "not_at_rest", map[string]string{"reason": why, "quiet_ms": strconv.FormatInt(ms, 10)})
 		return true
+	}
+	// t-1a63: sprint asked for a fresh session. stopped: the agent was told to end its turn, so a continue line is owed; fresh: /clear first
+	fresh, stopped := false, false
+	if at, moved := s.freshAskIn(se.projectRoot, se.ticket, stage); !at.IsZero() {
+		if notAtRest("clear") { // before the ask is answered, so the next rest finds it again
+			return
+		}
+		fresh, stopped = se.freshAnswer(stage, at, moved)
+	}
+	if model == "" && !stopped { // no model for the stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
+		done = true
+		se.mu.Lock()
+		se.stage, se.cheap = stage, false
+		se.mu.Unlock()
+		return
 	}
 	// t-15e9: the one place the switch types `/model <m>`. Claude Code saves a typed /model as the user's default, so for Claude Code the
 	// default is snapshotted under modelDefaultMu and a goroutine puts it back; the lock passes to that goroutine once the line is taken.
@@ -5110,7 +5200,7 @@ func (s *server) switchStage(se *session) {
 	// common.SameAsPrevious) told the agent to keep going, so no continue line is typed and no implement.started is recorded (it would date
 	// Build's start to the end of the build). A session launched on another model (switched by hand) still gets the one /model. The Cheap
 	// path's own Build branch below keeps its event.
-	if !(cheap && stage == "build") && s.sameAsPrevious(se, agent, stage) {
+	if !stopped && !(cheap && stage == "build") && s.sameAsPrevious(se, agent, stage) {
 		if why, _ := waitAtRestWhy(se); why != "" { // only at rest, as every switch: the next awaiting-input tries again
 			return
 		}
@@ -5132,18 +5222,36 @@ func (s *server) switchStage(se *session) {
 	}
 	// t-15e9: the card shows "Switching to <model>…" from here until one of the outcomes below ends it; the cheap path's keep-building
 	// branch types nothing, so it has no pending state.
-	if !(cheap && stage == "build" && model == from) {
+	if !(cheap && stage == "build" && model == from) && model != "" {
 		report("switch", "pending", map[string]string{"model": model})
 	}
-	typed := false // /model went through: from here a failure is giveUp, never a silent return
-	if model != from {
+	typed := false // /clear or /model went through: from here a failure is giveUp, never a silent return
+	freshFailed := func(reason string) {
+		se.emit("session.fresh", map[string]string{"stage": stage, "outcome": "not_taken", "reason": reason})
+	}
+	if fresh {
+		if !typeClear(se) {
+			report("clear", "not_taken", nil)
+			freshFailed("clear")
+			giveUp("clear", from)
+			return
+		}
+		typed = true
+	}
+	if model != "" && (model != from || fresh) { // t-1a63: always after a /clear: what a typed /model leaves behind is Claude Code's to change
 		if typeModel() {
+			if fresh {
+				freshFailed("model")
+				if !done {
+					giveUp("model", from)
+				}
+			}
 			return
 		}
 		typed = true
 		time.Sleep(time.Second) // let the CLI take the model before the next line
 	}
-	if cheap && stage == "build" && model == from { // t-17be: already on Build's model and approve said keep building: nothing to type
+	if !stopped && cheap && stage == "build" && model == from { // t-17be: already on Build's model and approve said keep building: nothing to type
 		done = true
 		se.mu.Lock()
 		se.stage, se.cheap = stage, false
@@ -5154,7 +5262,10 @@ func (s *server) switchStage(se *session) {
 	}
 	// the CLI told the agent to end its turn, so the continue line is typed even when the model is already the stage's (reviewer t-3425)
 	if notAtRest("continue") {
-		if typed {
+		if fresh {
+			freshFailed("continue")
+		}
+		if typed || stopped {
 			giveUp("continue", model)
 		}
 		return
@@ -5166,10 +5277,18 @@ func (s *server) switchStage(se *session) {
 	if stage == "close" {
 		line = "Close model on: continue the close (" + se.ticket + ") on " + model + "."
 	}
+	if fresh {
+		line = "sprint continue " + se.ticket
+	} else if stopped && model == "" {
+		line = "Continue the " + stage + " (" + se.ticket + ")."
+	}
 	if backToPlan {
 		line = "Plan model on: continue the start (" + se.ticket + ") on " + model + "."
 	}
 	taken, attempts, err := typeConfirmed(se, "continue line", line, hook)
+	if fresh && (err != nil || !taken) {
+		freshFailed("continue")
+	}
 	if err != nil {
 		report("continue", "write_error", nil)
 		if typed {
@@ -5192,6 +5311,9 @@ func (s *server) switchStage(se *session) {
 	se.mu.Unlock()
 	se.setStatus("running")
 	se.debugf("%s switch: %s -> %s (%s)", stage, from, model, source)
+	if fresh {
+		se.emit("session.fresh", map[string]string{"stage": stage, "outcome": "started"})
+	}
 	if backToPlan {
 		report("continue", "started", nil) // no implement.started: the build has not begun
 		return
@@ -5202,6 +5324,88 @@ func (s *server) switchStage(se *session) {
 	}
 	report("continue", "started", nil)
 	se.emit("implement.started", map[string]string{"model": model, "tier": stage, "source": source})
+}
+
+// clearWait (t-1a63) is how long a typed /clear may go without Claude Code's SessionStart ping (measured: 0.6 s). A var so a test can shorten it.
+var clearWait = 10 * time.Second
+
+// typeClear types /clear once and reports whether Claude Code answered with a new conversation. Never retried: a late /clear would land on
+// work the person began meanwhile.
+func typeClear(se *session) bool {
+	mark := time.Now()
+	if switchWrite(se, "/clear") != nil {
+		return false
+	}
+	time.Sleep(300 * time.Millisecond) // t-cd06: Enter as a separate write
+	if switchWrite(se, "\r") != nil {
+		return false
+	}
+	for deadline := time.Now().Add(clearWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		se.mu.Lock()
+		cleared, exited := se.clearedAt.After(mark), se.exited
+		se.mu.Unlock()
+		if cleared {
+			return true
+		}
+		if exited {
+			return false
+		}
+	}
+	return false
+}
+
+// freshAnswer (t-1a63) decides an ask made at at. An ask is for the rest right after it: once a prompt came or the ticket moved on,
+// clearing would drop live work, so it is recorded skipped and today's switch runs. A background task is kept too (a cleared session
+// would not know of it), and then the continue line is still owed. A forged task count (t-bdba) can only cost the saving.
+func (se *session) freshAnswer(stage string, at time.Time, moved bool) (fresh, stopped bool) {
+	se.mu.Lock()
+	prompted, tasks, hook := se.promptAt.After(at), se.bgTasks, se.promptHook
+	se.mu.Unlock()
+	reason := ""
+	switch {
+	case !hook: // no hook to confirm the /clear with: never typed, the line is owed
+		reason, stopped = "no_hook", true
+	case prompted:
+		reason = "prompt"
+	case moved:
+		reason = "moved_on"
+	case tasks > 0:
+		reason, stopped = "background", true
+	default:
+		return true, true
+	}
+	se.emit("session.fresh", map[string]string{"stage": stage, "outcome": "skipped", "reason": reason})
+	return false, stopped
+}
+
+// freshAskIn is when sprint asked for a fresh session at stage (zero: the ticket's newest session.fresh for it is not an unanswered ask of
+// this sprint) and whether the ticket has a later wrapup, gate or close.asked event. By closeBeganIn's rules on project and day files.
+func (s *server) freshAskIn(root, ticket, stage string) (at time.Time, moved bool) {
+	folders := s.sprintFolders(root, ticket)
+	for _, path := range events.DayFiles(events.Home()) {
+		decided, later := false, false
+		_ = events.EachIn(path, func(ev events.Event) {
+			if ev.Data["ticket"] != ticket || !inFolders(folders, ev.Project) {
+				return
+			}
+			switch {
+			case ev.Kind == "sprint.started":
+				at, decided, later = time.Time{}, true, false
+			case ev.Kind == "session.fresh" && ev.Data["stage"] == stage:
+				at, decided, later = time.Time{}, true, false
+				if ev.Data["outcome"] == "asked" {
+					at = ev.TS
+				}
+			case ev.Kind == "close.asked", strings.HasPrefix(ev.Kind, "wrapup."), strings.HasPrefix(ev.Kind, "gate."):
+				later = true
+			}
+		})
+		moved = moved || later
+		if decided {
+			return at, moved
+		}
+	}
+	return time.Time{}, false
 }
 
 // sameAsPrevious (t-d48e) is common.SameAsPrevious over the session's ticket: its plan.md's Sign-off lines and Admin's registry, as the CLI's

@@ -27680,7 +27680,7 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(page.locator('.st-ni[data-stpage="config"] .st-ic svg path')).toHaveCount(1);   // its own SVG icon
       await expect(page.locator('.st-page[data-stsec="config"]')).toContainText('Start Claude sessions with Remote Control on');
       await expect(box).not.toBeChecked();   // proj-a: off by default
-      const help = page.locator('.st-page[data-stsec="config"] .st-cfg');
+      const help = page.locator('.st-page[data-stsec="config"] .st-cfg:has(#st-rc)');
       // t-94ca: at most 45 words, and the Team/Enterprise note
       for (const part of ['<ticket id>', 'next session', 'Off by default', 'Team or Enterprise organization can disable Remote Control']) {
         await expect(help).toContainText(part.replace('<ticket id>', '--remote-control <ticket id>'));
@@ -27699,6 +27699,54 @@ test.describe('desktop shell (t-ac13)', () => {
       expect(writes.at(-1).pid).toBe('proj-a');   // reading proj-b wrote nothing
       await page.locator('#fac-gh-project').selectOption('proj-a');
       await expect(box).toBeChecked();   // proj-a's saved true
+    });
+
+    // t-1a63 (C9). Protects the only UI for claude.fresh_*: each project's own values, the limit off when both boxes are, a failed save undone.
+    test('Settings › Project › Config: the fresh-session switches and limit save per project @webkit', async ({ page }) => {
+      const K = { fc: 'claude.fresh_close', fb: 'claude.fresh_build', fm: 'claude.fresh_min_tokens' };
+      const values = { 'proj-a': { [K.fc]: true, [K.fb]: false, [K.fm]: 150000 }, 'proj-b': { [K.fc]: false, [K.fb]: false, [K.fm]: 600000 } };
+      const writes = [];
+      let failNext = false, broken = false;
+      await page.route(/\/api\/settings\?project=/, r => {
+        const pid = new URL(r.request().url()).searchParams.get('project');
+        if (broken) return r.fulfill({ status: 422, json: { ok: false, error: '.canon/settings.local.json: is not valid JSON' } });
+        if (r.request().method() === 'POST') {
+          const b = r.request().postDataJSON();
+          writes.push([pid, b.key, b.value]);
+          if (failNext) { failNext = false; return r.fulfill({ status: 422, json: { ok: false, error: 'disk full' } }); }
+          values[pid][b.key] = b.value;
+        }
+        return r.fulfill({ json: { ok: true, values: Object.fromEntries(Object.entries(values[pid]).map(([k, value]) => [k, { value, source: 'local' }])), warnings: [] } });
+      });
+      await openDesktop(page, { realBoardTickets: false });
+      await page.locator('#dk-gear').click();
+      await page.locator('[data-sttab="project"]').click();
+      await page.locator('.st-ni[data-stpage="config"]').click();
+      const close = page.getByLabel('Start large closes in a fresh Claude session'), build = page.getByLabel('Start large builds in a fresh Claude session');
+      const limit = page.getByLabel('Start fresh when the session holds at least'), msg = page.locator('#st-fresh-msg');
+      await expect(close).toBeChecked(); await expect(build).not.toBeChecked(); await expect(limit).toHaveValue('150000');
+      await expect(limit.locator('option')).toHaveText(['150k tokens', '250k tokens', '350k tokens', '600k tokens']);
+      await limit.selectOption('350000');
+      await expect(msg).toHaveText('Saved: applies to the next Claude session.');
+      await close.uncheck();
+      await expect(limit).toBeDisabled(); await expect(limit).toHaveValue('350000');   // off, and it keeps its value
+      await build.check();
+      await expect(limit).toBeEnabled();
+      expect(writes).toEqual([['proj-a', K.fm, 350000], ['proj-a', K.fc, false], ['proj-a', K.fb, true]]);
+      failNext = true;
+      await limit.selectOption('600000');
+      await expect(msg).toHaveText('Could not save: disk full');
+      await expect(limit).toHaveValue('350000');
+      failNext = true;
+      await build.click();
+      await expect(msg).toHaveText('Could not save: disk full');
+      await expect(build).toBeChecked(); await expect(limit).toBeEnabled();
+      await page.locator('#fac-gh-project').selectOption('proj-b');
+      await expect(limit).toHaveValue('600000'); await expect(limit).toBeDisabled(); await expect(close).not.toBeChecked();
+      broken = true;
+      await page.locator('#fac-gh-project').selectOption('proj-a');
+      await expect(msg).toContainText('is not valid JSON');
+      for (const c of [close, build, limit]) await expect(c).toBeDisabled();   // never a value that was not read
     });
 
     // t-9c10. Protects the desktop sidebar's project row: a project whose claude.remote_control reads true shows the Remote Control icon

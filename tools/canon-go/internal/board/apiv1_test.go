@@ -918,6 +918,31 @@ func TestAPIv1SprintKeepsRunningStepsAndSeenModels(t *testing.T) {
 	}
 }
 
+// t-1a63: the sprint snapshot keeps each stage's newest session.fresh, so the close's never hides the build's row. Protects GET
+// /api/v1/sprint/<id> for the card.
+func TestAPIv1SprintKeepsFreshPerStage(t *testing.T) {
+	root := setupTestProject(t)
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	proj := resolvedOrAbs(root)
+	n := 0
+	ev := func(kind, extra string) string {
+		n++
+		return fmt.Sprintf(`{"schema":1,"id":"%016d","ts":"2026-11-02T09:%02d:00.000Z","kind":"%s","source":"sprint","project":"%s","data":{"ticket":"t-aaaa"%s}}`+"\n", n, n, kind, proj, extra)
+	}
+	writeFile(t, filepath.Join(home, "events", "2026-11-02.jsonl"), ev("sprint.started", "")+
+		ev("session.fresh", `,"stage":"build","outcome":"asked"`)+ev("session.fresh", `,"stage":"build","outcome":"started"`)+
+		ev("session.fresh", `,"stage":"close","outcome":"asked"`)+ev("session.fresh", `,"stage":"close","outcome":"not_taken","reason":"clear"`))
+	v1SprintCache = map[string][]map[string]any{}
+	ids := []string{}
+	for _, e := range v1Body(t, v1Get(t, "GET", "/api/v1/sprint/t-aaaa", ""))["events"].([]any) {
+		ids = append(ids, strings.TrimLeft(e.(map[string]any)["id"].(string), "0"))
+	}
+	if got := strings.Join(ids, " "); got != "1 3 5" {
+		t.Errorf("snapshot kept %s, want 1 3 5", got)
+	}
+}
+
 // t-fdab: the sprint snapshot keeps the close question (close.asked) and the person's no (close.declined), the Confirm close row's
 // inputs, beside close.confirmed. Protects GET /api/v1/sprint/<id> for the card and the desktop sidebar.
 func TestAPIv1SprintKeepsTheCloseAskAndDecline(t *testing.T) {

@@ -282,3 +282,43 @@ func TestSettingsRouteRemoteControlIsLogged(t *testing.T) {
 		}
 	}
 }
+
+// t-1a63 (C9). Protects the same route for the fresh-session keys: each change is one setting.changed line, a limit not offered is refused
+// without one, and the values come back typed for the Config page.
+func TestSettingsRouteFreshIsLogged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	old := projectRoot
+	projectRoot = t.TempDir()
+	defer func() { projectRoot = old }()
+	post := func(body string) (int, string) {
+		req := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "http://127.0.0.1:8423")
+		w := httptest.NewRecorder()
+		handlePost(w, req)
+		return w.Code, w.Body.String()
+	}
+	for _, bad := range []string{`{"key":"claude.fresh_min_tokens","value":1000}`, `{"key":"claude.fresh_min_tokens","value":"150000"}`, `{"key":"claude.fresh_close","value":1}`} {
+		if c, _ := post(bad); c != 400 || len(settingEvents(t, home)) != 0 {
+			t.Fatalf("%s: %d, %d line(s)", bad, c, len(settingEvents(t, home)))
+		}
+	}
+	for i, step := range []struct{ body, old, new, back string }{
+		{`{"key":"claude.fresh_close","value":false}`, "true", "false", `"value":false`},
+		{`{"key":"claude.fresh_build","value":true}`, "false", "true", `"value":true`},
+		{`{"key":"claude.fresh_min_tokens","value":350000}`, "150000", "350000", `"value":350000`},
+	} {
+		c, body := post(step.body)
+		if c != 200 || !strings.Contains(strings.ReplaceAll(body, " ", ""), step.back) {
+			t.Fatalf("step %d: %d %s", i, c, body)
+		}
+		got := settingEvents(t, home)
+		if len(got) != i+1 {
+			t.Fatalf("step %d logged %d line(s)", i, len(got))
+		}
+		if d := got[i]["data"].(map[string]any); d["old"] != step.old || d["new"] != step.new || got[i]["actor"] != "user" {
+			t.Fatalf("step %d line: %v", i, got[i])
+		}
+	}
+}

@@ -927,6 +927,24 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-bdba C21: a gate that is no row, none', at([E(11, 'wrapup.gate_started', G('nope'))], 12).st.also.length === 0);
   }
 
+  // t-1a63 (C11): a fresh session's row, only where the Cockpit tried one. Protects the Sprint progress card.
+  {
+    const E = (m, kind, data) => ({ kind, ts: new Date(Date.parse('2026-12-23T10:00:00.000Z') + m * 60e3).toISOString(), data: { ticket: 't-1', ...(data || {}) } });
+    const F = (m, stage, outcome) => E(m, 'session.fresh', { stage, outcome });
+    const draw = evs => progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs, {}), rows: rowStates(NODES, evs), times: stepStartTimes(NODES, evs) });
+    const base = [E(0, 'sprint.started'), E(1, 'plan.approved')], ids = h => rows(h).map(r => r.id), cls = (h, id) => (rows(h).find(r => r.id === id) || { cls: null }).cls;
+    const both = draw([...base, F(2, 'build', 'started'), E(20, 'close.started'), F(21, 'close', 'not_taken')]), i = ids(both);
+    ok('t-1a63: the build row is before Build, the close row after it and before the first gate', i.indexOf('fresh-build') === i.indexOf('build') - 1 && i.indexOf('fresh-close') === i.indexOf('build') + 1 && i.indexOf('fresh-close') < i.indexOf('code-simplifier'), i);
+    ok('t-1a63: started is done, not_taken failed', / done\b/.test(cls(both, 'fresh-build')) && /data-spc-row="fresh-close"[^]*?spc-note fail">failed/.test(both), both);
+    ok('t-1a63: both read Fresh session', (both.match(/>Fresh session</g) || []).length === 2);
+    const plain = draw(base);
+    for (const [name, evs] of [['asked', [F(2, 'build', 'asked')]], ['skipped', [F(2, 'build', 'skipped')]]]) ok(`t-1a63: ${name} draws no row`, draw([...base, ...evs]) === plain);
+    ok('t-1a63: an earlier sprint\'s row is not drawn', !ids(draw([...base, F(2, 'build', 'started'), E(30, 'sprint.started')])).includes('fresh-build'));
+    ok('t-1a63: the Pipeline preview has none', !progressCardHtml(NODES, 'normal').includes('Fresh session'));
+    const st = sprintProgress(NODES, [...base, E(20, 'close.started'), E(21, 'build.switch', { stage: 'close', line: 'clear', outcome: 'not_taken' })], {});
+    ok('t-1a63: an unanswered /clear says what to type', st.tone === 'red' && st.status === 'Close switch: Claude Code did not answer /clear; type sprint continue and the ticket id', st);
+  }
+
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }
   console.log('sprint-progress-card: ok');
 }).catch(e => { console.error('sprint-progress-card: could not load the module:', e.message); process.exit(1); });
