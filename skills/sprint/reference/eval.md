@@ -57,7 +57,7 @@ The eval-report template below is the whole return shape for this gate.
    ```
    evaluator-run-id: <epoch-seconds>-<RANDOM>
    ```
-   Generate it with `sprint run-id` (it prints `<epoch-seconds>-<number>`, on every harness and shell). This anchors the report to *this* fresh subagent invocation. The close gate matches it to a `.claude/subagent-runs.jsonl` entry by a ±60 min window; it is a correlation handle, not a security token, so do not strengthen it. **This value is provisional** — step 8 re-stamps it.
+   Generate it with `sprint run-id` (it prints `<epoch-seconds>-<number>`, on every harness and shell). This anchors the report to *this* fresh subagent invocation. The close gate matches it to a `.claude/subagent-runs.jsonl` entry whose `agent_id` is exactly this run-id, or else by a ±60 min window; it is a correlation handle, not a security token, so do not strengthen it. **This value is provisional** — step 8 re-stamps it.
 
    Use exactly `sprint run-id`, never a shell's own date (in Copilot's PowerShell `date` is Get-Date), `uuidgen` or a PowerShell expression: a malformed run-id hard-fails the close.
 

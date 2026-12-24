@@ -486,6 +486,16 @@ assert_gate_notice "$jsonl_nomatch_output" eval-report.md evaluator
 # t-c94f: a well-formed but out-of-window entry gets the plain message — no malformed-entry hint.
 [[ "$jsonl_nomatch_output" == *"no ISO"* ]] && fail "out-of-window ISO entry must not trigger the malformed hint: $jsonl_nomatch_output"
 
+# t-e201 (C7): the entry whose agent_id is exactly the run-id counts at any distance (gate-done logs late when the hand-back waited on the
+# person); one that only starts like it, or that the run-id starts like, does not. A fail: verdict, so an accepted entry stops at the verdict.
+sed -i.bak 's/^pass:/fail:/' ".tickets/$id/eval-report.md"; rm -f ".tickets/$id/eval-report.md.bak"
+for aid in 1000000000-99999 1000000000-9999 1000000000-999990; do
+  printf '{"ts":"2001-09-08T23:46:40Z","session_id":"s1","agent_id":"%s","agent_type":"evaluator","transcript_path":""}\n' "$aid" > .claude/subagent-runs.jsonl
+  exact_output="$(confirm_active; run_fail "$SPRINT" complete)"
+  if [[ "$aid" == 1000000000-99999 ]]; then assert_contains "$exact_output" "eval-report.md verdict is not pass"
+  else assert_contains "$exact_output" "no matching subagent entry"; fi
+done
+
 # t-b2a9: a run-id without a timestamp prefix is the other message a model could "fix" by editing the report.
 cat > ".tickets/$id/eval-report.md" <<'EOF'
 # Eval Report

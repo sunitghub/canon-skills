@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sprint-gate-done — t-2756: everything after a gate returns runs as one command (`sprint gate-done`): gate-snapshot post, the
-# evaluator's run-id skew check before anything is logged, subagent-log, check-review-notes or eval-verdict, and the Wrapup Gates row
+# evaluator's run-id time checks (t-e201) before anything is logged, subagent-log, check-review-notes or eval-verdict, and the Wrapup Gates row
 # from the report's Model and Verdict lines; the first failure stops the rest. Also `sprint wrapup-row` with several rows. Protects the
 # close (complete-checklist steps 2-3) and every close's Wrapup Gates rows.
 
@@ -85,19 +85,52 @@ gd reviewer "${TOK[@]}"; [[ "$code" != 0 ]] || fail "gate-done: a malformed revi
 assert_contains "$out$err" 'no line for the "Dead code" concern'
 assert_eq "$before" "$(row reviewer)"
 
-# 5. evaluator: a stale run-id (over 400 s) refuses before subagent-log; a fresh one logs under the run-id and writes the eval row
+# 5. evaluator (t-e201): E, the run-id's epoch, is compared with M, the report's own time, and S, the dispatch's (gate-snapshot.txt while it says
+# role=evaluator), never with now: a consistent report logs however late gate-done runs; every refusal comes before subagent-log
+at() { touch -t "$(date -r "$2" +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$2" +%Y%m%d%H%M.%S)" "$1"; }   # macOS and Linux
 eval_report() {   # $1 = the run-id epoch
   printf 'evaluator-run-id: %s-123\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Verdict\npass: every criterion met\n' \
     "$1" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 }
-gp evaluator; eval_report "$(( $(date +%s) - 500 ))"
-r0="$(runs)"
-gd evaluator "${TOK[@]}"; assert_eq 1 "$code"
-assert_contains "$err" "s old (over 400 s): do not log or trust this report; re-dispatch the evaluator"
-assert_eq "$r0" "$(runs)"; assert_eq "" "$(row eval | grep -F 'every criterion met' || true)"
-gp evaluator; now="$(date +%s)"; eval_report "$(( now - 390 ))"   # t-95c1: 390 s old is inside the 400 s limit (410 s is refused below)
-gd evaluator "${TOK[@]}"
-assert_contains "$(tail -1 .claude/subagent-runs.jsonl 2>/dev/null)" "\"$(( now - 390 ))-123\""
+ems() { eval_report "$1"; at "$t/eval-report.md" "$2"; [[ -z "${3:-}" ]] || at "$t/gate-snapshot.txt" "$3"; }   # <E> <M> [<S>]
+no_log() {   # $1 = text the refusal holds: exit 1, no new log row, the eval row as it was
+  gd evaluator "${TOK[@]}"; [[ "$code" == 1 ]] || fail "gate-done accepted a report it must refuse (wanted: $1): $out"
+  assert_contains "$err" "$1"; assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
+}
+gp evaluator; now="$(date +%s)"; r0="$(runs)"; before="$(row eval)"
+# 5a. (C3) E and M more than 400 s apart, either way, S before both: refused with the difference
+ems "$(( now - 500 ))" "$(( now - 99 ))" "$(( now - 600 ))"; no_log "differ by 401 s (over 400 s): do not log or trust this report; re-dispatch the evaluator"
+ems "$(( now + 63072000 ))" "$now" "$(( now - 600 ))"; no_log "differ by 63072000 s"   # t-7ec6: two years ahead
+ems "$(( now - 100 ))" "$(( now - 501 ))" "$(( now - 600 ))"; no_log "differ by 401 s"
+# 5b. (C4) a report from an earlier round agrees with its own time, and is older than this dispatch
+ems "$(( now - 100 ))" "$(( now - 80 ))" "$(( now - 99 ))"; no_log "is older than this dispatch"
+# 5c. (C6) a time that cannot be read refuses and names the file: a stat that fails for one file, the real one for every other
+mkdir -p "$W/statbin"; realstat="$(command -v stat)"
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ "${a##*/}" != "$STAT_FAIL" ]] || exit 1; done\nexec "%s" "$@"\n' "$realstat" > "$W/statbin/stat"
+chmod +x "$W/statbin/stat"
+ems "$(( now - 100 ))" "$(( now - 80 ))" "$(( now - 200 ))"; opath="$PATH"
+for f in eval-report.md gate-snapshot.txt; do
+  export STAT_FAIL="$f" PATH="$W/statbin:$opath"; no_log "cannot read the modification time of "; assert_contains "$err" "/$f: nothing logged"
+  export PATH="$opath"; unset STAT_FAIL
+done
+# 5d. (C5) no S (the snapshot is a later evaluator2 dispatch's): a consistent report is refused for its age, a disagreeing one for that
+sed -i.bak 's/^role=evaluator$/role=evaluator2/' "$t/gate-snapshot.txt"; rm -f "$t/gate-snapshot.txt.bak"
+grep -qx role=evaluator2 "$t/gate-snapshot.txt" || fail "no evaluator2 snapshot planted"
+ems "$(( now - 500 ))" "$(( now - 480 ))"; no_log "s old (over 400 s) and no evaluator dispatch time is recorded"
+ems "$(( now + 63072000 ))" "$now"; no_log "differ by 63072000 s"
+ems "$(( now - 200 ))" "$(( now - 180 ))"   # older than that snapshot, which is not this evaluator's dispatch: logs
+gd evaluator "${TOK[@]}"; assert_eq 0 "$code" "evaluator2 snapshot: $err"; assert_eq "$(( r0 + 1 ))" "$(runs)"
+# 5e. (C1, C2) 4054 s late (t-e7b9) and consistent: logs, with a note; one new row and the eval row. E = S and E 400 s before M are inside the limits
+late_note() { sed -nE "s/.*logged ([0-9]+) s after the evaluator's run-id.*/\1/p" <<< "$out"; }
+gp evaluator; now="$(date +%s)"; r0="$(runs)"; ems "$(( now - 4054 ))" "$(( now - 4034 ))" "$(( now - 4654 ))"
+gd evaluator "${TOK[@]}"; assert_eq 0 "$code" "late: $err"
+n="$(late_note)"; [[ -n "$n" ]] && (( n >= 4054 && n < 4154 )) || fail "no late note, or a wrong one: $out"
+assert_eq "$(( r0 + 1 ))" "$(runs)"; assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" "\"$(( now - 4054 ))-123\""
+assert_contains "$(row eval)" "pass — every criterion met"
+gp evaluator; now="$(date +%s)"; ems "$(( now - 900 ))" "$(( now - 500 ))" "$(( now - 900 ))"; gd evaluator "${TOK[@]}"; assert_eq 0 "$code" "E = S, 400 s before M: $err"
+gp evaluator; now="$(date +%s)"; ems "$(( now - 380 ))" "$(( now - 360 ))" "$(( now - 600 ))"; old_eval="$(( now - 380 ))-123"
+gd evaluator "${TOK[@]}"; assert_eq "" "$(late_note)"
+assert_contains "$(tail -1 .claude/subagent-runs.jsonl 2>/dev/null)" "\"$old_eval\""
 assert_eq 0 "$code"
 assert_eq "gate-done: evaluator pass" "$(tail -1 <<< "$out")"
 assert_eq "| eval | ran | verdict: pass — every criterion met (model: sonnet — Admin Evaluator default, claude; 3m) |" "$(row eval)"
@@ -132,7 +165,7 @@ printf '%s\n%s\n' "$start" "${start/gate.started/gate.rejected}" >> "$log"
 gd speccheck "${TOK[@]}"; assert_eq "started finished started finished started finished" "$(kinds)"
 printf '%s\n' "$before" > "$log"
 # an evaluator has its own run-id: correcting an earlier run while a newer evaluator is running does not log that one's finish
-old_eval="$(( now - 390 ))-123"; evals() { cat "$CANON_HOME"/events/*.jsonl | grep -F "\"ticket\":\"$id\"" | grep -F '"role":"evaluator"' | grep -cF '"kind":"gate.finished"' || true; }
+evals() { cat "$CANON_HOME"/events/*.jsonl | grep -F "\"ticket\":\"$id\"" | grep -F '"role":"evaluator"' | grep -cF '"kind":"gate.finished"' || true; }
 n="$(evals)"; [[ "$n" -ge 1 ]] || fail "no evaluator finish logged in section 5"
 grep -qF "\"agent_id\":\"$old_eval\"" .claude/subagent-runs.jsonl || fail "the earlier evaluator run is not in the log"
 printf '%s\n' "${start/\"role\":\"speccheck\"/\"role\":\"evaluator\"}" >> "$log"
@@ -248,13 +281,13 @@ assert_contains "$out" "no usage logged for the reviewer: no reviewer transcript
 assert_not_contains "$(last)" '"tokens"'; assert_not_contains "$(last)" '"source"'
 cc_off; gp reviewer; review "Not Claude Code."; gd reviewer; assert_eq 0 "$code"; assert_contains "$out" "no usage logged for the reviewer: not running under Claude Code"
 
-# 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run past 400 s refuses
-now="$(date +%s)"; rid="$now-777"
+# 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run whose run-id and file time disagree refuses
+gp evaluator; now="$(date +%s)"; rid="$now-777"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
 tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1 "pass: derived"
 # t-9cc4: the full model ids that run used; Claude Code's own `<synthetic>` line is not one
 printf '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5-6"}}\n{"type":"assistant","message":{"id":"m4","model":"<synthetic>"}}\n' >> "$TXD/agent-e1.jsonl"
-gp evaluator; printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 # t-87bd (C8), t-9f75: gate-done hands subagent-log the transcript it found, and the stored gate.finished event names that run's agent type and
 # carries the usage source and tokens; the board drops an event whose field its schema lacks, so the stored event is what is read, plus emit-errors.log
 mkdir -p "$CANON_HOME/events"; cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
@@ -266,6 +299,11 @@ rev="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.finished"' | gre
 assert_not_contains "$(cat "$CANON_HOME/events/emit-errors.log" 2>/dev/null)" 'gate.finished'
 r0="$(runs)"; printf 'evaluator-run-id: %s-777\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: derived\n' "$(( now - 500 ))" "$(git rev-parse HEAD)" > "$t/eval-report.md"
 cc_on; gd evaluator; cc_off; assert_eq 1 "$code"; assert_contains "$err" "over 400 s"; assert_eq "$r0" "$(runs)"
+# t-e201 (C1): handed back over an hour ago, its transcript last written then: gate-done logs it, transcript check and usage included
+gp evaluator; now="$(date +%s)"; r0="$(runs)"; tx canon-evaluator reference/eval.md "evaluator-run-id: $(( now - 4054 ))-123" agent-late "pass: every criterion met"
+ems "$(( now - 4054 ))" "$(( now - 4034 ))" "$(( now - 4654 ))"; at "$TXD/agent-late.jsonl" "$(( now - 4034 ))"
+cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "late under Claude Code: $out$err"; assert_eq "$(( r0 + 1 ))" "$(runs)"
+[[ -n "$(late_note)" ]] || fail "no late note: $out"; assert_contains "$out" "usage from $TXD/agent-late.jsonl"; assert_contains "$(row eval)" "pass — every criterion met"
 # t-87bd: no transcript at all backs the report: refused at hand-back, with the cause and the next step, before anything is logged
 rm -f "$TXD"/*; gp evaluator; now="$(date +%s)"
 printf 'evaluator-run-id: %s-8\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: no record\n' "$now" "$(git rev-parse HEAD)" > "$t/eval-report.md"
@@ -295,8 +333,8 @@ refused() {   # $1 = text the refusal must hold; nothing logged, no row
   cc_on; gd evaluator; cc_off; assert_eq 1 "$code" "gate-done accepted: $out$err"
   assert_contains "$out$err" "$1"; assert_eq "$r0" "$(runs)"; assert_eq "$before" "$(row eval)"
 }
-head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"; now="$(date +%s)"
-rm -f "$TXD"/*; gp evaluator; hand "$now" "graded-head: $head"
+head="$(git rev-parse HEAD)"; r0="$(runs)"; before="$(row eval)"
+rm -f "$TXD"/*; gp evaluator; now="$(date +%s)"; hand "$now" "graded-head: $head"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-g1 "pass: derived"   # (b) a run for this ticket, its run-id never printed
 refused "Likely cause: an evaluator ran for $id, but the run-id never appears"; assert_contains "$out" "Next: sprint gate-prompt $id evaluator"
 cc_on; er check "$id"; cc_off; assert_eq 1 "$code"; assert_contains "$out" "Likely cause: an evaluator ran for $id"
@@ -305,7 +343,7 @@ refused "Likely cause: the evaluator's run holds the run-id but not every verdic
 tx canon-evaluator reference/eval.md "evaluator-run-id: $now-5" agent-g1 "pass: derived"   # backed: passes, logs
 cc_on; er check "$id"; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "eval-report check: ok" "$out"
 cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "$out$err"; assert_eq "$(( r0 + 1 ))" "$(runs)"
-# the order: the run-id age check first, the transcript check before the graded-head check
+# the order: the run-id time checks first, the transcript check before the graded-head check
 rm -f "$TXD"/*; r0="$(runs)"; before="$(row eval)"; gp evaluator
 hand "$(( now - 410 ))" "graded-head: $head"; refused "over 400 s"; assert_not_contains "$out$err" "Likely cause"
 hand "$(date +%s)" "graded-head: ${head:0:7}"; refused "Likely cause: no evaluator run for $id"; assert_not_contains "$out$err" "graded-head"
@@ -329,4 +367,16 @@ rm -f "$t/eval-report-2.md"; er show "$id" --second; assert_eq 1 "$code"; assert
 er show "$id" --bogus; assert_eq 1 "$code"; assert_contains "$err" "Usage: sprint eval-report"
 assert_eq "$listing" "$(ls -A "$t")"
 
-echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator skew before logging, speccheck, multi-row wrapup-row, usage from the transcript, graded-head at hand-back, transcript check at hand-back, eval-report show)"
+# 10. t-e201 (C5): a folder without git records no snapshot, so the age rule holds beside the E-to-M check
+nogit="$W/nogit"; mkdir "$nogit"; cd "$nogit"
+id="$("$SPRINT" start "No git" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$id"
+eval_report() { printf 'evaluator-run-id: %s-123\ngraded-head: none\nModel: sonnet\n\n## Verdict\npass: every criterion met\n' "$1" > "$t/eval-report.md"; }
+now="$(date +%s)"; r0="$(runs)"; before="$(row eval)"
+ems "$(( now - 500 ))" "$(( now - 480 ))"; no_log "s old (over 400 s) and no evaluator dispatch time is recorded"
+ems "$(( now + 63072000 ))" "$now"; no_log "differ by 63072000 s"
+ems "$(( now - 200 ))" "$(( now - 180 ))"; gd evaluator "${TOK[@]}"; assert_eq 0 "$code" "no git, 200 s old: $err"
+assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" "\"$(( now - 200 ))-123\""
+[[ ! -e "$t/gate-snapshot.txt" ]] || fail "a snapshot without git"
+cd "$project"
+
+echo "sprint-gate-done: ok (usage, reviewer row, snapshot stop, malformed notes stop, evaluator run-id times before logging, speccheck, multi-row wrapup-row, usage from the transcript, graded-head at hand-back, transcript check at hand-back, eval-report show)"
