@@ -27706,6 +27706,7 @@ test.describe('desktop shell (t-ac13)', () => {
       const K = { fc: 'claude.fresh_close', fb: 'claude.fresh_build', fm: 'claude.fresh_min_tokens' };
       const values = { 'proj-a': { [K.fc]: true, [K.fb]: false, [K.fm]: 150000 }, 'proj-b': { [K.fc]: false, [K.fb]: false, [K.fm]: 600000 } };
       const writes = [];
+      const warnings = [];
       let failNext = false, broken = false;
       await page.route(/\/api\/settings\?project=/, r => {
         const pid = new URL(r.request().url()).searchParams.get('project');
@@ -27716,7 +27717,7 @@ test.describe('desktop shell (t-ac13)', () => {
           if (failNext) { failNext = false; return r.fulfill({ status: 422, json: { ok: false, error: 'disk full' } }); }
           values[pid][b.key] = b.value;
         }
-        return r.fulfill({ json: { ok: true, values: Object.fromEntries(Object.entries(values[pid]).map(([k, value]) => [k, { value, source: 'local' }])), warnings: [] } });
+        return r.fulfill({ json: { ok: true, values: Object.fromEntries(Object.entries(values[pid]).map(([k, value]) => [k, { value, source: 'local' }])), warnings } });
       });
       await openDesktop(page, { realBoardTickets: false });
       await page.locator('#dk-gear').click();
@@ -27743,6 +27744,12 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(build).toBeChecked(); await expect(limit).toBeEnabled();
       await page.locator('#fac-gh-project').selectOption('proj-b');
       await expect(limit).toHaveValue('600000'); await expect(limit).toBeDisabled(); await expect(close).not.toBeChecked();
+      warnings.push('settings.json: claude.fresh_close may not be set in a shared file; ignored');
+      await page.locator('#fac-gh-project').selectOption('proj-a');
+      await expect(msg).toContainText('claude.fresh_close may not be set');
+      await expect(page.locator('#st-rc')).toBeEnabled(); await expect(page.locator('#st-rc-msg')).toHaveText('');   // its box is not blocked by it
+      await page.locator('#fac-gh-project').selectOption('proj-b');
+      await expect(limit).toHaveValue('600000');
       broken = true;
       await page.locator('#fac-gh-project').selectOption('proj-a');
       await expect(msg).toContainText('is not valid JSON');

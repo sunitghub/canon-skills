@@ -180,12 +180,17 @@ const syncFreshLimit = () => { $('st-fm').disabled = !!$('st-fm').dataset.bad ||
 async function loadConfig() {
   const sec = document.querySelector('.st-page[data-stsec="config"]'), p = project(); if (!sec || !p) return;
   const gen = ++configGen;
-  let values = null, problem = '';
+  let values = null, problem = '', freshProblem = '';
   try {
     const r = await fetch('/api/settings?project=' + encodeURIComponent(p.id)), d = await r.json().catch(() => null);
     if (!r.ok || !d || d.ok === false) problem = (d && d.error) || `The settings could not be read (HTTP ${r.status}).`;
-    else { values = d.values || {}; if (d.warnings && d.warnings.length) problem = d.warnings[0]; }
+    else { 
+      values = d.values || {};
+      const about = w => w.includes('claude.fresh_');   // t-1a63: a fresh-session warning belongs to its own box, and never blocks Remote Control
+      problem = (d.warnings || []).find(w => !about(w)) || ''; freshProblem = (d.warnings || []).find(about) || '';
+    }
   } catch (e) { problem = 'The settings could not be read: the board server did not answer.'; }
+  if (!values) freshProblem = problem;
   if (gen !== configGen) return;   // a later project or save owns the page
   const val = k => values && values[k] ? values[k].value : undefined;
   const box = (id, dead) => { const on = val(CONFIG_KEYS[id]) === true; return `<input type="checkbox" id="${id}" data-was="${on ? '1' : ''}"${on ? ' checked' : ''}${dead(on) ? ' disabled' : ''}>`; };
@@ -199,9 +204,9 @@ async function loadConfig() {
     <div class="st-cfg" id="st-fresh">
       <label class="st-opt">${box('st-fc', unread)} <b>Start large closes in a fresh Claude session</b></label>
       <label class="st-opt">${box('st-fb', unread)} <b>Start large builds in a fresh Claude session</b></label>
-      <label class="st-opt">Start fresh when the session holds at least <select id="st-fm" data-was="${limit}"${values ? '' : ' data-bad="1"'}>${FRESH_LIMITS.map(n => `<option value="${n}"${n === limit ? ' selected' : ''}>${n / 1000}k tokens</option>`).join('')}</select></label>
+      <label class="st-opt">Start fresh when the session holds at least <select id="st-fm" data-was="${esc(String(limit))}"${values ? '' : ' data-bad="1"'}>${FRESH_LIMITS.map(n => `<option value="${n}"${n === limit ? ' selected' : ''}>${n / 1000}k tokens</option>`).join('')}</select></label>
       <div class="cv-note">When the close or build begins, the Cockpit clears a session this large and continues from the ticket files, so later steps do not re-read the earlier conversation. It adds about a minute. Claude Code only; applies to the next session.</div>
-      <div class="cv-note" id="st-fresh-msg" role="status">${values ? '' : esc(problem)}</div>
+      <div class="cv-note" id="st-fresh-msg" role="status">${esc(freshProblem)}</div>
     </div>`;
   syncFreshLimit();
 }

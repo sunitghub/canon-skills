@@ -24,6 +24,7 @@ type freshBed struct {
 	se         *session
 	home, recv string
 	dir        string
+	tasks      int // the background shells the next turn end reports
 }
 
 func newFreshBed(t *testing.T, tier string, clears, takes bool) *freshBed {
@@ -114,8 +115,21 @@ func (b *freshBed) ask(t *testing.T, stage string) {
 	b.emit(t, "session.fresh", "stage", stage, "outcome", "asked", "tokens", "200000")
 }
 
+// turnEnd is Claude Code's Stop hook, as its curl posts it.
+func (b *freshBed) turnEnd() {
+	list := strings.TrimSuffix(strings.Repeat(`{"type":"shell","status":"running"},`, b.tasks), ",")
+	req := httptest.NewRequest(http.MethodPost, "/session/"+b.se.sid+"/turn-end", strings.NewReader(`{"background_tasks":[`+list+`]}`))
+	b.s.handleTurnEnd(httptest.NewRecorder(), req, b.se)
+}
+
 func (b *freshBed) rest() {
 	b.se.setStatus("running")
+	b.turnEnd()
+	b.idle()
+}
+
+// idle is Claude Code's idle notice, with no turn end of its own.
+func (b *freshBed) idle() {
 	b.se.setStatus("awaiting-input")
 	b.s.switchStage(b.se)
 }
@@ -246,10 +260,8 @@ func TestFreshSwitchSkips(t *testing.T) {
 	}
 	background := func(t *testing.T, tier string, want []string) {
 		b := newFreshBed(t, tier, true, true)
+		b.tasks = 1
 		b.ask(t, "build")
-		b.se.mu.Lock()
-		b.se.bgTasks, b.se.bgShells = 1, 1
-		b.se.mu.Unlock()
 		b.rest()
 		b.want(t, want, []string{"build skipped background"}, "build")
 	}
@@ -258,6 +270,37 @@ func TestFreshSwitchSkips(t *testing.T) {
 	})
 	t.Run("a background shell runs, another model", func(t *testing.T) {
 		background(t, "Tier: normal | Plan model: haiku | Build model: sonnet", []string{"/model sonnet", "Plan approved: continue the build (t-ab12) on sonnet."})
+	})
+	owed := []string{"Plan approved: continue the build (t-ab12) on sonnet."}
+	t.Run("a key pressed after the turn ended does not hide a running shell", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.tasks = 1
+		b.ask(t, "build")
+		b.se.setStatus("running")
+		b.turnEnd()
+		b.se.mu.Lock()
+		b.se.clearTurnEndLocked() // what POST /input does
+		b.se.mu.Unlock()
+		b.idle()
+		b.want(t, owed, []string{"build skipped background"}, "build")
+	})
+	t.Run("no turn end since the ask: whether a shell runs is not known", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.turnEnd() // an earlier turn's
+		time.Sleep(3 * time.Millisecond)
+		b.ask(t, "build")
+		b.se.setStatus("running")
+		b.idle()
+		b.want(t, owed, []string{"build skipped no_turn_end"}, "build")
+	})
+	t.Run("no hook to confirm the clear with", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.se.mu.Lock()
+		b.se.promptHook = false
+		b.se.mu.Unlock()
+		b.ask(t, "build")
+		b.rest()
+		b.want(t, owed, []string{"build skipped no_hook"}, "build")
 	})
 }
 
@@ -284,6 +327,40 @@ func TestFreshSwitchNotTaken(t *testing.T) {
 			t.Fatalf("status %q conversation %q, want needs-you on the new conversation", st, conv)
 		}
 	})
+}
+
+// t-1a63 (C6): a line that cannot be written, after a /clear or when a continue line is owed, asks for the person: the agent was told to
+// stop, so a silent return would leave it stopped for good. Protects the daemon's stage switch.
+func TestFreshSwitchWriteFails(t *testing.T) {
+	for _, c := range []struct {
+		name, tier, fail string
+		tasks            int
+		typed, fresh     []string
+	}{
+		{"/model after the clear", oneModel, "/model", 0, []string{"/clear"}, []string{"build not_taken model"}},
+		{"the continue line after the clear", oneModel, "sprint continue", 0, []string{"/clear", "/model sonnet"}, []string{"build not_taken continue"}},
+		{"an owed continue line, nothing typed before it", oneModel, "Plan approved", 1, nil, []string{"build skipped background"}},
+		{"/model before an owed continue line", "Tier: normal | Plan model: haiku | Build model: sonnet", "/model", 1, nil, []string{"build skipped background"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newFreshBed(t, c.tier, true, true)
+			b.tasks = c.tasks
+			real := switchWrite
+			t.Cleanup(func() { switchWrite = real })
+			switchWrite = func(se *session, s string) error {
+				if strings.HasPrefix(s, c.fail) {
+					return os.ErrClosed
+				}
+				return real(se, s)
+			}
+			b.ask(t, "build")
+			b.rest()
+			b.want(t, c.typed, c.fresh, "build")
+			if _, st, _ := b.state(); st != "needs-you" {
+				t.Fatalf("status %q, want needs-you", st)
+			}
+		})
+	}
 }
 
 // t-1a63 (C7): the session follows a /clear to its new conversation, and nothing else moves it: the agent can reach the hook's token.

@@ -481,9 +481,11 @@ _session_context_tokens() {
   [[ -n "$t" ]] || return 0
   rec="$(grep -F '"type":"assistant"' "$t" 2>/dev/null | grep -F '"usage"' | tail -1 || true)"
   [[ -n "$rec" ]] || return 0
+  rec="${rec##*\"usage\":\{}"   # the record's own usage follows its content, whose tool inputs may hold the same names
   for f in input_tokens cache_read_input_tokens cache_creation_input_tokens; do
     v="$(grep -o "\"$f\":[0-9]*" <<< "$rec" | sed -n '1s/.*://p' || true)"
-    n=$(( n + ${v:-0} ))
+    [[ "$v" =~ ^[0-9]{1,9}$ ]] || v=0
+    n=$(( n + 10#$v ))   # base 10: a leading zero is octal to bash, and 08 an error
   done
   echo "$n"
 }
@@ -497,15 +499,20 @@ _fresh_tokens() {
   if (( ${n:-0} >= min )); then echo "$n"; fi
 }
 
+# _fresh_asks <stage> <id> — how many asks for that stage of the ticket the event log holds.
+_fresh_asks() {
+  local files=(); event_files || { echo 0; return 0; }
+  awk -v t="\"ticket\":\"$2\"" -v s="\"stage\":\"$1\"" 'index($0, "\"kind\":\"session.fresh\"") && index($0, t) && index($0, s) && index($0, "\"outcome\":\"asked\"") { n++ } END { print n + 0 }' "${files[@]}"
+}
+
 # _fresh_ask <stage> <id> <tokens> — t-1a63: records session.fresh outcome=asked, which the daemon's switchStage answers at the next rest,
 # and tells the agent to stop. Fails with nothing printed when the event is not in the log: the agent must not stop for a daemon that
 # will never see the ask.
 _fresh_ask() {
-  local stage="$1" id="$2" n="$3" files=()
+  local stage="$1" id="$2" n="$3" before
+  before="$(_fresh_asks "$stage" "$id")"
   canon_event session.fresh sprint "$(project_root)" "ticket=$id" "stage=$stage" outcome=asked "tokens=$n"
-  event_files || return 1
-  awk -v t="\"ticket\":\"$id\"" -v s="\"stage\":\"$stage\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) ok = 0
-    else if (index($0, "\"kind\":\"session.fresh\"") && index($0, s)) ok = index($0, "\"outcome\":\"asked\"") > 0 } END { exit !ok }' "${files[@]}" || return 1
+  (( $(_fresh_asks "$stage" "$id") > before )) || return 1   # counted, not only found: an older ask, or another project's, is no proof of this one
   echo "[sprint] Fresh session: this one holds $(( (n + 500) / 1000 ))k tokens, so the Cockpit clears it and continues the $stage from the ticket files."
   echo "  Write any deviation or decision not yet recorded to .tickets/$id/plan.md ## Decisions, finish or stop your background shells, then end your turn now."
 }

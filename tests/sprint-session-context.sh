@@ -93,6 +93,19 @@ fresh_start closenoevent
 real="$SPRINT_CHECK_BIN"; stub="$W/board"; printf '#!/bin/sh\n[ "$1 $2" = "event session.fresh" ] && exit 2\nexec "%s" "$@"\n' "$real" > "$stub"; chmod +x "$stub"
 out="$(SPRINT_CHECK_BIN="$stub" ck pg)"; no_ask "event refused" "$out"; assert_contains "$out" "$LINE 400k tokens"
 
+# an older ask is no proof that this one was written
+fresh_start staleask; "$real" event session.fresh --source sprint --project "$P" "ticket=$id" stage=close outcome=asked tokens=1 >/dev/null
+out="$(SPRINT_CHECK_BIN="$stub" ck pg)"; [[ "$out" != *"$FRESH"* && "$(asked)" == 1 ]] || fail "fresh: an older ask stood in for a refused one: $out"; assert_contains "$out" "$LINE 400k tokens"
+# only the record's own usage counts: not a tool call's input, nor a number that is none (08 stopped the pre-gate, 20 digits wrapped)
+own='"usage":{"input_tokens":5,"cache_read_input_tokens":1000,"cache_creation_input_tokens":10}'
+session '{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"input_tokens":900000}}],'"$own"'}}'
+fresh_start toolinput; out="$(ck pg)"; no_ask "a tool call's input_tokens" "$out"; [[ "$out" != *"$LINE"* ]] || fail "a tool call's input was counted: $out"
+for bad in 08 99999999999999999999; do
+  session '{"type":"assistant","message":{"usage":{"input_tokens":'"$bad"'}}}'
+  fresh_start "bad$bad"; out="$(ck pg)"; no_ask "input_tokens $bad" "$out"
+  [[ "$out" == *"pre-gate |"* && "$out" != *"value too great"* && "$out" != *"$LINE"* ]] || fail "input_tokens $bad: $out"
+done
+
 session "$(usage 0 150000 0)"
 fresh_start build; out="$(ck appr)"
 assert_contains "$out" "$FRESH this one holds 150k tokens"; assert_contains "$out" "continues the build from the ticket files"

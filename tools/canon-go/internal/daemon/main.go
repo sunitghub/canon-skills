@@ -185,6 +185,8 @@ type session struct {
 	lastActivity  time.Time // t-2e7e: bumped on PTY output and on input; the idle state's clock
 	cols, rows    int       // t-6291: last size from /resize (0 = unknown) — Save & End's screen model needs it to wrap and scroll like the terminal
 	menuSince     time.Time // t-7c4f: when a pending on-screen menu was first seen (zero when none)
+	stopAt        time.Time // t-1a63: the newest Stop hook; unlike turnEndedAt, no key or output resets it
+	stopTasks     int       // t-1a63: the background tasks it named
 	promptHook    bool      // t-d2ab: this Claude Code session carries the daemon's UserPromptSubmit hook (its `prompt` ping)
 	promptAt      time.Time // t-d2ab: the last `prompt` ping (a submitted prompt); never a status
 	clearedAt     time.Time // t-1a63: the last accepted `clear` ping (Claude Code's SessionStart hook)
@@ -4935,8 +4937,8 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 const maxTurnEnd = 4 << 20
 
 // handleTurnEnd (t-bdba) receives Claude Code's Stop hook input: the turn ended, with these background tasks still running. It makes the
-// state `done` (sessionStateLocked) and changes no status. The counts are display only: the model switch, Save & End and adopt never read
-// them, as the agent could forge them with the hook's token. Only the counts are kept, never a task's or the message's text. An input that cannot be read (over
+// state `done` (sessionStateLocked) and changes no status. The counts are display only, but for one use: the switch reads them to skip
+// a /clear (freshAnswer), never to type one more; Save & End and adopt never read them, as the agent could forge them with the hook's token. Only the counts are kept, never a task's or the message's text. An input that cannot be read (over
 // the cap, cut, no list) still ends the turn, with nothing claimed about background tasks.
 func (s *server) handleTurnEnd(w http.ResponseWriter, r *http.Request, se *session) {
 	if r.Method != http.MethodPost {
@@ -4947,6 +4949,7 @@ func (s *server) handleTurnEnd(w http.ResponseWriter, r *http.Request, se *sessi
 	tasks, shells := runningTasks(body)
 	se.mu.Lock()
 	se.turnEndedAt, se.bgTasks, se.bgShells = time.Now(), tasks, shells
+	se.stopAt, se.stopTasks = se.turnEndedAt, tasks
 	se.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -5225,7 +5228,7 @@ func (s *server) switchStage(se *session) {
 	if !(cheap && stage == "build" && model == from) && model != "" {
 		report("switch", "pending", map[string]string{"model": model})
 	}
-	typed := false // /clear or /model went through: from here a failure is giveUp, never a silent return
+	typed := stopped // a line went through, or one is owed: from here a failure is giveUp, never a silent return
 	freshFailed := func(reason string) {
 		se.emit("session.fresh", map[string]string{"stage": stage, "outcome": "not_taken", "reason": reason})
 	}
@@ -5236,15 +5239,14 @@ func (s *server) switchStage(se *session) {
 			giveUp("clear", from)
 			return
 		}
-		typed = true
 	}
 	if model != "" && (model != from || fresh) { // t-1a63: always after a /clear: what a typed /model leaves behind is Claude Code's to change
 		if typeModel() {
 			if fresh {
 				freshFailed("model")
-				if !done {
-					giveUp("model", from)
-				}
+			}
+			if typed && !done {
+				giveUp("model", from)
 			}
 			return
 		}
@@ -5269,7 +5271,7 @@ func (s *server) switchStage(se *session) {
 		if fresh {
 			freshFailed("continue")
 		}
-		if typed || stopped {
+		if typed {
 			giveUp("continue", runs)
 		}
 		return
@@ -5295,7 +5297,7 @@ func (s *server) switchStage(se *session) {
 	}
 	if err != nil {
 		report("continue", "write_error", nil)
-		if typed || stopped {
+		if typed {
 			giveUp("continue", runs)
 		}
 		return
@@ -5360,10 +5362,11 @@ func typeClear(se *session) bool {
 
 // freshAnswer (t-1a63) decides an ask made at at. An ask is for the rest right after it: once a prompt came or the ticket moved on,
 // clearing would drop live work, so it is recorded skipped and today's switch runs. A background task is kept too (a cleared session
-// would not know of it), and then the continue line is still owed. A forged task count (t-bdba) can only cost the saving.
+// would not know of it), as is a session with no turn end since the ask (whether a task runs is not known), and then the continue line is
+// still owed. A forged task count (t-bdba) can only cost the saving.
 func (se *session) freshAnswer(stage string, at time.Time, moved bool) (fresh, stopped bool) {
 	se.mu.Lock()
-	prompted, tasks, hook := se.promptAt.After(at), se.bgTasks, se.promptHook
+	prompted, ended, tasks, hook := se.promptAt.After(at), se.stopAt.After(at), se.stopTasks, se.promptHook
 	se.mu.Unlock()
 	reason := ""
 	switch {
@@ -5373,6 +5376,8 @@ func (se *session) freshAnswer(stage string, at time.Time, moved bool) (fresh, s
 		reason = "prompt"
 	case moved:
 		reason = "moved_on"
+	case !ended:
+		reason, stopped = "no_turn_end", true
 	case tasks > 0:
 		reason, stopped = "background", true
 	default:
