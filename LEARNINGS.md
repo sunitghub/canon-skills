@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-23-2026 17:47
+learnings-sweep last run: 12-23-2026 22:27
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-23 | [t-4ab3](.tickets/t-4ab3/learnings.md) | When a page posts its own copy of a document, a rule the server applies on save must also change that copy, or the page's next save undoes it: the spec check found it in the plan, before any code. | UNPROMOTED |
 | 2026-12-23 | [t-8cdd](.tickets/t-8cdd/learnings.md) | A test for a "never happens" rule needs the input that would make it happen: two price_only guards and a fuzz price assertion passed with the guard removed or never ran. | UNPROMOTED |
 | 2026-12-23 | [t-9527](.tickets/t-9527/learnings.md) | A tool that starts storing another file's raw lines also inherits their bytes: one non-UTF-8 byte made BSD `sed` fail every gate, so parse shared-file content with `LC_ALL=C` and feed the test a bad byte. | UNPROMOTED |
 | 2026-12-23 | [t-3c34](.tickets/t-3c34/learnings.md) | Reviewer: a failed command inside a function called in `$(...)` is swallowed there (`set -e` is off), and a function that ends on `printf` returns 0: give each step that can fail its own `\|\| return 1`. Also: a reader that stops at line 1 (`head -n1`) makes uutils' `tr` and `fold` fail on the closed pipe, so read to the end (`sed -n 1p`). | UNPROMOTED |
