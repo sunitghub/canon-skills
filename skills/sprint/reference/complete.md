@@ -338,11 +338,11 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
    (`_gate_eval_report_model` on `eval-report.md` always; `_gate_review_notes_model` when
    `review-notes.md` exists) — t-072d.
 
-5. **What to pass for `<id>` in `sprint subagent-log`:** the gate matches only on the log entry's
-   timestamp, never on `agent_id` — so a harness-provided dispatch id is not required. Use
+5. **What to pass for `<id>` in `sprint subagent-log`:** for the evaluator, its own `evaluator-run-id`: the close
+   matches that exact id at any time distance, and any other id only within ±60 minutes of it (t-e201). For the other
+   gates no id is checked, so a harness-provided dispatch id is not required. Use
    whichever is available: (a) a trailing `agentId: <id>` token if the raw Agent-call result
-   exposes one, (b) otherwise a stable synthetic id such as `reviewer-<ticket-id>` or the
-   evaluator's own `evaluator-run-id`. Do not stall or switch dispatch modes hunting for a
+   exposes one, (b) otherwise a stable synthetic id such as `reviewer-<ticket-id>`. Do not stall or switch dispatch modes hunting for a
    token — a `Plan`-type foreground `Agent` call may expose none (reproduced in canon
    `t-9a75` and a separate Windows project `t-6cd0`).
    **Also pass the run's cost** (t-5ef3): `--tokens N --minutes M --tool-uses K` from the
@@ -413,7 +413,7 @@ built, tested, graded by a fresh evaluator and stamped in the cloud. The Mac run
 change that needs a release (the daemon, the Go board, the headless helper), a high-risk ticket, or a PR head that differs from the graded head.
 `tkt import-results` prints which apply. The gates are unchanged; the evaluator stays binding.
 
-**A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage, since a final notice that arrives after waiting on the person ages the run-id past 400 s (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
+**A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
 
 2. **Reviewer gate (normal+ tier).** Skip only if `plan.md`'s `## Sign-off` section's `Tier:`
    field value itself is `trivial` **or** `bugfix` (anchored to that field, so the word appearing
@@ -483,8 +483,8 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    **Log the subagent run.** Immediately after the reviewer subagent completes (and after `sprint gate-snapshot post`, step 7), run
    `sprint subagent-log --agent-id <id> --agent-type reviewer <cost flags, (5)>`. This writes to the same `.claude/subagent-runs.jsonl` audit trail as the
    evaluator's own log call (step 3) — required now that no `SubagentStop` hook does this
-   automatically. `_gate_eval_report` (step 3) matches by timestamp only, not `agent_type` or
-   `agent_id`, so this reviewer entry isn't what satisfies that specific gate — the evaluator's
+   automatically. `_gate_eval_report` (step 3) matches the evaluator's run-id as `agent_id`, or else a timestamp
+   within ±60 minutes, never `agent_type`, so this reviewer entry isn't what satisfies that specific gate — the evaluator's
    own log call is. Log it anyway: it's the complete audit trail of which subagents actually ran
    this sprint, not just the one the close gate happens to check.
 
@@ -572,24 +572,25 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
 
    **Log the subagent run.** Immediately after the evaluator subagent completes (and after `sprint gate-snapshot post`, step 7), read the
    `evaluator-run-id:` field it wrote as the first line of `.tickets/<id>/eval-report.md`. **Before
-   trusting it, verify it's genuine:** run `sprint run-id` yourself and diff its first field against the run-id's
-   embedded epoch (the number before the `-`). **What this measures (t-a29b):** `eval.md` step 8
-   re-stamps this id immediately before writing the rest of the report — as late in the
-   evaluator's run as possible — specifically so this diff reflects time since the evaluator
-   *finished its work and handed back*, not its total grading duration. A thorough evaluation
-   (re-running tests, rendering visuals) can legitimately take many minutes; this diff should
-   not, regardless — it is message-delivery and orchestrator-turnaround latency, plus any cleanup the evaluator runs after its last stamp (t-95c1). If the
-   difference still exceeds 400 s (t-95c1), do not log or trust the report — the run-id is
-   either fabricated (a model composing a plausible number instead of executing the real
-   command) or the subagent's clock is broken; discard the report and re-dispatch a fresh
-   evaluator instead (`t-7ec6`, live-reproduced: a dispatch's reported run-id was ~2 years off
-   real time, caught only because the skew happened to be large — this check catches a smaller,
-   plausible-looking fabrication too, which the after-the-fact ±60min jsonl-window check below
-   cannot; t-a29b kept the old five-minute threshold and changed only what it measures; t-95c1 raised it to 400 s, user decision). Once
+   trusting it, verify it's genuine and of this dispatch:** `sprint gate-done` does so before it logs anything (t-e201). It compares
+   the run-id's embedded epoch (the number before the `-`) with two file times, never with the time now:
+   - **the report's own modification time**, at most 400 s apart in either direction. `eval.md` step 8 re-stamps the id immediately
+     before writing the rest of the report (t-a29b), so a real one is seconds away, plus any cleanup after the last stamp (t-95c1). Further
+     apart, the run-id is fabricated (a model composing a plausible number: `t-7ec6`, about 2 years off) or the subagent's clock is broken;
+   - **the dispatch**, `gate-snapshot.txt`'s time while that file says `role=evaluator`: a run-id from before it is a report left from
+     an earlier round.
+
+   A refusal on either, or on a time it cannot read, logs nothing: do not log or trust the report; discard it and re-dispatch a fresh
+   evaluator (a time it cannot read: fix that and run gate-done again). A late hand-back is no reason to discard: the harness delivers it only at a turn boundary, so
+   its age says how long the turn waited (a person's answer), and gate-done logs it with the line `logged N s after the evaluator's run-id`.
+   Only where no evaluator dispatch time is recorded (a folder without git, or a later `evaluator2` dispatch) is a run-id more than
+   400 s old also refused for its age. Two limits: a report `sprint relay-report` copies carries the relay's time, so relay it within 400 s of the
+   hand-back; and `sprint gate-prompt <id> evaluator` run again after the report landed records a new dispatch, which the report is then older than:
+   run gate-done first. Once
    verified, run
    `sprint subagent-log --agent-id <evaluator-run-id> --agent-type evaluator <cost flags, (5)>`. `sprint complete`'s close gate (`_gate_eval_report`)
-   hard-fails if `.claude/subagent-runs.jsonl` doesn't exist, or exists but has no entry within
-   ±60 minutes of that `evaluator-run-id` — this CLI call is what satisfies that check now that
+   hard-fails if `.claude/subagent-runs.jsonl` doesn't exist, or exists but has neither an entry whose `agent_id` is exactly that
+   `evaluator-run-id` (at any time distance, t-e201) nor another within ±60 minutes of it — this CLI call is what satisfies that check now that
    no hook does it automatically. Skipping it risks a confusing close-time failure on an
    otherwise-passing sprint. This freshness check is scoped to the evaluator only — the
    reviewer's `review-notes.md` has no equivalent mechanical authenticity gate to protect.

@@ -1355,7 +1355,9 @@ _gate_eval_report_model() {
 }
 
 # _gate_eval_report_authentic <id> <tdir> — the evaluator-run-id must have a
-# valid timestamp prefix and a matching entry in .claude/subagent-runs.jsonl
+# valid timestamp prefix and a matching entry in .claude/subagent-runs.jsonl:
+# one whose agent_id is exactly the run-id (gate-done logs it so) at any time
+# distance (t-e201: a hand-back can wait on the person for hours), or any other
 # within a ±60 min window. Fail closed, not open: a missing jsonl or
 # unparseable run-id must block close, not silently skip verification — an
 # unlogged/hand-written eval would otherwise satisfy this gate by just
@@ -1381,8 +1383,8 @@ _gate_eval_report_authentic() {
   # of `date +%s` *seconds* (eval.md step 1). A seconds epoch is 10 digits (and
   # stays so until year 2286); a millisecond epoch is 13. Normalize a >=13-digit
   # prefix to seconds so the ±60 min match below still works. The run-id is a
-  # correlation handle, not a security token (t-690a) — matched only by a time
-  # window — so normalizing its units changes no authenticity property. Pure-bash
+  # correlation handle, not a security token (t-690a) — matched by itself or by
+  # a time window — so normalizing its units changes no authenticity property. Pure-bash
   # integer arithmetic, Git-Bash-safe (t-f04f). Force base-10 (10#) so a
   # pathological leading-zero prefix can't be misparsed as octal by $(( )) and
   # abort with an internal error instead of a clean fail-closed message.
@@ -1397,6 +1399,7 @@ _gate_eval_report_authentic() {
     ts="$(printf '%s' "$line" | grep -o '"ts"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/')"
     [[ -z "$ts" ]] && { malformed=$((malformed + 1)); continue; }
     [[ "$ts" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { malformed=$((malformed + 1)); continue; }
+    if [[ "$(printf '%s' "$line" | sed -n 's/.*"agent_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')" == "$run_id" ]]; then matched=1; break; fi
     entry_epoch="$(date -u -d "$ts" +%s 2>/dev/null || date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$ts" +%s 2>/dev/null)" || continue
     [[ "$entry_epoch" =~ ^[0-9]+$ ]] || continue
     diff=$(( entry_epoch - run_epoch ))
@@ -1407,7 +1410,7 @@ _gate_eval_report_authentic() {
     fi
   done < "$jsonl"
   if [[ "$matched" != "1" ]]; then
-    echo "Sprint $id cannot close: evaluator-run-id '$run_id' has no matching subagent entry in .claude/subagent-runs.jsonl (±60 min window)."
+    echo "Sprint $id cannot close: evaluator-run-id '$run_id' has no matching subagent entry in .claude/subagent-runs.jsonl (none with that exact run-id as its agent_id, and none within the ±60 min window)."
     echo "The eval must be run as a real subagent invocation — inline writes are not accepted."
     _gate_dispatch_notice evaluator eval-report.md
     # t-c94f: entries without an ISO "ts" (e.g. an integer "timestamp" from a hand-written or
@@ -3143,8 +3146,36 @@ _gate_usage() {
   return 1
 }
 
+# _file_mtime <file> — its modification time in epoch seconds, or exit 1 with nothing. GNU stat -c, BSD stat -f.
+_file_mtime() {
+  local m
+  m="$(stat -c %Y -- "$1" 2>/dev/null || stat -f %m -- "$1" 2>/dev/null)" || return 1
+  [[ "$m" =~ ^[0-9]+$ ]] && printf '%s\n' "$m"
+}
+
+# _gate_run_id_times <run-id epoch> <report> <snapshot> — t-e201: is the evaluator's run-id genuine and of this dispatch? Compared with the
+# report's own write time (eval.md step 8 stamps the id right before writing it) and the dispatch's (the snapshot, while it is the
+# evaluator's), never with now: a hand-back reaches the session only at a turn boundary, so its age says how long the turn waited. With no
+# dispatch time (no git, or evaluator2's snapshot) an old report cannot be told from this round's, so there the age counts too.
+_gate_run_id_times() {
+  local epoch="$1" report="$2" snap="$3" max=400 wrote sent="" gap age
+  wrote="$(_file_mtime "$report")" || { echo "gate-done: cannot read the modification time of $report: nothing logged" >&2; return 1; }
+  if [[ -f "$snap" ]] && grep -qx 'role=evaluator' "$snap"; then
+    sent="$(_file_mtime "$snap")" || { echo "gate-done: cannot read the modification time of $snap: nothing logged" >&2; return 1; }
+  fi
+  gap=$(( wrote - epoch )); (( gap >= 0 )) || gap=$(( -gap ))
+  (( gap <= max )) || { echo "gate-done: the evaluator's run-id and the time $(basename "$report") was written differ by $gap s (over $max s): do not log or trust this report; re-dispatch the evaluator" >&2; return 1; }
+  age=$(( $(date +%s) - epoch ))
+  if [[ -n "$sent" ]]; then
+    (( epoch >= sent )) || { echo "gate-done: the evaluator's report is older than this dispatch (its run-id is $(( sent - epoch )) s before it): do not log or trust it; re-dispatch the evaluator" >&2; return 1; }
+  else
+    (( age <= max )) || { echo "gate-done: the evaluator's run-id is $age s old (over $max s) and no evaluator dispatch time is recorded to check it against: do not log or trust this report; re-dispatch the evaluator" >&2; return 1; }
+  fi
+  (( age <= max )) || late_note="gate-done: logged $age s after the evaluator's run-id (the report's own time agrees with it)"
+}
+
 # sprint gate-done <id> <speccheck|reviewer|evaluator> [--tokens N] [--tool-uses K] [--minutes M] — t-2756: everything after a gate returns, in
-# one call: gate-snapshot post; for the evaluator the run-id skew check and the graded-head check (t-2f0b, the close's own
+# one call: gate-snapshot post; for the evaluator the run-id time checks (_gate_run_id_times) and the graded-head check (t-2f0b, the close's own
 # _gate_eval_report_fresh) before anything is logged (complete.md step 3); subagent-log; check-review-notes or eval-verdict; the Wrapup Gates
 # row from the report's Model and Verdict lines. Each step is the existing command, so it keeps its own refusal; the first failure stops the
 # rest. The second evaluator keeps its own steps. t-2f0b: the usage figures are read from the gate's transcript (_gate_usage); a flag overrides
@@ -3153,7 +3184,7 @@ _gate_usage() {
 # call's own log write would otherwise make a correction impossible.
 cmd_gate_done() {
   local usage='Usage: sprint gate-done <id> <speccheck|reviewer|evaluator> [--tokens N] [--tool-uses K] [--minutes M]'
-  local id="${1:-}" role="${2:-}" tokens="" uses="" mins="" tdir report snap rid age aid mline model src v l notes key
+  local id="${1:-}" role="${2:-}" tokens="" uses="" mins="" tdir report snap rid late_note="" aid mline model src v l notes key
   local d d_tok="" d_uses="" d_min="" d_file="" why="" source="" ut="" uu="" um=""
   [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator)$ ]] || { echo "$usage" >&2; exit 1; }
   shift 2
@@ -3181,8 +3212,7 @@ cmd_gate_done() {
   if [[ "$role" == evaluator ]]; then
     rid="$(sed -n '1s/^evaluator-run-id: *//p' "$report")"
     [[ "$rid" =~ ^([0-9]{10})-[0-9]+$ ]] || { echo "gate-done: eval-report.md line 1 has no evaluator-run-id" >&2; exit 1; }
-    age=$(( $(date +%s) - BASH_REMATCH[1] ))
-    (( age <= 400 )) || { echo "gate-done: the evaluator's run-id is ${age} s old (over 400 s): do not log or trust this report; re-dispatch the evaluator" >&2; exit 1; }
+    _gate_run_id_times "${BASH_REMATCH[1]}" "$report" "$snap" || exit 1   # sets late_note, printed once it is logged
     aid="$rid"
     # t-2f0b (c), t-87bd: the close's own transcript and graded-head checks, so a report no run backs, or a short or ambiguous graded-head,
     # is refused now, not at the close
@@ -3215,6 +3245,7 @@ cmd_gate_done() {
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
   bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
     ${ut:+--tokens "$ut"} ${um:+--minutes "$um"} ${uu:+--tool-uses "$uu"} ${source:+--source "$source"} ${d_file:+--transcript "$d_file"} --ticket "$id" || exit $?
+  [[ -z "$late_note" ]] || echo "$late_note"
   # each step its own sprint process: `( cmd ) || exit` would turn errexit off inside it, hiding a failed write (t-4e09 reviewer)
   case "$role" in
     reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;
