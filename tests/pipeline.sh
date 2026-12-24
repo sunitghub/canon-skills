@@ -479,4 +479,6 @@ while IFS=$'\t' read -r _ id kind _ lk _ _ _ _ _ _ _ _ _ about; do              
   [[ "$kind" == you || ( "$kind" == step && "$lk" == locked ) ]] && continue
   [[ -n "$about" && "$about" != "-" ]] || fail "pipeline: check $id has no about: line"
 done < <("$P" resolve --full)
+# t-e8fe: canon's own canon-config/pipeline.yaml is valid. Prod path: every `sprint` command in this repo reads it, and no other suite does.
+"$P" check --project "$ROOT" >/dev/null || fail "pipeline: canon's own canon-config/pipeline.yaml is not valid"
 echo "PASS: pipeline ($CASES fuzz cases)"

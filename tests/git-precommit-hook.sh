@@ -384,6 +384,25 @@ rel_out="$(bash "$ROOT/tools/covering-suites.sh" "$rel_repo" --staged)"
 [[ "$rel_out" != *ALL$'\t'* ]] || fail "t-0fe6: a staged release commit runs the full suite: $rel_out"
 grep -q "^LABEL	tests/changelog-release.sh	.*changelog.d/t-rel1.md" <<<"$rel_out" || fail "t-0fe6: the deleted fragment is not a staged path under changelog-release: $rel_out"
 
+# (g) t-e8fe: canon's own source rows. Prod path: the pre-commit hook on a commit to canon's Go code or shared scripts (it ran the full
+# suite, ~524 s), and the close's readers, which must still get the full suite for them.
+go_i=tools/canon-go/internal; ev_data=(skills/sprint/evals/evals.json skills/sprint/evals/history.jsonl)
+hub_src=("$go_i"/{daemon/main,board/main,board/apiv1,events/events,settings/settings,common/modeltiers,transcript/usage,term/term,machine/machine}.go
+  tools/{evidence,evidence-copy,pipeline,gate-snapshot,subagent-log}.sh tools/skills/cmd-add.sh scripts/pre-commit-hook-template.sh
+  skills/sprint/pipeline.yaml canon-config/pipeline.yaml tools/sprint-check-app/model-tiers.json)
+for p in "${hub_src[@]}" "${ev_data[@]}"; do [[ -f "$ROOT/$p" ]] || fail "t-e8fe: fixture: $p is gone"; done
+src_out="$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit "${hub_src[@]}" "${ev_data[@]}")"
+[[ -n "$src_out" && "$src_out" != *ALL$'\t'* ]] || fail "t-e8fe: a source row runs the full suite in the hook: $src_out"
+for p in "${hub_src[@]}" "${ev_data[@]}"; do grep -qF "$p" <<<"$src_out" || fail "t-e8fe: $p selects no suite"; done
+src_out="$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" "${hub_src[@]}" "${ev_data[@]}")"
+for p in "${hub_src[@]}"; do grep -qE "^ALL	$p: .* is a hub$" <<<"$src_out" || fail "t-e8fe: the close does not run the full suite for $p"; done
+assert_eq "${#hub_src[@]}" "$(grep -c '^ALL	' <<<"$src_out")"   # the eval data adds no ALL line
+# a Go test file stays on its package's row: the same suites as before the source rows, for the hook and for the close
+want_t="$({ printf '%s\n' "$go_i/board" "$go_i/daemon"; sed -e 's/#.*//' -e 's/ *$//' "$ROOT/tests/pre-gate-suites.txt" | grep .; } | sort)"
+for m in "" --precommit; do
+  assert_eq "$want_t" "$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" $m "$go_i"/{daemon/main,board/main,events/events}_test.go | cut -f2 | sort)"
+done
+
 # ── Covering suites in a clean copy (t-a76d, t-e84b) ─────────────────────────
 # Prod path: every covering-suite commit. On a clean tree the subset runs in the clean copy of the staged tree (HEAD = a child, so at the release
 # tag v<VERSION> a gate-file edit does not read as a changed release install) and its log is kept for the ticket's stamp and a second try.

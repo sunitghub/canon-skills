@@ -4,6 +4,10 @@
 # `@named`: the suites whose source names the path; `@named:<text>`: the suites whose source contains <text> (a helper variable).
 # `HUB` (t-1941): a tool nearly every suite calls (tools/sprint, tools/tkt, tools/skills.sh). Only the pre-commit
 # hook (covering-suites.sh --precommit) runs the row's other tokens for it; every other reader, the close's included, runs the full suite.
+# t-e8fe: the source rows at the end are HUBs. Their labels come from a traced full run (which suites execute the file), because names alone miss
+# most readers. A new suite that reaches one of these files without naming it needs its label added; until then only the close runs it.
+# Too shared for a row: tools/ticket-root.sh and tools/frontmatter-lib.sh (about 100 suites each).
+# `!(*_test).go` keeps a test-only change on its own row above (covering-suites.sh enables extglob).
 # Every row is checked on every commit: its labels must be --list or --list-optional labels.
 
 skills/*/SKILL.md                         ALL                            # frontmatter: skills.sh list/add/refresh parse every one
@@ -48,3 +52,17 @@ tools/sprint                              HUB @named:$SPRINT @named:${SPRINT} @n
 tools/tkt                                 HUB @named:$TKT @named:${TKT} @named:tools/tkt" @named:tools/tkt'
 tools/skills.sh                           HUB @named @named:$SKILLS @named:${SKILLS}   # tests/helpers.sh sets $SKILLS
 bench/vs-plain/*                          tests/bench-vs-plain.sh        # t-1941: an OPTIONAL suite, never in a full run
+tools/canon-go/internal/daemon/!(*_test).go  HUB @named:internal/daemon tools/canon-go/internal/daemon tests/canon-packages.sh tests/canon-uninstall.sh tests/folder-guard.sh tests/runtime-dirs.sh tests/sprint-check-delegate.sh tests/sprint-check-nongit.sh   # the suites that start the daemon or the board
+tools/canon-go/internal/@(board|common|events|settings|transcript|term|machine)/!(*_test).go  HUB @named tools/canon-go/internal/board tools/canon-go/internal/daemon @named:build_board @named:GO_BIN @named:internal/board tests/canon-github.sh tests/events-log.sh tests/gate-cases.sh tests/skills-assume-yes.sh tests/sprint-approve.sh tests/sprint-door.sh tests/sprint-gate-done.sh tests/sprint-headless-eval-tools.sh tests/sprint-headless.sh tests/sprint-light.sh tests/sprint-next.sh tests/sprint-relay-report-copilot.sh tests/sprint-start-quick.sh tests/sprint-validate.sh tests/sprint.sh   # by label: with them every canon-go subcommand the suites use is run
+tools/evidence.sh  HUB @named:evidence.sh tests/finding-routes.sh tests/sprint-caps-close.sh tests/sprint-control-chars.sh tests/sprint-decisions.sh tests/sprint-door.sh tests/sprint-gate-done.sh tests/sprint-gate-model.sh tests/sprint-light.sh tests/sprint-manual-merged.sh tests/sprint-pipeline.sh tests/sprint-relay-report-copilot.sh tests/sprint-session-context.sh tests/tkt-compact.sh tests/tkt-land.sh tests/tkt-merge-pr.sh
+tools/evidence-copy.sh  HUB @named:evidence-copy.sh tests/events.sh tests/evidence.sh tests/git-precommit-hook.sh tests/sprint-gate-prompt.sh
+tools/pipeline.sh  HUB @named:pipeline.sh tests/cloud-round-trip.sh tests/events.sh tests/finding-routes.sh tests/sandbox-tmpdir.sh tests/sprint-caps-close.sh tests/sprint-control-chars.sh tests/sprint-decisions.sh tests/sprint-door.sh tests/sprint-gate-done.sh tests/sprint-gate-model.sh tests/sprint-gate-prompt.sh tests/sprint-integrity.sh tests/sprint-manual-mode.sh tests/sprint-next.sh tests/sprint-relay-report-copilot.sh tests/sprint-session-context.sh tests/sprint-stale-report.sh tests/sprint-wrapup-row.sh tests/sprint.sh tests/tkt-commit-push.sh tests/tkt-compact.sh tests/tkt-land.sh tests/tkt-send-issue.sh tests/worktree-write-links.sh
+tools/gate-snapshot.sh  HUB @named:gate-snapshot.sh tests/sandbox-tmpdir.sh tests/sprint-gate-done.sh tests/tkt-land.sh
+tools/subagent-log.sh  HUB @named:subagent-log.sh tests/sprint-gate-done.sh tests/sprint-relay-report-copilot.sh tests/tkt-land.sh
+scripts/pre-commit-hook-template.sh  HUB @named:pre-commit-hook-template.sh tests/canon-migrate.sh tests/canon-uninstall.sh tests/git-precommit-chain.sh tests/skills-add-sprint.sh tests/skills-assume-yes.sh tests/skills-mirror-gitignore.sh tests/skills-refresh.sh tests/skills-subagent-log-permission.sh tests/tkt-commit-push.sh
+tools/skills/*.sh  HUB @named @named:$SKILLS @named:tools/skills.sh tests/evidence.sh tests/pre-gate-check.sh tests/sprint-manual-qa.sh tests/tkt-land.sh tests/tkt-merge-pr.sh tests/worktree-write-links.sh
+skills/sprint/pipeline.yaml  HUB @named:pipeline.yaml tests/api-v1.sh tests/cloud-round-trip.sh tests/events.sh tests/finding-routes.sh tests/pipeline-events.sh tests/sandbox-tmpdir.sh tests/sprint-caps-close.sh tests/sprint-control-chars.sh tests/sprint-decisions.sh tests/sprint-door.sh tests/sprint-gate-done.sh tests/sprint-integrity.sh tests/sprint-manual-mode.sh tests/sprint-passthrough.sh tests/sprint-pipeline-tier.sh tests/sprint-relay-report-copilot.sh tests/sprint-session-context.sh tests/sprint-wrapup-row.sh tests/sprint.sh tests/tkt-commit-push.sh tests/tkt-compact.sh tests/tkt-land.sh tests/worktree-write-links.sh   # read through tools/pipeline.sh
+canon-config/pipeline.yaml  HUB tests/pipeline.sh   # canon's own project file: only that suite reads it (a break run of all 47 suites naming pipeline.yaml passed)
+tools/sprint-check-app/model-tiers.json  HUB @named:model-tiers.json tools/canon-go/internal/board tools/canon-go/internal/daemon
+skills/*/evals/evals.json  @named:evals.json   # eval data, not a hub: a full run with every one broken failed only suites this row selects
+skills/*/evals/history.jsonl  @named:history.jsonl   # no suite reads canon's own copy (tests/evidence.sh pins it)

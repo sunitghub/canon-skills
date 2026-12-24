@@ -11,7 +11,7 @@
 # `scripts/test.sh --list` (t-ef9c). Exit 1: the map fails its self-check (the row is named on stderr) or the suite list cannot be
 # read; exit 2: usage.
 #
-# Map rows: `<pattern> <token>...  # why`. <pattern> is a shell `case` glob (`*` also matches `/`). A token is a --list label,
+# Map rows: `<pattern> <token>...  # why`. <pattern> is a shell `case` glob (`*` also matches `/`; `!(...)` and `@(...)` work). A token is a --list label,
 # `ALL` (that path runs the full suite), or `@named` (every suite whose source names the path, as written or by its last two
 # path parts). A path is mapped when a row matches it; the union of every matching row is taken, and a mapped path that
 # selects no suite (an `@named` row no suite names it under) runs the full suite. A path that is itself a
@@ -24,6 +24,7 @@
 # that matches nothing is harmless: an unmatched path runs the full suite (changelog.d/ is empty after each release).
 
 set -euo pipefail
+shopt -s extglob   # t-e8fe: map patterns may use !(...) and @(...)
 
 usage() { echo "usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>..." >&2; exit 2; }
 [[ $# -ge 2 ]] || usage
