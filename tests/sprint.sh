@@ -573,6 +573,22 @@ rm -rf "$cf_h"
 cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed "$fresh_id")" ; cf_h="$(cf_home <<< "$cf_h")"
 [[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-c9fb: a fresh yes in the same setup was refused (the two cases above prove nothing)"
 rm -rf "$cf_h"
+# t-cc4e: the person's newest answer decides: a no withdraws the yes, a new yes restores it, a question is no answer
+cf_seq() { local n=1 k h; h="$({ cf_ev 1 sprint.started "$fresh_id"; for k in "$@"; do n=$((n + 1)); cf_ev "$n" "close.$k" "$fresh_id"; done; } | cf_home)"; printf '%s' "$h"; }
+for seq in "confirmed declined" "confirmed declined asked"; do
+  cf_h="$(cf_seq $seq)"; rc=0; cf_out="$(CANON_HOME="$cf_h" "$SPRINT" complete 2>&1)" || rc=$?
+  [[ "$rc" == 1 && "$cf_out" == *"no close confirmation since this sprint started"* ]] || fail "t-cc4e: closed after '$seq' (rc $rc): $cf_out"; rm -rf "$cf_h"
+done
+for seq in "confirmed asked" "confirmed declined confirmed"; do
+  cf_h="$(cf_seq $seq)"; [[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-cc4e: refused after '$seq'"; rm -rf "$cf_h"
+done
+cf_h="$(cf_ev 1 sprint.started "$fresh_id"; cf_ev 2 close.confirmed "$fresh_id"; cf_ev 3 close.declined t-zz99)"; cf_h="$(cf_home <<< "$cf_h")"
+[[ "$(cf_gate "$cf_h")" != *"no close confirmation"* ]] || fail "t-cc4e: another ticket's no withdrew the yes"; rm -rf "$cf_h"
+# a dropped write (no board binary) is never read back from an older answer
+cf_h="$(cf_seq confirmed declined)"; rc=0; cf_out="$(CANON_HOME="$cf_h" SPRINT_CHECK_BIN="$cf_h/none" "$SPRINT" confirm-close "$fresh_id" 2>&1)" || rc=$?
+[[ "$rc" == 1 && "$cf_out" == *"the yes was not recorded"* ]] || fail "t-cc4e: a dropped yes read back an older one (rc $rc): $cf_out"; rm -rf "$cf_h"
+cf_h="$(cf_seq declined confirmed)"; rc=0; cf_out="$(CANON_HOME="$cf_h" SPRINT_CHECK_BIN="$cf_h/none" "$SPRINT" ask-close "$fresh_id" --no 2>&1)" || rc=$?
+[[ "$rc" == 1 && "$cf_out" == *"not recorded: no close.declined"* && "$cf_out" != *"Recorded:"* ]] || fail "t-cc4e: a dropped no read back an older one (rc $rc): $cf_out"; rm -rf "$cf_h"
 # t-fdab: sprint ask-close records the close question (close.asked) and the person's no (--no: close.declined), the Sprint progress
 # card's Confirm close row; a malformed or non-active id records nothing. Protects the shipped `sprint ask-close` command.
 ak_all() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -cE '"kind":"close\.(asked|declined)"' || true; }

@@ -143,6 +143,12 @@ fresh_start resume2; event close.confirmed; out="$(cont)"; [[ "$out" != *"close 
 event close.started; out="$(cont)"
 assert_contains "$out" "the person confirmed it, so do not ask again."
 assert_contains "$out" "Next close step: skills/sprint/reference/complete-checklist.md step 1, after its pre-gate"
+event close.declined; out="$(cont)"   # t-cc4e: the person's no withdraws the yes
+[[ "$out" != *"The close is under way"* && "$out" != *"Next close step:"* ]] || fail "continue: a no after the yes still reads as confirmed: $out"
+event close.asked; [[ "$(cont)" != *"The close is under way"* ]] || fail "continue: asking again after a no reads as a yes"
+event close.confirmed; assert_contains "$(cont)" "the person confirmed it, so do not ask again."
+event close.asked; assert_contains "$(cont)" "the person confirmed it, so do not ask again."   # a question is no answer
+mine="$id"; id=t-zzzz; event close.declined; id="$mine"; assert_contains "$(cont)" "the person confirmed it, so do not ask again."
 mine="$id"; id=t-zzzz; event wrapup.gate_started gate=code-simplifier; id="$mine"   # another ticket's gate moves nothing
 assert_contains "$(cont)" "Next close step: skills/sprint/reference/complete-checklist.md step 1, after its pre-gate"
 event wrapup.gate_started gate=code-simplifier; out="$(cont)"

@@ -214,7 +214,7 @@ event_files() {
 }
 
 # event_since_start <id> <kind> — true when the activity log holds a <kind> event for <id> after its newest sprint.started
-# (t-c9fb: one rule for close.started and the person's close.confirmed).
+# (the person's yes to the close is close_answer's in tools/sprint: a later no withdraws it, t-cc4e).
 event_since_start() {
   local files=(); event_files || return 1
   awk -v t="\"ticket\":\"$1\"" -v k="\"kind\":\"$2\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) s = 0; else if (index($0, k)) s = 1 } END { exit !s }' "${files[@]}"

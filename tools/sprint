@@ -517,10 +517,19 @@ _fresh_ask() {
   echo "  Write any deviation or decision not yet recorded to .tickets/$id/plan.md ## Decisions, finish or stop your background shells, then end your turn now."
 }
 
+# close_answer <id> — t-cc4e: the person's newest answer to the close question since the ticket's newest sprint.started: yes (close.confirmed),
+# no (close.declined) or nothing. A question (close.asked) is no answer. Every reader of the yes asks this, so a no withdraws it everywhere.
+close_answer() {
+  local files=(); event_files || return 0
+  awk -v t="\"ticket\":\"$1\"" 'index($0, t) { if (index($0, "\"kind\":\"sprint.started\"")) a = ""
+    else if (index($0, "\"kind\":\"close.confirmed\"")) a = "yes"
+    else if (index($0, "\"kind\":\"close.declined\"")) a = "no" } END { if (a != "") print a }' "${files[@]}"
+}
+
 # _closing_step <id> — t-1a63: for a sprint whose close is confirmed and begun, where a session with no history goes on; else nothing.
 _closing_step() {
   local id="$1" files=() step
-  event_since_start "$id" close.confirmed && close_started_since_start "$id" || return 0
+  [[ "$(close_answer "$id")" == yes ]] && close_started_since_start "$id" || return 0
   event_files || return 0
   if awk -v t="\"ticket\":\"$id\"" 'index($0, t) { if (index($0, "\"kind\":\"close.started\"")) l = 0
     else if ($0 ~ /"kind":"(wrapup|gate)\./) l = 1 } END { exit !l }' "${files[@]}"; then
@@ -2004,7 +2013,7 @@ _eval_override_has_dated_waiver() {
 }
 
 # t-fdab: the close question, recorded as it is put (close.asked), and the person's no (--no: close.declined). The Sprint progress card's
-# Confirm close row is current from the ask until the yes (close.confirmed), a no or the close beginning; nothing else reads them.
+# Confirm close row is current from the ask until the yes (close.confirmed), a no or the close beginning. A no withdraws an earlier yes (close_answer, t-cc4e).
 cmd_ask_close() {
   local id="${1:-}" cur rc=0 kind=close.asked
   [[ ( $# -eq 1 || ( $# -eq 2 && "${2:-}" == --no ) ) && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint ask-close <ticket-id> [--no]" >&2; exit 2; }
@@ -2016,7 +2025,7 @@ cmd_ask_close() {
   [[ "$cur" == "$id" ]] || { echo "sprint ask-close: $id is not the active sprint ($cur is; nothing recorded)" >&2; exit 1; }
   canon_event "$kind" sprint "$(project_root)" "ticket=$id"
   # canon_event never fails a caller: read the record back, as confirm-close does, so a dropped write never reads as recorded
-  event_since_start "$id" "$kind" || { echo "sprint ask-close: not recorded: no $kind in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
+  if [[ "$kind" == close.declined ]]; then [[ "$(close_answer "$id")" == no ]]; else event_since_start "$id" "$kind"; fi || { echo "sprint ask-close: not recorded: no $kind in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
   if [[ "$kind" == close.declined ]]; then
     echo "Recorded: the person said no to the close of $id. Keep building; run sprint ask-close $id again before asking next time."
   else
@@ -2042,7 +2051,7 @@ cmd_confirm_close() {
   if [[ "$_check" == refuse ]]; then echo "$_say" >&2; exit 1; fi   # t-323f: nothing recorded until the build is committed
   canon_event close.confirmed sprint "$(project_root)" "ticket=$id" ${_tier:+"tier=$_tier"} ${_check:+"check=$_check"}
   # canon_event never fails a caller; this record gates the close, so read it back (no board binary, unwritable log: say so)
-  event_since_start "$id" close.confirmed || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
+  [[ "$(close_answer "$id")" == yes ]] || { echo "sprint confirm-close: the yes was not recorded: no close.confirmed in ${CANON_HOME:-${HOME:-}/.canon}/events (is the board binary $(board_bin) installed?)" >&2; exit 1; }
   if [[ "$_check" != light && "$(get_field "$tdir/ticket.md" light 2>/dev/null)" == true ]]; then
     set_or_add_field "$tdir/ticket.md" light false   # an earlier light decision no longer holds (security review, t-7a51)
   fi
@@ -2115,9 +2124,9 @@ _gate_light() {
   return 1
 }
 
-# _gate_close_confirmed <id> <ticket dir> — t-c9fb: the close needs the person's yes since this sprint's newest start
+# _gate_close_confirmed <id> <ticket dir> — t-c9fb: the close needs the person's yes since this sprint's newest start, not withdrawn by a later no
 _gate_close_confirmed() {
-  event_since_start "$1" close.confirmed && return 0
+  [[ "$(close_answer "$1")" == yes ]] && return 0
   echo "Sprint $1 cannot close: no close confirmation since this sprint started."
   echo "Ask the person: Ready to close sprint \`$1\`? This will run wrapup and move the ticket to Done. Confirm to proceed."
   echo "On their yes (or a request that already named the close): sprint confirm-close $1, then sprint complete again."

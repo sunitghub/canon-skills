@@ -16,7 +16,7 @@ The normal close is `complete-checklist.md` (one page); this file is the full pr
 
 > "Ready to close sprint `<id>`? This will run wrapup and move the ticket to Done. Confirm to proceed."
 
-Wait for explicit confirmation. Don't proceed on a broad instruction like "resume"/"continue"/"finish" without specific close approval. An unwanted close is costly; asking is free. On the yes, run `sprint confirm-close <id>`: `sprint complete` refuses until it is recorded for this sprint and prints the question (t-c9fb). On a no, run `sprint ask-close <id> --no` (`close.declined` ends the card's wait) and keep building. A request that names the close up front ("then sprint complete") is that yes; a cloud issue is the person's yes too (its step 5 runs the command).
+Wait for explicit confirmation. Don't proceed on a broad instruction like "resume"/"continue"/"finish" without specific close approval. An unwanted close is costly; asking is free. On the yes, run `sprint confirm-close <id>`: `sprint complete` refuses until it is recorded for this sprint and prints the question (t-c9fb). On a no, run `sprint ask-close <id> --no` (`close.declined` ends the card's wait and withdraws an earlier yes, t-cc4e) and keep building. A request that names the close up front ("then sprint complete") is that yes; a cloud issue is the person's yes too (its step 5 runs the command).
 
 ## Contents
 
