@@ -394,6 +394,28 @@ for p in "${hub_src[@]}" "${ev_data[@]}"; do [[ -f "$ROOT/$p" ]] || fail "t-e8fe
 src_out="$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" --precommit "${hub_src[@]}" "${ev_data[@]}")"
 [[ -n "$src_out" && "$src_out" != *ALL$'\t'* ]] || fail "t-e8fe: a source row runs the full suite in the hook: $src_out"
 for p in "${hub_src[@]}" "${ev_data[@]}"; do grep -qF "$p" <<<"$src_out" || fail "t-e8fe: $p selects no suite"; done
+# suites a traced run saw reach the file though @named cannot find them: a row that loses one lets a break through the hook
+while read -r p l; do
+  awk -F'\t' -v p="$p" -v l="$l" '$2 == l { n = split($3, a, ", "); for (i = 1; i <= n; i++) if (a[i] == p) ok = 1 } END { exit !ok }' <<<"$src_out" \
+    || fail "t-e8fe: $p does not select $l"
+done <<PINS
+$go_i/daemon/main.go $go_i/daemon
+$go_i/daemon/main.go tests/runtime-dirs.sh
+$go_i/board/main.go $go_i/board
+$go_i/events/events.go tests/sprint.sh
+tools/evidence.sh $go_i/board
+tools/evidence.sh tests/tkt-land.sh
+tools/evidence-copy.sh tests/sprint-gate-prompt.sh
+tools/pipeline.sh $go_i/board
+tools/pipeline.sh tests/sprint.sh
+tools/gate-snapshot.sh tests/tkt-land.sh
+tools/subagent-log.sh tests/sprint-gate-done.sh
+tools/skills/cmd-add.sh tests/tkt-land.sh
+scripts/pre-commit-hook-template.sh tests/canon-migrate.sh
+skills/sprint/pipeline.yaml $go_i/board
+skills/sprint/pipeline.yaml tests/sprint.sh
+tools/sprint-check-app/model-tiers.json $go_i/board
+PINS
 src_out="$(bash "$ROOT/tools/covering-suites.sh" "$ROOT" "${hub_src[@]}" "${ev_data[@]}")"
 for p in "${hub_src[@]}"; do grep -qE "^ALL	$p: .* is a hub$" <<<"$src_out" || fail "t-e8fe: the close does not run the full suite for $p"; done
 assert_eq "${#hub_src[@]}" "$(grep -c '^ALL	' <<<"$src_out")"   # the eval data adds no ALL line
