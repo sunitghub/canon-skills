@@ -937,6 +937,8 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-1a63: the build row is before Build, the close row after it and before the first gate', i.indexOf('fresh-build') === i.indexOf('build') - 1 && i.indexOf('fresh-close') === i.indexOf('build') + 1 && i.indexOf('fresh-close') < i.indexOf('code-simplifier'), i);
     ok('t-1a63: started is done, not_taken failed', / done\b/.test(cls(both, 'fresh-build')) && /data-spc-row="fresh-close"[^]*?spc-note fail">failed/.test(both), both);
     ok('t-1a63: both read Fresh session', (both.match(/>Fresh session</g) || []).length === 2);
+    const t = stepStartTimes(NODES, [...base, F(2, 'build', 'started'), F(21, 'close', 'not_taken'), F(22, 'close', 'skipped')]);
+    ok('t-1a63: each row carries its own time, a skip none', t['fresh-build'] === Date.parse('2026-12-23T10:02:00.000Z') && t['fresh-close'] === Date.parse('2026-12-23T10:21:00.000Z'), t);
     const plain = draw(base);
     for (const [name, evs] of [['asked', [F(2, 'build', 'asked')]], ['skipped', [F(2, 'build', 'skipped')]]]) ok(`t-1a63: ${name} draws no row`, draw([...base, ...evs]) === plain);
     ok('t-1a63: an earlier sprint\'s row is not drawn', !ids(draw([...base, F(2, 'build', 'started'), E(30, 'sprint.started')])).includes('fresh-build'));

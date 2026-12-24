@@ -219,14 +219,29 @@ func TestFreshSwitchClearsWhenAsked(t *testing.T) {
 		if kept != "haiku" || !hasEventLine(todaysEvents(t), `"kind":"implement.started"`, `"model":"haiku"`) {
 			t.Fatalf("the session still runs haiku, recorded %q", kept)
 		}
+		b.emit(t, "close.started") // the same with a shell running: only the owed line, which names no model
+		b.tasks = 1
+		b.ask(t, "close")
+		b.rest()
+		b.want(t, []string{"/clear", "sprint continue t-ab12", "Continue the close (t-ab12)."}, []string{"build started", "close skipped background"}, "close")
 	})
 	t.Run("never without an ask of this sprint and stage", func(t *testing.T) {
 		b := newFreshBed(t, oneModel, true, true)
 		b.ask(t, "build")
 		b.emit(t, "sprint.started") // the ask is an earlier sprint's
 		b.ask(t, "close")           // another stage's
+		if err := events.Emit(events.Home(), "session.fresh", "sprint", t.TempDir(), map[string]string{"ticket": "t-ab12", "stage": "build", "outcome": "asked"}); err != nil {
+			t.Fatal(err) // another project's, the same ticket id
+		}
 		b.rest()
 		b.want(t, nil, nil, "build")
+	})
+	t.Run("never for an ask already answered", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.ask(t, "build")
+		b.emit(t, "session.fresh", "stage", "build", "outcome", "started")
+		b.rest()
+		b.want(t, nil, []string{"build started"}, "build")
 	})
 	t.Run("not at rest: the ask waits for the next rest", func(t *testing.T) {
 		b := newFreshBed(t, oneModel, true, true)
@@ -315,8 +330,28 @@ func TestFreshSwitchNotTaken(t *testing.T) {
 		if _, st, conv := b.state(); st != "needs-you" || conv != before {
 			t.Fatalf("status %q conversation %q, want needs-you on %q", st, conv, before)
 		}
+		if !hasEventLine(todaysEvents(t), `"kind":"build.switch"`, `"line":"clear"`, `"outcome":"not_taken"`) {
+			t.Fatal("no build.switch line=clear: the card would not say why it stalled")
+		}
 		b.rest()
 		b.want(t, []string{"/clear"}, []string{"build not_taken clear"}, "build")
+	})
+	t.Run("the session is busy again after the clear", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		real := switchWrite
+		t.Cleanup(func() { switchWrite = real })
+		switchWrite = func(se *session, s string) error {
+			if s == "/model sonnet" {
+				time.AfterFunc(700*time.Millisecond, func() { se.setStatus("running") })
+			}
+			return real(se, s)
+		}
+		b.ask(t, "build")
+		b.rest()
+		b.want(t, []string{"/clear", "/model sonnet"}, []string{"build not_taken continue"}, "build")
+		if _, st, _ := b.state(); st != "needs-you" {
+			t.Fatalf("status %q, want needs-you", st)
+		}
 	})
 	t.Run("the continue line is dropped", func(t *testing.T) {
 		b := newFreshBed(t, oneModel, true, false)
@@ -337,6 +372,7 @@ func TestFreshSwitchWriteFails(t *testing.T) {
 		tasks            int
 		typed, fresh     []string
 	}{
+		{"/clear itself", oneModel, "/clear", 0, nil, []string{"build not_taken clear"}},
 		{"/model after the clear", oneModel, "/model", 0, []string{"/clear"}, []string{"build not_taken model"}},
 		{"the continue line after the clear", oneModel, "sprint continue", 0, []string{"/clear", "/model sonnet"}, []string{"build not_taken continue"}},
 		{"an owed continue line, nothing typed before it", oneModel, "Plan approved", 1, nil, []string{"build skipped background"}},
@@ -405,8 +441,15 @@ func TestConversationFollowsAClear(t *testing.T) {
 	if _, _, conv := b.state(); conv != first || stored() != first {
 		t.Fatalf("a refused ping moved the session: %q, stored %q", conv, stored())
 	}
+	b.turnEnd()
 	if c := b.ping(newConv, "clear"); c != http.StatusNoContent { // a /clear typed by hand
 		t.Fatalf("a real ping answered %d", c)
+	}
+	b.se.mu.Lock()
+	ended := b.se.turnEndedAt
+	b.se.mu.Unlock()
+	if !ended.IsZero() {
+		t.Fatal("the old conversation's turn end still makes the cleared session done")
 	}
 	if _, _, conv := b.state(); conv != newConv || stored() != newConv {
 		t.Fatalf("after the clear: %q, stored %q", conv, stored())
@@ -523,7 +566,7 @@ func TestFreshHookReportsAClear(t *testing.T) {
 	var got struct {
 		Hooks map[string][]struct {
 			Matcher string
-			Hooks   []struct{ Command string }
+			Hooks   []struct{ Type, Command string }
 		}
 	}
 	raw := readFileT(t, filepath.Join(dir, "settings.json"))
@@ -531,7 +574,7 @@ func TestFreshHookReportsAClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := got.Hooks["SessionStart"]
-	if len(h) != 1 || h[0].Matcher != "clear" || len(h[0].Hooks) != 1 || !strings.Contains(h[0].Hooks[0].Command, "conversation.conf") || strings.Contains(raw, "status-tok") {
+	if len(h) != 1 || h[0].Matcher != "clear" || len(h[0].Hooks) != 1 || h[0].Hooks[0].Type != "command" || !strings.HasPrefix(h[0].Hooks[0].Command, "curl -K ") || !strings.Contains(h[0].Hooks[0].Command, "conversation.conf") || strings.Contains(raw, "status-tok") {
 		t.Fatalf("SessionStart = %+v", h)
 	}
 	conf := readFileT(t, filepath.Join(dir, "conversation.conf"))

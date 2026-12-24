@@ -80,6 +80,7 @@ assert_contains "$out" "$FRESH this one holds 150k tokens"; assert_contains "$ou
 assert_contains "$out" ".tickets/$id/plan.md ## Decisions, finish or stop your background shells, then end your turn now."
 [[ "$(asked)" == 1 ]] || fail "fresh: close ask not recorded once"
 ev="$(event_line session.fresh "$id")"; assert_contains "$ev" '"stage":"close"'; assert_contains "$ev" '"tokens":"150000"'
+assert_contains "$ev" "\"project\":\"$P\""   # the daemon answers only its own project's asks
 ! grep -qF "Fresh session" "$P/.tickets/$id/evidence/pre-gate.log" || fail "fresh: the ask reached the stamped log"
 again="$(ck pg)"; [[ "$again" != *"$FRESH"* && "$(asked)" == 1 ]] || fail "fresh: a second pre-gate asked again"
 rc_ask="$(tail -1 <<< "$out")"; fresh_start closeplain; out="$(F='' ck pg)"; no_ask "no stage allowed" "$out"
@@ -142,6 +143,8 @@ fresh_start resume2; event close.confirmed; out="$(cont)"; [[ "$out" != *"close 
 event close.started; out="$(cont)"
 assert_contains "$out" "the person confirmed it, so do not ask again."
 assert_contains "$out" "Next close step: skills/sprint/reference/complete-checklist.md step 1, after its pre-gate"
+mine="$id"; id=t-zzzz; event wrapup.gate_started gate=code-simplifier; id="$mine"   # another ticket's gate moves nothing
+assert_contains "$(cont)" "Next close step: skills/sprint/reference/complete-checklist.md step 1, after its pre-gate"
 event wrapup.gate_started gate=code-simplifier; out="$(cont)"
 want="$(cd "$P" && "$ROOT/tools/sprint" next "$id")"
 assert_contains "$out" "Next close step: $want"; [[ "$out" != *"checklist.md step 1, after"* ]] || fail "continue: sent a later close back to step 1"

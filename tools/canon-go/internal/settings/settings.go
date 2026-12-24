@@ -384,15 +384,7 @@ const (
 )
 
 func validateFreshMin(v any) (any, error) {
-	n := 0.0
-	switch x := v.(type) {
-	case float64:
-		n = x
-	case int:
-		n = float64(x)
-	case json.Number:
-		n, _ = x.Float64()
-	}
+	n, _ := v.(float64) // as every validator sees a number
 	switch n {
 	case 150000, 250000, 350000, 600000:
 		return int(n), nil
