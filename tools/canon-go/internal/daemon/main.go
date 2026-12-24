@@ -5260,13 +5260,17 @@ func (s *server) switchStage(se *session) {
 		se.emit("implement.started", map[string]string{"model": model, "tier": stage, "source": source})
 		return
 	}
+	runs := model   // what the session runs on from here
+	if runs == "" { // t-1a63: a stage with no model of its own keeps the session's
+		runs = from
+	}
 	// the CLI told the agent to end its turn, so the continue line is typed even when the model is already the stage's (reviewer t-3425)
 	if notAtRest("continue") {
 		if fresh {
 			freshFailed("continue")
 		}
 		if typed || stopped {
-			giveUp("continue", model)
+			giveUp("continue", runs)
 		}
 		return
 	}
@@ -5291,26 +5295,26 @@ func (s *server) switchStage(se *session) {
 	}
 	if err != nil {
 		report("continue", "write_error", nil)
-		if typed {
-			giveUp("continue", model)
+		if typed || stopped {
+			giveUp("continue", runs)
 		}
 		return
 	}
 	if !taken {
 		report("continue", "not_taken", map[string]string{"attempts": strconv.Itoa(attempts)})
-		giveUp("continue", model)
+		giveUp("continue", runs)
 		return
 	}
 	done = true
 	se.mu.Lock()
-	se.stage, se.model = stage, model
+	se.stage, se.model = stage, runs
 	if stage != "plan" || backToPlan {
 		se.cheap = false
 	}
 	se.lastActivity = time.Now() // t-15e9: the line went in as input would: only a person's own input set `running` again, so the session read `done` all Build turn
 	se.mu.Unlock()
 	se.setStatus("running")
-	se.debugf("%s switch: %s -> %s (%s)", stage, from, model, source)
+	se.debugf("%s switch: %s -> %s (%s)", stage, from, runs, source)
 	if fresh {
 		se.emit("session.fresh", map[string]string{"stage": stage, "outcome": "started"})
 	}
@@ -5319,11 +5323,11 @@ func (s *server) switchStage(se *session) {
 		return
 	}
 	if stage == "close" {
-		report("continue", "started", map[string]string{"model": model})
+		report("continue", "started", map[string]string{"model": runs})
 		return
 	}
 	report("continue", "started", nil)
-	se.emit("implement.started", map[string]string{"model": model, "tier": stage, "source": source})
+	se.emit("implement.started", map[string]string{"model": runs, "tier": stage, "source": source})
 }
 
 // clearWait (t-1a63) is how long a typed /clear may go without Claude Code's SessionStart ping (measured: 0.6 s). A var so a test can shorten it.

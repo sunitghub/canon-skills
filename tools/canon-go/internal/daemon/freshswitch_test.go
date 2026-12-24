@@ -193,9 +193,18 @@ func TestFreshSwitchClearsWhenAsked(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(b.home, "cockpit", "model-tiers.json"), []byte(reg), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		b.se.mu.Lock()
+		b.se.model = "haiku"
+		b.se.mu.Unlock()
 		b.ask(t, "build")
 		b.rest()
 		b.want(t, []string{"/clear", "sprint continue t-ab12"}, []string{"build started"}, "build")
+		b.se.mu.Lock()
+		kept := b.se.model
+		b.se.mu.Unlock()
+		if kept != "haiku" || !hasEventLine(todaysEvents(t), `"kind":"implement.started"`, `"model":"haiku"`) {
+			t.Fatalf("the session still runs haiku, recorded %q", kept)
+		}
 	})
 	t.Run("never without an ask of this sprint and stage", func(t *testing.T) {
 		b := newFreshBed(t, oneModel, true, true)
