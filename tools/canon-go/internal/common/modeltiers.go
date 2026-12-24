@@ -90,8 +90,51 @@ func CacheReadRate(m map[string]any) (float64, bool) {
 	return r, ok && r > 0 && r <= 1
 }
 
-// PriceOnly (t-8cdd): a model shipped for its price. No canon preset, alias suggestion or Refresh replacement moves anything to it.
+// PriceOnly (t-8cdd): a model shipped for its price. No canon preset, alias suggestion or Refresh replacement moves anything to it,
+// until a person adopts it (ReleaseAdopted).
 func PriceOnly(m map[string]any) bool { b, _ := m["price_only"].(bool); return b }
+
+// ReleaseAdopted (t-4ab3) takes price_only off each model a person adopted: it has an alias, or is a step's default for the agent whose
+// picks are registry ids (a Copilot pick is Copilot's own id). Returns the ids it released, so an open page can drop the flag too.
+func ReleaseAdopted(doc map[string]any) []string {
+	picked := map[string]bool{}
+	defaults, _ := doc["defaults"].(map[string]any)
+	for _, raw := range defaults {
+		per, _ := raw.(map[string]any)
+		if id, _ := per[RegistryAgent].(string); id != "" {
+			picked[id] = true
+		}
+	}
+	var released []string
+	models, _ := doc["models"].(map[string]any)
+	for _, raw := range models {
+		list, _ := raw.([]any)
+		for _, e := range list {
+			m, _ := e.(map[string]any)
+			id, _ := m["id"].(string)
+			if PriceOnly(m) && (AliasOf(m) != "" || picked[id]) {
+				delete(m, "price_only")
+				released = append(released, id)
+			}
+		}
+	}
+	return released
+}
+
+// dropNonNumberRates (t-4ab3): a cache_read_rate that is not a number (a hand edit) is no rate, so the seed's or the default applies
+// and the next save is not refused for it. A number out of range stays, for the save to name.
+func dropNonNumberRates(doc map[string]any) {
+	models, _ := doc["models"].(map[string]any)
+	for _, raw := range models {
+		list, _ := raw.([]any)
+		for _, e := range list {
+			m, _ := e.(map[string]any)
+			if _, ok := m["cache_read_rate"].(float64); !ok {
+				delete(m, "cache_read_rate")
+			}
+		}
+	}
+}
 
 // fillFromSeed (t-8cdd) gives a model of the person's copy that the seed also has the seed's prices when both of its own are 0 or
 // missing, and the seed's cache_read_rate when it has none. It changes nothing else and adds no model.
@@ -420,6 +463,7 @@ func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 			found[0]["copilot_models"] = u
 		}
 	}
+	dropNonNumberRates(found[0])
 	if len(found) > 1 { // t-8cdd: found[0] is the person's copy, the last the seed
 		fillFromSeed(found[0], found[len(found)-1])
 	}
@@ -429,6 +473,7 @@ func LoadModelTiersDropped(userFile, seedFile string) (map[string]any, int) {
 	MigrateTierDefaults(found[0], found[len(found)-1])
 	FillNewSteps(found[0])
 	MigrateCopilotPicks(found[0])
+	ReleaseAdopted(found[0])
 	return found[0], dropRetiredSources(found[0])
 }
 

@@ -84,7 +84,7 @@ func TestShippedSeedPrices(t *testing.T) {
 			t.Errorf("%s: %v", id, m)
 		}
 	}
-	rates := map[string]float64{"claude-fable-5-2": 0.025, "claude-fable-5-1": 0.025, "claude-opus-5-6": 0.05, "claude-opus-5-5": 0.05, "claude-sonnet-5-6": 0.05, "claude-sonnet-5-5": 0.05}
+	rates := map[string]float64{"claude-fable-5-2": 0.025, "claude-fable-5-1": 0.025, "claude-opus-5-6": 0.05, "claude-opus-5-5": 0.05, "claude-sonnet-5-6": 0.05, "claude-sonnet-5-5": 0.05, "gpt-6.1-sol": 0.05}
 	for _, list := range doc["models"].(map[string]any) {
 		for _, e := range list.([]any) {
 			m := e.(map[string]any)
@@ -119,5 +119,59 @@ func TestPriceOnlyModelsNeverChangePresetPicks(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%v: %v, want %v", p.(map[string]any)["id"], got, want)
 		}
+	}
+}
+
+// t-4ab3. Protects every registry read (board, daemon, cost): a price_only model a person adopted (alias or a claude default) is read as a
+// normal one, one nobody adopted stays held, a Copilot pick adopts nothing, and the read writes no file.
+func TestAdoptedModelsAreReleased(t *testing.T) {
+	dir := t.TempDir()
+	user := filepath.Join(dir, "user.json")
+	saved := `{"defaults":{"build":{"claude":"m-default"},"light":{"copilot":"m-copilot"}},"models":{"anthropic":[
+	 {"id":"m-alias","name":"A","alias":"sonnet","price_only":true,"input_price":1},{"id":"m-default","price_only":true},
+	 {"id":"m-held","alias":"","price_only":true},{"id":"m-copilot","price_only":true}]}}`
+	os.WriteFile(user, []byte(saved), 0o644)
+	doc := LoadModelTiers(user, shippedSeed)
+	for id, held := range map[string]bool{"m-alias": false, "m-default": false, "m-held": true, "m-copilot": true} {
+		_, m := RegistryModel(doc, id)
+		if _, has := m["price_only"]; has != held {
+			t.Errorf("%s: price_only present %v, want %v", id, has, held)
+		}
+	}
+	if _, m := RegistryModel(doc, "m-alias"); !reflect.DeepEqual(m, map[string]any{"id": "m-alias", "name": "A", "alias": "sonnet", "input_price": 1.0}) {
+		t.Errorf("only the flag goes: %v", m)
+	}
+	if b, _ := os.ReadFile(user); string(b) != saved {
+		t.Error("a read must not write the file")
+	}
+}
+
+// t-4ab3. Protects the same reads from a hand-edited copy: a rate that is not a number takes the seed's, or goes when the seed has none;
+// a wrong number stays for the save to name; a price that is not a number behaves as a missing one.
+func TestSeedFillHandEdited(t *testing.T) {
+	dir := t.TempDir()
+	user, seed := filepath.Join(dir, "user.json"), filepath.Join(dir, "seed.json")
+	os.WriteFile(seed, []byte(`{"models":{"anthropic":[{"id":"rated","input_price":4,"output_price":20,"cache_read_rate":0.05},{"id":"plain","input_price":4,"output_price":20}]}}`), 0o644)
+	read := func(id, fields string) map[string]any {
+		os.WriteFile(user, []byte(`{"models":{"anthropic":[{"id":"`+id+`",`+fields+`}]}}`), 0o644)
+		_, m := RegistryModel(LoadModelTiers(user, seed), id)
+		return m
+	}
+	for _, bad := range []string{`null`, `"0.05"`, `[]`, `{}`, `true`} {
+		if r := read("rated", `"cache_read_rate":`+bad)["cache_read_rate"]; r != 0.05 {
+			t.Errorf("%s with a shipped rate: %v", bad, r)
+		}
+		if r, has := read("plain", `"cache_read_rate":`+bad)["cache_read_rate"]; has {
+			t.Errorf("%s with no shipped rate: %v", bad, r)
+		}
+	}
+	if r := read("rated", `"cache_read_rate":2`)["cache_read_rate"]; r != 2.0 {
+		t.Errorf("a wrong number is left for the save to refuse: %v", r)
+	}
+	if m := read("plain", `"input_price":"3","output_price":"9"`); m["input_price"] != 4.0 || m["output_price"] != 20.0 {
+		t.Errorf("two text prices: %v", m)
+	}
+	if m := read("plain", `"input_price":"3","output_price":9`); m["input_price"] != "3" || m["output_price"] != 9.0 {
+		t.Errorf("one text price: %v", m)
 	}
 }

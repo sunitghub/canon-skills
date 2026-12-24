@@ -128,7 +128,7 @@ func TestApplyProposalAddsBeforeItRetires(t *testing.T) {
 	doc := proposalDoc()
 	add := map[string]any{"id": "claude-sonnet-5-6", "provider": "anthropic", "name": "Claude Sonnet 5.6", "input_price": 2.0, "output_price": 10.0}
 	// retiring Sonnet 5 in favour of a model added in the same apply works only because the add comes first
-	if err := applyProposal(doc, []map[string]any{add}, [][2]string{{"claude-sonnet-5", "claude-sonnet-5-6"}}); err != nil {
+	if err := applyProposal(doc, nil, []map[string]any{add}, [][2]string{{"claude-sonnet-5", "claude-sonnet-5-6"}}); err != nil {
 		t.Fatal(err)
 	}
 	if entry(t, doc, "claude-sonnet-5-6")["alias"] != "sonnet" || defaultOf(doc, "evaluator", "claude") != "claude-sonnet-5-6" || entry(t, doc, "claude-sonnet-5")["legacy"] != true {
@@ -143,11 +143,11 @@ func TestApplyProposalAddsBeforeItRetires(t *testing.T) {
 		"an unknown provider":           {{"id": "m-1", "provider": "acme", "name": "x"}},
 		"a negative price":              {{"id": "m-2", "provider": "openai", "name": "x", "input_price": -1.0}},
 	} {
-		if err := applyProposal(proposalDoc(), bad, nil); err == nil {
+		if err := applyProposal(proposalDoc(), nil, bad, nil); err == nil {
 			t.Errorf("%s should be refused", name)
 		}
 	}
-	if err := applyProposal(proposalDoc(), nil, [][2]string{{"claude-sonnet-5", "nope"}}); err == nil {
+	if err := applyProposal(proposalDoc(), nil, nil, [][2]string{{"claude-sonnet-5", "nope"}}); err == nil {
 		t.Error("a retire onto a model that does not exist should be refused")
 	}
 }
@@ -168,7 +168,7 @@ func TestApplyProposalResolvesAChainedRetire(t *testing.T) {
 		"reverse":  {{"gpt-6-sol", "gpt-6.1-sol"}, {"gpt-6.1-sol", "gpt-6.2-sol"}},
 	} {
 		doc := sol()
-		if err := applyProposal(doc, []map[string]any{add62}, pairs); err != nil {
+		if err := applyProposal(doc, nil, []map[string]any{add62}, pairs); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if entry(t, doc, "gpt-6-sol")["legacy"] != true || entry(t, doc, "gpt-6.1-sol")["legacy"] != true || entry(t, doc, "gpt-6.2-sol")["legacy"] != nil {
@@ -186,21 +186,21 @@ func TestApplyProposalResolvesAChainedRetire(t *testing.T) {
 	}
 	add56 := map[string]any{"id": "claude-haiku-5-6", "provider": "anthropic", "name": "Claude Haiku 5.6", "input_price": 0.1, "output_price": 0.5}
 	doc := haiku()
-	if err := applyProposal(doc, []map[string]any{add56}, [][2]string{{"claude-haiku-5-5", "claude-haiku-5-6"}, {"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
+	if err := applyProposal(doc, nil, []map[string]any{add56}, [][2]string{{"claude-haiku-5-5", "claude-haiku-5-6"}, {"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
 		t.Fatal(err)
 	}
 	if entry(t, doc, "claude-haiku-5-6")["alias"] != "haiku" || defaultOf(doc, "light", "claude") != "claude-haiku-5-6" || !modelTiersValid(doc) {
 		t.Errorf("haiku alias and the light default end on 5.6: %v %v", doc["models"], doc["defaults"])
 	}
 	doc = haiku() // the 5.6 add and its replace unticked: the retire row's own target holds
-	if err := applyProposal(doc, nil, [][2]string{{"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
+	if err := applyProposal(doc, nil, nil, [][2]string{{"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
 		t.Fatal(err)
 	}
 	if entry(t, doc, "claude-haiku-5-5")["alias"] != "haiku" || entry(t, doc, "claude-haiku-5-5")["legacy"] != nil || defaultOf(doc, "light", "claude") != "claude-haiku-5-5" {
 		t.Errorf("without the add, 4.5 moves to 5.5, which stays active: %v", doc["models"])
 	}
 	doc = haiku() // the same pair twice is one step
-	if err := applyProposal(doc, nil, [][2]string{{"claude-haiku-4-5-20251001", "claude-haiku-5-5"}, {"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
+	if err := applyProposal(doc, nil, nil, [][2]string{{"claude-haiku-4-5-20251001", "claude-haiku-5-5"}, {"claude-haiku-4-5-20251001", "claude-haiku-5-5"}}); err != nil {
 		t.Errorf("an identical pair sent twice should collapse: %v", err)
 	}
 	for name, pairs := range map[string][][2]string{
@@ -209,7 +209,7 @@ func TestApplyProposalResolvesAChainedRetire(t *testing.T) {
 		"a pair retargeted to itself":       {{"claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001"}},
 		"a cycle the first pair leads into": {{"claude-opus-5-5", "claude-haiku-4-5-20251001"}, {"claude-haiku-4-5-20251001", "claude-haiku-5-5"}, {"claude-haiku-5-5", "claude-haiku-4-5-20251001"}},
 	} {
-		if err := applyProposal(haiku(), nil, pairs); err == nil {
+		if err := applyProposal(haiku(), nil, nil, pairs); err == nil {
 			t.Errorf("%s should be refused", name)
 		}
 	}
@@ -232,7 +232,7 @@ func TestBuildProposalChainsAddsOfOneLine(t *testing.T) {
 	}
 	doc := proposalDoc()
 	adds := []map[string]any{{"id": "gpt-6.1-sol", "provider": "openai", "name": "a"}, {"id": "gpt-6.2-sol", "provider": "openai", "name": "b"}}
-	if err := applyProposal(doc, adds, [][2]string{{"gpt-6-sol", "gpt-6.1-sol"}, {"gpt-6.1-sol", "gpt-6.2-sol"}}); err != nil || entry(t, doc, "gpt-6.1-sol")["legacy"] != true || entry(t, doc, "gpt-6.2-sol")["legacy"] != nil {
+	if err := applyProposal(doc, nil, adds, [][2]string{{"gpt-6-sol", "gpt-6.1-sol"}, {"gpt-6.1-sol", "gpt-6.2-sol"}}); err != nil || entry(t, doc, "gpt-6.1-sol")["legacy"] != true || entry(t, doc, "gpt-6.2-sol")["legacy"] != nil {
 		t.Errorf("everything ticked ends on 6.2: %v %v", err, doc["models"])
 	}
 	// a find the registry already holds as legacy is not an add, so it never makes the active one stop being current

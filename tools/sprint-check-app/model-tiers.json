@@ -181,6 +181,7 @@
       {
         "desc": "Astra-level performance for coding and agentic work at Sol pricing.",
         "id": "gpt-6.1-sol",
+        "cache_read_rate": 0.05,
         "input_price": 2,
         "name": "GPT-6.1 Sol",
         "output_price": 10,

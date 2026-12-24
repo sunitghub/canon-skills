@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"canon/internal/common"
 )
 
 // t-8cdd. Protects sprint token-spend --record's cost_usd: cache reads are priced at the model's cache_read_rate, filled from the
@@ -365,5 +367,188 @@ func TestPriceInputsMalformed(t *testing.T) {
 				t.Errorf("%v should be refused", p)
 			}
 		}
+	}
+}
+
+// tiersBoard is a board home with its own saved registry (nil = none) and seed ("" = no seed file).
+func tiersBoard(t *testing.T, saved map[string]any, seed string) (post func(route, body string) (int, map[string]any), file func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("CANON_HOME", dir)
+	old := modelTiersPath
+	modelTiersPath = filepath.Join(dir, "seed.json")
+	t.Cleanup(func() { modelTiersPath = old })
+	if seed != "" {
+		if err := os.WriteFile(modelTiersPath, []byte(seed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if saved != nil {
+		if res := saveModelTiers(saved); res["ok"] != true {
+			t.Fatal(res)
+		}
+	}
+	post = func(route, body string) (int, map[string]any) {
+		w := httptest.NewRecorder()
+		handlePost(w, httptest.NewRequest(http.MethodPost, "/api/admin/model-tiers"+route, strings.NewReader(body)))
+		var res map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &res)
+		return w.Code, res
+	}
+	file = func() string { b, _ := os.ReadFile(modelTiersUserFile()); return string(b) }
+	return post, file
+}
+
+const shippedSonnet56 = `{"models":{"anthropic":[{"id":"claude-sonnet-5-6","name":"Claude Sonnet 5.6","price_only":true,"input_price":2,"output_price":10,"cache_read_rate":0.05}]}}`
+
+// t-4ab3. Protects POST /api/admin/model-tiers: a save that adopts a price_only model writes it without the flag and names it, so the page
+// can drop the flag from its own copy; the model then takes part in Refresh like any other.
+func TestSaveAdoptedModel(t *testing.T) {
+	_, file := tiersBoard(t, nil, "")
+	held := map[string]any{"id": "claude-sonnet-5-6", "name": "Claude Sonnet 5.6", "price_only": true}
+	doc := regDoc()
+	models := doc["models"].(map[string]any)
+	models["anthropic"] = append(models["anthropic"].([]any), held)
+	if res := saveModelTiers(doc); res["ok"] != true || res["released"] != nil || !strings.Contains(file(), `"price_only": true`) {
+		t.Fatalf("not adopted: %v", res)
+	}
+	doc["defaults"].(map[string]any)["build"].(map[string]any)["claude"] = "claude-sonnet-5-6"
+	res := saveModelTiers(doc)
+	if res["ok"] != true || fmt.Sprint(res["released"]) != "[claude-sonnet-5-6]" || strings.Contains(file(), "price_only") {
+		t.Fatalf("adopted: %v\n%s", res, file())
+	}
+	p := buildProposal(loadModelTiers(), []found{{Provider: "anthropic", ID: "claude-sonnet-5-7", Name: "S7"}}, nil)
+	if len(p.Add) != 1 || p.Add[0].Replaces != "claude-sonnet-5-6" {
+		t.Errorf("a later model replaces the adopted one: %+v", p.Add)
+	}
+	retired := map[string]string{}
+	for _, r := range p.Retire {
+		retired[r.Old] = r.New
+	}
+	if retired["claude-sonnet-5-5"] != "claude-sonnet-5-6" {
+		t.Errorf("the older one is offered for retirement onto it: %+v", p.Retire)
+	}
+}
+
+// t-4ab3. Protects Admin Save after a hand edit: a text cache rate in the saved copy no longer makes every save fail.
+func TestSaveCacheRateAfterHandEdit(t *testing.T) {
+	_, file := tiersBoard(t, regDoc(), "")
+	edited := strings.Replace(file(), `"id": "claude-opus-5-5"`, `"cache_read_rate": "0.05", "id": "claude-opus-5-5"`, 1)
+	if edited == file() || os.WriteFile(modelTiersUserFile(), []byte(edited), 0o644) != nil {
+		t.Fatal("the hand edit did not land")
+	}
+	if res := saveModelTiers(loadModelTiers()); res["ok"] != true {
+		t.Error(res)
+	}
+}
+
+// t-4ab3. Protects POST /api/admin/model-tiers/apply from a page loaded before price_only existed: the board takes the flag and the rate
+// from the seed, keeps what the request does send, needs no seed, and an add adopted by the same request is a normal model.
+func TestApplyShippedFromTheSeed(t *testing.T) {
+	const add = `{"id":"claude-sonnet-5-6","provider":"anthropic","name":"S","input_price":2,"output_price":10`
+	for name, c := range map[string]struct {
+		seed, body string
+		held       bool
+		rate       any
+	}{
+		"old page":          {shippedSonnet56, `{"add":[` + add + `}]}`, true, 0.05},
+		"sent values stay":  {shippedSonnet56, `{"add":[` + add + `,"price_only":false,"cache_read_rate":0.2}]}`, false, 0.2},
+		"no seed":           {"", `{"add":[` + add + `,"price_only":true}]}`, true, nil},
+		"adopted by retire": {shippedSonnet56, `{"add":[` + add + `}],"retire":[{"old":"claude-sonnet-5","new":"claude-sonnet-5-6"}]}`, false, 0.05},
+	} {
+		t.Run(name, func(t *testing.T) {
+			post, file := tiersBoard(t, regDoc(), c.seed)
+			if code, res := post("/apply", c.body); code != http.StatusOK {
+				t.Fatal(res)
+			}
+			var saved map[string]any
+			_ = json.Unmarshal([]byte(file()), &saved) // the file itself: a read would fill the rate
+			if m := entry(t, saved, "claude-sonnet-5-6"); common.PriceOnly(m) != c.held || m["cache_read_rate"] != c.rate {
+				t.Errorf("%v", m)
+			}
+		})
+	}
+}
+
+// t-4ab3. Protects the same route from a malformed request: refused with the field named and the file untouched, beside a valid add too.
+func TestApplyMalformedLists(t *testing.T) {
+	post, file := tiersBoard(t, regDoc(), shippedSonnet56)
+	before := file()
+	const good = `{"id":"claude-x-1","provider":"anthropic","name":"X"}`
+	refuse := func(field, body string) {
+		t.Helper()
+		code, res := post("/apply", body)
+		if code != http.StatusBadRequest || !strings.Contains(fmt.Sprint(res["error"]), field) || file() != before {
+			t.Errorf("%s: %d %v", body, code, res)
+		}
+	}
+	for _, bad := range []string{`{}`, `"x"`, `1`, `true`, `[1]`, `[null]`, `["x"]`, `[[]]`} {
+		refuse("add", `{"add":`+bad+`,"price":[{"id":"claude-opus-5-5","input_price":6,"output_price":7}]}`)
+		refuse("retire", `{"add":[`+good+`],"retire":`+bad+`}`)
+		refuse("price", `{"add":[`+good+`],"price":`+bad+`}`)
+	}
+	for _, field := range []string{"input_price", "output_price", "cache_read_rate", "price_only"} {
+		for _, bad := range []string{`null`, `"1"`, `[]`, `{}`} {
+			refuse(field, `{"add":[`+good+`,{"id":"claude-x-2","provider":"anthropic","name":"Y","`+field+`":`+bad+`}]}`)
+		}
+	}
+	r := rand.New(rand.NewSource(2))
+	vals := []string{`null`, `true`, `"1"`, `-1`, `0`, `0.5`, `1e400`, `[]`, `{}`, `"\u2028"`, `"claude-opus-5-5"`, `[[[[]]]]`}
+	pick := func() string { return vals[r.Intn(len(vals))] }
+	saved := 0
+	for i := range 400 {
+		body := fmt.Sprintf(`{"add":[{"id":"claude-f-%d","provider":"anthropic","name":%s,"input_price":%s,"output_price":%s,"cache_read_rate":%s,"price_only":%s}],"retire":%s,"price":%s}`,
+			i, pick(), pick(), pick(), pick(), pick(), pick(), pick())
+		if i%2 == 0 { // well-typed numbers, so some requests get through
+			body = fmt.Sprintf(`{"add":[{"id":"claude-f-%d","provider":"anthropic","name":"F","input_price":%s,"output_price":1,"price_only":%s}]}`, i, pick(), pick())
+		}
+		code, res := post("/apply", body)
+		if code != http.StatusOK && code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %v", body, code, res)
+		}
+		if code != http.StatusOK {
+			continue
+		}
+		saved++
+		var doc map[string]any
+		_ = json.Unmarshal([]byte(file()), &doc)
+		m := entry(t, doc, fmt.Sprintf("claude-f-%d", i))
+		in, okIn := m["input_price"].(float64)
+		if _, okOut := m["output_price"].(float64); !okIn || !okOut || in < 0 {
+			t.Fatalf("%s saved %v", body, m)
+		}
+	}
+	if saved == 0 {
+		t.Fatal("no request was accepted, so the saved values were never checked")
+	}
+	if code, res := post("/apply", `{"add":null,"retire":null}`); code != http.StatusOK {
+		t.Errorf("null lists mean none: %v", res)
+	}
+}
+
+// t-4ab3. Protects POST /api/admin/model-tiers/refresh when the shipped list is broken: it says so and still answers, and it never saves the
+// empty registry that would hide the seed once repaired.
+func TestRefreshBrokenSeed(t *testing.T) {
+	saved := func() map[string]any { d := regDoc(); d["sources"] = []any{}; return d } // no source, so no request leaves the test
+	for name, seed := range map[string]string{"missing": "", "not JSON": "{", "no models": `{"defaults":{}}`, "null": "null"} {
+		t.Run(name, func(t *testing.T) {
+			post, file := tiersBoard(t, saved(), seed)
+			code, res := post("/refresh", `{}`)
+			if msg, _ := res["seed_error"].(string); code != http.StatusOK || res["ok"] != true || msg == "" || res["proposal"] == nil || res["data"] == nil {
+				t.Errorf("with a saved copy: %d %v", code, res)
+			}
+			if err := os.Remove(modelTiersUserFile()); err != nil {
+				t.Fatal(err)
+			}
+			if _, res = post("/refresh", `{}`); res["ok"] != true || res["seed_error"] == nil || file() != "" {
+				t.Errorf("with no saved copy: %v, file %q", res, file())
+			}
+		})
+	}
+	post, _ := tiersBoard(t, saved(), shippedSonnet56)
+	if _, res := post("/refresh", `{}`); res["ok"] != true || res["data"] == nil {
+		t.Error(res)
+	} else if _, has := res["seed_error"]; has {
+		t.Errorf("a good seed: %v", res["seed_error"])
 	}
 }

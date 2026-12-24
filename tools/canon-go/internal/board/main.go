@@ -6,6 +6,7 @@ import (
 	"canon/internal/events"
 	"canon/internal/machine"
 	"canon/internal/settings"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -937,38 +938,35 @@ func handlePost(w http.ResponseWriter, r *http.Request) {
 		res, st := refreshSources(doc, only, fetchOpts{})
 		res["ok"], res["sources"] = true, st
 		fresh := recordOnFresh(anySlice(doc["sources"]), st, time.Now())
-		if saved := saveModelTiers(fresh); saved["ok"] == true {
-			res["data"] = fresh // the registry now carries the check times
+		// t-4ab3: with neither file readable `fresh` is empty, and saving it would hide the seed once it is repaired
+		if _, userErr := readRegistry(modelTiersUserFile()); userErr == nil || res["seed_error"] == nil {
+			if saved := saveModelTiers(fresh); saved["ok"] == true {
+				res["data"] = fresh // the registry now carries the check times
+			}
 		}
 		sendJSON(w, res)
 		return
 	}
 	if path == "/api/admin/model-tiers/apply" {
-		var adds []map[string]any
-		for _, a := range anySlice(payload["add"]) {
-			if m, ok := a.(map[string]any); ok {
-				adds = append(adds, m)
-			}
+		adds, addErr := payloadObjects(payload, "add")
+		retires, retireErr := payloadObjects(payload, "retire")
+		prices, priceErr := payloadObjects(payload, "price")
+		if err := cmp.Or(addErr, retireErr, priceErr); err != nil {
+			sendJSONStatus(w, map[string]any{"ok": false, "error": err.Error()}, http.StatusBadRequest)
+			return
 		}
 		var pairs [][2]string
-		for _, r := range anySlice(payload["retire"]) {
-			if m, ok := r.(map[string]any); ok {
-				pairs = append(pairs, [2]string{fmt.Sprint(m["old"]), fmt.Sprint(m["new"])})
-			}
+		for _, m := range retires {
+			pairs = append(pairs, [2]string{fmt.Sprint(m["old"]), fmt.Sprint(m["new"])})
 		}
-		var prices []map[string]any
-		for _, p := range anySlice(payload["price"]) {
-			if m, ok := p.(map[string]any); ok {
-				prices = append(prices, m)
-			}
-		}
+		seed, _ := seedModelTiers() // unreadable: the request's own values stand (Refresh reports it)
 		var changed []priceChange
 		res := auditTiers(r, "apply", func() map[string]any {
 			return registryMove(func(doc map[string]any) (err error) {
 				if changed, err = applyPrices(doc, prices); err != nil {
 					return err
 				}
-				return applyProposal(doc, adds, pairs)
+				return applyProposal(doc, seed, adds, pairs)
 			})
 		})
 		status := http.StatusOK
@@ -6304,6 +6302,7 @@ func saveModelTiers(data map[string]any) map[string]any {
 		}
 		return map[string]any{"ok": false, "error": "invalid model-tiers payload (bad id or shape)"}
 	}
+	released := common.ReleaseAdopted(data) // t-4ab3
 	body, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}
@@ -6314,7 +6313,11 @@ func saveModelTiers(data map[string]any) map[string]any {
 	if err := os.WriteFile(modelTiersUserFile(), append(body, '\n'), 0o644); err != nil {
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
-	return map[string]any{"ok": true}
+	res := map[string]any{"ok": true}
+	if len(released) > 0 {
+		res["released"] = released // the page's own copy still has the flag
+	}
+	return res
 }
 
 func registryAdd(path, description string) map[string]any {

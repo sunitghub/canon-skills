@@ -316,7 +316,7 @@ func TestApplyProposalEntryShapeAndBoundaries(t *testing.T) {
 		{"id": "claude-haiku-5-6", "provider": "anthropic", "name": "Claude Haiku 5.6", "input_price": 0.0, "output_price": 0.5},
 		{"id": "gpt-6.2-sol", "provider": "openai", "name": "GPT-6.2 Sol", "input_price": 2.0, "output_price": 10.0},
 	}
-	if err := applyProposal(doc, adds, nil); err != nil {
+	if err := applyProposal(doc, nil, adds, nil); err != nil {
 		t.Fatal(err)
 	}
 	h := entry(t, doc, "claude-haiku-5-6")
@@ -332,10 +332,10 @@ func TestApplyProposalEntryShapeAndBoundaries(t *testing.T) {
 	if _, has := g["alias"]; has || g["output_price"] != 10.0 {
 		t.Errorf("an OpenAI entry carries no alias key: %v", g)
 	}
-	if err := applyProposal(proposalDoc(), []map[string]any{{"id": "m-0", "provider": "openai", "name": "free", "input_price": 0.0, "output_price": 0.0}}, nil); err != nil {
+	if err := applyProposal(proposalDoc(), nil, []map[string]any{{"id": "m-0", "provider": "openai", "name": "free", "input_price": 0.0, "output_price": 0.0}}, nil); err != nil {
 		t.Errorf("a price of zero is a price: %v", err)
 	}
-	if err := applyProposal(proposalDoc(), []map[string]any{{"id": "m-3", "provider": "openai", "name": "x", "input_price": 1.0, "output_price": -0.5}}, nil); err == nil || err.Error() != "a price cannot be negative" {
+	if err := applyProposal(proposalDoc(), nil, []map[string]any{{"id": "m-3", "provider": "openai", "name": "x", "input_price": 1.0, "output_price": -0.5}}, nil); err == nil || err.Error() != "a price cannot be negative" {
 		t.Errorf("a negative output price: %v", err)
 	}
 }
@@ -542,7 +542,7 @@ func TestApplyRouteRefusalWritesNothing(t *testing.T) {
 		"a cycle":         {{"claude-sonnet-5-5", "claude-sonnet-5-6"}, {"claude-sonnet-5-6", "claude-sonnet-5-5"}},
 		"one old, two to": {{"claude-sonnet-5-5", "claude-sonnet-5-6"}, {"claude-sonnet-5-5", "claude-opus-5-5"}},
 	} {
-		res := registryMove(func(doc map[string]any) error { return applyProposal(doc, add, pairs) })
+		res := registryMove(func(doc map[string]any) error { return applyProposal(doc, nil, add, pairs) })
 		after, _ := os.ReadFile(user)
 		if res["ok"] != false || string(before) != string(after) {
 			t.Errorf("%s: refused and nothing written: %v", name, res)

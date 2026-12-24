@@ -288,11 +288,58 @@ func buildProposal(doc map[string]any, finds []found, seed map[string]any) propo
 	return p
 }
 
+// addFieldTypes (t-4ab3) refuses an add whose price, rate or flag is present with another type, null included: each would read as 0 or unset.
+func addFieldTypes(id string, a map[string]any) error {
+	for _, k := range []string{"input_price", "output_price", "cache_read_rate"} {
+		if v, has := a[k]; has {
+			if _, ok := v.(float64); !ok {
+				return fmt.Errorf("%s: %s must be a number", id, k)
+			}
+		}
+	}
+	if v, has := a["price_only"]; has {
+		if _, ok := v.(bool); !ok {
+			return fmt.Errorf("%s: price_only must be true or false", id)
+		}
+	}
+	return nil
+}
+
+// shippedPriceOnly is the seed's price_only entry with this id, or nil.
+func shippedPriceOnly(seed map[string]any, provider, id string) map[string]any {
+	if p, m := common.RegistryModel(seed, id); m != nil && p == provider && common.PriceOnly(m) {
+		return m
+	}
+	return nil
+}
+
+// payloadObjects (t-4ab3) reads one list of an Apply request. Absent or null is none; anything else that is not a list of objects is
+// refused, so a malformed change is never dropped behind an "ok".
+func payloadObjects(payload map[string]any, field string) ([]map[string]any, error) {
+	if payload[field] == nil {
+		return nil, nil
+	}
+	list, ok := payload[field].([]any)
+	if !ok {
+		return nil, fmt.Errorf("%s must be a list", field)
+	}
+	var out []map[string]any
+	for _, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s: every item must be an object", field)
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
 // applyProposal adds the chosen models first (so a model exists before anything moves to it), then retires each old one in favour of its
-// replacement. adds are checked like any registry entry; a retire pair goes through retireModel, the one place aliases and defaults move.
+// replacement. seed fills a shipped model's flag and rate. adds are checked like any registry entry; a retire pair goes through retireModel,
+// the one place aliases and defaults move.
 // t-f094: the pairs are one batch: a pair whose target another pair retires (X -> X.1, X.1 -> X.2) goes straight to the end of the chain
 // (X -> X.2), in any order. A cycle or one old with two targets is refused; the caller saves nothing on an error (registryMove).
-func applyProposal(doc map[string]any, adds []map[string]any, retire [][2]string) error {
+func applyProposal(doc, seed map[string]any, adds []map[string]any, retire [][2]string) error {
 	models, _ := doc["models"].(map[string]any)
 	for _, a := range adds {
 		id := fmt.Sprint(a["id"])
@@ -312,8 +359,15 @@ func applyProposal(doc map[string]any, adds []map[string]any, retire [][2]string
 		if prov == "anthropic" {
 			entry["alias"] = ""
 		}
-		if common.PriceOnly(a) {
+		if err := addFieldTypes(id, a); err != nil {
+			return err
+		}
+		shipped := shippedPriceOnly(seed, prov, id) // t-4ab3: a page loaded before price_only existed sends neither the flag nor the rate
+		if held, sent := a["price_only"].(bool); held || (!sent && shipped != nil) {
 			entry["price_only"] = true
+		}
+		if rate, ok := common.CacheReadRate(shipped); ok {
+			entry["cache_read_rate"] = rate
 		}
 		if _, has := a["cache_read_rate"]; has {
 			rate, ok := common.CacheReadRate(a)
@@ -448,7 +502,12 @@ func refreshSources(doc map[string]any, only int, fetchO fetchOpts) (map[string]
 		st = append(st, sourceStatus{i, status, true, len(got)})
 	}
 	merged := mergeFinds(finds)
-	return map[string]any{"proposal": buildProposal(doc, merged, seedModelTiers())}, st
+	seed, err := seedModelTiers()
+	res := map[string]any{"proposal": buildProposal(doc, merged, seed)}
+	if err != nil {
+		res["seed_error"] = "Canon's shipped model list could not be read, so its models are not offered: " + err.Error()
+	}
+	return res, st
 }
 
 // The statuses of a source that was read and gave nothing to use; cockpit-admin.js shows any "no ..." status as it is.
@@ -487,13 +546,23 @@ func lookupModelPages(provider, source string, got []found, fetchO fetchOpts) {
 	}
 }
 
-// seedModelTiers is the shipped registry file, read for the models Refresh may offer from it; empty when it cannot be read.
-func seedModelTiers() map[string]any {
-	var doc map[string]any
-	if b, err := os.ReadFile(modelTiersPath); err == nil && json.Unmarshal(b, &doc) != nil {
-		return nil
+// seedModelTiers is the shipped registry file, read for the models Refresh may offer from it and Apply may add.
+func seedModelTiers() (map[string]any, error) { return readRegistry(modelTiersPath) }
+
+// readRegistry reads one registry file; a file without a models object is an error too.
+func readRegistry(path string) (map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
-	return doc
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if _, ok := doc["models"].(map[string]any); !ok {
+		return nil, fmt.Errorf("%s: no models", path)
+	}
+	return doc, nil
 }
 
 // recordChecks writes when each source that Refresh visited was checked and how it went into the saved source itself (checked_at, last_ok,
