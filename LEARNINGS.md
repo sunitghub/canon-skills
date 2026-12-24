@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-24-2026 09:09
+learnings-sweep last run: 12-24-2026 11:28
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-24 | [t-e8fe](.tickets/t-e8fe/learnings.md) | A coverage check that filters its own input reports a clean result for what it dropped: the trace check counted only tests/ labels and printed `unselected=[]` while the Go suite was missing. Compare its total with the raw data. | UNPROMOTED |
 | 2026-12-24 | [t-cc4e](.tickets/t-cc4e/learnings.md) | A consent check that asks "was there ever a yes" ignores a later no: read the newest answer, and read a write back as that answer, or an older record hides a dropped one. | UNPROMOTED |
 | 2026-12-24 | [t-1a63](.tickets/t-1a63/learnings.md) | A count that any key press resets is not evidence that nothing runs: gating an irreversible action on a display-only field cleared a session with a live shell; read the event's own value, and treat "no report since" as unknown. | UNPROMOTED |
 | 2026-12-23 | [t-4ab3](.tickets/t-4ab3/learnings.md) | When a page posts its own copy of a document, a rule the server applies on save must also change that copy, or the page's next save undoes it: the spec check found it in the plan, before any code. | UNPROMOTED |
