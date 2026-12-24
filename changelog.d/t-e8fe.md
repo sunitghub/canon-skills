@@ -1,1 +1,0 @@
-- Changed: a `tests/suite-map.txt` pattern can exclude files, for example `src/!(*_test).go` (t-e8fe).

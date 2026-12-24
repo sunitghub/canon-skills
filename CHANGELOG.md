@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.145] - 2026-12-24
+
+- Changed: a `tests/suite-map.txt` pattern can exclude files, for example `src/!(*_test).go` (t-e8fe).
+
 ## [0.91.144] - 2026-12-24
 
 The daemon changed: after updating, restart it (Admin > **Restart Daemon**).
