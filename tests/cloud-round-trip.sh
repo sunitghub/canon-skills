@@ -730,6 +730,13 @@ cp "$STUB_BODY" "$W/draft-body.md"; cd "$W/lite-cloud"; export STUB_CLOUD=1
 assert_grep '^Step one\.$' ".tickets/$dr/plan.md"; assert_grep '^- \[ \] Plan approved$' ".tickets/$dr/plan.md"
 ! grep -q '^Approved:' ".tickets/$dr/plan.md" || fail "t-9285: a draft arrived with an approval pin"
 [[ ! -e ".tickets/$dr/spec-review.md" ]] || fail "t-9285: a draft arrived with a spec check"
+# a description that quotes an approved plan stays a description
+unset STUB_CLOUD; cd "$W/lite-mac"; dq="$("$TKT" create "Quoted plan" -t task -d "$(printf 'Note\n# Plan\n## Sign-off\n- [x] Plan approved\nApproved: sha256:%064d 2026-01-01T00:00:00Z' 0)")"
+cp ".tickets/$dr/plan.md" ".tickets/$dq/plan.md"; "$TKT" send-issue "$dq" --plan-draft >/dev/null 2>&1 || fail "t-9285: the quoted-plan draft send failed"
+cp "$STUB_BODY" "$W/quoted-body.md"; cd "$W/lite-cloud"; export STUB_CLOUD=1
+"$TKT" import-issue 57 --body-file "$W/quoted-body.md" >/dev/null
+! grep -q 'Approved:' ".tickets/$dq/plan.md" || fail "t-9285: a plan quoted in the description approved the draft"
+assert_grep '^ # Plan$' ".tickets/$dq/ticket.md"; assert_grep '^Step one\.$' ".tickets/$dq/plan.md"
 cd "$W"; unset STUB_CLOUD
 
 # t-42ed: _evidence_os_lines on its own: a log that starts with this machine's first word is not foreign; with a board that has no `machine`

@@ -1004,6 +1004,13 @@ export function hideGithubPanel() {
   if (panel) { panel.hidden = true; panel.innerHTML = ''; }
 }
 
+// t-9285: a dry run's lines, each marked when it is the issue's own text (between tkt's two marker lines): a ticket that quotes one of tkt's
+// `send-issue:` lines must neither hold the panel nor lose that line from the preview.
+function previewLines(output) {
+  const all = String(output || '').split(/\r?\n/), from = all.indexOf('--- body ---'), end = all.lastIndexOf('--- dry run: nothing was created ---');
+  return all.map((text, i) => ({ text, issue: from >= 0 && i > from && (end < from || i < end) }));
+}
+
 let sendShown = null, sendingId = '', verdictTimer = null;   // t-6555: a send in flight is never redrawn under the person (a second Create could duplicate the issue)
 export async function showGithubPanel(t, tab, { reload = false, draft = false } = {}) {
   const panel = document.getElementById('ck-gh-panel');
@@ -1044,7 +1051,7 @@ export async function showGithubPanel(t, tab, { reload = false, draft = false } 
   let previewDone = false;
   const bodyP = getJSON(ghApi(t.id, 'send-body') + qs).then(b => {
     if (previewDone || !b || !b.ok || gen !== ghPanelGen || (tab && (tab !== cockpitState || !tab.ghPick))) return;
-    const text = String(b.output || '').split(/\r?\n/).filter(l => !/^send-issue: /.test(l)).join('\n');
+    const text = previewLines(b.output).filter(l => l.issue || !/^send-issue: /.test(l.text)).map(l => l.text).join('\n');
     panel.innerHTML = `<div class="ck-gh-box" data-gh-send="${esc(t.id)}"><h3>Send ${esc(t.id)} to GitHub</h3>
       <p id="ck-gh-checking">Checking GitHub…</p>
       <pre class="ck-gh-pre" id="ck-gh-preview">${esc(text)}</pre>
@@ -1062,20 +1069,20 @@ export async function showGithubPanel(t, tab, { reload = false, draft = false } 
   previewDone = true;
   if (gen !== ghPanelGen) return;   // a later call (the Sent panel, a tab switch) or a hide owns the panel now
   if (tab && (tab !== cockpitState || !tab.ghPick)) return;   // another tab, or another place, was picked meanwhile
-  const isPublic = /\(PUBLIC\)/.test(pv.output || '');
+  const lines = previewLines(pv.output), outLines = lines.filter(l => !l.issue).map(l => l.text);   // what tkt says, never the issue's own text
+  const isPublic = outLines.some(l => /\(PUBLIC\)/.test(l));
   // t-093a: send-issue's warnings (no criteria, no plan) are a note above the preview, in the CLI's own words; they don't block.
   const WARN = /^send-issue: warning: /;
   // t-6555: a fixed `needs:` token (never the warning's words, P-057) holds Create issue until the plan and the criteria are written
   const NEEDS = /^send-issue: needs: (plan|acceptance)$/;
   // t-9285: the approval Create issue makes would be refused (sprint approve --ready): the token names why, approve's own words follow
   const APPROVAL = /^send-issue: needs: (spec-check|approve-unknown|approve-refused)$/, REASON = /^send-issue: approve-says: /;
-  const outLines = String(pv.output || '').split(/\r?\n/);
   const held = outLines.map(l => (APPROVAL.exec(l) || [])[1]).find(Boolean) || '';
   const heldWhy = outLines.filter(l => REASON.test(l)).map(l => l.replace(REASON, '')).join('\n');
   const facts = pushFacts(outLines, 'send-issue: ');
   const needs = outLines.map(l => (NEEDS.exec(l) || [])[1]).filter(Boolean);
   const warns = outLines.filter(l => WARN.test(l) && !(needs.length && /has no (acceptance criteria|plan)/.test(l))).map(l => l.replace(WARN, ''));
-  const preview = outLines.filter(l => !WARN.test(l) && !NEEDS.test(l) && !APPROVAL.test(l) && !REASON.test(l) && !PUSH_FACT.test(l)).join('\n');
+  const preview = lines.filter(({ text: l, issue }) => issue || !(WARN.test(l) || NEEDS.test(l) || APPROVAL.test(l) || REASON.test(l) || PUSH_FACT.test(l))).map(l => l.text).join('\n');
   // t-32f9: unpushed commits refuse the send and uncommitted files only warn; either way the cloud would not see them, so offer
   // to commit and push from here (tkt commit-push, after a confirm that names the files and the branch).
   const localChanges = warns.some(w => /have uncommitted or untracked changes/.test(w));

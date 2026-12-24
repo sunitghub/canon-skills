@@ -1185,7 +1185,13 @@ _si_section() {
 }
 # The "# " parts send-issue writes and import-issue splits on, in order (t-4e09 added Spec check): one owner for both awk readers.
 SI_PARTS='Description|Acceptance|Plan|Research|Spec check|Working on this'
-_si_or_none() { if [[ -n "$1" ]]; then printf '%s\n' "$1"; else printf '(none yet)\n'; fi; }
+# A line of the ticket's own text that reads like one of those headings goes with a space before it, so it cannot start a part on import
+# (t-9285: a "# Plan" in a description put its own Sign-off into the rebuilt plan).
+_si_or_none() {
+  if [[ -z "$1" ]]; then printf '(none yet)\n'
+  elif [[ $'\n'"$1" == *$'\n# '* ]]; then sed -E "s/^# ($SI_PARTS)"$'\r'"?\$/ &/" <<< "$1"   # only then: a program start is ~0.08 s in Git Bash
+  else printf '%s\n' "$1"; fi
+}
 # _has_criteria <acceptance.md>: 0 when ## Criteria holds at least one item, a "- " bullet or a "1." numbered line, with text
 # after any checkbox. One awk, no pipe into `grep -q`: under pipefail an early exit reads as "none" (t-bcb8).
 _has_criteria() {
@@ -1303,7 +1309,7 @@ _push_facts() {
   local log; log="$(git -C "$wt" log --format=%s HEAD --not --remotes=origin 2>/dev/null)" || return 1
   [[ -n "$log" ]] || return 0
   local tally; tally="$(while IFS= read -r subj; do
-      ids="$(LC_ALL=C grep -oE '(^|[^A-Za-z0-9-])t-[a-z0-9]{4}([^A-Za-z0-9-]|$)' <<< "$subj" | LC_ALL=C grep -oE 't-[a-z0-9]{4}' | sort -u)" || ids=""
+      ids="$(LC_ALL=C tr -c 'A-Za-z0-9-' '\n' <<< "$subj" | LC_ALL=C grep -xE 't-[a-z0-9]{4}' | sort -u)" || ids=""   # word by word: two ids may share one space
       if [[ -z "$ids" ]]; then echo -; elif grep -qxF -- "$id" <<< "$ids"; then echo "$id"; else printf '%s\n' "$ids"; fi
     done <<< "$log" | sort | uniq -c)"
   local holds=""
@@ -1316,7 +1322,8 @@ _push_facts() {
     fi
     printf '%sunpushed: %s %s %s\n' "$pre" "$n" "$x" "$st"
   done <<< "$tally"
-  files="$(git -C "$wt" -c core.quotePath=false log --format= --name-only HEAD --not --remotes=origin | sort -u | sed '/^$/d')" || return 1
+  # -z: no quoted names; --no-renames: a file moved away counts at its old path too; -c: what a merge itself changed, not what it brought in
+  files="$(git -C "$wt" log -z -c --no-renames --format= --name-only HEAD --not --remotes=origin | tr '\0' '\n' | sort -u | sed '/^$/d')" || return 1
   printf '%sunpushed-files: %s\n' "$pre" "$(grep -c . <<< "$files" || true)"
   toks=""; [[ ! -f "$tdir/$id/plan.md" ]] || toks="$(plan_files "$tdir/$id/plan.md" | LC_ALL=C grep -E '[./]' || true)"   # words beside a path ("(new)") are not files
   printf '%splan-files: %s\n' "$pre" "$(grep -c . <<< "$toks" || true)"
@@ -1327,6 +1334,10 @@ _push_facts() {
   printf '%s' "$holds"
   if grep -qE "$_BIN_SRC" <<< "$files"; then
     head="$(git -C "$wt" rev-parse HEAD)"
+    # the guard passes a project without these two files, so a commit that removes one must not switch it off
+    for x in scripts/check-binaries-released.sh tools/cockpit-daemon.sha256; do
+      if grep -qxF "$x" <<< "$files" && ! git -C "$wt" cat-file -e "HEAD:$x" 2>/dev/null; then echo "${pre}hold: binaries"; return 0; fi
+    done
     _release_guard "$wt" "$head" x x x 2>/dev/null || echo "${pre}hold: binaries"
   fi
 }
@@ -1398,9 +1409,9 @@ _si_approval_note() {
   echo "send-issue: needs: $why" >&2
   printf '%s\n' "${out:-sprint approve --ready exited $rc}" | sed 's/^/send-issue: approve-says: /' >&2
 }
-_si_spec_next() {   # <id> <approve's output>: a next step the person can take (t-ca00)
+_si_spec_next() {   # <id> <approve's output> <flags given>: a next step the person can take (t-ca00)
   [[ "$2" == *"missed: spec-check "* ]] || return 0
-  echo "  Ask an agent session on this project to run the spec check for $1, then send again. Or send the plan as a draft, which the cloud session checks: tkt send-issue $1 --plan-draft" >&2
+  echo "  Ask an agent session on this project to run the spec check for $1, then send again. Or send the plan as a draft, which the cloud session checks: tkt send-issue $1$3 --plan-draft" >&2
 }
 cmd_send_issue() {
   local id="" dry=false public=false launch=false yes=false allow=false mam=false bodyonly=false hint="" draft=false
@@ -1537,7 +1548,8 @@ cmd_send_issue() {
   # owner of that write), so the cloud session builds it without stopping. A refused approval sends nothing. --dry-run writes nothing.
   local approved=false aout pbak="" appr; appr="$(_si_section "$plan" Approach)"
   # t-2bfe: approved means sprint approve's pin; a box ticked by hand goes through sprint approve like an unticked one
-  if grep -qE '^[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} ' "$plan" 2>/dev/null; then approved=true
+  local pin_re=$'(^|\n)[[:space:]]*Approved:[[:space:]]*sha256:[0-9a-f]{64} '
+  if [[ "$(_si_section "$plan" Sign-off)" =~ $pin_re ]]; then approved=true   # t-9285: there only, as sprint reads it
     ! $draft || { echo "send-issue: $id's plan is already approved, so it cannot go as a draft; send it without --plan-draft" >&2; exit 1; }
   elif $draft; then   # t-9285: sent unapproved on purpose: the cloud session runs the spec check and waits for the person's approval
     [[ -n "$appr" ]] || { echo "send-issue: $id has no plan to send as a draft (plan.md ## Approach is empty); send it without --plan-draft and the session drafts one" >&2; exit 1; }
@@ -1549,7 +1561,7 @@ cmd_send_issue() {
       # the plan as it was: a declined --launch or a failed create puts it back, so "nothing was created" stays true (reviewer)
       pbak="$(mktemp "${TMPDIR:-/tmp}/tkt-plan.XXXXXX")" && cp "$plan" "$pbak" || { echo "send-issue: could not keep a copy of plan.md" >&2; exit 1; }
       aout="$(cd "$root" && bash "$SCRIPT_DIR/sprint" approve "$id" 2>&1)" \
-        || { rm -f "$pbak"; echo "send-issue: could not approve $id's plan, so nothing was sent: ${aout##*$'\n'}" >&2; _si_spec_next "$id" "$aout"; exit 1; }
+        || { rm -f "$pbak"; echo "send-issue: could not approve $id's plan, so nothing was sent: ${aout##*$'\n'}" >&2; _si_spec_next "$id" "$aout" "$given$($public && printf ' --public' || true)"; exit 1; }
       echo "send-issue: approved $id's plan (sending it is your review of it)"; approved=true
     fi
   fi
@@ -1584,7 +1596,7 @@ cmd_send_issue() {
     printf '\n# Acceptance\n'; _si_or_none "$asecs"
     printf '\n# Plan\n'; _si_or_none "$psecs"
     printf '\n# Research\n'; _si_or_none "$rbody"
-    [[ -z "$sbody" ]] || { printf '\n# Spec check\n'; printf '%s\n' "$sbody"; }
+    [[ -z "$sbody" ]] || { printf '\n# Spec check\n'; _si_or_none "$sbody"; }
     printf '\n# Working on this\n'
     if $mam; then
       printf '## Tested by the person after the merge\n'

@@ -328,6 +328,11 @@ git commit -q --amend -m "docs: $oth bare id"; st open; has_line "$(facts)" "hol
 git commit -q --amend -m "fix($me): follow-up to $oth"; out="$(facts)"; [[ "$out" != *"hold: "* ]] || fail "t-9285: this ticket's own commit was held: $out"; has_line "$out" "unpushed: 1 $me open" || fail "t-9285: $out"
 git commit -q --amend -m "chore: t-zzzz <b>\"q\"</b> $(printf '\t')x"; has_line "$(facts)" "unpushed: 1 t-zzzz unknown" || fail "t-9285: an unknown id: $(facts)"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held on an unknown id"
 git commit -q --amend -m "chore: at-abcdx and xt-abcd name nothing"; has_line "$(facts)" "unpushed: 1 - -" || fail "t-9285: a word read as an id: $(facts)"
+for sep in " " "/" ","; do
+  git commit -q --amend -m "fix(t-zzzz$sep$oth): x"; has_line "$(facts)" "hold: ticket $oth open" || fail "t-9285: the second of two ids does not hold ('$sep'): $(facts)"
+  git commit -q --amend -m "fix($oth$sep$me): x"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: own id, named second, was missed ('$sep'): $(facts)"
+done
+git commit -q --amend -m "chore: b"
 mkdir -p src/deep; echo n > src/deep/n.js; echo c > a.txt; git add -A; git commit -qm "feat: more"; out="$(facts)"
 for l in "overlap: a.txt" "overlap: src/deep/n.js" "unpushed-files: 3" "unpushed: 2 - -"; do has_line "$out" "$l" || fail "t-9285: no '$l' in: $out"; done
 has_line "$out" "overlap: b.txt" && fail "t-9285: b.txt is not in the plan"
@@ -342,6 +347,13 @@ touch "$W/unreleased"; has_line "$(facts)" "hold: binaries" || fail "t-9285: unr
 rm "$W/unreleased"; "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: a released push failed"
 touch "$W/unreleased"; echo z >> a.txt; git commit -qam "chore: other file"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held for a commit that touches no binary source"
 "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: push of a plain file was held"
+# still held: an odd file name, a source moved away, a change made only in a merge, and a commit that removes the check's own files
+unhold() { git reset -q --hard origin/main; }
+same() { has_line "$(facts)" "hold: binaries" || fail "t-9285: $1 does not hold: $(facts)"; unhold; }
+echo q > 'tools/canon-go/a"b.go'; git add -A; git commit -qm q; same "a quoted file name"
+git mv tools/canon-go/x.go y.go; git commit -qm mv; same "a source file moved away"
+git checkout -q -b side; git commit -q --allow-empty -m side; git checkout -q -; git commit -q --allow-empty -m main; git merge -q --no-ff --no-commit side >/dev/null 2>&1; echo m >> tools/canon-go/x.go; git add -A; git commit -qm merge; same "a change made in a merge"
+for gone in scripts/check-binaries-released.sh tools/cockpit-daemon.sha256; do git rm -q "$gone"; echo r >> tools/canon-go/x.go; git add -A; git commit -qm rm; same "removing $gone"; done
 for f in tools/canon-go/x.go tools/canon-desktop/y desktop/z; do mkdir -p "$(dirname "$f")"; echo new >> "$f"; held "$f is source of canon's binaries" --file "$f" --message "chore: x"; done
 
 # t-9285: a project with no commit yet has nothing unpushed to describe; its first commit and push still work

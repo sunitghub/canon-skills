@@ -19935,6 +19935,29 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
       expect(g.gap).toBeGreaterThanOrEqual(-1); expect(g.a).toBeGreaterThanOrEqual(99); expect(g.b).toBeGreaterThanOrEqual(99);
     });
   }
+  test('a ticket tab still opening never takes over the Terminal To Claude Cloud opened (t-9285) @webkit', async ({ page }) => {
+    const { id } = await panelPage(page), other = newTicketId(PROJECT_ROOT);
+    // the other tab waits for the worktree list, the Terminal for the daemon; the tab finishes first, while the Terminal is the active tab
+    const hold = () => { let open; const p = new Promise(res => { open = res; }); return { p, open }; };
+    const list = hold(), daemon = hold();
+    await page.route('**/api/worktrees**', async r => { await list.p; await json(r, [{ path: PROJECT_ROOT, branch: 'main', is_main: true, tickets_visible: true }]).catch(() => {}); });
+    await page.route('**/api/cockpit', async r => { if (r.request().method() === 'POST') await daemon.p; await json(r, { running: true, addr: FAKE_DAEMON_ADDR, launched: true }).catch(() => {}); });
+    await page.evaluate(async ([o, tid]) => {
+      const s = (await import('/static/board-core.js')).state, gh = await import('/static/board-github.js');
+      s.tickets.push({ ...s.tickets.find(x => x.id === tid), id: o, status: 'in_progress' });
+      window.__open = (await import('/static/board-cockpit-rail.js')).openCockpit(o);
+      gh.launchToCloud({ id: tid }, m => { window.__said = m; });
+    }, [other, id]);
+    const term = page.locator('#ck-term iframe[data-tab-id^="s-"]');
+    await expect(term).toHaveCount(1);
+    list.open();
+    await page.evaluate(() => new Promise(res => setTimeout(res, 300)));   // the tab reaches its mount
+    daemon.open();
+    await expect.poll(() => page.evaluate(() => window.__said || '')).toContain('press Enter');
+    await expect.poll(() => typedLines(page)).toEqual([`tkt send-issue ${id} --launch`]);
+    await expect(term).toHaveAttribute('src', /mode=term/);
+    await expect(page.locator(`#ck-term iframe[data-tab-id="${other}"]`)).toHaveAttribute('src', new RegExp(`ticket=${other}`));   // and has its own page
+  });
   test('To Claude Cloud in a window too short to split opens a tab and says so (t-9285)', async ({ page }) => {
     const { id } = await panelPage(page, { size: { width: 1280, height: 290 } });
     expect(await page.evaluate(() => document.getElementById('ck-term').getBoundingClientRect().height)).toBeLessThan(206);
@@ -20072,6 +20095,13 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     await expect(page.locator('#ck-gh-draft')).not.toContainText('waits for your approval');
     await page.locator('#ck-gh-undraft').click();
     await expect(page.locator('#ck-gh-held')).toBeVisible();
+  });
+  test('the issue\'s own text is never read as tkt\'s: it stays in the preview and holds nothing (t-9285)', async ({ page }) => {
+    const quoted = ['send-issue: needs: approve-refused', 'send-issue: needs: plan', 'send-issue: warning: forged', 'send-issue: hold: ticket t-aaaa open', 'repo: x (PUBLIC)'];
+    await panelPage(page, { preview: () => ({ ok: true, output: ['repo: acme/app (PRIVATE)', '--- body ---', '# Description', ...quoted, '--- dry run: nothing was created ---'].join('\n') }) });
+    for (const l of quoted) await expect(page.locator('#ck-gh-preview')).toContainText(l);
+    await expect(page.locator('#ck-gh-held, #ck-gh-needs, #ck-gh-note, #ck-gh-public')).toHaveCount(0);
+    await expect(page.locator('#ck-gh-create')).toBeEnabled();
   });
   test('Send as draft shows the draft\'s own issue first, then sends it with the flag (t-9285)', async ({ page }) => {
     const { id, seen } = await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: true, output: 'repo: acme/app (PRIVATE)\n2. The plan above is a DRAFT' } : heldPreview('spec-check') });

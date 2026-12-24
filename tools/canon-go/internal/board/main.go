@@ -694,7 +694,7 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 					args = append(args, "--visibility-hint", hint)
 				}
 				t0 := time.Now()
-				res := runTkt(groot, args)
+				res := runTktMax(groot, args, previewMax)
 				if m[2] == "send-preview" {
 					ghVisibility.learn(groot, fmt.Sprint(res["output"]))
 				}
@@ -706,7 +706,7 @@ func handleGet(w http.ResponseWriter, r *http.Request) {
 					"ms": strconv.FormatInt(time.Since(t0).Milliseconds(), 10), "ok": strconv.FormatBool(res["ok"] == true), "hint": strconv.FormatBool(hint != "")})
 				sendJSON(w, res)
 			case "commit-push-preview": // t-32f9: the files and branch the Send panel's Commit and push offers
-				sendJSON(w, runTkt(groot, []string{"commit-push", m[1], "--dry-run"}))
+				sendJSON(w, runTktMax(groot, []string{"commit-push", m[1], "--dry-run"}, previewMax))
 			case "merge":
 				sendJSON(w, getMergeRunState(groot, m[1]))
 			case "status":
@@ -5137,6 +5137,9 @@ const tktTail = 16384
 // intakeMax: the most `tkt sync-issues --dry-run --json` output the board will read whole (about 10,000 issues).
 const intakeMax = 4 << 20
 
+// previewMax: the most of a Send or Commit and push preview the board reads whole: its tokens and the repo line come first (t-9285).
+const previewMax = 1 << 20
+
 var prRe = regexp.MustCompile(`^[0-9]{1,9}$`)
 
 func resolveTkt() string {
@@ -5275,7 +5278,7 @@ func runToolMax(root, bin, name string, args []string, maxBytes int) map[string]
 	}
 	if maxBytes > 0 && code == 0 {
 		if len(out) > maxBytes {
-			return map[string]any{"ok": false, "exit_code": 1, "output": fmt.Sprintf("the issue listing is too large to show (%d bytes; the limit is %d)", len(out), maxBytes)}
+			return map[string]any{"ok": false, "exit_code": 1, "output": fmt.Sprintf("tkt's answer is too large to show (%d bytes; the limit is %d)", len(out), maxBytes)}
 		}
 		return map[string]any{"ok": true, "exit_code": 0, "output": string(out)}
 	}

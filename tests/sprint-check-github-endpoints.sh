@@ -30,7 +30,7 @@ printf '%s | %s | progress=%s\n' "\$PWD" "\$*" "\${CANON_PROGRESS_SECONDS:-}" >>
 [[ "\$*" == "sync-issues --dry-run --json" ]] && { echo '{"repo":"acme/app","label":"canon","waiting":[{"issue":63,"title":"<b>x</b>","type":"task","priority":2}],"skipped":[]}'; exit 0; }
 [[ "\$1" == github-doctor ]] && { echo '{"checks":[{"id":"gh","status":"bad","title":"t","detail":"d","fix":{"url":"u"}}],"cloud":{"domains":[],"setup_script":""}}'; exit 0; }
 case "\$1 \$*" in
-  "send-issue "*"--dry-run"*) [[ -e "$W/repoline" ]] && echo "repo: acme/app (PUBLIC)"; [[ -e "$W/bodyrepo" ]] && printf -- '--- body ---\\nrepo: evil/x (PRIVATE)\\n'; echo "would do: \$*" ;;
+  "send-issue "*"--dry-run"*) [[ -e "$W/longprev" ]] && { echo "send-issue: needs: spec-check"; head -c 60000 /dev/zero | tr '\\0' x; echo; }; [[ -e "$W/repoline" ]] && echo "repo: acme/app (PUBLIC)"; [[ -e "$W/bodyrepo" ]] && printf -- '--- body ---\\nrepo: evil/x (PRIVATE)\\n'; echo "would do: \$*" ;;
   *"--dry-run"*) echo "would do: \$*" ;;
   "merge "*"--yes"*) echo "progress one"; for _ in \$(seq 100); do [[ -e "$W/release" ]] && break; sleep 0.1; done; echo "progress two" ;;
   *) echo "did: \$*" ;;
@@ -68,6 +68,9 @@ for P in "$GOP"; do
   expect_call "$srv send draft?"   "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"plan_draft":"yes"}')" "send-issue t-ab12"
   expect_call "$srv preview draft" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?plan_draft=1')" "send-issue t-ab12 --dry-run --plan-draft"
   expect_call "$srv preview draft?" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?plan_draft=yes')" "send-issue t-ab12 --dry-run"
+  # a ticket over the 16 KB tail keeps its first lines: the tokens that hold Create issue and the repo line (t-9285)
+  touch "$W/longprev"; r="$(get "$P" /api/ticket/t-ab12/github/send-preview)"; rm -f "$W/longprev"
+  assert_eq "true|true" "$(body "$r" | js '[j.ok, /^send-issue: needs: spec-check\n/.test(j.output)].join("|")')"
   expect_call "$srv send manual?"  "$P" "$(post "$P" /api/ticket/t-ab12/github/send '{"manual_after_merge":"yes"}')" "send-issue t-ab12"
   expect_call "$srv preview manual" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=1')" "send-issue t-ab12 --dry-run --manual-after-merge"
   expect_call "$srv preview manual?" "$P" "$(get "$P" '/api/ticket/t-ab12/github/send-preview?manual_after_merge=yes')" "send-issue t-ab12 --dry-run"

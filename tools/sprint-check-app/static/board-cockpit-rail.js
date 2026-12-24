@@ -373,7 +373,9 @@ export async function openCockpit(id) {
     // below restores this tab's own preview container + collapsed state
     // exactly as left, instead of the old unconditional reset.
     setActiveTab(id);
+    const tab = cockpitTabs[id];
     await renderCockpitRail(t);
+    if (cockpitState !== tab) { renderTabStrip(); return; }   // t-9285: another tab came up meanwhile and owns the screen now
     if (cockpitState.needsRemount) {
       cockpitState.needsRemount = false;
       await maybeMountCockpitTerminal(t);
@@ -407,8 +409,11 @@ export async function openCockpit(id) {
     delete state.adoptCwd[id];
   }
   renderTabStrip();
+  const tab = cockpitTabs[id];
   await renderCockpitRail(t);
-  await maybeMountCockpitTerminal(t);
+  // t-9285: another tab came up meanwhile (To Claude Cloud right after a send): mounting now would load this ticket's page into that tab's
+  // frame, over the line typed there. This tab mounts its own when it is shown.
+  if (cockpitState === tab) await maybeMountCockpitTerminal(t); else tab.needsRemount = true;
   ensureCockpitPollTimer();
 }
 

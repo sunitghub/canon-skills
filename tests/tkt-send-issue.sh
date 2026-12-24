@@ -804,6 +804,7 @@ rc=0; out="$("$TKT" send-issue "$idr" 2>&1)" || rc=$?
 assert_contains "$out" "could not approve $idr's plan, so nothing was sent: missed: spec-check"
 [[ "$(writes)" == 0 ]] || fail "t-2bfe: a refused approval still called gh: $(cat "$STUB_LOG")"; assert_eq "$pr" "$(cksum < ".tickets/$idr/plan.md")"
 assert_contains "$out" "Ask an agent session on this project to run the spec check for $idr, then send again"
+assert_contains "$(run_fail "$TKT" send-issue "$idr" --allow-unpushed --public 2>&1)" "tkt send-issue $idr --allow-unpushed --public --plan-draft"   # keeps the flags given
 # t-9285: the dry run asks sprint approve's own question first, so the Send panel never offers a Create issue that will be refused.
 folder_sig() { (cd ".tickets/$1" && find . -type f -exec cksum {} + | sort); }
 events() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"plan.approved"' | grep -cF "\"ticket\":\"$idr\"" || true; }   # this ticket's only: suites run in parallel share the log
@@ -897,5 +898,11 @@ out="$(cd "$SH" && "$TKT" send-issue "$ids" --dry-run 2>&1)" || true
 assert_contains "$out" "send-issue: warning: could not tell whether"; [[ "$out" != *"unrelated history"* ]] || fail "t-eeb5: a shallow clone was refused for history: $out"
 rm -rf "$SH"
 echo "send-issue: an unrelated history is refused (send, --dry-run, --allow-unpushed) with the clone step; related or empty origin pass; a shallow clone warns (t-eeb5)"
+
+# t-9285: only a pin in ## Sign-off approves, as sprint reads it: the same line quoted under ## Approach sends nothing as approved
+idf="$("$TKT" create "Quoted pin" -t task -p 3 -d x)"
+printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nSee:\n```\nApproved: sha256:%064d 2026-01-01T00:00:00Z\n```\n' 0 > ".tickets/$idf/plan.md"
+"$TKT" send-issue "$idf" --dry-run --plan-draft > "$stub/f.out" 2>&1 || fail "t-9285: a quoted pin read as an approval: $(cat "$stub/f.out")"
+assert_grep "^2. The plan above is a DRAFT" "$stub/f.out"
 
 echo "tkt-send-issue: ok"
