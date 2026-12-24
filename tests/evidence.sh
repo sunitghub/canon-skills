@@ -518,7 +518,7 @@ for sh in bash /bin/bash; do set +e; out="$(cd "$REPO" && "$sh" "$EV" check "$ID
 # hostile run logs (t-02ca): every hostile line, alone and before and after the valid folder line. None makes a log covered, except where noted.
 covered_setup; guard "$D/board-spec-chromium-run1.json" "$D/board-spec-webkit-run1.json"
 cp "$ED/full.log" "$WORK/full.orig"
-valid="$(grep '^run-board-spec: report dir ' "$WORK/full.orig")"
+valid="$(grep '^run-board-spec: report dir ' "$WORK/full.orig")" || valid=""   # empty: the assert below says what is missing
 RD="$(cd "$REPO" && pwd -P)"   # resolved: on macOS an unresolved /var path is refused for the wrong reason
 assert_eq "run-board-spec: report dir $RD/$D" "$valid"
 empty_dir='run-board-spec: report dir '; dotdot_report='run-board-spec: report ../board-spec-webkit-run1.json sha256 aaaa'
