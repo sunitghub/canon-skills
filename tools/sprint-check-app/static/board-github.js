@@ -1103,7 +1103,7 @@ export async function showGithubPanel(t, tab, { reload = false, draft = false } 
       <p>${pv.ok ? 'The issue, exactly as it will be created. Nothing is sent until you press Create issue.' : 'The preview failed, so nothing can be sent yet:'}</p>
       ${needs.length ? `<div class="ck-gh-note" id="ck-gh-needs" role="note"><p>Write ${needs.map(n => n === 'plan' ? 'the plan' : 'the acceptance criteria').join(' and ')} first: the cloud session starts from them, and Create issue approves the plan.</p><div class="ck-gh-actions">${needs.map(n => `<button type="button" data-gh-needs="${n}">Open ${n === 'plan' ? 'Plan' : 'Acceptance'} ↗</button>`).join('')}</div></div>` : ''}
       ${held ? heldHTML(t, held, heldWhy) : ''}
-      ${draft && pv.ok ? `<div class="ck-gh-note" id="ck-gh-draft" role="note"><p>The plan goes as a draft, not approved: the cloud session runs the spec check, then waits for your approval before it builds.</p><div class="ck-gh-actions"><button type="button" id="ck-gh-undraft">Don\'t send as draft</button></div></div>` : ''}
+      ${draft ? `<div class="ck-gh-note" id="ck-gh-draft" role="note">${pv.ok ? '<p>The plan goes as a draft, not approved: the cloud session runs the spec check, then waits for your approval before it builds.</p>' : ''}<div class="ck-gh-actions"><button type="button" id="ck-gh-undraft">Don\'t send as draft</button></div></div>` : ''}
       ${warns.length ? `<div class="ck-gh-note" id="ck-gh-note" role="note">${warns.map(w => `<p>${esc(w)}</p>`).join('')}</div>` : ''}
       ${manual ? `<div class="ck-gh-note" id="ck-gh-manual" role="note"><p>${esc(t.id)} is a Manual ticket: you test it by hand. The cloud does the rest; its [manual] criteria stay here, and the ticket stays open after the merge until you test the merged result and close it.</p></div>` : ''}
       ${localChanges ? `<h4 class="ck-gh-step" id="ck-gh-step1">Step 1: Commit and push — the cloud only sees what is on GitHub</h4>` : ''}
@@ -1202,7 +1202,8 @@ function heldHTML(t, held, why) {
   return `<div class="ck-gh-note" id="ck-gh-held" role="note"><p>${lead}</p>${held !== 'spec-check' && why ? `<pre class="ck-gh-pre">${esc(why)}</pre>` : ''}
       <div class="ck-gh-actions">${held === 'spec-check' ? '<button type="button" id="ck-gh-spec-copy" title="Paste it into an agent session on this project">Copy prompt</button>' : ''}<button type="button" id="ck-gh-again">Check again</button><button type="button" id="ck-gh-as-draft" title="The cloud session runs the spec check and waits for your approval">Send as draft…</button><span class="ck-gh-status" id="ck-gh-held-status" role="status"></span></div></div>`;
 }
-const VERDICT = /^## Verdict[^\n]*\n\s*(READY|GAPS)\b(?!\s*\|)/m;
+const VERDICT = /^## Verdict[^\n]*\n\s*\**(READY|GAPS)\b(?!\**\s*\|)/im;   // bold and any case, as canon-go's artifact check reads it
+let verdictSeen = '';   // the text the last re-read was for: kept across redraws, so a verdict the approval still refuses is not read on every tick
 function wireHeld(t, tab, gen, held) {
   const again = draft => showGithubPanel(t, tab, { reload: true, draft });
   document.getElementById('ck-gh-again').addEventListener('click', () => again(false));
@@ -1215,15 +1216,14 @@ function wireHeld(t, tab, gen, held) {
   });
   if (held !== 'spec-check') return;
   // The verdict is written by another session, so nothing here saves a doc: look for it while the panel waits. One re-read per text.
-  let seen = '';
   verdictTimer = setInterval(async () => {
     if (document.hidden || t.id === sendingId) return;
     const cur = state.tickets.find(x => x.id === t.id), doc = cur && (cur.docs || []).find(d => docSlug(cur, d.file) === 'spec-review');
     if (!doc) return;
     let text = '';
     try { text = String((await getJSON(`/api/doc/${encodeURIComponent(doc.file)}`)).content || ''); } catch { return; }   // tried again on the next tick
-    if (gen !== ghPanelGen || text === seen || !VERDICT.test(text.replace(/\r/g, ''))) return;
-    seen = text;
+    if (gen !== ghPanelGen || text === verdictSeen || !VERDICT.test(text.replace(/\r/g, ''))) return;
+    verdictSeen = text;
     again(false);
   }, VERDICT_POLL_MS);
 }

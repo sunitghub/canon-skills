@@ -445,7 +445,7 @@ function closeLeaveConfirm() {
 export async function openTerminalPane(placement, opts = {}) {
   const open = document.getElementById('cockpit-overlay').classList.contains('open');
   const inPane = open && activeTabId === paneTabId(), tight = !!opts.typeLine;
-  if (inPane && !opts.typeLine) {   // the pane's Terminal is on screen: m / M only move it to the other side
+  if (inPane && !tight) {   // the pane's Terminal is on screen: m / M only move it to the other side
     const h = paneHostId();
     if (placement && paneRoom(h, placement)) { setPane(h, activeTabId, placement); applyPane(activeTabId, true, cockpitTabs); }
     return !!placement;

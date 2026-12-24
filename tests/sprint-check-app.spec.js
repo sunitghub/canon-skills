@@ -20056,6 +20056,23 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
       await expect(page.locator('#ck-gh-as-draft')).toBeVisible();
     });
   }
+  test('a bold verdict the approval still refuses is re-read once, not on every tick (t-9285)', async ({ page }) => {
+    test.setTimeout(60000);
+    const { id, seen } = await panelPage(page, { preview: () => heldPreview('spec-check') });
+    const n = seen.previews.length;
+    fs.writeFileSync(path.join(PROJECT_ROOT, '.tickets', id, 'spec-review.md'), '# Spec check\n\n## Verdict\n**Gaps**: one gap\n');   // bold and any case, as the walk reads it
+    await expect.poll(() => seen.previews.length, { timeout: 20000 }).toBe(n + 1);
+    await page.waitForTimeout(10000);   // one more tick (8 s)
+    expect(seen.previews.length).toBe(n + 1);
+  });
+  test('a draft refused because the plan was approved meanwhile can go back to a normal send (t-9285)', async ({ page }) => {
+    await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: false, output: 'send-issue: the plan is already approved, so it cannot go as a draft; send it without --plan-draft' } : heldPreview('spec-check') });
+    await page.locator('#ck-gh-as-draft').click();
+    await expect(page.locator('#ck-gh-preview')).toContainText('already approved');
+    await expect(page.locator('#ck-gh-draft')).not.toContainText('waits for your approval');
+    await page.locator('#ck-gh-undraft').click();
+    await expect(page.locator('#ck-gh-held')).toBeVisible();
+  });
   test('Send as draft shows the draft\'s own issue first, then sends it with the flag (t-9285)', async ({ page }) => {
     const { id, seen } = await panelPage(page, { preview: (_, q) => /plan_draft=1/.test(q) ? { ok: true, output: 'repo: acme/app (PRIVATE)\n2. The plan above is a DRAFT' } : heldPreview('spec-check') });
     await page.locator('#ck-gh-as-draft').click();

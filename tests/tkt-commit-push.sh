@@ -344,4 +344,10 @@ touch "$W/unreleased"; echo z >> a.txt; git commit -qam "chore: other file"; [[ 
 "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: push of a plain file was held"
 for f in tools/canon-go/x.go tools/canon-desktop/y desktop/z; do mkdir -p "$(dirname "$f")"; echo new >> "$f"; held "$f is source of canon's binaries" --file "$f" --message "chore: x"; done
 
+# t-9285: a project with no commit yet has nothing unpushed to describe; its first commit and push still work
+git init -q --bare "$W/o4.git"; git init -q -b main "$W/n"; cd "$W/n"; git remote add origin "$W/o4.git"; printf '.tickets/\n' > .gitignore; echo one > a.txt
+me="$("$TKT" create "First" -t task)"; has_line "$(facts)" "branch: main -> origin/main (new on origin)" || fail "t-9285: no dry run before the first commit: $(facts)"
+"$TKT" commit-push "$me" --file a.txt --message "feat: first" >/dev/null 2>&1 || fail "t-9285: the first commit and push failed"
+assert_eq "$(git rev-parse HEAD)" "$(git --git-dir="$W/o4.git" rev-parse main)"
+
 echo "tkt-commit-push: ok"
