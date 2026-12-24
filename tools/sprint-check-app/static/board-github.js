@@ -996,9 +996,10 @@ function staleDays(t) {
 // t-8627: a preview answer that arrives after a later call (or a hide) must not write: each call takes a number, and only the latest may.
 let ghPanelGen = 0;
 
+function stopVerdictWatch() { if (verdictTimer) { clearInterval(verdictTimer); verdictTimer = null; } }
 export function hideGithubPanel() {
   ghPanelGen++;
-  clearInterval(verdictTimer);
+  stopVerdictWatch();
   const panel = document.getElementById('ck-gh-panel');
   if (panel) { panel.hidden = true; panel.innerHTML = ''; }
 }
@@ -1016,7 +1017,7 @@ export async function showGithubPanel(t, tab, { reload = false, draft = false } 
   // t-32f9: so does a panel whose Commit and push form is open (a failed preview offers it, and would otherwise reload under it).
   if (!sent && !ghOut(t) && !panel.hidden && panel.querySelector('#ck-gh-cp')?.dataset.open === t.id) return;
   const gen = ++ghPanelGen;
-  clearInterval(verdictTimer);
+  stopVerdictWatch();
   panel.hidden = false;
   if (sent) return showSent(panel, t, tab);   // kept across tab switches until dismissed
   if (ghOut(t)) {

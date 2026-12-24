@@ -19828,29 +19828,29 @@ test.describe('GitHub workflow on the board (t-718b)', () => {
     return { id, seen };
   }
   const typedLines = async page => { const out = []; for (const f of page.frames().filter(x => x.url().includes('mode=term'))) out.push(await f.evaluate(() => (window.__msgs || []).filter(m => m && m.type === 'type-command').map(m => m.text))); return out.flat(); };
-  const fills = page => page.evaluate(() => {
+  // `draw` ([ticket id, status]) draws that state and measures it in one turn: the board's own redraw after a send can replace it at any time
+  const fills = (page, draw = null) => page.evaluate(async d => {
+    if (d) {
+      const t = { ...(await import('/static/board-core.js')).state.tickets.find(x => x.id === d[0]), status: d[1], github: 'acme/app#57', runs: 'github', merged: '' };
+      (await import('/static/board-github.js')).showGithubPanel(t, null);
+    }
     const p = document.getElementById('ck-gh-panel'), b = p.querySelector('.ck-gh-box'), cs = getComputedStyle(p), pr = p.getBoundingClientRect(), br = b.getBoundingClientRect();
     const ruler = document.createElement('div'); ruler.style.cssText = 'position:absolute;visibility:hidden;width:100ch'; b.append(ruler);
     const wide = [...b.querySelectorAll('p, .ck-gh-prose, .ck-gh-way > span')].filter(e => { ruler.style.font = getComputedStyle(e).font; return e.getBoundingClientRect().width > ruler.getBoundingClientRect().width + 2; }).map(e => e.textContent.slice(0, 40));
     ruler.remove();
     const full = [...b.querySelectorAll('#ck-gh-preview, #ck-gh-prompt')].map(e => { const c = getComputedStyle(e.parentElement), r = e.parentElement.getBoundingClientRect(); return Math.abs(e.getBoundingClientRect().width - (r.width - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight))); });
-    return { left: Math.abs(br.left - pr.left - parseFloat(cs.paddingLeft)), right: Math.abs(p.clientWidth + pr.left - parseFloat(cs.paddingRight) - br.right), wide, full, over: p.scrollWidth - p.clientWidth };
-  });
+    return { left: Math.abs(br.left - pr.left - parseFloat(cs.paddingLeft)), right: Math.abs(p.clientWidth + pr.left - parseFloat(cs.paddingRight) - br.right), wide, full, over: p.scrollWidth - p.clientWidth, text: p.textContent };
+  }, draw);
   for (const size of [{ width: 1400, height: 1000 }, { width: 700, height: 900 }]) {
     test(`the GitHub panel fills the pane in every state at ${size.width}x${size.height} (t-9285) @webkit`, async ({ page }) => {
       const { id } = await panelPage(page, { size });
-      const check = async boxes => { const f = await fills(page); expect(f.left).toBeLessThanOrEqual(2); expect(f.right).toBeLessThanOrEqual(2); expect(f.wide).toEqual([]); expect(f.over).toBeLessThanOrEqual(0); expect(f.full).toHaveLength(boxes); for (const d of f.full) expect(d).toBeLessThanOrEqual(2); };
+      const check = async (boxes, draw) => { const f = await fills(page, draw); expect(f.left).toBeLessThanOrEqual(2); expect(f.right).toBeLessThanOrEqual(2); expect(f.wide).toEqual([]); expect(f.over).toBeLessThanOrEqual(0); expect(f.full).toHaveLength(boxes); for (const d of f.full) expect(d).toBeLessThanOrEqual(2); return f; };
       await check(1);
       await page.locator('#ck-gh-create').click();
       await expect(page.locator('#ck-gh-sent')).toBeVisible();
       await check(1);
       for (const [status, words] of [['in_progress', 'is out on GitHub'], ['closed', 'is closed here']]) {
-        await page.evaluate(async ([tid, st]) => {
-          const t = { ...(await import('/static/board-core.js')).state.tickets.find(x => x.id === tid), status: st, github: 'acme/app#57', runs: 'github', merged: '' };
-          await (await import('/static/board-github.js')).showGithubPanel(t, null);
-        }, [id, status]);
-        await expect(page.locator('#ck-gh-panel')).toContainText(words);
-        await check(0);
+        expect((await check(0, [id, status])).text).toContain(words);
       }
     });
   }

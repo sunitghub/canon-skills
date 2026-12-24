@@ -220,6 +220,14 @@
       ],
       "ticket": "t-525d",
       "reason": "failed 1 of 3 (chromium) in the t-525d full run (2026-12-17, poll count 2 where 1 expected); passed 6 of 6 alone on that head; the change touches Admin Model tiers and tools/sprint, not the Sessions poll"
+    },
+    {
+      "title": "desktop shell (t-ac13) > desktop shell gaps (t-4bbd) > F5 reloads /desktop through the page's own handler",
+      "browsers": [
+        "chromium"
+      ],
+      "ticket": "t-9285",
+      "reason": "route.fulfill 'Route is already handled!' at the context-level skills-health stub when the page reloads under it: once in the one full run and 1 of 68 alone at 2985d646, 0 of 68 alone on base 2269fd08 (2026-12-24)"
     }
   ],
   "skipped": []
