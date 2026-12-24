@@ -1,0 +1,4 @@
+- Changed: a shipped model you adopt in Admin > Model Tiers (an alias, or a Claude Code step default) becomes a normal model: Refresh offers its successor and presets may pick it (t-4ab3).
+- Fixed: Model Tiers Refresh says when Canon's shipped model list could not be read, and no longer saves an empty registry when there is nothing to read (t-4ab3).
+- Fixed: Model Tiers Apply refuses a malformed request instead of ignoring the bad part, and an older open tab no longer adds a shipped model as a normal one (t-4ab3).
+- Fixed: a cache-read rate hand-edited to text no longer blocks every Admin save; GPT-6.1 Sol cache reads are priced at 0.05x of input (t-4ab3).

@@ -16956,6 +16956,15 @@ test('board header buttons (t-4064): the hover label contrasts with the hover fi
 });
 
 test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
+  // t-4ab3: a ticket of the test's own whose Plan tab shows the Gate-model dropdown (it needs a Sign-off and two "## " headings), so no
+  // test here depends on a ticket the tree happens to have
+  const planTicket = label => {
+    const id = newTicketId(PROJECT_ROOT, label), dir = path.join(PROJECT_ROOT, '.tickets', id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'ticket.md'), `---\nid: ${id}\nstatus: in_progress\ntype: task\npriority: 2\ncreated: 2026-12-23T00:00:00Z\n---\n\n# Gate model dropdown fixture\n`);
+    fs.writeFileSync(path.join(dir, 'plan.md'), '# Plan\n\n## Sign-off\nTier: normal | Risk: test\n\n- [x] Plan approved\n\n## Approach\nn/a\n');
+    return id;
+  };
   test('Model Tiers: the provider tabs\' underline stays visible on the light background (t-83c9)', async ({ page }) => {
     await page.goto(BASE + '/cockpit');
     await page.waitForLoadState('networkidle');
@@ -17019,16 +17028,21 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
   });
 
   test('Model Tiers seed: the Plan tab Gate-model dropdown gains no alias-less model, only the new OpenAI pick (t-99b2)', async ({ page }) => {
-    await page.goto(BASE);
-    await page.waitForLoadState('networkidle');
-    await page.locator('#board-search').fill('t-7e36');
-    await page.locator('.card[data-id="t-7e36"]').click();
-    await page.locator('.doc-tab', { hasText: 'Plan' }).click();
-    await expect(page.locator('.model-tier-select option')).toHaveCount(9);
-    expect(await page.locator('.model-tier-select option').evaluateAll(os => os.map(o => o.value))).toEqual([
-      'default', 'fable', 'opus', 'sonnet', 'haiku',
-      'openai:gpt-6-astra', 'openai:gpt-6.1-sol', 'openai:gpt-6-sol', 'openai:gpt-6-luna',
-    ]);
+    const id = planTicket('mtseed');
+    try {
+      await page.goto(BASE);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#board-search').fill(id);
+      await page.locator(`.card[data-id="${id}"]`).click();
+      await page.locator('.doc-tab', { hasText: 'Plan' }).click();
+      await expect(page.locator('.model-tier-select option')).toHaveCount(9);
+      expect(await page.locator('.model-tier-select option').evaluateAll(os => os.map(o => o.value))).toEqual([
+        'default', 'fable', 'opus', 'sonnet', 'haiku',
+        'openai:gpt-6-astra', 'openai:gpt-6.1-sol', 'openai:gpt-6-sol', 'openai:gpt-6-luna',
+      ]);
+    } finally {
+      removeTestTicket(PROJECT_ROOT, id);
+    }
   });
 
   test('Model tiers states that gate effort comes from the agent definitions (t-c774, t-8f6d) @webkit', async ({ page }) => {
@@ -17452,6 +17466,62 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
     }
   });
 
+  // t-4ab3. Protects Admin > Model Tiers Refresh: an unreadable shipped list is said in the proposal, with and without other rows, and a good
+  // Refresh clears it.
+  test('Model Tiers: Refresh says when the shipped model list could not be read (t-4ab3)', async ({ page }) => {
+    const canonical = readCanonicalModelTiers();
+    try {
+      const why = 'Canon\'s shipped model list could not be read <b>x</b>';
+      const none = { add: [], retire: [], price: [], current: [] };
+      const replies = [{ ...refreshStub(none), seed_error: why }, { ...refreshStub({ ...none, current: ['Claude Opus 5.5'], price: [{ provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5', old_input_price: 4, old_output_price: 20, input_price: 5, output_price: 25 }] }), seed_error: why }, refreshStub(none)];
+      await page.route('**/api/admin/model-tiers/refresh', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(replies.shift()) }));
+      await page.goto(BASE + '/cockpit');
+      await page.waitForLoadState('networkidle');
+      await page.locator('#nav-admin').click();
+      const box = page.locator('#mt-proposal'), err = box.locator('.mt-seed-err'), refresh = page.locator('#mt-sources .mt-rf-all');
+      await refresh.click();
+      await expect(err).toContainText(why);   // as text: its markup is escaped
+      await expect(box).toContainText('Nothing new found');
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        await test.info().attach(`seed-error-${theme}.png`, { body: await box.screenshot(), contentType: 'image/png' });
+      }
+      await refresh.click();
+      await expect(box.locator('input[data-sel="p:claude-opus-5-5"]')).toBeVisible();
+      await expect(err).toContainText(why);
+      await refresh.click();
+      await expect(box).toContainText('Nothing new found');
+      await expect(err).toHaveCount(0);
+    } finally {
+      await restoreModelTiers(page, canonical);
+    }
+  });
+
+  // t-4ab3. Protects Admin > Model Tiers Edit and Save: a shipped model given an alias and then losing it in the same open page stays a normal
+  // model, though the page posts its own copy of the registry each time.
+  test('Model Tiers: un-adopting a shipped model in the same page does not hold it again (t-4ab3)', async ({ page }) => {
+    const canonical = readCanonicalModelTiers();
+    try {
+      const saved = async () => (await (await page.request.get(BASE + '/api/admin/model-tiers')).json()).models.anthropic.find(m => m.id === 'claude-sonnet-5-6');
+      await page.goto(BASE + '/cockpit');
+      await page.waitForLoadState('networkidle');
+      await page.locator('#nav-admin').click();
+      expect((await saved()).price_only).toBe(true);
+      const setAlias = async alias => {
+        await page.locator('.mt-grid .mt-card[data-id="claude-sonnet-5-6"] .mt-edit').click();
+        await page.locator('.mt-card.editing input[data-field="alias"]').fill(alias);
+        await page.locator('.mt-card.editing .mt-save').click();
+        await expect(page.locator('.mt-card.editing')).toHaveCount(0);
+        await expect.poll(async () => (await saved()).alias || '').toBe(alias);
+      };
+      await setAlias('probe-adopt');
+      await setAlias('');
+      expect('price_only' in await saved()).toBe(false);
+    } finally {
+      await restoreModelTiers(page, canonical);
+    }
+  });
+
   // Protects Admin > Model Tiers on a board older than the page: its Refresh, Apply and Remove-with-a-move routes answer 404, and the page says the
   // board needs updating (not "couldn't reach the board"), keeps working, and changes nothing.
   test('Model Tiers: a board without the new routes is named as out of date, not as unreachable (t-d40b)', async ({ page }) => {
@@ -17749,6 +17819,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
 
   test('Admin "+ Add" creates a real registry entry with a usable alias reachable from the per-ticket dropdown, and Remove deletes it', async ({ page }) => {
     const canonical = readCanonicalModelTiers();
+    const id = planTicket('mtadd');
     try {
       await page.goto(BASE + '/cockpit');
       await page.waitForLoadState('networkidle');
@@ -17767,8 +17838,8 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
 
       await page.goto(BASE);
       await page.waitForLoadState('networkidle');
-      await page.locator('#board-search').fill('t-7e36');
-      await page.locator('.card[data-id="t-7e36"]').click();
+      await page.locator('#board-search').fill(id);
+      await page.locator(`.card[data-id="${id}"]`).click();
       await page.locator('.doc-tab', { hasText: 'Plan' }).click();
       await expect(page.locator(`.model-tier-select option[value="${newAlias}"]`)).toHaveText('New Model');
 
@@ -17785,6 +17856,7 @@ test.describe.serial('Canon Cockpit Admin > Model Tiers (t-7e36)', () => {
         return reg.models.anthropic.some(m => m.name === 'New Model');
       }).toBe(false);
     } finally {
+      removeTestTicket(PROJECT_ROOT, id);
       await restoreModelTiers(page, canonical);
     }
   });

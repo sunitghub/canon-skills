@@ -176,6 +176,7 @@ async function mtSave(){
     const r=await fetch('/api/admin/model-tiers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(mtData)});
     const res=await r.json();
     if(!res.ok){ toast(res.error||"Couldn't save — reverting"); await mtLoad(); return false; }
+    (res.released||[]).forEach(id=>Object.values(mtData.models).flat().forEach(m=>{ if(m.id===id) delete m.price_only; }));   // t-4ab3: adopted, so the next save from this copy must not bring the flag back
     delete mtData.retired_api_sources;   // t-a324: the file is now written without the retired sources, so the Sources note goes
     await mtLoadOptions();   // a saved card (a new model, a legacy one) changes what the pickers offer
     if(note){ mtDedupeNote=note; setTimeout(()=>{ if(mtDedupeNote){ coreToast(mtDedupeNote); mtDedupeNote=''; } },0); }   // no toast followed the save
@@ -718,6 +719,7 @@ async function mtRefresh(index){
       if(res.data){ mtData=res.data; mtStatus={}; }   // the registry now carries when each source was checked
       else (res.sources||[]).forEach(s=>{ mtStatus[s.index]={status:s.status,ok:s.ok,checked:true}; });
       mtProp=res.proposal||null; mtSel={};
+      if(mtProp&&res.seed_error) mtProp.seed_error=res.seed_error;
       if(mtProp){ mtProp.add.filter(a=>!a.price_only).forEach(a=>{ mtSel['a:'+a.id]=true; if(a.replaces) mtSel['r:'+a.id]=true; }); mtProp.retire.forEach(x=>{ mtSel['t:'+x.old]=true; }); }
     }
   }catch(e){ toast("Couldn't reach the board"); }
@@ -736,7 +738,7 @@ function mtRenderProposal(){
     const note=endA?`${esc(x.new_name)} is replaced by ${esc(endA.name)} in this batch; its alias and defaults move to ${esc(endA.name)} and the old entry goes to Legacy.`:`${esc(x.new_name)} is already in your registry; its alias and defaults move there and the old entry goes to Legacy.`;
     return `<label class="mt-chg"><input type="checkbox" data-sel="t:${escAttr(x.old)}"${mtSel['t:'+x.old]?' checked':''}><span><b>Retire ${esc(x.old_name)}</b>${x.changes_gate_model?' <span class="mt-tag warn">changes the gate model</span>':''}<small>${note}</small></span></label>`; }).join('');
   const cur=mtProp.current.length?`<div class="mt-prop-h">Already current</div>${mtProp.current.map(c=>`<div class="mt-chg"><span>\u2713</span><span><b>${esc(c)}</b><small>no newer model of its line</small></span></div>`).join('')}`:'';
-  el.innerHTML=`<div class="mt-prop" role="group" aria-label="Refresh proposal"><header><b>${none?'Nothing new found':[mtProp.add.length?mtProp.add.length+' new model'+(mtProp.add.length===1?'':'s'):'',prices.length?prices.length+' price change'+(prices.length===1?'':'s'):'',mtProp.retire.length?mtProp.retire.length+' to retire':''].filter(Boolean).join(', ')}</b><span class="mt-tag">nothing is saved until you apply</span></header>${addRows}${priceRows}${retRows}${cur}<footer><span>Adding comes first, so a model exists before anything moves to it. A ticket that pins a model id is never changed. Saved to this machine's registry, not the tracked seed.</span><button type="button" class="mt-prop-dismiss b-close">Dismiss</button>${none?'':`<button type="button" class="mt-prop-apply b-primary"${n?'':' disabled'}>Apply ${n} selected</button>`}</footer></div>`;
+  el.innerHTML=`<div class="mt-prop" role="group" aria-label="Refresh proposal"><header><b>${none?'Nothing new found':[mtProp.add.length?mtProp.add.length+' new model'+(mtProp.add.length===1?'':'s'):'',prices.length?prices.length+' price change'+(prices.length===1?'':'s'):'',mtProp.retire.length?mtProp.retire.length+' to retire':''].filter(Boolean).join(', ')}</b><span class="mt-tag">nothing is saved until you apply</span></header>${mtProp.seed_error?`<div class="mt-chg mt-seed-err" role="alert"><span class="mt-tag warn">not read</span><span>${esc(mtProp.seed_error)}</span></div>`:''}${addRows}${priceRows}${retRows}${cur}<footer><span>Adding comes first, so a model exists before anything moves to it. A ticket that pins a model id is never changed. Saved to this machine's registry, not the tracked seed.</span><button type="button" class="mt-prop-dismiss b-close">Dismiss</button>${none?'':`<button type="button" class="mt-prop-apply b-primary"${n?'':' disabled'}>Apply ${n} selected</button>`}</footer></div>`;
   el.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('change',()=>{ mtSel[b.dataset.sel]=b.checked; if(b.dataset.sel.startsWith('a:')&&!b.checked) mtSel['r:'+b.dataset.sel.slice(2)]=false; mtRenderProposal(); }));
   el.querySelector('.mt-prop-dismiss').addEventListener('click',()=>{ mtProp=null; mtRenderProposal(); });
   const ap=el.querySelector('.mt-prop-apply'); if(ap) ap.addEventListener('click',()=>withBusy(ap,'Applying\u2026',()=>mtApply()));
