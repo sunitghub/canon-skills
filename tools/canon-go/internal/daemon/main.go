@@ -5070,7 +5070,7 @@ func (s *server) switchStage(se *session) {
 	agent := tierAgent(se.agent)
 	se.mu.Lock()
 	prev := se.stage
-	claim := (prev == "plan" || prev == "build") && agent != ""
+	claim := (prev == "plan" || prev == "build" || prev == "close") && agent != ""
 	if claim {
 		se.stage = "switching" // one switch at a time: a second awaiting-input meanwhile finds no plan or build
 	}
@@ -5089,9 +5089,19 @@ func (s *server) switchStage(se *session) {
 		}
 	}()
 	model, stage, source := s.sessionModel(se.projectRoot, se.ticket, agent)
+	// t-1a63: a sprint started again in this session asks at a stage the session already reached (reached); its agent was told to stop, so
+	// that ask is answered too, but not one from before the session began, which a resume finds in the log.
+	askedAt, moved := s.freshAskIn(se.projectRoot, se.ticket, stage)
 	se.mu.Lock()
 	cheap := se.cheap
+	reached := stage != "plan" && (prev == "close" || stage == prev)
+	if reached && !askedAt.After(se.started) {
+		askedAt = time.Time{}
+	}
 	se.mu.Unlock()
+	if prev == "close" && askedAt.IsZero() {
+		return
+	}
 	// t-15e9 (VM 2026-12-06): the ticket's sprint already completed when the session came to rest: nothing to switch to. The stage moves to
 	// close (no later turn end claims it) and the card's record says why nothing was typed. Before the `stage == prev` return below: a build
 	// session whose sprint ran its whole close in one turn resolves to stage close, and only this check stops the Close switch typing then.
@@ -5106,7 +5116,7 @@ func (s *server) switchStage(se *session) {
 	// t-17be: a session launched on the Build model for a quick-marked ticket (Economy, sprint start --quick) whose quick mark is gone with the plan still unapproved (sprint
 	// start --quick refused it, the normal start cleared the mark) goes to the Plan model once; sessionModel then answers the plan stage.
 	backToPlan := cheap && prev == "plan" && stage == "plan" && !s.cheapLaunch(se.projectRoot, se.ticket)
-	if !backToPlan && (stage == prev || stage == "plan") { // the ticket has not moved past the session's stage
+	if !backToPlan && (stage == prev && askedAt.IsZero() || stage == "plan") { // the ticket has not moved past the session's stage
 		return
 	}
 	if agent == "copilot" {
@@ -5144,13 +5154,13 @@ func (s *server) switchStage(se *session) {
 	}
 	// t-1a63: sprint asked for a fresh session. stopped: the agent was told to end its turn, so a continue line is owed; fresh: /clear first
 	fresh, stopped := false, false
-	if at, moved := s.freshAskIn(se.projectRoot, se.ticket, stage); !at.IsZero() {
+	if !askedAt.IsZero() {
 		if notAtRest("clear") { // before the ask is answered, so the next rest finds it again
 			return
 		}
-		fresh, stopped = se.freshAnswer(stage, at, moved)
+		fresh, stopped = se.freshAnswer(stage, askedAt, moved)
 	}
-	if model == "" && !stopped { // no model for the stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
+	if !stopped && (model == "" || reached) { // no model for the stage, or no new stage: the CLI told the agent nothing, so nothing is typed and the session keeps its model
 		done = true
 		se.mu.Lock()
 		se.stage, se.cheap = stage, false

@@ -254,6 +254,66 @@ func TestFreshSwitchClearsWhenAsked(t *testing.T) {
 	})
 }
 
+// t-1a63 (C4, evaluator): a ticket reopened and started again in the same session asks at a stage the session already reached: sprint told
+// the agent to stop, so the ask is answered all the same. Protects the daemon's stage switch.
+func TestFreshSwitchAnswersARestartedSprint(t *testing.T) {
+	closed := func(t *testing.T) *freshBed {
+		b := newFreshBed(t, oneModel, true, true)
+		b.emit(t, "close.started")
+		b.rest()
+		b.want(t, nil, nil, "close") // the first close, one model: nothing typed
+		b.emit(t, "sprint.started")
+		return b
+	}
+	all := []string{"/clear", "/model sonnet", "sprint continue t-ab12"}
+	t.Run("its close", func(t *testing.T) {
+		b := closed(t)
+		b.rest()
+		b.want(t, nil, nil, "close") // no ask, nothing to answer
+		b.emit(t, "close.started")
+		b.ask(t, "close")
+		b.rest()
+		b.want(t, all, []string{"close started"}, "close")
+		b.rest()
+		b.want(t, all, []string{"close started"}, "close")
+	})
+	t.Run("its build", func(t *testing.T) {
+		b := closed(t)
+		b.ask(t, "build")
+		b.rest()
+		b.want(t, all, []string{"build started"}, "build")
+	})
+	t.Run("its build, from a session at build", func(t *testing.T) {
+		b := newFreshBed(t, oneModel, true, true)
+		b.rest()
+		b.want(t, nil, nil, "build")
+		b.emit(t, "sprint.started")
+		b.ask(t, "build")
+		b.rest()
+		b.want(t, all, []string{"build started"}, "build")
+	})
+	t.Run("a prompt came since: nothing is owed", func(t *testing.T) {
+		b := closed(t)
+		b.emit(t, "close.started")
+		b.ask(t, "close")
+		b.se.mu.Lock()
+		b.se.promptAt = time.Now()
+		b.se.mu.Unlock()
+		b.rest()
+		b.want(t, nil, []string{"close skipped prompt"}, "close")
+	})
+	t.Run("an ask from before this session, resumed since", func(t *testing.T) {
+		b := closed(t)
+		b.emit(t, "close.started")
+		b.ask(t, "close")
+		b.se.mu.Lock()
+		b.se.started = time.Now()
+		b.se.mu.Unlock()
+		b.rest()
+		b.want(t, nil, nil, "close")
+	})
+}
+
 // t-1a63 (C5): an ask the session has moved past clears nothing and is recorded skipped. Protects live work from a late /clear.
 func TestFreshSwitchSkips(t *testing.T) {
 	for _, c := range []struct {
