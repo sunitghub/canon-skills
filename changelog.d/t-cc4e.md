@@ -1,1 +1,0 @@
-- Fixed: saying no to a close after an earlier yes now withdraws that yes: `sprint complete` refuses until you confirm again (t-cc4e).

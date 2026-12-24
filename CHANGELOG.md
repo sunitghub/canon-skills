@@ -6,6 +6,15 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.144] - 2026-12-24
+
+The daemon changed: after updating, restart it (Admin > **Restart Daemon**).
+
+- Added: a large sprint close in a Cockpit Claude Code session starts in a fresh conversation: the Cockpit types `/clear` and continues from the ticket files, so later steps do not re-read the build's history. On by default at 150k tokens; Project > Config turns it off, turns the same on for builds, and sets the limit (t-1a63).
+- Changed: `sprint continue` on a close that is already confirmed names the next step and does not ask again (t-1a63).
+- Fixed: after `/clear` in a Cockpit session, a later resume and the token meter follow the new conversation instead of the old one (t-1a63).
+- Fixed: saying no to a close after an earlier yes now withdraws that yes: `sprint complete` refuses until you confirm again (t-cc4e).
+
 ## [0.91.143] - 2026-12-24
 
 The daemon changed: after updating, restart it (Admin > **Restart Daemon**).
