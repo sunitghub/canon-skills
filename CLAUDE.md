@@ -23,4 +23,8 @@ When running multiple Claude Code instances in parallel worktrees:
 
 Before saying whether a change needs a release or a new `canon-go` build, run `scripts/check-binaries-released.sh` and read `docs/releasing.md`: a `_test.go` edit under `tools/canon-go` moves the build key too, so the diff is not the test. Order, commands and the site steps live in that doc only.
 
+## Cost and Speed Figures
+
+Before proposing, ranking or judging work on cost, close time or tests, read the figures in `~/Developer/canon-content/Reports/` (private repo): `canon-cost-performance.md` (weekly trend, findings; its script's `--closes N` gives the close baseline) and `test-map/` (slow suites, what they caught). Add new measurements to those scripts, never a second one in a ticket folder.
+
 @AGENTS.md
