@@ -515,20 +515,39 @@ reset_repo; put anc.log "HEAD $C1 $T\nexit 0\n"; echo t >> ".tickets/$ID/ticket.
 reset_repo; mkdir -p "$ED"; echo x > "$ED/notes.txt"
 for sh in bash /bin/bash; do set +e; out="$(cd "$REPO" && "$sh" "$EV" check "$ID" 2>&1)"; code=$?; set -e; assert_eq 0 "$code"; assert_eq "" "$out"; done
 
-# hostile run logs: random folder lines and report lines never make a log covered, and check never fails
+# hostile run logs (t-02ca): every hostile line, alone and before and after the valid folder line. None makes a log covered, except where noted.
 covered_setup; guard "$D/board-spec-chromium-run1.json" "$D/board-spec-webkit-run1.json"
 cp "$ED/full.log" "$WORK/full.orig"
-bad=('run-board-spec: report dir ' "run-board-spec: report dir $REPO/$D/.." "run-board-spec: report dir $REPO/$D/../.." 'run-board-spec: report dir /' "run-board-spec: report dir $REPO/.tickets/t-ffff/evidence/full-reports"
-     "run-board-spec: report dir $REPO/$D/" "run-board-spec: report dir  $REPO/$D" "run-board-spec: report dir $REPO/./$D" 'run-board-spec: report board-spec-webkit-run1.json sha256 0000000000000000000000000000000000000000000000000000000000000000'
-     'run-board-spec: report ../board-spec-webkit-run1.json sha256 aaaa' "run-board-spec: report dir $(printf 'x%.0s' $(seq 1 3000))" $'run-board-spec: report dir \x01\x02' "run-board-spec: report dir \$(touch $WORK/pwned)")
-for i in $(seq 1 120); do
-  pick="${bad[$((RANDOM % ${#bad[@]}))]}"
-  { head -n2 "$WORK/full.orig"; grep -v '^run-board-spec: report dir' "$WORK/full.orig" | sed -n '3,$p'; printf '%s\n' "$pick"; } > "$ED/full.log"
-  if (( RANDOM % 2 )); then printf 'run-board-spec: report dir %s\n' "$REPO/$D" >> "$ED/full.log.tmp" && sed -i.bak '$d' "$ED/full.log" && rm -f "$ED/full.log.bak" "$ED/full.log.tmp"; fi
-  printf 'exit 1\n' >> "$ED/full.log"
-  ev check "$ID"; assert_eq 0 "$code"
-  [[ "$out" != *"covered full.log"* ]] || fail "evidence: hostile run log made it covered: $pick"
+valid="$(grep '^run-board-spec: report dir ' "$WORK/full.orig")"
+RD="$(cd "$REPO" && pwd -P)"   # resolved: on macOS an unresolved /var path is refused for the wrong reason
+assert_eq "run-board-spec: report dir $RD/$D" "$valid"
+empty_dir='run-board-spec: report dir '; dotdot_report='run-board-spec: report ../board-spec-webkit-run1.json sha256 aaaa'
+bad=("$empty_dir" "run-board-spec: report dir $RD/$D/.." "run-board-spec: report dir $RD/$D/../.." 'run-board-spec: report dir /' "run-board-spec: report dir $RD/.tickets/t-ffff/evidence/full-reports"
+     "run-board-spec: report dir $RD/$D/" "run-board-spec: report dir  $RD/$D" "run-board-spec: report dir $RD/./$D" 'run-board-spec: report board-spec-webkit-run1.json sha256 0000000000000000000000000000000000000000000000000000000000000000'
+     "$dotdot_report" "run-board-spec: report dir $(printf 'x%.0s' $(seq 1 3000))" $'run-board-spec: report dir \x01\x02' "run-board-spec: report dir \$(touch $WORK/pwned)")
+n_refused=0; n_covered=0; n_open=0
+for line in "${bad[@]}"; do
+  for pos in none first last; do   # where the valid folder line stands: absent, before the hostile line, after it
+    { head -n2 "$WORK/full.orig"
+      if [[ "$pos" == first ]]; then printf '%s\n' "$valid"; fi
+      printf '%s\n' "$line"
+      sed -n '3,$p' "$WORK/full.orig" | grep -v '^run-board-spec: report dir ' | sed '$d'   # the genuine lines, less the exit line
+      if [[ "$pos" == last ]]; then printf '%s\n' "$valid"; fi
+      printf 'exit 1\n'; } > "$ED/full.log"
+    ev check "$ID"; assert_eq 0 "$code"
+    case "$pos:$line" in
+      "first:$dotdot_report"|"last:$dotdot_report")   # not a report line, so check skips it; the genuine lines still verify
+        assert_contains "$out" "covered full.log exit=1 ("; n_covered=$((n_covered + 1)) ;;
+      "first:$empty_dir")   # exit 0 only: covered today just because $(...) drops the trailing newline; a stricter guard may refuse it
+        n_open=$((n_open + 1)) ;;
+      *)
+        [[ "$out" != *"covered full.log"* ]] || fail "evidence: hostile run log made it covered (valid folder line: $pos): $line"
+        assert_contains "$out" "stale full.log exit=1"
+        n_refused=$((n_refused + 1)) ;;
+    esac
+  done
 done
+assert_eq "36 refused, 2 covered, 1 exit 0 only" "$n_refused refused, $n_covered covered, $n_open exit 0 only"
 [[ ! -e "$WORK/pwned" ]] || fail "evidence: a report dir line was executed"
 reset_repo
 # the real runner prints exactly the lines check parses

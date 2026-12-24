@@ -65,7 +65,7 @@ run() { CANON_COCKPIT_PORT="$PORT" SPRINT_CHECK_BIN="$CLI_BIN" "$CANON" "$@"; } 
 # run_bounded: run, but a command that would loop (a validation that failed to refuse) is stopped after 8 s and fails the assertion on its status (143), not the suite on a hang.
 run_bounded() {
   CANON_COCKPIT_PORT="$PORT" SPRINT_CHECK_BIN="$CLI_BIN" "$CANON" "$@" & local p=$!
-  ( sleep 8; kill "$p" 2>/dev/null ) & local w=$!
+  ( sleep 8; kill "$p" 2>/dev/null ) >/dev/null 2>&1 & local w=$!   # its sleep outlives the kill below: on the caller's $(...) pipe, every call took 8 s (t-02ca)
   local c=0; wait "$p" || c=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null || true
   return "$c"

@@ -42,7 +42,6 @@ echo "$*" >> "$REFRESH_LOG"
 echo "prompts off: ${SKILLS_SH_NO_TTY:-unset}" >> "$REFRESH_LOG"
 # A project whose refresh leaves a background process holding stdout/stderr (as a daemon would).
 if [[ "$(basename "$2")" == spawner ]]; then (sleep 4 &); fi
-if [[ "$(basename "$2")" == slow ]]; then sleep 2.5; fi
 if [[ "$(basename "$2")" == empty ]]; then echo "No canon skills registered in: $2"; exit 1; fi
 [[ "$(basename "$2")" != bad ]] || { echo "boom: bad project"; exit 1; }
 # t-e07c: the refresh's own commit line (or its refusal) must reach the update's output; other refresh output stays in the file
