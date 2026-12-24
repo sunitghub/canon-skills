@@ -338,11 +338,11 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
    (`_gate_eval_report_model` on `eval-report.md` always; `_gate_review_notes_model` when
    `review-notes.md` exists) — t-072d.
 
-5. **What to pass for `<id>` in `sprint subagent-log`:** the gate matches only on the log entry's
-   timestamp, never on `agent_id` — so a harness-provided dispatch id is not required. Use
+5. **What to pass for `<id>` in `sprint subagent-log`:** for the evaluator, its own `evaluator-run-id`: the close
+   matches that exact id at any time distance, and any other id only within ±60 minutes of it (t-e201). For the other
+   gates no id is checked, so a harness-provided dispatch id is not required. Use
    whichever is available: (a) a trailing `agentId: <id>` token if the raw Agent-call result
-   exposes one, (b) otherwise a stable synthetic id such as `reviewer-<ticket-id>` or the
-   evaluator's own `evaluator-run-id`. Do not stall or switch dispatch modes hunting for a
+   exposes one, (b) otherwise a stable synthetic id such as `reviewer-<ticket-id>`. Do not stall or switch dispatch modes hunting for a
    token — a `Plan`-type foreground `Agent` call may expose none (reproduced in canon
    `t-9a75` and a separate Windows project `t-6cd0`).
    **Also pass the run's cost** (t-5ef3): `--tokens N --minutes M --tool-uses K` from the
@@ -483,8 +483,8 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    **Log the subagent run.** Immediately after the reviewer subagent completes (and after `sprint gate-snapshot post`, step 7), run
    `sprint subagent-log --agent-id <id> --agent-type reviewer <cost flags, (5)>`. This writes to the same `.claude/subagent-runs.jsonl` audit trail as the
    evaluator's own log call (step 3) — required now that no `SubagentStop` hook does this
-   automatically. `_gate_eval_report` (step 3) matches by timestamp only, not `agent_type` or
-   `agent_id`, so this reviewer entry isn't what satisfies that specific gate — the evaluator's
+   automatically. `_gate_eval_report` (step 3) matches the evaluator's run-id as `agent_id`, or else a timestamp
+   within ±60 minutes, never `agent_type`, so this reviewer entry isn't what satisfies that specific gate — the evaluator's
    own log call is. Log it anyway: it's the complete audit trail of which subagents actually ran
    this sprint, not just the one the close gate happens to check.
 
@@ -584,7 +584,9 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    evaluator (a time it cannot read: fix that and run gate-done again). A late hand-back is no reason to discard: the harness delivers it only at a turn boundary, so
    its age says how long the turn waited (a person's answer), and gate-done logs it with the line `logged N s after the evaluator's run-id`.
    Only where no evaluator dispatch time is recorded (a folder without git, or a later `evaluator2` dispatch) is a run-id more than
-   400 s old also refused for its age. Once
+   400 s old also refused for its age. Two limits: a report `sprint relay-report` copies carries the relay's time, so relay it within 400 s of the
+   hand-back; and `sprint gate-prompt <id> evaluator` run again after the report landed records a new dispatch, which the report is then older than:
+   run gate-done first. Once
    verified, run
    `sprint subagent-log --agent-id <evaluator-run-id> --agent-type evaluator <cost flags, (5)>`. `sprint complete`'s close gate (`_gate_eval_report`)
    hard-fails if `.claude/subagent-runs.jsonl` doesn't exist, or exists but has neither an entry whose `agent_id` is exactly that
