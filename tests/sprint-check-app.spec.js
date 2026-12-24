@@ -161,7 +161,7 @@ test.beforeEach(async ({ context }) => {
   // t-5ef8: the Cockpit rail's Sprint progress card reads the public API; no test reads this machine's pipeline or activity log. Defaults:
   // canon's node list (SPC_NODES), no sprint events. A test that needs other answers routes them itself (a page route wins).
   await context.route('**/api/v1/pipeline**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, nodes: SPC_NODES }) }));
-  await context.route('**/api/v1/sprint/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: '', events: [] }) }));
+  await context.route('**/api/v1/sprint/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, ticket: '', events: [] }) }).catch(() => {}));   // t-9285: a reload can take the request away first (F5, Ctrl+R and Cmd+R specs): then there is nothing left to answer
   await context.route('**/api/v1/events?**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ schema: 1, events: [], cursor: '' }) }));
   // t-3a58: no test reads or writes a project's canon-config/pipeline.yaml. Factory > Pipeline's routes answer "stubbed" unless a test
   // routes them itself (a page route wins over this one).
