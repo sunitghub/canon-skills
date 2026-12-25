@@ -337,6 +337,11 @@ for s in go bash; do repo "$W/alias-$s/main"; fresh_worktree "$W/alias-$s"; mkdi
 SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$VP/current" "$W/alias-go/dir" >/dev/null; bash "$VP/current/tools/skills.sh" link-worktree "$W/alias-bash/dir" >/dev/null
 for s in go bash; do repointed "$W/alias-$s/dir/.claude/skills" || no "older install through a symlink ($s): the link stays at $(readlink "$W/alias-$s/dir/.claude/skills")"; done
 
+# the daemon passes Go its package's resolved path: a new link and a good one both name current, as bash's do
+for s in go bash; do for c in new kept; do repo "$W/pkg-$s-$c/main"; fresh_worktree "$W/pkg-$s-$c"; done; mkdir -p "$W/pkg-$s-kept/dir/.claude"; ln -s "$V/current/skills" "$W/pkg-$s-kept/dir/.claude/skills"; done
+for c in new kept; do SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$VP/packages/v1" "$W/pkg-go-$c/dir" >/dev/null; bash "$VP/packages/v1/tools/skills.sh" link-worktree "$W/pkg-bash-$c/dir" >/dev/null
+  for s in go bash; do repointed "$W/pkg-$s-$c/dir/.claude/skills" || no "package path, $c link ($s): the link is $(readlink "$W/pkg-$s-$c/dir/.claude/skills")"; done; done
+
 two_worktrees() { mixed "$1"; git -C "$1/main" worktree add -q -b other "$1/other"; { git -C "$1/other" ls-files -s; skill_files "$1/other"; } > "$1/other.before"; }
 both two-worktrees two_worktrees
 other_() { [[ "$(git -C "$1/other" ls-files -s; skill_files "$1/other")" == "$(cat "$1/other.before")" ]] || no "$3: linking one worktree changed another"; }

@@ -19,6 +19,7 @@ import (
 // returns one line per change, for a log.
 func LinkWorktree(canonRoot, wt string) []string {
 	var did []string
+	canonRoot = currentRoot(canonRoot)
 	skills := filepath.Clean(filepath.Join(canonRoot, "skills"))
 	if isDir(skills) {
 		for _, rel := range []string{".claude/skills", ".agents/skills"} {
@@ -47,6 +48,17 @@ func LinkWorktree(canonRoot, wt string) []string {
 	}
 	did = append(did, linkGateAgents(canonRoot, wt)...)
 	return append(did, ensureMirrorGitignored(wt, "")...) // the folders are already dealt with
+}
+
+// currentRoot names a package of the versioned layout (<home>/packages/<x>) <home>/current, as skills.sh does (t-50f7): the
+// daemon's own path is the package, and a link to it would not follow the next update.
+func currentRoot(root string) string {
+	if r, err := filepath.EvalSymlinks(root); err == nil && filepath.Base(filepath.Dir(r)) == "packages" {
+		if cur := filepath.Join(filepath.Dir(filepath.Dir(r)), "current"); isDirLink(cur) {
+			return cur
+		}
+	}
+	return root
 }
 
 // linkGateAgents is upsert_gate_agents: canon's close-gate agents (agents/canon-*.md) where Claude Code loads them.
