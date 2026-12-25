@@ -228,7 +228,7 @@ reversible_() {   # git restore brings back every file that was tracked, on a co
   diff -r "$1/main/.claude/skills" "$1.undo/dir/.claude/skills" && diff -r "$1/main/.agents/skills" "$1.undo/dir/.agents/skills" || no "$3: git restore does not bring the tracked files back"
 }
 each reversible_ mixed
-again_() { local b; b="$(state "$1/dir")"; if [[ "$3" == *go* ]]; then "$GO_BIN" link-worktree "$ROOT" "$1/dir" >/dev/null; else bash "$ROOT/tools/skills.sh" link-worktree "$1/dir" >/dev/null; fi; [[ "$(state "$1/dir")" == "$b" ]] || no "$3: a second run changed something"; }
+again_() { local b; b="$(state "$1/dir")"; if [[ "$3" == *go* ]]; then SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$ROOT" "$1/dir" >/dev/null; else bash "$ROOT/tools/skills.sh" link-worktree "$1/dir" >/dev/null; fi; [[ "$(state "$1/dir")" == "$b" ]] || no "$3: a second run changed something"; }
 each again_ mixed
 next_commit mixed .claude/skills/{capture,sprint}/{SKILL.md,reference/old.md} .agents/skills/{capture,sprint}/{SKILL.md,reference/old.md}
 
@@ -327,7 +327,7 @@ both inner-install inner_install; canon_link inner-install .claude/skills
 V="$W/ver"; mkdir -p "$V/packages/v1" "$V/skills/leftover"; ln -s packages/v1 "$V/current"
 git -C "$ROOT" ls-files -z -- tools skills agents standards VERSION ':(exclude)tools/canon-go' ':(exclude)tools/sprint-check-app' | (cd "$ROOT" && xargs -0 tar cf -) | tar xf - -C "$V/packages/v1"
 for s in go bash; do repo "$W/ver-$s/main"; fresh_worktree "$W/ver-$s"; mkdir -p "$W/ver-$s/dir/.claude"; ln -s "$V/skills" "$W/ver-$s/dir/.claude/skills"; done
-"$GO_BIN" link-worktree "$V/current" "$W/ver-go/dir" >/dev/null; bash "$V/current/tools/skills.sh" link-worktree "$W/ver-bash/dir" >/dev/null
+SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$V/current" "$W/ver-go/dir" >/dev/null; bash "$V/current/tools/skills.sh" link-worktree "$W/ver-bash/dir" >/dev/null
 for s in go bash; do [[ "$(readlink "$W/ver-$s/dir/.claude/skills")" == "$V/current/skills" ]] || no "older install ($s): the link stays at $(readlink "$W/ver-$s/dir/.claude/skills")"; done
 
 two_worktrees() { mixed "$1"; git -C "$1/main" worktree add -q -b other "$1/other"; { git -C "$1/other" ls-files -s; skill_files "$1/other"; } > "$1/other.before"; }
