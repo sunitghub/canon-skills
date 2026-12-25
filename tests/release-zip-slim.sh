@@ -69,7 +69,7 @@ check_zip() {
   [[ ! -e "$top/tools/canon-go/cmd" && ! -e "$top/tools/canon-go/internal" ]] || echo "the Go source is in the zip"
   [[ ! -e "$top/tools/vendored.tsv" && ! -e "$top/tools/sprint-check-app/CLAUDE.md" && ! -e "$top/docs/research-path-and-rule-standards.md" && ! -e "$top/scripts/changelog-release.sh" && ! -e "$top/changelog.d" && ! -e "$top/tools/canon-go/.gosec-excludes" ]] || echo "a developer-only file is in the zip"   # t-7299; t-9915's research report (about 40 KB no tool reads: it took the zip over its 4224 KB cap)
   # t-8ce6: what an installed canon never reads (each reader reads the project's copy or canon's git checkout); named here, not read from the script
-  for p in .github LEARNINGS.md LEARNINGS-archive.md PRs samples .npmignore .git-blame-ignore-revs docs/canon-subagents.md docs/strict-agent-route.md \
+  for p in .github LEARNINGS.md LEARNINGS-archive.md PRs samples .npmignore .git-blame-ignore-revs docs/canon-subagents.md docs/strict-agent-route.md docs/releasing.md \
            scripts/release.sh scripts/release-daemon.sh scripts/release-zip.sh scripts/integrity-list.sh scripts/check-binaries-released.sh \
            scripts/check-release-live.sh scripts/check-vendored.sh scripts/test.sh scripts/test-hermetic.sh scripts/render-slides.sh \
            scripts/workshop-install.sh scripts/build-zip.sh; do
@@ -173,6 +173,7 @@ bad ship-learnings 's# LEARNINGS\.md LEARNINGS-archive\.md # #'   # t-8ce6: a re
 bad ship-dev-folders 's# PRs samples # #'
 bad ship-dotfiles 's# \.npmignore \.git-blame-ignore-revs # #'
 bad ship-research-docs 's# docs/canon-subagents\.md docs/strict-agent-route\.md # #'
+bad ship-release-doc 's# docs/releasing\.md # #'
 bad ship-release-scripts 's# scripts/release\.sh scripts/release-daemon\.sh scripts/release-zip\.sh scripts/integrity-list\.sh scripts/check-binaries-released\.sh scripts/check-release-live\.sh scripts/check-vendored\.sh # #'
 bad ship-dev-runners 's# scripts/test\.sh scripts/test-hermetic\.sh scripts/render-slides\.sh scripts/workshop-install\.sh scripts/build-zip\.sh\)#)#'
 bad no-keep-shots 's#^  keep_shots="\$\(git .*$#  keep_shots=""#'
