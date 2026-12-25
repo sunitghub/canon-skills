@@ -240,11 +240,13 @@ kept locked .claude/skills .agents/skills
 line locked .claude/skills/sprint "could not untrack"; line locked .agents/skills/capture "could not untrack"
 
 same_name() {      # C8: a project's own skill with a canon name, and a skill canon has since retired
-  both_dirs copy "$1" sprint; both_dirs own "$1" capture; both_dirs copy "$1" retired-skill; commit_wt "$1"
+  both_dirs copy "$1" sprint; both_dirs own "$1" capture; both_dirs copy "$1" retired-skill
+  local f; for f in .claude/skills .agents/skills; do copy "$1/main/$f" tmp; sed 's/^name: tmp/name: mine/' "$1/main/$f/tmp/SKILL.md" > "$1/main/$f/tmp/x"; mkdir "$1/main/$f/wrapup"; mv "$1/main/$f/tmp/x" "$1/main/$f/wrapup/SKILL.md"; rm -r "$1/main/$f/tmp"; done   # a category: line, another name:
+  commit_wt "$1"
 }
 both same-name same_name
-kept same-name .claude/skills/capture .agents/skills/capture .claude/skills/retired-skill .agents/skills/retired-skill
-for f in .claude .agents; do line same-name "$f/skills/capture" "left as is"; line same-name "$f/skills/retired-skill" "left as is"; canon_link same-name "$f/skills/sprint" sprint; done
+kept same-name .claude/skills/wrapup .agents/skills/wrapup .claude/skills/capture .agents/skills/capture .claude/skills/retired-skill .agents/skills/retired-skill
+for f in .claude .agents; do line same-name "$f/skills/capture" "left as is"; line same-name "$f/skills/wrapup" "left as is"; line same-name "$f/skills/retired-skill" "left as is"; canon_link same-name "$f/skills/sprint" sprint; done
 no_sprint() { both_dirs copy "$1" capture; commit_wt "$1"; }   # a copy with no canon sprint beside it is not shown to be canon's
 both no-sprint no_sprint
 kept no-sprint .claude/skills/capture .agents/skills/capture; line no-sprint .claude/skills/capture "left as is"
