@@ -1301,9 +1301,18 @@ _si_launch() {
 #   unpushed: <n> <t-id or -> <status, unknown or ->   commits per ticket their subject names; a commit that names <id> is <id>'s own
 #   unpushed-files: <n>   plan-files: <n>   overlap: <path>   the files they touch, and which of them <id>'s plan lists under ## Files
 #   hold: ticket <t-id> <status>                        another ticket that is open or in progress: its work would be pushed too
-#   hold: binaries                                      they change a program canon ships and the release check refuses HEAD
+#   hold: binaries                                      in tkt's own repository (_own_repo): they change a program canon ships and
+#                                                       tkt's own release check refuses HEAD. A preview never runs a file of another project.
 # Nothing when there is no such commit. The rule for a hold is here only: commit-push refuses on it and the panel shows it.
 _BIN_SRC='^(tools/canon-go|tools/canon-desktop|desktop)/'
+# _own_repo <checkout> — t-9087: 0 when it is a checkout (a linked worktree included) of the repository the running tkt sits in.
+# By the shared git folder alone, so a commit that removes the release check cannot take the checkout out of it.
+_own_repo() {
+  local a b
+  a="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  b="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  [[ "$a" -ef "$b" ]]
+}
 _push_facts() {
   local root="$1" wt="$2" id="$3" pre="$4" tdir subj ids x st head files toks n=0
   tdir="$root/.tickets"
@@ -1334,13 +1343,14 @@ _push_facts() {
       { hit = ($0 in want); for (w in want) { d = w; sub(/\/$/, "", d); if (index($0, d "/") == 1) hit = 1 } if (hit) print pre $0 }' <(printf '%s\n' "$toks") <(printf '%s\n' "$files")
   fi
   printf '%s' "$holds"
-  if grep -qE "$_BIN_SRC" <<< "$files"; then
+  if grep -qE "$_BIN_SRC" <<< "$files" && _own_repo "$wt"; then
     head="$(git -C "$wt" rev-parse HEAD)"
     # the guard passes a project without these two files, so a commit that removes one must not switch it off
     for x in scripts/check-binaries-released.sh tools/cockpit-daemon.sha256; do
       if grep -qxF "$x" <<< "$files" && ! git -C "$wt" cat-file -e "HEAD:$x" 2>/dev/null; then echo "${pre}hold: binaries"; return 0; fi
     done
-    _release_guard "$wt" "$head" x x x 2>/dev/null || echo "${pre}hold: binaries"
+    # tkt's own copy of the script judges the commit through git, never the checkout's (a fork's branch would run its code)
+    _release_guard "$(dirname "$SCRIPT_DIR")" "$head" x x x 2>/dev/null || echo "${pre}hold: binaries"
   fi
 }
 # _si_check_pushed <root> <worktree> <allow-unpushed true|false> <id> <other flags given>: <worktree> is where the ticket's code lives (an in-progress ticket can
@@ -3906,7 +3916,7 @@ cmd_commit_push() {
       "hold: binaries") echo "commit-push: held: the unpushed commits change canon's binaries and they are not released; nothing changed. Run scripts/release-daemon.sh and commit its manifest first" >&2; exit 1 ;;
     esac
   done <<< "$facts"
-  if git -C "$wt" cat-file -e HEAD:scripts/check-binaries-released.sh 2>/dev/null; then
+  if _own_repo "$wt" && git -C "$wt" cat-file -e HEAD:scripts/check-binaries-released.sh 2>/dev/null; then
     for f in ${files[@]+"${files[@]}"}; do
       [[ ! "$f" =~ $_BIN_SRC ]] || { echo "commit-push: held: $f is source of canon's binaries, which this push would not release; nothing changed. Commit it, run scripts/release-daemon.sh, then push" >&2; exit 1; }
     done

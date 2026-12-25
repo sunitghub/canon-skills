@@ -340,8 +340,34 @@ has_line "$out" "overlap: b.txt" && fail "t-9285: b.txt is not in the plan"
 git remote set-url origin https://github.com/acme/app.git; s="$("$TKT" send-issue "$me" --dry-run 2>&1 || true)"; git remote set-url origin "$W/o3.git"
 has_line "$s" "send-issue: unpushed: 2 - -" || fail "t-9285: send-issue's refusal lists no facts: $s"
 "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: a push with no hold failed"
-# binaries: the project ships them (check script and manifest committed); the check's answer decides, and only for commits that touch them
-mkdir -p scripts tools/canon-go; printf '#!/usr/bin/env bash\n[[ ! -e "%s/unreleased" ]]\n' "$W" > scripts/check-binaries-released.sh; echo m > tools/cockpit-daemon.sha256; echo g > tools/canon-go/x.go
+# t-9087: a project that is not the running tkt's own repository ships files with canon's names. No preview, dry run or push runs its
+# script, and it gets no binaries hold. Protects `tkt commit-push` and `tkt send-issue`, which the Send panel runs.
+mkdir -p scripts tools/canon-go; printf '#!/usr/bin/env bash\ntouch "%s/ran"\nexit 1\n' "$W" > scripts/check-binaries-released.sh; echo m > tools/cockpit-daemon.sha256; echo p > tools/canon-go/x.go
+git add -A; git commit -qm "build: project's own"
+printf '#!/usr/bin/env bash\necho "gh $*" >> "%s/gh-calls"; exit 9\n' "$W" > "$W/bin/gh"; chmod +x "$W/bin/gh"
+o="$(facts)"
+git remote set-url origin https://github.com/acme/app.git
+for args in "--dry-run" "--dry-run --body-only" ""; do
+  rc=0; r="$("$TKT" send-issue "$me" $args 2>&1)" || rc=$?; o+=$'\n'"$r"
+  [[ -n "$args" || "$rc" != 0 ]] || fail "t-9087: a real send with an unpushed commit was not refused: $r"
+done
+git remote set-url origin "$W/o3.git"
+[[ ! -e "$W/ran" ]] || fail "t-9087: a preview ran the project's own script"
+[[ "$o" != *"hold: binaries"* ]] || fail "t-9087: another project got a binaries hold: $o"
+"$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9087: another project's push was held"
+echo p2 >> tools/canon-go/x.go; "$TKT" commit-push "$me" --file tools/canon-go/x.go --message "chore: x" >/dev/null 2>&1 || fail "t-9087: another project's --file push was held"
+[[ ! -e "$W/ran" ]] || fail "t-9087: a push ran the project's own script"
+assert_eq "$(git rev-parse HEAD)" "$(git --git-dir="$W/o3.git" rev-parse main)"
+
+# binaries, in the running tkt's own repository (a copy of tkt inside this one): its own script's answer decides, and only for commits
+# that touch them
+REAL_TKT="$TKT"
+while IFS= read -r p; do
+  n="${p##*/}"; case "$n" in cockpit-daemon.sha256|canon-go|canon-desktop) continue ;; esac
+  cp -p "$p" "tools/$n"; echo "/tools/$n" >> .git/info/exclude
+done < <(find "$ROOT/tools" -maxdepth 1 -type f)
+TKT="$H/tools/tkt"
+printf '#!/usr/bin/env bash\n[[ ! -e "%s/unreleased" ]]\n' "$W" > scripts/check-binaries-released.sh; echo g > tools/canon-go/x.go
 git add -A; git commit -qm "build: ship"; [[ "$(facts)" != *"hold: "* ]] || fail "t-9285: held though released"
 touch "$W/unreleased"; has_line "$(facts)" "hold: binaries" || fail "t-9285: unreleased binaries do not hold: $(facts)"; held "they are not released"
 rm "$W/unreleased"; "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: a released push failed"
@@ -355,6 +381,29 @@ git mv tools/canon-go/x.go y.go; git commit -qm mv; same "a source file moved aw
 git checkout -q -b side; git commit -q --allow-empty -m side; git checkout -q -; git commit -q --allow-empty -m main; git merge -q --no-ff --no-commit side >/dev/null 2>&1; echo m >> tools/canon-go/x.go; git add -A; git commit -qm merge; same "a change made in a merge"
 for gone in scripts/check-binaries-released.sh tools/cockpit-daemon.sha256; do git rm -q "$gone"; echo r >> tools/canon-go/x.go; git add -A; git commit -qm rm; same "removing $gone"; done
 for f in tools/canon-go/x.go tools/canon-desktop/y desktop/z; do mkdir -p "$(dirname "$f")"; echo new >> "$f"; held "$f is source of canon's binaries" --file "$f" --message "chore: x"; done
+git checkout -q -- tools/canon-go/x.go; rm -rf tools/canon-desktop desktop
+
+# t-9087: a linked worktree of tkt's own repository on a branch with its own script (a fork checked out for review): the branch's script
+# never runs, tkt's own answers for that branch's HEAD
+git branch -q fork origin/main; git worktree add -q "$W/wt" fork
+printf '%s\n' "$W/wt" > ".tickets/$me/.cockpit-cwd"
+for own in refuses accepts; do
+  if [[ $own == refuses ]]; then touch "$W/unreleased"; code=0; else rm -f "$W/unreleased"; code=1; fi
+  printf '#!/usr/bin/env bash\ntouch "%s/ran"\nexit %s\n' "$W" "$code" > "$W/wt/scripts/check-binaries-released.sh"
+  echo "$own" >> "$W/wt/tools/canon-go/x.go"; git -C "$W/wt" commit -qam "chore: fork $own"
+  git remote set-url origin https://github.com/acme/app.git; s="$("$TKT" send-issue "$me" --dry-run 2>&1 || true)"; git remote set-url origin "$W/o3.git"
+  c="$(facts)"
+  for out in "$c" "$s"; do
+    if [[ $own == refuses ]]; then [[ "$out" == *"hold: binaries"* ]] || fail "t-9087: tkt's own script refused the worktree's HEAD, no hold: $out"
+    else [[ "$out" != *"hold: binaries"* ]] || fail "t-9087: tkt's own script accepted the worktree's HEAD, held: $out"; fi
+  done
+  [[ ! -e "$W/ran" ]] || fail "t-9087: the worktree's own script ran ($own)"
+done
+rm ".tickets/$me/.cockpit-cwd"; git worktree remove -f "$W/wt"; git branch -qD fork
+# the same hold when tkt and the checkout are both reached through a symlink
+ln -s "$H" "$W/hl"; touch "$W/unreleased"; echo s >> tools/canon-go/x.go; git commit -qam "chore: linked"
+has_line "$(cd "$W/hl" && "$W/hl/tools/tkt" commit-push "$me" --dry-run 2>&1)" "hold: binaries" || fail "t-9087: no hold through a symlink"
+rm "$W/unreleased"; unhold; TKT="$REAL_TKT"
 
 # t-9285: a project with no commit yet has nothing unpushed to describe; its first commit and push still work
 git init -q --bare "$W/o4.git"; git init -q -b main "$W/n"; cd "$W/n"; git remote add origin "$W/o4.git"; printf '.tickets/\n' > .gitignore; echo one > a.txt
