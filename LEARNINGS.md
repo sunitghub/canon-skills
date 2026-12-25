@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-25-2026 01:15
+learnings-sweep last run: 12-24-2026 22:09
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-25 | [t-9087](.tickets/t-9087/learnings.md) | Reviewer: a new read-only line treated a failed `git status` as "nothing uncommitted" and printed C1 and bidi characters, and its symlink guard had no test; all passed the build's own revert proofs | UNPROMOTED |
 | 2026-12-25 | [t-9285](.tickets/t-9285/learnings.md) | A regex that consumes the character on each side of a match misses the next match when they share it: `t-a t-b` hid the open ticket and its work was pushed. Split into words, then match whole words; test two items with one separator between them. | UNPROMOTED |
 | 2026-12-24 | [t-e201](.tickets/t-e201/learnings.md) | A change to a matching rule left two older passages in the same doc stating the opposite (`complete.md`: "timestamp only, never `agent_id`"), steering agents to an id the close can refuse. Grep every statement of the old rule, not only the section you edit. | UNPROMOTED |
 | 2026-12-24 | [t-02ca](.tickets/t-02ca/learnings.md) | A test that loops hostile inputs over several positions can include cases that never reach the check: 2 of 39 were refused at the missing folder line, whatever they contained. Confirm each case gets as far as the guard it names. | UNPROMOTED |
