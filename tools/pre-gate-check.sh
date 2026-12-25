@@ -131,14 +131,14 @@ artifacts_report() {
 # t-7f89: callers_report <base> sets cal_line (the `callers` field) and cal_out (the list, at most 60 lines): what else uses the changed
 # names (tools/callers.sh). Advisory: a failed run says the list is missing and never changes the exit code.
 callers_report() {
-  local root td out args=(--base "$1" --head HEAD)
+  local root td out args=(--base "$1" --head HEAD --max-lines 60)
   cal_out=""
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
   td="$root/.tickets"; [[ -n "$root" && -d "$td" ]] || td="${CANON_TICKETS_DIR-}"
   [[ -z "${PRE_GATE_ID-}" || -z "$td" || ! -d "$td/$PRE_GATE_ID" ]] || args+=(--tsv "$td/$PRE_GATE_ID/evidence/callers.tsv")
   if ! out="$(bash "$SCRIPT_DIR/callers.sh" "${args[@]}" 2>&1)"; then cal_line="callers (advisory): the list is missing (${out##*$'\n'})"; return; fi
   cal_line="callers (advisory): ${out%%$'\n'*}"; cal_line="${cal_line/callers: /}"
-  [[ "$out" != *$'\n'* ]] || cal_out="$(awk 'NR <= 60 { print } END { if (NR > 60) print "  ... " NR - 60 " more lines: sprint callers prints them all" }' <<<"$out")"
+  [[ "$out" != *$'\n'* ]] || cal_out="$out"
 }
 
 path_forms_report() {

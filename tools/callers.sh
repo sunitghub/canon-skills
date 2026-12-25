@@ -4,6 +4,7 @@
 #
 #   callers.sh --base <ref> [--head <ref>] [--tsv <file>]   names from the diff (no --head: the working tree, untracked files too)
 #   callers.sh --plan <file> [--tsv <file>]                 names from the backticked identifiers, #ids, .classes and /api/ routes in <file>
+# --max-lines N prints the first N lines and a count of the rest (the pre-gate field and the gate prompts).
 #
 # References are read from the checked-out tracked files in one awk pass with a whole-word lookup: `git grep -f` with many patterns took
 # over 25 s on canon's tree (t-7f89). A name used more than 20 times is counted, not listed. Docs, vendored folders and .tickets/ are
@@ -12,14 +13,15 @@
 # Exit 0 (a list or a said reason for none), 1 (a git read or the write failed: no list, and --tsv is removed), 2 usage.
 set -euo pipefail
 
-base="" head="" plan="" tsv="" max="${CANON_CALLERS_MAX_S:-5}"
-usage() { echo "usage: callers.sh --base <ref> [--head <ref>] | --plan <file>  [--tsv <file>]" >&2; exit 2; }
+base="" head="" plan="" tsv="" lines=0 max="${CANON_CALLERS_MAX_S:-5}"
+usage() { echo "usage: callers.sh --base <ref> [--head <ref>] | --plan <file>  [--tsv <file>] [--max-lines N]" >&2; exit 2; }
 while (( $# )); do
   case "$1" in
     --base) base="${2-}"; shift 2 || usage ;;
     --head) head="${2-}"; shift 2 || usage ;;
     --plan) plan="${2-}"; shift 2 || usage ;;
     --tsv) tsv="${2-}"; shift 2 || usage ;;
+    --max-lines) lines="${2-}"; shift 2 || usage; [[ "$lines" =~ ^[0-9]+$ ]] || usage ;;
     *) usage ;;
   esac
 done
@@ -60,7 +62,7 @@ fi
 # the files references are read from: tracked text files (-I skips binaries) plus new untracked ones
 rc=0; g grep -I -l -e '' > "$work/tracked" 2>"$work/err" || rc=$?
 (( rc <= 1 )) || fail "git grep failed: $(head -n 1 "$work/err")"
-{ cat "$work/tracked" "$work/untracked"; } \
+cat "$work/tracked" "$work/untracked" \
   | { grep -vE '(^|/)(node_modules|dist|build|__pycache__|vendor)/|\.(md|txt|csv|jsonl|log|svg|map|lock|min\.js)$|(^|/)CHANGELOG[^/]*$|^\.tickets/|^\.reports/' || (( $? == 1 )); } > "$work/candidates"
 # only regular files are ever opened: a committed symlink could name /dev/zero or a file outside the checkout
 while IFS= read -r f; do [[ ! -f "$f" || -L "$f" ]] || printf '%s\n' "$f"; done < "$work/candidates" > "$work/files"
@@ -232,4 +234,4 @@ if [[ -n "$tsv" ]]; then   # mktemp creates the sibling exclusively under a name
   sibling="$(mktemp "$(dirname "$tsv")/.callers.XXXXXX")" || fail "could not write $tsv"
   { cat "$work/tsv" > "$sibling" && mv -f "$sibling" "$tsv"; } || { rm -f -- "$sibling"; fail "could not write $tsv"; }
 fi
-cat "$work/out"
+awk -v n="$lines" '!n || NR <= n { print } END { if (n && NR > n) print "  ... " NR - n " more lines: sprint callers prints them all" }' "$work/out"

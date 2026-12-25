@@ -1392,13 +1392,13 @@ _callers_plan() {
   rm -f "$tmp"
 }
 
-# _callers_block <repo> <ticket dir> — the list of a gate prompt: HEAD against the gates' base, at most 60 lines, saved beside the evidence
+# _callers_block <repo> <ticket dir> — the list of a gate prompt: HEAD against the gates' base, at most 60 lines, the full one saved
 _callers_block() {
   local base out
   base="$(gate_base "$1")" || { echo "callers: the list is missing (no git baseline)"; return 0; }
-  out="$(cd "$1" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head HEAD --tsv "$2/evidence/callers.tsv" 2>&1)" \
+  out="$(cd "$1" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head HEAD --tsv "$2/evidence/callers.tsv" --max-lines 60 2>&1)" \
     || { echo "callers: the list is missing (${out##*$'\n'})"; return 0; }
-  awk 'NR <= 60 { print } END { if (NR > 60) print "  ... " NR - 60 " more lines: sprint callers prints them all" }' <<<"$out"
+  printf '%s\n' "$out"
 }
 
 # _gate_findings <id> <role> <ticket dir> <report> — one gate.finding event per class-tagged finding (canon-go gate-findings, the parser
@@ -3350,9 +3350,9 @@ cmd_gate_done() {
     reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;
     evaluator) bash "$SCRIPT_DIR/sprint" eval-verdict "$id" || exit $? ;;
   esac
-  # t-7f89: after the report checks, so a refused report logs nothing and its correction is not logged twice
-  [[ "$role" == speccheck ]] || _gate_findings "$id" "$role" "$tdir" "$report"   # t-7f89
   if [[ "$role" != speccheck ]]; then
+    # t-7f89: after the report checks, so a refused report logs nothing and its correction is not logged twice
+    _gate_findings "$id" "$role" "$tdir" "$report"
     # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
     l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
     notes="verdict: ${v:-?} — ${l:-see the report} (model: ${model:-?}${src:+ — $src}"
