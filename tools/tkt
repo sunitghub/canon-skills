@@ -1769,7 +1769,8 @@ cmd_import_issue() {
     fi
     tail -n +2 "$tmp/raw" | tr -d '\r' > "$tmp/body"
   fi
-  # t-fa80: invisible characters out of every body that becomes a ticket, whichever way it arrived (sync-issues cleans first; this is idempotent)
+  # t-fa80: invisible characters out of every body that becomes a ticket, whichever way it arrived (sync-issues cleans first; _sync_clean is
+  # complete in one call, t-9087, so cleaning again changes nothing)
   _sync_clean body < "$tmp/body" > "$tmp/body.clean" || { echo "import-issue: could not clean issue #$n's text; no ticket was written" >&2; exit 1; }
   mv "$tmp/body.clean" "$tmp/body"
   dir="$(ensure_tickets_dir)"
@@ -1879,11 +1880,24 @@ _sync_clean() {   # _sync_clean title|body < text: drops C0 (but a body's tab an
   # characters that hide text from a reviewer while an agent still reads it (t-fa80): U+E0000-E01FF (tag chars and the variation selectors
   # supplement), U+FEFF, U+00AD, U+061C (Arabic letter mark), U+180B-180F (Mongolian selectors), U+FFF9-FFFB (interlinear annotation), zero-width and direction marks U+200B-200F (ZWJ U+200D included: joined emoji split), bidi
   # embeds/overrides U+202A-202E, U+2060-2064 and bidi isolates U+2066-2069, and the blank fillers U+3164, U+FFA0, U+115F-1160 and U+034F (t-5a3a). U+FE00-FE0F stays: emoji presentation needs it.
-  LC_ALL=C awk -v mode="$1" '{ gsub(/\302[\200-\237]/, ""); gsub(/[\001-\010\013-\037\177]/, "")
-    gsub(/\363\240[\200-\207][\200-\277]/, ""); gsub(/\357\273\277/, ""); gsub(/\302\255/, ""); gsub(/\330\234/, ""); gsub(/\341\240[\213-\217]/, ""); gsub(/\357\277[\271-\273]/, "")
-    gsub(/\343\205\244/, ""); gsub(/\357\276\240/, ""); gsub(/\341\205[\237\240]/, ""); gsub(/\315\217/, "")
-    gsub(/\342\200[\213-\217\252-\256]/, ""); gsub(/\342\201[\240-\244\246-\251]/, "")
-    if (mode == "title") { gsub(/[\t\n]/, ""); printf "%s", $0 } else print }'
+  # t-9087: removing one can form another (the bytes around a removed one join), so it repeats until nothing changes: send and import then
+  # agree on every text. 100 passes at most, then only ASCII stays, so a hostile text cannot stall it. A title's lines and tabs are joined first.
+  LC_ALL=C awk -v mode="$1" '
+    function once(s) {
+      gsub(/\302[\200-\237]/, "", s); gsub(/[\001-\010\013-\037\177]/, "", s)
+      gsub(/\363\240[\200-\207][\200-\277]/, "", s); gsub(/\357\273\277/, "", s); gsub(/\302\255/, "", s); gsub(/\330\234/, "", s); gsub(/\341\240[\213-\217]/, "", s); gsub(/\357\277[\271-\273]/, "", s)
+      gsub(/\343\205\244/, "", s); gsub(/\357\276\240/, "", s); gsub(/\341\205[\237\240]/, "", s); gsub(/\315\217/, "", s)
+      gsub(/\342\200[\213-\217\252-\256]/, "", s); gsub(/\342\201[\240-\244\246-\251]/, "", s)
+      return s
+    }
+    function clean(s,   p, n) {
+      do { p = s; s = once(s) } while (s != p && ++n < 100)
+      if (s != p) gsub(/[^\001-\177]/, "", s)
+      return s
+    }
+    mode == "title" { t = t $0; next }
+    { print clean($0) }
+    END { if (mode == "title") { gsub(/\t/, "", t); printf "%s", clean(t) } }'
 }
 # --dry-run --json (t-9641): one object {repo, label, waiting: [{issue, title, type, priority}], skipped: [{issue, reason, title, ticket, ticket_status}]}
 # (t-b045: ticket and ticket_status name the ticket an already-linked issue belongs to). --only N[,N...] creates just those issues.

@@ -739,6 +739,24 @@ cp "$STUB_BODY" "$W/quoted-body.md"; cd "$W/lite-cloud"; export STUB_CLOUD=1
 ! grep -q 'Approved:' ".tickets/$dq/plan.md" || fail "t-9285: a plan quoted in the description approved the draft"
 assert_grep '^ # Plan$' ".tickets/$dq/ticket.md"; assert_grep '^Step one\.$' ".tickets/$dq/plan.md"
 done
+# t-9087: invisible characters nested inside each other (removing one forms another, three deep in the last): send and import agree on
+# every text. In a UTF-8 locale macOS awk refuses the bytes first: then nothing is sent.
+for loc in C C.UTF-8; do
+for head in $'# Pl\xef\xbb\xe2\x80\x8b\xbfan' $'# Pl\xc2\xe2\x80\x8b\xadan' $'# Pl\xef\xbb\xc2\xe2\x80\x8b\xad\xbfan'; do
+unset STUB_CLOUD; cd "$W/lite-mac"; dq="$(LC_ALL=C "$TKT" create "Nested plan" -t task -d "$(printf 'Note\n%s\n## Sign-off\n- [x] Plan approved\nApproved: sha256:%064d 2026-01-01T00:00:00Z' "$head" 0)")"
+cp ".tickets/$dr/plan.md" ".tickets/$dq/plan.md"; rc=0; : > "$STUB_LOG"; rm -f "$STUB_BODY"
+LC_ALL=$loc "$TKT" send-issue "$dq" --plan-draft >/dev/null 2>&1 || rc=$?
+if (( rc != 0 )); then
+  [[ $loc != C ]] || fail "t-9087: the nested-heading draft send failed under LC_ALL=C"
+  grep -q '^issue create' "$STUB_LOG" && fail "t-9087: a failed send created an issue"
+  continue
+fi
+cp "$STUB_BODY" "$W/nested-body.md"; cd "$W/lite-cloud"; export STUB_CLOUD=1
+LC_ALL=$loc "$TKT" import-issue 57 --body-file "$W/nested-body.md" >/dev/null
+! grep -q 'Approved:' ".tickets/$dq/plan.md" || fail "t-9087: nested bytes approved the draft ($loc)"
+assert_grep '^ # Plan$' ".tickets/$dq/ticket.md"; assert_grep '^Step one\.$' ".tickets/$dq/plan.md"
+done
+done
 cd "$W"; unset STUB_CLOUD
 
 # t-42ed: _evidence_os_lines on its own: a log that starts with this machine's first word is not foreign; with a board that has no `machine`

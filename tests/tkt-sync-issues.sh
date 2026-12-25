@@ -372,6 +372,28 @@ printf '**t-9a9a** · task · P2 · Imp%sorted\n\n# Description\nWhy %s: %s.\n\n
 tf="$(grep -lF 'Imported' .tickets/*/ticket.md)" || fail "import-issue made no cleaned ticket"
 [[ "$(LC_ALL=C grep -c "$invre" "$tf" || true)" == 0 ]] || fail "import-issue left an invisible character in the ticket"
 grep -qF "Why : $keep." "$tf" || fail "import-issue changed ordinary non-ASCII text"
+# t-9087: cleaning is complete in one call. Protects what sync-issues and import-issue write, and send-issue's look for a heading.
+# Expected values are written by hand. A removed sequence can sit inside another, three deep here, and title mode joins lines and tabs.
+eval "$(sed -n '/^_sync_clean() {/,/^}/p' "$ROOT/tools/tkt")"
+for s in $'a\xef\xbb\n\xbfb' $'a\xef\xbb\t\xbfb' $'a\xef\xbb\xc2\xe2\x80\x8b\xad\xbfb'; do
+  [[ "$(printf '%s' "$s" | _sync_clean title)" == ab ]] || fail "t-9087: a title kept invisible bytes: $(printf '%s' "$s" | _sync_clean title | od -An -tx1)"
+done
+[[ "$(printf 'a\xef\xbb\xc2\xe2\x80\x8b\xad\xbfb\n' | _sync_clean body)" == ab ]] || fail "t-9087: a body kept three-deep bytes"
+[[ "$(printf '%s\n' "$keep" | _sync_clean body)" == "$keep" ]] || fail "t-9087: ordinary text changed"
+pieces=($'\xc2' $'\xad' $'\x80' $'\xef' $'\xbb' $'\xbf' $'\xe2' $'\x8b' $'\xc2\xe2\x80\x8b\xad' $'\xef\xbb' $'\xf3\xa0' $'\x81' $'\xd8' $'\x9c' $'\xcd' $'\x8f' $'\t' $'\n' $'\x01' a ' ' é)
+RANDOM=9087
+for ((i = 0; i < 300; i++)); do
+  s=""; for ((k = 0; k < 24; k++)); do s+="${pieces[RANDOM % ${#pieces[@]}]}"; done
+  for m in body title; do
+    printf '%s' "$s" | _sync_clean $m > "$stub/once"; _sync_clean $m < "$stub/once" > "$stub/twice"
+    cmp -s "$stub/once" "$stub/twice" || fail "t-9087: cleaning twice differs from once ($m, case $i): $(printf '%s' "$s" | od -An -tx1 | tr '\n' ' ')"
+  done
+done
+# a hostile line nested far past 100 passes ends quickly, as ASCII only
+{ printf 'é'; head -c 30000 /dev/zero | LC_ALL=C tr '\0' '\302'; head -c 30000 /dev/zero | LC_ALL=C tr '\0' '\255'; printf 'z\n'; } > "$stub/hostile"
+t0=$SECONDS; _sync_clean body < "$stub/hostile" > "$stub/once"; (( SECONDS - t0 < 10 )) || fail "t-9087: a hostile line took $((SECONDS - t0)) s"
+[[ "$(cat "$stub/once")" == z ]] || fail "t-9087: the hostile line kept $(wc -c < "$stub/once") bytes"
+
 # a failing cleaner stops import-issue before any ticket exists (a stub awk fails only _sync_clean's program)
 mkdir "$stub/failbin"; printf '#!/usr/bin/env bash\n[[ " $* " == *" mode=body "* ]] && exit 1\nexec %s "$@"\n' "$(command -v awk)" > "$stub/failbin/awk"; chmod +x "$stub/failbin/awk"
 printf '**t-9a9b** · task · P2 · Never made\n\n# Description\nraw %s text.\n\n<!-- canon:ticket t-9a9b -->\n' "$inv" > "$stub/body-62"
