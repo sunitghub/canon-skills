@@ -209,6 +209,7 @@ dirty_project; odd=$'x\xc2\x9by\xe2\x80\xaez\xc3\xa9'; echo a > "$odd"; git add 
 run start "Odd name"; assert_contains "$out" $'x?y?z\xc3\xa9'
 dirty_project; echo junk > .git/index
 run start "Broken index"; assert_contains "$out" "Uncommitted changes could not be read (git status failed)."
+mkdir "$work/nogit"; cd "$work/nogit"; run start "No git"; assert_eq 0 "$rc" "$out"; [[ "$out" != *"Uncommitted"* ]] || fail "t-9087: a folder without git got an uncommitted line: $out"
 
 # 7. C6: without --quick the normal usage line names no option (t-f38f: --lite is gone), and --lite is refused
 run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" 'sprint start <ticket-id>'; [[ "$out" != *--lite* ]] || fail "the usage line still names --lite: $out"
