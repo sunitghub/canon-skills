@@ -245,7 +245,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
       // began, and for manual_qa, it stays on no row with the head line (t-985c)
       const keep = String(d.role || '') === 'sprint' && d.reason !== 'manual_qa' && !closing && !closeBeganIn(evs);   // t-9cc4: from the yes on, Build is done
       // manual_qa comes from check-evidence (role evaluator) and sprint complete (role sprint): either way the next step is the person's
-      r = { cur: keep ? reached : cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : `Close refused: ${d.reason || 'no reason given'}` };
+      r = { cur: keep ? reached : cur, tone: 'red', status: d.reason === 'manual_qa' ? 'Waiting on you: record your manual check' : d.reason === 'step_missed' ? `Gate refused: ${d.check || 'an earlier step'} was missed` : `Close refused: ${d.reason || 'no reason given'}` };   // t-7f89: gate-prompt refused, not the close
       break;
     }
     // t-a238: a waiver is the person's choice to skip the check, never shown as a recorded check

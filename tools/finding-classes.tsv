@@ -7,6 +7,7 @@ duplicated-logic	the same fact or logic in a second place instead of one owner	H
 doc-drift	a doc, comment or mirror that no longer matches the code	Hygiene
 guard-cannot-fail	a test or check that passes whatever the code does	Guards that cannot fail
 missing-test	changed behavior no test exercises	Guards that cannot fail
+missed-caller	code or a test elsewhere still expects the old behavior of something changed	Correctness
 swallowed-error	a failure turned into a normal-looking result	Error handling
 untrusted-input	input the code does not control is trusted, executed or printed	Security and trust boundaries
 portability	a path, shell, platform or tool difference that breaks on another machine	Portability

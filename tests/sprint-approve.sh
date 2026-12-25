@@ -171,7 +171,7 @@ gate >/dev/null || fail "trailing spaces in Approach must not trip the plan gate
 # tools/caps.tsv); exactly 10%, no row, an absent capped file and an older board print nothing; a failed read says so.
 handoff() { { echo '<!-- canon:handoff:BEGIN -->'; for ((i = 0; i < $1; i++)); do echo "line $i"; done; echo '<!-- canon:handoff:END -->'; } > HANDOFF.md; }
 approve_with() { printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nstep one\n\n## Files\n%s\n' "$1" > "$plan"; "$SPRINT" approve "$id"; }
-caplines() { awk '/^You approved this ## Approach/ { e = 1 } !e; /^Anything your brief promised/ { e = 0 }' <<< "$1" | grep -v '^Approved \|Build model\|^Models (' || true; }   # t-1386: the echo is checked in 1b   # t-3425: the Build model line is checked below; t-2a21: the Models line in sprint-models-line.sh
+caplines() { awk '/^You approved this ## Approach/ { e = 1 } !e; /^Anything your brief promised/ { e = 0 }' <<< "$1" | grep -v '^Approved \|Build model\|^Models (\|^callers:\|^  ' || true; }   # t-1386: the echo is checked in 1b   # t-3425: the Build model line is checked below; t-2a21: the Models line in sprint-models-line.sh
 echo notes > notes.md
 handoff 75; out="$(approve_with '`HANDOFF.md`, `notes.md` (new)')"
 assert_eq "HANDOFF.md: 75 of 80 lines, 5 left: make room first" "$(caplines "$out")"
@@ -303,4 +303,16 @@ printf 'One more step.\n' >> "$plan"; snap="$(cksum < "$plan")"; ck; assert_eq 1
 grep -v '^Approved: sha256:' "$plan" > "$plan.tmp"; cat "$plan.tmp" > "$plan"; rm -f "$plan.tmp"
 snap="$(cksum < "$plan")"; ck; assert_eq 2 "$code"; assert_eq "$snap" "$(cksum < "$plan")"
 set +e; "$SPRINT" approve "$id" --chek >/dev/null 2>&1; code=$?; set -e; assert_eq 1 "$code"   # only --check is a second word
+
+# t-7f89 C6: approve lists what uses the names ## Approach puts in backticks, says so when there are none, and a failing scan never stops it
+printf 'zzcaller();\n' > zz.js; git add zz.js
+plan_with() { printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\n%s\n\n## Files\n- x\n' "$1" > "$plan"; }
+plan_with 'Change `zzcaller` behind `--names`.'
+out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "zz.js: zzcaller:1"
+plan_with 'Change `tools/x.sh`.'
+out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "callers: the plan names no function, id or route"
+nc="$(mktemp -d)"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
+plan_with 'Change `zzcaller`.'
+out="$("$nc/tools/sprint" approve "$id" 2>&1)" || fail "a missing callers.sh stopped the approval: $out"; assert_contains "$out" "callers: the list is missing"
+assert_grep '^Approved: sha256:' "$plan"; rm -rf "$nc"
 echo "sprint-approve: ok"

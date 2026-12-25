@@ -18,6 +18,7 @@ docs/*.md                                 @named
 standards/*.md                            @named
 tools/*.md                                @named                         # command reference pages
 changelog.d/*.md                          @named tests/changelog-release.sh
+tools/callers.sh                          @named tests/callers.sh tests/pre-gate-check.sh tests/sprint-approve.sh tests/sprint-gate-prompt.sh   # t-7f89
 CHANGELOG.md                              @named
 VERSION                                   @named                         # the release commit (t-0fe6); no hub reads it, Go tests write their own
 README.md                                 @named

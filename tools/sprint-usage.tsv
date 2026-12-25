@@ -27,6 +27,7 @@ Close	pre-gate-check <args>	The close's cheap checks before any gate
 Close	fast-evidence <id>	Stamp the evaluator's fast evidence: the suites tests/suite-map.txt selects for the change
 Close	check-evidence <id> [--close]	Every log fresh with exit 0, [manual] criteria recorded; a heavy log is deferred until --close
 Close	check-review-notes <id>	Check review-notes.md's shape (sprint complete's rule)
+Close	callers <id>	What else uses the names this sprint changed (run it before the first commit)
 Close	validate <id|path>	Check a ticket's artifacts against the schema: file:line, rule, allowed shape
 Close	manual-qa <id> [--by "<who>"] --step "<what>|pass|fail|n/a" ... | --waived-by "<who>" --reason "<why>"	Record the person's own testing (or their waiver) in evidence/manual-qa.md
 Close	wrapup-start <id> <gate>...	Record that a closing gate began (the progress card shows it running)

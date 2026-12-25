@@ -46,6 +46,20 @@ assert_contains "$out" "pre-gate | shellcheck 1 ok" "pre-gate-check: clean line"
 assert_contains "$out" "not scanned: none" "pre-gate-check: nothing unscanned"
 [[ "$(tail -n1 ".tickets/$ID/evidence/pre-gate.log")" == "exit 0" ]] || fail "pre-gate-check: log not stamped with exit 0"
 
+# --- t-7f89: the callers field is advisory; a changed name is listed below the line; a missing or failing callers.sh says so, exit unchanged
+reset
+printf '#!/usr/bin/env bash\nshared_helper() { :; }\n' > tools/clean.sh; commit
+run "$ID"
+assert_eq 0 "$code"
+assert_contains "$out" "| callers (advisory): 1 names from the diff; 1 references outside it" "pre-gate-check: callers field"
+assert_contains "$out" "tools/caller.sh: shared_helper:2" "pre-gate-check: the list"
+grep -q $'^shared_helper\tfn\ttools/caller.sh\t2$' ".tickets/$ID/evidence/callers.tsv" || fail "pre-gate-check: callers.tsv was not saved"
+cp -R "$ROOT/tools" "$WORK/tools-nocallers"; printf '#!/usr/bin/env bash\necho "callers: boom" >&2\nexit 1\n' > "$WORK/tools-nocallers/callers.sh"
+PG="$WORK/tools-nocallers/pre-gate-check.sh"; run "$ID"; PG="$ROOT/tools/pre-gate-check.sh"
+assert_eq 0 "$code"
+assert_contains "$out" "callers (advisory): the list is missing (callers: boom)" "pre-gate-check: failing callers"
+reset
+
 # --- seeded shellcheck error: fails ---
 reset
 printf '#!/usr/bin/env bash\ncd "$1"\nls\n' > tools/bad.sh; commit
@@ -137,7 +151,7 @@ printf 'a { color: red; }\n' > tools/style.css; commit
 run "$ID"
 assert_eq 0 "$code"   # dead code never fails the check
 assert_contains "$out" "tools/lib.sh:3:orphan_fn" "pre-gate-check: unreferenced function listed"
-[[ "$out" != *shared_helper* ]] || fail "pre-gate-check: a symbol only an unchanged file calls was reported dead"
+dead="${out#*dead code (advisory): }"; [[ "${dead%% |*}" != *shared_helper* ]] || fail "pre-gate-check: a symbol only an unchanged file calls was reported dead"
 assert_contains "$out" "not scanned: tools/style.css" "pre-gate-check: .css named under not scanned"
 
 # --- refusals: a bad id, a dirty tree (nothing stamped), no baseline ---

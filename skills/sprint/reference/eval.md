@@ -136,7 +136,7 @@ Model: <the model designation received in Inputs>
 
 ## Findings
 
-<If all pass: "No findings." Otherwise: numbered list of fail/partial items — specific, actionable, what is missing or wrong, each ending `[class: <slug>]` (the finding classes in `review.md` step 4). Then a `Checked:` line per criterion with no stated limit and any `NOTICED` lines (step 6), then the `Evidence reuse:` line from step 5b.>
+<If all pass: "No findings." Otherwise: numbered list of fail/partial items — specific, actionable, what is missing or wrong, each ending `[class: <slug>]` (the finding classes in `review.md` step 4; `missed-caller` when code or a test elsewhere still expects the old behavior). Then a `Checked:` line per criterion with no stated limit and any `NOTICED` lines (step 6), then the `Evidence reuse:` line from step 5b.>
 
 ## Verdict
 

@@ -260,6 +260,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   gate-insights [--days N] [--json]
   test-stats [--days N] [--json]
   gate-corpus [--json]
+  gate-findings --report <file> --role reviewer|evaluator --table <file> --root <dir> [--callers <tsv>]
   finding-classes [--last N] [--json] [--start] [--table <file>]   finding classes that repeat across tickets (t-70f2)
   stage-model <step> <agent> <seed>   Admin's pick for one step and agent, as --model takes it (t-3425)
   stage-switch <stage> <agent> <seed> <plan.md>   same when the stage runs the previous stage's model, else switch (t-d48e)

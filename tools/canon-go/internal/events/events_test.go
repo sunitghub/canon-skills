@@ -178,7 +178,7 @@ func TestHomeAndKinds(t *testing.T) {
 	if got := Home(); got != "/pinned" {
 		t.Errorf("Home() with CANON_HOME = %q", got)
 	}
-	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started complete.refused complete.started context.threshold eval.compared evidence.refused evidence.stamped evidence.started gate.cost gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.fresh session.github session.model session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
+	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started complete.refused complete.started context.threshold eval.compared evidence.refused evidence.stamped evidence.started gate.cost gate.finding gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.fresh session.github session.model session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
 	if got := strings.Join(Kinds(), " "); got != want {
 		t.Errorf("kinds %q, want %q", got, want)
 	}
@@ -228,6 +228,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools"}, // t-0abe
 		"step.cost": {"ticket", "step", "calls", "input", "cache_read", "cache_write", "output", "peak", "floor", "growth", "tool_calls", "tools", // t-0abe
 			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools"},
+		"gate.finding":           {"ticket", "role", "class", "file", "line", "listed"},
 		"gate.rejected":          {"ticket", "role", "reason", "check"},
 		"budget.warned":          {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990
 		"budget.exceeded":        {"ticket", "cap", "used", "limit", "unit", "stage"},

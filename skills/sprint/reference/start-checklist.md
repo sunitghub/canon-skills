@@ -8,7 +8,7 @@ hidden: true
 
 # Sprint Start — checklist
 
-`start.md` holds the full text: read only the section the last table names.
+`start.md` has the full text: read only what the last table names.
 
 ## Steps
 
@@ -16,7 +16,7 @@ hidden: true
    `sprint continue <id>` and resume at the first unchecked item. Read its Start context; open a file only when
    its line says `cut` or `(unavailable)`, or to edit it. A template-only description is not "unspecified" when acceptance.md
    or plan.md hold the contract. A refused start: stop, write no planning file.
-   Uncommitted tracked changes not this ticket's: show them; ask whether to commit them on their own before
+   Uncommitted tracked changes not this ticket's: show; ask whether to commit them on their own before
    planning, naming `canon-config/pipeline.yaml`'s template.
 2. **Skill check:** use a Start context `skills:` skill covering the work.
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
@@ -41,12 +41,12 @@ hidden: true
      Evidence: `.tickets/<id>/evidence/`, written with
      `sprint evidence stamp <id> <name> -- <command>` on a clean tracked tree.
    - A new `tests/*.sh` joins `scripts/test.sh` in the same commit, or never runs (P-071).
-7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer
+7. **plan.md:** `## Approach` (lean, re-read after compaction), `## Files`, `## Decisions` (answer
    each ticket open question or write `carried forward: <question>`), and the tier with its reason.
    Write the tier now as `Tier: <tier>` in `## Sign-off` (t-fdab).
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
-8. **Perspective check:** one question each as user, security and architect; concerns go in the brief.
+8. **Perspective check:** one question as user, security, architect; concerns go in the brief.
 9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on. `sprint gate-prompt <id> speccheck` (records start);
    dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
    `sprint gate-done <id> speccheck`; once.
@@ -58,9 +58,10 @@ hidden: true
 
 ## While building
 
-- `plan.md` and `acceptance.md` are the source of truth; a scope change needs the user.
-- Tick each box when its evidence exists, never in bulk.
-- A fix changing a criterion amends it. Changed or new: update the Test Plan, same pass.
+- `plan.md` and `acceptance.md` are truth; a scope change needs the user.
+- Before the first commit run `sprint callers <id>`; check what it lists.
+- Tick each box once evidenced, never in bulk.
+- A fix changing a criterion amends it; update the Test Plan too.
 
 ## Read the detail when
 

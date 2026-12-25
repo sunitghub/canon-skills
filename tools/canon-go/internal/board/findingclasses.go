@@ -73,9 +73,9 @@ func fcLoadTable(file string) (map[string]bool, error) {
 	return slugs, nil
 }
 
-// fcFindings returns the class slug of each finding line under `## Findings` ("" when untagged). review selects the reviewer's concern lines;
-// otherwise the evaluator's list items ("No findings." is no item).
-func fcFindings(lines []string, review bool) []string {
+// fcFindingLines returns the text of each finding line under `## Findings`. review selects the reviewer's concern lines; otherwise the
+// evaluator's list items ("No findings." is no item).
+func fcFindingLines(lines []string, review bool) []string {
 	var out []string
 	in := false
 	for _, ln := range lines {
@@ -86,20 +86,23 @@ func fcFindings(lines []string, review bool) []string {
 		if !in {
 			continue
 		}
-		var body string
 		if review {
 			m := gcoConcernRe.FindStringSubmatch(ln)
 			if m == nil || gcoNoneRe.MatchString(strings.TrimSpace(m[2])) {
 				continue
 			}
-			body = ln
-		} else {
-			m := fcItemRe.FindStringSubmatch(ln)
-			if m == nil {
-				continue
-			}
-			body = m[1]
+			out = append(out, ln)
+		} else if m := fcItemRe.FindStringSubmatch(ln); m != nil {
+			out = append(out, m[1])
 		}
+	}
+	return out
+}
+
+// fcFindings returns the class slug of each finding line ("" when untagged).
+func fcFindings(lines []string, review bool) []string {
+	var out []string
+	for _, body := range fcFindingLines(lines, review) {
 		if t := fcTagRe.FindStringSubmatch(body); t != nil {
 			out = append(out, t[1])
 		} else {

@@ -62,7 +62,7 @@ The review-notes template below is the whole return shape for this gate.
 
    When a finding falls under a promoted rule (a placed line tagged `id: P-nnn`), name that id in the finding.
 
-   **Finding classes** (one table: `tools/finding-classes.tsv`; pick the closest, `other` when none fits): bloat, hardcoding, unplanned-file, duplicated-logic, doc-drift, guard-cannot-fail, missing-test, swallowed-error, untrusted-input, portability, other.
+   **Finding classes** (one table: `tools/finding-classes.tsv`; pick the closest, `other` when none fits): bloat, hardcoding, unplanned-file, duplicated-logic, doc-drift, guard-cannot-fail, missing-test, missed-caller, swallowed-error, untrusted-input, portability, other.
 
 5. **Save findings.** Save via Bash to `.tickets/<id>/review-notes.md` — write it in sections, verify each append, and follow the retry pattern in "Report-writing safety" above. Keep the `Model:` line below: `sprint complete` blocks a `review-notes.md` without a `^Model:` line, even if you write the rest free-form.
 

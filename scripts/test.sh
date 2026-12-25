@@ -204,6 +204,7 @@ tests=(
   "$ROOT/tests/release-manifest.sh"
   "$ROOT/tests/dead-code-scan.sh"
   "$ROOT/tests/pre-gate-check.sh"
+  "$ROOT/tests/callers.sh"
   "$ROOT/tests/canon-update-commit.sh"
   "$ROOT/tests/sprint-validate.sh"
   "$ROOT/tests/sprint-gate-agents.sh"
