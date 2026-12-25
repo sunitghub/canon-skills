@@ -9323,6 +9323,18 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await page.locator('#ck-tc-title').click({ clickCount: 3 });
         expect((await page.evaluate(() => String(window.getSelection()))).trim()).toBe((await page.locator('#ck-tc-title').innerText()).trim());
         expect((await page.locator('#ck-tc-title').innerText()).trim()).not.toBe('');
+        // dragging the rail's divider over the title resizes the rail and selects nothing
+        await page.evaluate(() => window.getSelection().removeAllRanges());
+        const rail = page.locator('#cockpit .ck-rail'), before = (await rail.boundingBox()).width;
+        const grip = await page.locator('#ck-rail-resize').boundingBox(), title = await page.locator('#ck-tc-title').boundingBox();
+        await page.mouse.move(grip.x + grip.width / 2, title.y + title.height + 40);
+        await page.mouse.down();
+        await page.mouse.move(title.x + 60, title.y + title.height / 2, { steps: 8 });
+        await page.mouse.move(title.x + 5, title.y + 2, { steps: 4 });
+        const dragged = await page.evaluate(() => String(window.getSelection()));
+        await page.mouse.up();
+        expect((await rail.boundingBox()).width).toBeLessThan(before);
+        expect(dragged).toBe('');
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }

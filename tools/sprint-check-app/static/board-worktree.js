@@ -819,6 +819,7 @@ export function initWorktree() {
     let resizing = false, startX = 0, startWidth = 0;
     resizeEl.addEventListener('pointerdown', e => {
       if (document.getElementById('cockpit').classList.contains('rail-collapsed')) return;
+      e.preventDefault();   // the ticket id and title opt back into user-select: text, so body's none does not stop a drag selecting them
       resizing = true;
       startX = e.clientX;
       startWidth = rail.getBoundingClientRect().width;
