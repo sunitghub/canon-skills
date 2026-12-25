@@ -534,6 +534,11 @@ check_hook() {
   rm "$home/global/pre-commit"; reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
   assert_eq "failed" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$home/global"
   [[ "$(jget "${r#* }" hook_note)" != *"skills.sh refresh"* ]] || fail "$kind: the hooksPath note offers skills.sh refresh"
+  # canon's own hook there, but without the executable bit: git ignores it, so the answer is not "installed" (Windows has no such bit)
+  if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* ]]; then
+    hook_file "$home/global/pre-commit" "$HOOK_MARK"; chmod 644 "$home/global/pre-commit"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"; rm "$home/global/pre-commit"
+  fi
   rm -f "$cfg"
 
   # C8: canon's own two commits do not start the project's tests
@@ -601,9 +606,12 @@ check_hook_failures() {
   new_dir; home="$NEW_DIR"; new_dir; dflt="$NEW_DIR"
   start_server "$kind" "$dflt" "$home" "$PATH" "$home/missing/skills.sh"; reg_project; register "$SERVER_PORT" "$NEW_DIR"
   hook_failed "skills.sh missing" "$(turn_on "$SERVER_PORT")" "$NEW_DIR"
-  mkdir "$home/one"; hook_file "$home/one/skills.sh" 'exit 1'
-  start_server "$kind" "$dflt" "$home" "$PATH" "$home/one/skills.sh"; reg_project; register "$SERVER_PORT" "$NEW_DIR"
+  mkdir "$home/one"; hook_file "$home/one/skills.sh" "printf '%s|%s|%s\\n' \"\$*\" \"\${SKILLS_SH_NO_TTY:-}\" \"\${SKILLS_SH_ASSUME_YES:-}\" > '$home/one/call'; exit 1"
+  local no_tty="${SKILLS_SH_NO_TTY-}"; unset SKILLS_SH_NO_TTY   # scripts/test.sh exports it; the board must set it itself
+  start_server "$kind" "$dflt" "$home" "$PATH" "$home/one/skills.sh"; [[ -z "$no_tty" ]] || export SKILLS_SH_NO_TTY="$no_tty"
+  reg_project; register "$SERVER_PORT" "$NEW_DIR"
   hook_failed "exit 1" "$(turn_on "$SERVER_PORT")" "$NEW_DIR"
+  assert_eq "git-setup $NEW_DIR|1|" "$(cat "$home/one/call")"   # never a question in the board's launch terminal, and never a yes for the person
   new_dir; bin="$NEW_DIR"; ln -s "$(command -v git)" "$bin/git"
   start_server "$kind" "$dflt" "$home" "$bin"; new_dir; mkdir "$NEW_DIR/a b"; cp -a "$REG_BASE/." "$NEW_DIR/a b/"; register "$SERVER_PORT" "$NEW_DIR/a b"
   hook_failed "bash missing" "$(turn_on "$SERVER_PORT")" "'$NEW_DIR/a b'"   # a path with a space is quoted, so the command can be pasted
@@ -617,7 +625,7 @@ hung_start() {
   HUNG_CURL=$!
 }
 hung_finish() {
-  wait "$HUNG_CURL" || fail "C6 hung child: no answer within 120 s"
+  wait "$HUNG_CURL" || fail "C6 hung child: no answer before curl gave up"
   local code t; read -r code t < "$BOARD_TMP/hung.code" || true   # curl ends its line without a newline
   hook_failed "hung child" "$code $(cat "$BOARD_TMP/hung.out")" "$HUNG_PROJ"
   (( ${t%.*} >= 55 && ${t%.*} < 90 )) || fail "C6 hung child: answered after $t s"

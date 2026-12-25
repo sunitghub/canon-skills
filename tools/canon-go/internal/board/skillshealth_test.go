@@ -27,7 +27,8 @@ printf '%s|%s|%s\n' "$*" "${SKILLS_SH_ASSUME_YES:-}" "${SKILLS_SH_NO_TTY:-}" >> 
 case "$1" in
   status) [ -n "${STUB_FAIL:-}" ] && { echo boom >&2; exit 3; }
           echo '{"skills":[{"name":"sprint","problems":["missing link .claude/skills"]}],"issues":1}' ;;
-  refresh) echo "  [skill-dir]  created: x"; echo Done. ;;
+  refresh) [ -n "${STUB_LINGER:-}" ] && sleep 30 &
+           echo "  [skill-dir]  created: x"; echo Done. ;;
 esac
 `), 0o755)
 	t.Setenv("SKILLS_SH_BIN", stub)
@@ -70,6 +71,14 @@ esac
 	if skillsHealth(root); calls() != n+1 {
 		t.Fatal("a refresh did not drop the cached answer")
 	}
+
+	// t-a88d: a child that outlives skills.sh and keeps the output open neither holds the request nor turns a finished run into a failure
+	t.Setenv("STUB_LINGER", "1")
+	start := time.Now()
+	if r := skillsRefresh(root); r["ok"] != true || time.Since(start) > 20*time.Second {
+		t.Fatalf("refresh with a lingering child = %v after %s, want ok within seconds", r, time.Since(start))
+	}
+	t.Setenv("STUB_LINGER", "")
 
 	t.Setenv("SKILLS_SH_BIN", filepath.Join(dir, "missing.sh"))
 	if r := skillsRefresh(root); r["ok"] != false || r["unsupported"] != true {

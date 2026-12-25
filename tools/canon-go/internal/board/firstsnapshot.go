@@ -372,7 +372,7 @@ func hookState(root string) (state, note string) {
 		return "own_hook", "This folder already uses its own pre-commit hook, " + p + ". Canon left it as it is, " + without
 	}
 	if hp, _, err := gitOutIn(root, 10*time.Second, "config", "--get", "core.hooksPath"); err == nil {
-		return "failed", "Git looks for hooks in " + strings.TrimSpace(hp) + " (its core.hooksPath setting), which has no pre-commit hook, " + without +
+		return "failed", "Git looks for hooks in " + strings.TrimSpace(hp) + " (its core.hooksPath setting), which has no pre-commit hook git can run, " + without +
 			" To get them, remove that setting or add canon's hook to that folder."
 	}
 	return "failed", "Canon's pre-commit hook could not be installed, " + without + " To install it, run this in a terminal (Git Bash on Windows): " +

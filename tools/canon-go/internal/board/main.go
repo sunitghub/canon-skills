@@ -6722,7 +6722,7 @@ func trackChanges(root string, confirm any) map[string]any {
 		return rollback(err)
 	}
 	// t-a88d: git reads .gitattributes on every add and commit, and waits forever on a FIFO there: point it at the empty tree instead.
-	// git before 2.41 ignores the variable, and then the 20 s limit ends the wait and Turn on git fails.
+	// An older git ignores the variable (2.43 honours it): then the 20 s limit ends the wait and Turn on git fails.
 	if hadAttrs && !attrsRegular {
 		if tree, err := git("hash-object", "-t", "tree", "--stdin"); err == nil {
 			gitEnv = []string{"GIT_ATTR_SOURCE=" + tree}

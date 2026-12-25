@@ -44,6 +44,7 @@ assert_contains "$dbg" "clears when the gate ends"; assert_contains "$dbg" "scop
 assert_contains "$dbg" "REAL home and canon home"; assert_contains "$dbg" "a scratch HOME and CANON_HOME"   # t-9fb1: with CANON_DEBUG the message still says what is blocked and what is fine
 out="$(HOME="$realhome" CANON_HOME="$realhome/.canon" run_fail "$ROOT/tools/skills.sh" refresh)"
 assert_contains "$out" "refused"
+out="$(HOME="$realhome" CANON_HOME="$realhome/.canon" run_fail "$ROOT/tools/skills.sh" git-setup "$realhome")"; assert_contains "$out" "skills.sh git-setup"   # t-a88d
 out="$(HOME="$realhome" CANON_HOME="$realhome/.canon" run_fail "$ROOT/tools/canon-uninstall.sh" --yes)"
 assert_contains "$out" "refused"
 # a half-pinned gate (CANON_HOME in the scope, HOME real) is still refused; fully pinned goes through
