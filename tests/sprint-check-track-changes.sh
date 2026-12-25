@@ -22,6 +22,7 @@ DIRS=()
 cleanup() {
   local p leaked=""
   for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done
+  [[ -f "$BOARD_TMP/hung.pid" ]] && kill "$(cat "$BOARD_TMP/hung.pid")" 2>/dev/null || true   # C6's stub child, orphaned on purpose
   for d in "${DIRS[@]:-}"; do [[ -n "$d" ]] && rm -rf "$d"; done
   rm -rf "$BOARD_TMP"
   # t-8765: a server that survives its own test's kill is a leak — say so and fail.
@@ -60,7 +61,7 @@ start_server() {
   port="$(free_port)"
   PATH="$path_env" HOME="$home" CANON_HOME="$home/.canon" SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_ROOT="$dflt" \
     GIT_CONFIG_GLOBAL="$home/.gitconfig" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$home/.config" \
-    COCKPIT_STATE_DIR="$home/ck" COCKPIT_DAEMON_BIN=/usr/bin/false TMPDIR="$BOARD_TMP" \
+    COCKPIT_STATE_DIR="$home/ck" COCKPIT_DAEMON_BIN=/usr/bin/false TMPDIR="$BOARD_TMP" SKILLS_SH_BIN="${5:-$ROOT/tools/skills.sh}" \
     "$GO_BIN" "$port" >/dev/null 2>&1 &
   PIDS+=("$!")
   disown "$!" 2>/dev/null || true
@@ -453,13 +454,212 @@ check_mirror() {
   printf 'sprint-check-mirror[%s]: ok\n' "$kind"
 }
 
+# ── t-a88d: Turn on git installs canon's pre-commit hook in a registered project (criteria C1-C12 of that ticket) ──
+HOOK_MARK='# canon-managed-pre-commit-hook'
+# reg_base: one folder registered for sprint by the real skills.sh before it has git; reg_project copies it → sets NEW_DIR.
+reg_base() {
+  new_dir; REG_BASE="$NEW_DIR"; new_dir
+  HOME="$NEW_DIR" SKILLS_SH_NO_TTY=1 SKILLS_SH_ASSUME_YES=1 bash "$ROOT/tools/skills.sh" add sprint "$REG_BASE" >/dev/null 2>&1 || fail "skills.sh add sprint failed"
+  [[ -f "$REG_BASE/AGENTS.md" && ! -e "$REG_BASE/.git" ]] || fail "the registered fixture is not a folder without git"
+}
+reg_project() { new_dir; cp -a "$REG_BASE/." "$NEW_DIR/"; }
+hook_file() { mkdir -p "$(dirname "$1")"; printf '#!/bin/sh\n%s\n' "$2" > "$1"; chmod +x "$1"; }   # hook_file <path> <body>
+turn_on() { req POST "$1" "?project=$PROJ_ID" '{"confirm":true}'; }
+first_files() { git -C "$1" show --name-only --format= HEAD | sort | tr '\n' ' '; }
+
+check_hook() {
+  local kind="$1" home dflt port proj other snap r cfg out rc n secret started
+  new_dir; home="$NEW_DIR"; cfg="$home/.gitconfig"; new_dir; dflt="$NEW_DIR"; start_server "$kind" "$dflt" "$home"; port="$SERVER_PORT"
+  secret="AKIA""IOSFODNN7ABCDEFG"
+
+  # C1, C3 and the blast radius: canon's hook is active and executable, both setup files are in the first commit, a second project is untouched
+  reg_project; other="$NEW_DIR"; register "$port" "$other"; snap="$(snapshot "$other")"
+  reg_project; proj="$NEW_DIR"; register "$port" "$proj"
+  r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"; assert_eq "installed" "$(jget "${r#* }" hook)"
+  HOOK_KEYS="$(jkeys "${r#* }")"
+  grep -qxF -- "$HOOK_MARK" "$proj/.git/hooks/pre-commit" || fail "$kind: the active hook is not canon's"
+  [[ -x "$proj/.git/hooks/pre-commit" ]] || fail "$kind: canon's hook is not executable"
+  assert_eq ".gitattributes .gitignore " "$(first_files "$proj")"
+  assert_contains "$(git -C "$proj" show HEAD:.gitattributes)" "# canon:gitattributes:BEGIN"
+  out="$(git -C "$proj" status --porcelain)"
+  [[ "$out" != *".gitattributes"* && "$out" != *".gitignore"* ]] || fail "$kind: a setup file is left as a change: $out"
+  [[ "$r" != *hook_note* && "$r" != *renormalize* ]] || fail "$kind: a clean start carries a note: $r"
+  assert_eq "$snap" "$(snapshot "$other")"
+
+  # C2: a later plain commit of a fake secret is refused by that hook, for that reason
+  printf 'aws=%s\n' "$secret" > "$proj/creds.txt"; git -C "$proj" add creds.txt; n="$(git -C "$proj" rev-list --count HEAD)"
+  rc=0; out="$(cd "$proj" && HOME="$home" GIT_CONFIG_GLOBAL="$cfg" git -c user.name=t -c user.email=t@t commit -m x 2>&1)" || rc=$?
+  [[ "$rc" != 0 ]] || fail "$kind: a commit with a fake secret went through"
+  assert_contains "$out" "the staged change adds what looks like a secret"
+  assert_eq "$n" "$(git -C "$proj" rev-list --count HEAD)"
+
+  # C9: the first snapshot still names the finding and saves nothing
+  r="$(fsreq POST "$port" "?project=$PROJ_ID" '{"confirm":true}')"; assert_eq "400" "${r%% *}"; assert_contains "${r#* }" '"rule":"aws-access-key"'
+  assert_eq "$n" "$(git -C "$proj" rev-list --count HEAD)"
+
+  # C1: git's template folder may hold no hooks folder at all
+  mkdir -p "$home/empty"; printf '[init]\n\ttemplateDir = %s\n' "$home/empty" > "$cfg"
+  reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "installed" "$(jget "${r#* }" hook)"
+  rm -f "$cfg"
+
+  # a row for ticket alone gets the hook, and no .gitattributes (sprint's file); a .gitattributes the user ignores is not forced into the commit
+  new_dir; proj="$NEW_DIR"; sed 's/^| sprint |/| ticket |/' "$REG_BASE/AGENTS.md" > "$proj/AGENTS.md"; register "$port" "$proj"
+  r="$(turn_on "$port")"; assert_eq "installed" "$(jget "${r#* }" hook)"; [[ ! -e "$proj/.gitattributes" ]] || fail "$kind: a ticket-only project got .gitattributes"
+  reg_project; proj="$NEW_DIR"; echo .gitattributes > "$proj/.gitignore"; register "$port" "$proj"
+  r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"; assert_eq ".gitignore " "$(first_files "$proj")"
+
+  # a .gitattributes canon had nothing to add to stays the user's own uncommitted file
+  reg_project; proj="$NEW_DIR"; echo '*.sh text' > "$proj/.gitattributes"; register "$port" "$proj"
+  r="$(turn_on "$port")"; assert_eq "installed" "$(jget "${r#* }" hook)"; assert_eq ".gitignore " "$(first_files "$proj")"; assert_eq '*.sh text' "$(cat "$proj/.gitattributes")"
+
+  # C4: not registered: no hook, no .gitattributes, also when git's template folder supplies a hook
+  new_dir; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
+  assert_eq "not_registered" "$(jget "${r#* }" hook)"; [[ ! -e "$proj/.git/hooks/pre-commit" && ! -e "$proj/.gitattributes" ]] || fail "$kind: an unregistered project was set up"
+  new_dir; proj="$NEW_DIR"; sed 's/^| sprint |/| efficiency |/' "$REG_BASE/AGENTS.md" > "$proj/AGENTS.md"; register "$port" "$proj"   # a skill that brings no hook
+  r="$(turn_on "$port")"; assert_eq "not_registered" "$(jget "${r#* }" hook)"; [[ ! -e "$proj/.git/hooks/pre-commit" ]] || fail "$kind: an efficiency-only project got the hook"
+  hook_file "$home/tmpl/hooks/pre-commit" 'exit 0'; printf '[init]\n\ttemplateDir = %s\n' "$home/tmpl" > "$cfg"
+  new_dir; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"
+  assert_eq "not_registered" "$(jget "${r#* }" hook)"; cmp -s "$home/tmpl/hooks/pre-commit" "$proj/.git/hooks/pre-commit" || fail "$kind: the template's hook changed"
+
+  # C5: a hook of the user's own, from the template folder and from a global core.hooksPath, stays byte for byte and is named
+  reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
+  assert_eq "own_hook" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$proj/.git/hooks/pre-commit"
+  cmp -s "$home/tmpl/hooks/pre-commit" "$proj/.git/hooks/pre-commit" || fail "$kind: the user's template hook changed"
+  # one that only mentions canon's marker is still the user's
+  hook_file "$home/tmpl/hooks/pre-commit" "# not \"$HOOK_MARK\": mine"; reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"
+  assert_eq "own_hook" "$(jget "${r#* }" hook)"; cmp -s "$home/tmpl/hooks/pre-commit" "$proj/.git/hooks/pre-commit" || fail "$kind: a hook that mentions the marker was overwritten"
+  # links in the template folder (a dangling pre-commit, a linked hooks folder): nothing is written through them
+  if ln -s "$home/no-hook" "$home/tmpl/l" 2>/dev/null && [[ -L "$home/tmpl/l" ]]; then
+    rm "$home/tmpl/l" "$home/tmpl/hooks/pre-commit"; ln -s "$home/no-hook" "$home/tmpl/hooks/pre-commit"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"
+    [[ ! -e "$home/no-hook" ]] || fail "$kind: canon's hook was written through a dangling link"
+    rm -r "$home/tmpl/hooks"; mkdir "$home/shared"; ln -s "$home/shared" "$home/tmpl/hooks"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"
+    assert_eq "" "$(ls "$home/shared")"
+  fi
+  printf '[core]\n\thooksPath = %s\n' "$home/global" > "$cfg"; hook_file "$home/global/pre-commit" 'exit 0'; cp "$home/global/pre-commit" "$home/global.orig"
+  reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
+  assert_eq "own_hook" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$home/global/pre-commit"
+  cmp -s "$home/global.orig" "$home/global/pre-commit" || fail "$kind: the user's global hook changed"
+
+  # C6b: core.hooksPath names a folder with no pre-commit: canon's hook would never run, and refresh would not help
+  rm "$home/global/pre-commit"; reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
+  assert_eq "failed" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$home/global"
+  [[ "$(jget "${r#* }" hook_note)" != *"skills.sh refresh"* ]] || fail "$kind: the hooksPath note offers skills.sh refresh"
+  # canon's own hook there, but without the executable bit: git ignores it, so the answer is not "installed" (Windows has no such bit)
+  if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* ]]; then
+    hook_file "$home/global/pre-commit" "$HOOK_MARK"; chmod 644 "$home/global/pre-commit"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"; rm "$home/global/pre-commit"
+  fi
+  rm -f "$cfg"
+
+  # C8: canon's own two commits do not start the project's tests
+  reg_project; proj="$NEW_DIR"; hook_file "$proj/scripts/test.sh" "touch '$home/tests-ran'; exit 1"; register "$port" "$proj"
+  r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
+  r="$(fsreq POST "$port" "?project=$PROJ_ID" '{"confirm":true}')"; assert_eq "200" "${r%% *}"
+  assert_eq "2" "$(git -C "$proj" rev-list --count HEAD)"; [[ ! -e "$home/tests-ran" ]] || fail "$kind: canon's own commit ran the project's tests"
+
+  # C10: a failing pre-commit of the user's, pre-commit.local or commit-msg still stops both commits (each reaches a new repo by git's template folder)
+  for n in pre-commit pre-commit.local commit-msg; do
+    rm -rf "$home/tmpl"; hook_file "$home/tmpl/hooks/$n" 'exit 1'; printf '[init]\n\ttemplateDir = %s\n' "$home/tmpl" > "$cfg"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; snap="$(snapshot "$proj")"
+    r="$(turn_on "$port")"; [[ "${r%% *}" == 400 ]] || fail "$kind: Turn on git skipped the user's $n: $r"
+    assert_eq "$snap" "$(snapshot "$proj")"; rm -f "$cfg"
+    r="$(turn_on "$port")"; assert_eq "installed" "$(jget "${r#* }" hook)"; hook_file "$proj/.git/hooks/$n" 'exit 1'
+    r="$(fsreq POST "$port" "?project=$PROJ_ID" '{"confirm":true}')"; [[ "${r%% *}" == 400 ]] || fail "$kind: the first snapshot skipped the user's $n: $r"
+    assert_eq "1" "$(git -C "$proj" rev-list --count HEAD)"
+  done
+  # and a hook the user set in git's config (git 2.54+): canon's hook is not skipped then, so its test run stops the commit here on any git
+  reg_project; proj="$NEW_DIR"; hook_file "$proj/scripts/test.sh" 'exit 1'; register "$port" "$proj"
+  printf '[hook "mine"]\n\tevent = pre-commit\n\tcommand = true\n' > "$cfg"
+  r="$(turn_on "$port")"; [[ "${r%% *}" == 400 ]] || fail "$kind: Turn on git would skip a hook set in git's config: $r"
+
+  # C11: a failure after the setup step puts both files back, absent or byte for byte
+  hook_file "$home/global/pre-commit" 'exit 1'; printf '[core]\n\thooksPath = %s\n' "$home/global" > "$cfg"
+  reg_project; proj="$NEW_DIR"; register "$port" "$proj"; snap="$(snapshot "$proj")"
+  r="$(turn_on "$port")"; assert_eq "400" "${r%% *}"; assert_eq "$snap" "$(snapshot "$proj")"
+  reg_project; proj="$NEW_DIR"; printf 'mine\r\nkeep' > "$proj/.gitignore"; printf '*.png binary\r\n*.txt text' > "$proj/.gitattributes"; register "$port" "$proj"; snap="$(snapshot "$proj")"
+  r="$(turn_on "$port")"; assert_eq "400" "${r%% *}"; assert_eq "$snap" "$(snapshot "$proj")"
+  rm -f "$cfg"
+
+  # C12: a .gitattributes that is not a regular file canon can read is never written, staged or waited on; the hook still goes in
+  for n in symlink dangling fifo folder unreadable; do
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"
+    case "$n" in
+      symlink) echo theirs > "$home/ga"; ln -s "$home/ga" "$proj/.gitattributes" ;;
+      dangling) ln -s "$home/no-such" "$proj/.gitattributes" ;;
+      fifo) command -v mkfifo >/dev/null 2>&1 || continue; mkfifo "$proj/.gitattributes" ;;
+      folder) mkdir "$proj/.gitattributes"; echo x > "$proj/.gitattributes/f" ;;
+      unreadable) [[ "$(id -u)" != 0 && "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* ]] || { echo "sprint-check-hook: unreadable .gitattributes not exercised here (root or Windows)"; continue; }
+        echo theirs > "$proj/.gitattributes"; chmod 200 "$proj/.gitattributes" ;;
+    esac
+    started=$SECONDS; r="$(turn_on "$port")"; [[ "${r%% *}" == 200 ]] || fail "$kind: .gitattributes as $n: $r"
+    (( SECONDS - started < 15 )) || fail "$kind: Turn on git waited on a .gitattributes that is a $n"
+    assert_eq "installed" "$(jget "${r#* }" hook)"; assert_eq ".gitignore " "$(first_files "$proj")"
+    case "$n" in
+      symlink) assert_eq theirs "$(cat "$home/ga")"; [[ -L "$proj/.gitattributes" ]] || fail "$kind: the link was replaced" ;;
+      dangling) [[ ! -e "$home/no-such" ]] || fail "$kind: canon wrote through a dangling link" ;;
+      fifo) [[ -p "$proj/.gitattributes" ]] || fail "$kind: the FIFO was replaced" ;;
+      folder) assert_eq "f" "$(ls "$proj/.gitattributes")" ;;
+      unreadable) chmod 644 "$proj/.gitattributes"; assert_eq theirs "$(cat "$proj/.gitattributes")" ;;
+    esac
+  done
+  printf 'sprint-check-hook[%s]: ok\n' "$kind"
+}
+
+# C6: a setup that cannot run never fails Turn on git; the answer says so and names the command. The hung child (it keeps the output open past
+# the script's 60 s limit) runs beside the other checks: hung_start first, hung_finish last.
+hook_failed() { # hook_failed <label> <answer> <project as the note spells it>
+  assert_eq "200" "${2%% *}"; [[ "$(jget "${2#* }" hook)" == failed ]] || fail "C6 $1: $2"
+  assert_contains "$(jget "${2#* }" hook_note)" "skills.sh refresh $3"
+}
+check_hook_failures() {
+  local kind="$1" home dflt bin r
+  new_dir; home="$NEW_DIR"; new_dir; dflt="$NEW_DIR"
+  start_server "$kind" "$dflt" "$home" "$PATH" "$home/missing/skills.sh"; reg_project; register "$SERVER_PORT" "$NEW_DIR"
+  hook_failed "skills.sh missing" "$(turn_on "$SERVER_PORT")" "$NEW_DIR"
+  mkdir "$home/one"; hook_file "$home/one/skills.sh" "printf '%s|%s|%s\\n' \"\$*\" \"\${SKILLS_SH_NO_TTY:-}\" \"\${SKILLS_SH_ASSUME_YES:-}\" > '$home/one/call'; exit 1"
+  local no_tty="${SKILLS_SH_NO_TTY-}"; unset SKILLS_SH_NO_TTY   # scripts/test.sh exports it; the board must set it itself
+  start_server "$kind" "$dflt" "$home" "$PATH" "$home/one/skills.sh"; [[ -z "$no_tty" ]] || export SKILLS_SH_NO_TTY="$no_tty"
+  reg_project; register "$SERVER_PORT" "$NEW_DIR"
+  hook_failed "exit 1" "$(turn_on "$SERVER_PORT")" "$NEW_DIR"
+  assert_eq "git-setup $NEW_DIR|1|" "$(cat "$home/one/call")"   # never a question in the board's launch terminal, and never a yes for the person
+  new_dir; bin="$NEW_DIR"; ln -s "$(command -v git)" "$bin/git"
+  start_server "$kind" "$dflt" "$home" "$bin"; new_dir; mkdir "$NEW_DIR/a b"; cp -a "$REG_BASE/." "$NEW_DIR/a b/"; register "$SERVER_PORT" "$NEW_DIR/a b"
+  hook_failed "bash missing" "$(turn_on "$SERVER_PORT")" "'$NEW_DIR/a b'"   # a path with a space is quoted, so the command can be pasted
+  # the lookup for hooks set in git's config fails: canon's commit skips nothing (its hook runs the project's tests, which stop it here)
+  new_dir; bin="$NEW_DIR"; hook_file "$bin/git" "case \" \$* \" in *' --get-regexp '*) exit 128 ;; esac; exec '$(command -v git)' \"\$@\""
+  start_server "$kind" "$dflt" "$home" "$bin:$PATH"; reg_project; hook_file "$NEW_DIR/scripts/test.sh" 'exit 1'; register "$SERVER_PORT" "$NEW_DIR"
+  r="$(turn_on "$SERVER_PORT")"; [[ "${r%% *}" == 400 ]] || fail "$kind: a failed hook lookup still skipped the hooks: $r"
+}
+hung_start() {
+  local home; new_dir; home="$NEW_DIR"; new_dir
+  hook_file "$home/skills.sh" "sleep 300 & echo \$! > '$BOARD_TMP/hung.pid'; wait"
+  start_server "$1" "$NEW_DIR" "$home" "$PATH" "$home/skills.sh"; reg_project; HUNG_PROJ="$NEW_DIR"; register "$SERVER_PORT" "$HUNG_PROJ"
+  curl -s -m 120 -o "$BOARD_TMP/hung.out" -w '%{http_code} %{time_total}' -X POST -H 'Content-Type: application/json' -H "Origin: http://127.0.0.1:$SERVER_PORT" \
+    --data-binary '{"confirm":true}' "http://127.0.0.1:$SERVER_PORT/api/track-changes?project=$PROJ_ID" > "$BOARD_TMP/hung.code" &
+  HUNG_CURL=$!
+}
+hung_finish() {
+  wait "$HUNG_CURL" || fail "C6 hung child: no answer before curl gave up"
+  local code t; read -r code t < "$BOARD_TMP/hung.code" || true   # curl ends its line without a newline
+  hook_failed "hung child" "$code $(cat "$BOARD_TMP/hung.out")" "$HUNG_PROJ"
+  (( ${t%.*} >= 55 && ${t%.*} < 90 )) || fail "C6 hung child: answered after $t s"
+}
+
+reg_base
+hung_start go
 check_backend go
 check_first_snapshot go
 check_snapshot_no_scanner go
 check_snapshot_edges go
 check_mirror go
 check_no_git go
+check_hook go
+check_hook_failures go
+hung_finish
 # the JSON key sets of GET, a successful POST and a refusal (compared py == go before t-15d8; now explicit)
 # shellcheck disable=SC2154  # go_KEYS is assigned by check_backend through eval
-assert_eq "git_available,ok,synced,tracking|commit,ok|error,ok" "$go_KEYS"
+assert_eq "git_available,ok,synced,tracking|commit,hook,ok|error,ok" "$go_KEYS"
+assert_eq "commit,hook,ok" "$HOOK_KEYS"
 echo "sprint-check-track-changes: ok"

@@ -43,6 +43,7 @@ _print_usage() {
   echo "  status [--json] [dir]   Show registered skills and detect issues (default: cwd); --json for the board"
   echo "  remove <skill> [dir]    Unregister a skill from a project (default: cwd)"
   echo "  help <skill>            Show full documentation for a skill (alias: <skill> --h)"
+  echo "  git-setup [dir]         Install the git pre-commit hook in a project registered before it had git"
   echo "  init                    Set up this canon install: wire project hooks,"
   echo "                          migrate stale global hooks, install Pi extension,"
   echo "                          record install path"

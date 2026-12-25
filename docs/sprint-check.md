@@ -285,7 +285,10 @@ project, so a ticket from another project shows the agent it really ran on.
   version history. Hover it for the state: *Git enabled — this project keeps a version history*; *Git not enabled —
   click to turn on version history*; or *Version history needs Git, which isn't installed on this computer*, where the
   icon is disabled. Only the "not enabled" icon is clickable: it asks you to confirm, then runs `git init` with one
-  commit holding only a default `.gitignore` (`POST /api/track-changes`, `t-d538`). Nothing is uploaded and your files stay
+  commit holding only a default `.gitignore` (`POST /api/track-changes`, `t-d538`). In a project with the `sprint`, `sprint-check` or
+  `ticket` skill it first runs `skills.sh git-setup` (`t-a88d`): canon's pre-commit hook goes in, so later commits get the secret scan
+  and the sprint checks, and for `sprint` a `.gitattributes` joins that commit. A pre-commit hook of your own is left as it is, and
+  when canon's hook is not in place a dialog says why and what to do. Nothing is uploaded and your files stay
   uncommitted until you save a first snapshot: right after Turn on, a second dialog ("Save a first snapshot of ...?") shows the file
   count, size, top folders and any file over 5 MB, then (`GET`/`POST /api/first-snapshot`, `t-a854`) runs the secret scan
   (`tools/secret-scan.sh --staged`) on the staged files. A finding saves nothing, names `path:line (rule)` and offers to add those files to

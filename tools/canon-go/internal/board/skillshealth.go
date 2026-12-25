@@ -5,6 +5,7 @@ package board
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,7 +16,7 @@ import (
 )
 
 // runSkillsSh runs skills.sh with fixed arguments in root: bash from PATH (Git Bash on Windows), stdin closed, the given extra
-// environment, killed after timeout. unsupported is true when bash or skills.sh is missing, or the run was killed.
+// environment, killed after timeout. t-a88d: a child that outlives bash and keeps the output open is waited on for 5 s more, no longer. unsupported is true when bash or skills.sh is missing, or the run was killed.
 func runSkillsSh(root string, timeout time.Duration, env []string, args ...string) (out []byte, unsupported bool, err error) {
 	bash, berr := exec.LookPath("bash")
 	if berr != nil || !exists(skillsShPath()) {
@@ -25,6 +26,7 @@ func runSkillsSh(root string, timeout time.Duration, env []string, args ...strin
 	cmd.Dir = root
 	cmd.Stdin = nil
 	cmd.Env = append(os.Environ(), env...)
+	cmd.WaitDelay = 5 * time.Second
 	timedOut := false
 	timer := time.AfterFunc(timeout, func() {
 		timedOut = true
@@ -34,6 +36,9 @@ func runSkillsSh(root string, timeout time.Duration, env []string, args ...strin
 	})
 	out, err = cmd.CombinedOutput()
 	timer.Stop()
+	if errors.Is(err, exec.ErrWaitDelay) { // skills.sh itself ended with 0
+		err = nil
+	}
 	if err != nil {
 		if _, isExit := err.(*exec.ExitError); !isExit || timedOut {
 			return out, true, err

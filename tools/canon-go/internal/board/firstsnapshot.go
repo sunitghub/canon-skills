@@ -284,11 +284,109 @@ func firstSnapshot(root string, confirm any, ignore []string) map[string]any {
 	if _, _, err := gitOutIn(root, 10*time.Second, "config", "user.email"); err != nil {
 		identity = append(identity, "-c", "user.email=canon@localhost")
 	}
-	if _, errOut, c := runIn(root, 120*time.Second, "git", append(identity, "commit", "-q", "-m", firstSnapshotMessage)...); c != 0 {
+	if _, errOut, c := runIn(root, 120*time.Second, "git", append(append(identity, "commit", "-q", "-m", firstSnapshotMessage), skipCanonHook(root)...)...); c != 0 {
 		return failed("Could not save the snapshot: " + truncStr(strings.TrimSpace(errOut), 300))
 	}
 	sha, _, _ := gitOutIn(root, 10*time.Second, "rev-parse", "--short", "HEAD")
 	return map[string]any{"ok": true, "commit": strings.TrimSpace(sha)}
+}
+
+// canonHookMarker is the line tools/hooks-lib.sh (_init_git_precommit) writes into canon's pre-commit hook.
+const canonHookMarker = "# canon-managed-pre-commit-hook"
+
+// activeHook is the file git runs as the hook name in root (core.hooksPath counts), or "" when git cannot say.
+func activeHook(root, name string) string {
+	out, _, err := gitOutIn(root, 10*time.Second, "rev-parse", "--git-path", "hooks/"+name)
+	p := strings.TrimRight(out, "\r\n")
+	if err != nil || p == "" {
+		return ""
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(root, p)
+	}
+	return filepath.Clean(p)
+}
+
+// isCanonHook: p is a hook canon wrote and git will run it (git ignores one without the executable bit; Windows has no such bit).
+func isCanonHook(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) && hasCanonMarker(p)
+}
+
+func hasCanonMarker(p string) bool {
+	fi, err := os.Stat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.TrimSuffix(l, "\r") == canonHookMarker {
+			return true
+		}
+	}
+	return false
+}
+
+// skipCanonHook is the --no-verify for canon's own two commits in a new history (Turn on git, the first snapshot), t-a88d: canon's hook
+// also runs the project's tests, and the snapshot has just scanned the same files. The flag skips every pre-commit and commit-msg
+// hook, so it is given only when canon's is the only one: any hook of the user's still runs, and can still refuse the commit.
+func skipCanonHook(root string) []string {
+	if !isCanonHook(activeHook(root, "pre-commit")) {
+		return nil
+	}
+	for _, name := range []string{"pre-commit.local", "commit-msg"} {
+		p := activeHook(root, name)
+		if _, err := os.Lstat(p); p == "" || !os.IsNotExist(err) {
+			return nil
+		}
+	}
+	// git 2.54+ also runs hooks set in its config (hook.<name>.event). Exit 1 is git's "none set"; anything else, a failed lookup too, skips nothing.
+	if _, _, code := runIn(root, 10*time.Second, "git", "config", "--get-regexp", `^hook\..*\.event$`, "^(pre-commit|commit-msg)$"); code != 1 {
+		return nil
+	}
+	return []string{"--no-verify"}
+}
+
+// needsCanonHook: the project has a skill whose registration installs canon's pre-commit hook (tools/skills/cmd-git-setup.sh).
+func needsCanonHook(root string) bool {
+	for _, s := range registeredSkills(root) {
+		if s == "sprint" || s == "sprint-check" || s == "ticket" {
+			return true
+		}
+	}
+	return false
+}
+
+// hookState reads from disk what later commits in a registered project get: canon's hook, the user's own, or none, and for the last
+// two a note for the person.
+func hookState(root string) (state, note string) {
+	const without = "so commits in this folder do not get canon's secret scan or sprint checks."
+	p := activeHook(root, "pre-commit")
+	if isCanonHook(p) {
+		return "installed", ""
+	}
+	if fi, err := os.Stat(p); err == nil && !fi.IsDir() && !hasCanonMarker(p) {
+		return "own_hook", "This folder already uses its own pre-commit hook, " + p + ". Canon left it as it is, " + without
+	}
+	if hp, _, err := gitOutIn(root, 10*time.Second, "config", "--get", "core.hooksPath"); err == nil {
+		return "failed", "Git looks for hooks in " + strings.TrimSpace(hp) + " (its core.hooksPath setting), which has no pre-commit hook git can run, " + without +
+			" To get them, remove that setting or add canon's hook to that folder."
+	}
+	return "failed", "Canon's pre-commit hook could not be installed, " + without + " To install it, run this in a terminal (Git Bash on Windows): " +
+		shellArg(skillsShPath()) + " refresh " + shellArg(root)
+}
+
+var shellPlainRe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// shellArg quotes s for a shell only when it needs it.
+func shellArg(s string) string {
+	if shellPlainRe.MatchString(s) {
+		return s
+	}
+	return shellQuote(s)
 }
 
 // scanBash: the bash that runs the scanner, as skillshealth.go finds it. On Windows System32\bash.exe is WSL's, which would read the

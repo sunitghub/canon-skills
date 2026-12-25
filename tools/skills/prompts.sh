@@ -391,6 +391,11 @@ ensure_gitattributes() {
   # t-5a4b: a folder without git (or a machine without it) has no use for a git rule — and a stray file there is noise.
   git -C "$project_dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
   local ga="$project_dir/.gitattributes"
+  # t-a88d: a FIFO would block the append, and a file canon cannot read could not be put back by the board's rollback. A link has its own line below.
+  if [ -e "$ga" ] && { [ ! -f "$ga" ] || [ ! -r "$ga" ]; }; then
+    echo "  [sprint]  .gitattributes is not a regular file canon can read — left as is"
+    return 0
+  fi
   has_line "# canon:gitattributes:BEGIN" "$ga" && return 0
   if [ -f "$ga" ] && awk '{ sub(/\r$/, "") } $1 == "*.sh" { f=1; exit } END { exit !f }' "$ga"; then
     echo "  [sprint]  .gitattributes already has a *.sh rule — left as is"
