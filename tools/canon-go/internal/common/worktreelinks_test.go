@@ -140,7 +140,7 @@ func TestLinkWorktreeSkillsAndGitignore(t *testing.T) {
 	// t-9e55: a committed canon mirror is replaced and untracked; a project-local skills folder is kept
 	wt := gitRepo(t)
 	must(t, os.MkdirAll(filepath.Join(wt, ".agents", "skills", "sprint"), 0o755))
-	must(t, os.WriteFile(filepath.Join(wt, ".agents", "skills", "sprint", "SKILL.md"), []byte("STALE"), 0o644))
+	must(t, os.WriteFile(filepath.Join(wt, ".agents", "skills", "sprint", "SKILL.md"), []byte(oldCopy("sprint")), 0o644))
 	must(t, os.MkdirAll(filepath.Join(wt, ".claude", "skills", "mine"), 0o755))
 	must(t, os.WriteFile(filepath.Join(wt, ".claude", "skills", "mine", "x.md"), []byte("LOCAL"), 0o644))
 	must(t, os.WriteFile(filepath.Join(wt, ".gitignore"), []byte("node_modules\n/.claude/skills/"), 0o644))
@@ -163,7 +163,9 @@ func TestLinkWorktreeSkillsAndGitignore(t *testing.T) {
 	// a stale skills link is re-pointed
 	wt = gitRepo(t)
 	must(t, os.MkdirAll(filepath.Join(wt, ".claude"), 0o755))
-	must(t, os.Symlink(t.TempDir(), filepath.Join(wt, ".claude", "skills")))
+	old := t.TempDir()
+	put(t, filepath.Join(old, "sprint", "SKILL.md"), oldCopy("sprint"))
+	must(t, os.Symlink(old, filepath.Join(wt, ".claude", "skills")))
 	LinkWorktree(canon, wt)
 	if got := linkTarget(t, filepath.Join(wt, ".claude", "skills")); got != real(filepath.Join(canon, "skills")) {
 		t.Errorf("a stale skills link must be re-pointed, got %s", got)
@@ -409,7 +411,9 @@ func TestWriteFileNoFollowRefusesALink(t *testing.T) {
 // call EnsureCanonIgnored, so a project that got canon's skills before git never saves the mirror.
 func TestEnsureCanonIgnored(t *testing.T) {
 	canon := fakeCanon(t)
-	check := func(dir, rel string) bool { return exec.Command("git", "-C", dir, "check-ignore", "-q", "--", rel).Run() == nil }
+	check := func(dir, rel string) bool {
+		return exec.Command("git", "-C", dir, "check-ignore", "-q", "--", rel).Run() == nil
+	}
 
 	// a .gitignore ending in NUL bytes, no newline (the user's Windows file): every canon line is a whole line that git reads
 	wt := gitRepo(t)
@@ -419,7 +423,7 @@ func TestEnsureCanonIgnored(t *testing.T) {
 	createDirLink(filepath.Join(canon, "skills"), filepath.Join(wt, ".agents", "skills"))
 	createDirLink(filepath.Join(canon, "agents"), filepath.Join(wt, ".claude", "agents"))
 	must(t, os.WriteFile(filepath.Join(wt, ".gitignore"), []byte("x\x00\x00"), 0o644))
-	EnsureCanonIgnored(wt)
+	EnsureCanonIgnored(canon, wt)
 	b, _ := os.ReadFile(filepath.Join(wt, ".gitignore"))
 	if !strings.HasPrefix(string(b), "x\x00\x00\n/.claude/skills\n") {
 		t.Errorf("canon's first line must start on its own line after the user's bytes, got %q", b)
@@ -438,7 +442,7 @@ func TestEnsureCanonIgnored(t *testing.T) {
 	// a mirror and no .gitignore yet: one is created with canon's lines
 	fresh := gitRepo(t)
 	must(t, os.MkdirAll(filepath.Join(fresh, ".agents", "skills"), 0o755))
-	EnsureCanonIgnored(fresh)
+	EnsureCanonIgnored(canon, fresh)
 	if !hasLine(filepath.Join(fresh, ".gitignore"), "/.agents/skills") || !check(fresh, ".agents/skills") {
 		t.Error("a mirror with no .gitignore must get one holding canon's lines")
 	}
@@ -446,7 +450,7 @@ func TestEnsureCanonIgnored(t *testing.T) {
 	// no mirror: nothing written
 	plain := gitRepo(t)
 	must(t, os.WriteFile(filepath.Join(plain, ".gitignore"), []byte("mine\n"), 0o644))
-	if did := EnsureCanonIgnored(plain); did != nil {
+	if did := EnsureCanonIgnored(canon, plain); did != nil {
 		t.Errorf("no mirror must write nothing, did %v", did)
 	}
 	if b, _ := os.ReadFile(filepath.Join(plain, ".gitignore")); string(b) != "mine\n" {
@@ -456,7 +460,7 @@ func TestEnsureCanonIgnored(t *testing.T) {
 	// not a git work tree: nothing written
 	bare := t.TempDir()
 	must(t, os.MkdirAll(filepath.Join(bare, ".claude", "skills"), 0o755))
-	EnsureCanonIgnored(bare)
+	EnsureCanonIgnored(canon, bare)
 	if _, err := os.Lstat(filepath.Join(bare, ".gitignore")); err == nil {
 		t.Error("a folder without git must get no .gitignore")
 	}
@@ -469,7 +473,7 @@ func TestEnsureCanonIgnored(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(sym, ".gitignore")); err != nil {
 		t.Skipf("symlink: %v", err)
 	}
-	EnsureCanonIgnored(sym)
+	EnsureCanonIgnored(canon, sym)
 	if b, _ := os.ReadFile(outside); string(b) != "theirs\n" {
 		t.Errorf("wrote through a symlinked .gitignore: %q", b)
 	}
@@ -480,10 +484,238 @@ func TestEnsureCanonIgnored(t *testing.T) {
 		must(t, os.MkdirAll(filepath.Join(ur, ".claude", "skills"), 0o755))
 		p := filepath.Join(ur, ".gitignore")
 		must(t, os.WriteFile(p, []byte("mine\n"), 0o200)) // writable, not readable
-		EnsureCanonIgnored(ur)
+		EnsureCanonIgnored(canon, ur)
 		must(t, os.Chmod(p, 0o644))
 		if b, _ := os.ReadFile(p); string(b) != "mine\n" {
 			t.Errorf("an unreadable .gitignore was written: %q", b)
+		}
+	}
+}
+
+// ── t-d816, prod paths: the board's worktree route, the daemon's session start and (EnsureCanonIgnored) Turn on git and the first
+// snapshot, on a machine without bash. A project's own committed skills stay tracked and on disk; only canon's copies go. ──
+func oldCopy(name string) string {
+	return "---\nname: " + name + "\ndescription: old text\ncategory: dev\n---\nSTALE\n"
+}
+
+func put(t *testing.T, p, text string) {
+	t.Helper()
+	must(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	must(t, os.WriteFile(p, []byte(text), 0o644))
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"--literal-pathspecs", "-C", dir}, args...)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+	return string(out)
+}
+
+// skillsCase: a canon with sprint, capture and wrapup, and a linked worktree of a project whose .claude/skills is what prep wrote and committed.
+func skillsCase(t *testing.T, prep func(skills string)) (canon, wt string) {
+	t.Helper()
+	canon = fakeCanon(t)
+	for _, n := range []string{"capture", "wrapup"} {
+		put(t, filepath.Join(canon, "skills", n, "SKILL.md"), "CURRENT "+n)
+	}
+	put(t, filepath.Join(canon, "skills", "sprint", "reference", "complete.md"), "CURRENT")
+	main := gitRepo(t)
+	put(t, filepath.Join(main, "f.txt"), "x")
+	prep(filepath.Join(main, ".claude", "skills"))
+	gitOut(t, main, "add", "-f", "-A")
+	gitOut(t, main, "commit", "-qm", "c")
+	wt = filepath.Join(t.TempDir(), "wt")
+	gitOut(t, main, "worktree", "add", "-q", "-b", "w", wt)
+	return canon, wt
+}
+
+func trackedSkills(t *testing.T, wt string) string {
+	return gitOut(t, wt, "ls-files", "--", ".claude/skills")
+}
+
+func TestLinkWorktreeKeepsProjectSkills(t *testing.T) {
+	const s = ".claude/skills/"
+	mine := func(skills string) {
+		put(t, filepath.Join(skills, "mine", "SKILL.md"), "---\nname: mine\n---\nMINE\n")
+	}
+	for _, c := range []struct {
+		name    string
+		prep    func(skills string)           // committed in the main checkout
+		after   func(skills string)           // then, in the worktree, before linking
+		tracked string                        // what git tracks in the folder afterwards
+		status  string                        // git status afterwards
+		links   map[string]string             // entry ("" is the folder) -> canon skill it links to ("" is skills/)
+		says    []string                      // each must be in the report
+		check   func(t *testing.T, sk string) // more, on the worktree's folder
+	}{
+		{name: "own skill", prep: mine, tracked: s + "mine/SKILL.md\n"},
+		{name: "own skill beside a linked sprint", prep: func(k string) {
+			mine(k)
+			plant(t, "CANON/skills/sprint/SKILL.md", filepath.Join(k, "sprint", "SKILL.md"))
+		}, tracked: s + "mine/SKILL.md\n" + s + "sprint/SKILL.md\n"},
+		{name: "mirror", prep: func(k string) {
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(k, "capture", "SKILL.md"), oldCopy("capture"))
+		}, status: "D  " + s + "capture/SKILL.md\nD  " + s + "sprint/SKILL.md\n", links: map[string]string{"": ""},
+			says: []string{"untracked previously-committed mirror: " + s + "sprint", "untracked previously-committed mirror: " + s + "capture"}},
+		{name: "CRLF mirror", prep: func(k string) {
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), strings.ReplaceAll(oldCopy("sprint"), "\n", "\r\n"))
+		}, status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"": ""}},
+		{name: "mixed", prep: func(k string) {
+			mine(k)
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(k, "capture", "sub", "x"), "old")
+			put(t, filepath.Join(k, "capture", "SKILL.md"), oldCopy("capture"))
+		}, tracked: s + "mine/SKILL.md\n", status: "D  " + s + "capture/SKILL.md\nD  " + s + "capture/sub/x\nD  " + s + "sprint/SKILL.md\n",
+			links: map[string]string{"sprint": "sprint", "capture": "capture"}},
+		{name: "ignored file in a copy", prep: func(k string) {
+			put(t, filepath.Join(k, "..", "..", ".gitignore"), "*.log\n")
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(k, "capture", "SKILL.md"), oldCopy("capture"))
+		}, after: func(k string) { put(t, filepath.Join(k, "sprint", "run.log"), "keep") },
+			tracked: s + "sprint/SKILL.md\n", status: "D  " + s + "capture/SKILL.md\n", links: map[string]string{"capture": "capture"},
+			says: []string{s + "sprint holds files that git does not track: left as is"},
+			check: func(t *testing.T, k string) {
+				if b, _ := os.ReadFile(filepath.Join(k, "sprint", "run.log")); string(b) != "keep" {
+					t.Error("a file git does not track was deleted")
+				}
+			}},
+		{name: "uncommitted edit in a copy", prep: func(k string) { put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint")) },
+			after:   func(k string) { put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint")+"my edit") },
+			tracked: s + "sprint/SKILL.md\n", status: " M " + s + "sprint/SKILL.md\n", says: []string{"could not untrack " + s + "sprint: left as is"}},
+		{name: "canon names that are not copies", prep: func(k string) {
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(k, "capture", "SKILL.md"), "---\nname: capture\n---\n") // no category: line
+			put(t, filepath.Join(k, "wrapup", "SKILL.md"), oldCopy("mine"))              // another name: line
+			put(t, filepath.Join(k, "retired", "SKILL.md"), oldCopy("retired"))
+		}, tracked: s + "capture/SKILL.md\n" + s + "retired/SKILL.md\n" + s + "wrapup/SKILL.md\n", status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"sprint": "sprint"},
+			says: []string{s + "capture has the name", s + "wrapup has the name", s + "retired: canon has no skill of that name now: left as is"}},
+		{name: "no sprint beside it", prep: func(k string) { put(t, filepath.Join(k, "capture", "SKILL.md"), oldCopy("capture")) },
+			tracked: s + "capture/SKILL.md\n", says: []string{s + "capture has the name"}},
+		{name: "odd names", prep: func(k string) {
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(k, "*", "SKILL.md"), "mine")
+			put(t, filepath.Join(k, "-r", "SKILL.md"), "mine")
+			put(t, filepath.Join(k, "two words", "SKILL.md"), "mine")
+		}, tracked: s + "*/SKILL.md\n" + s + "-r/SKILL.md\n" + s + "two words/SKILL.md\n", status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"sprint": "sprint"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && c.name == "odd names" {
+				t.Skip("no such file names on Windows")
+			}
+			canon, wt := skillsCase(t, c.prep)
+			skills := filepath.Join(wt, ".claude", "skills")
+			if l := filepath.Join(skills, "sprint", "SKILL.md"); readDirLink(l) == "CANON/skills/sprint/SKILL.md" { // the link names this run's canon
+				must(t, os.Remove(l))
+				plant(t, filepath.Join(canon, "skills", "sprint", "SKILL.md"), l)
+				gitOut(t, wt, "commit", "-qam", "this canon")
+			}
+			if c.after != nil {
+				c.after(skills)
+			}
+			did := strings.Join(LinkWorktree(canon, wt), "\n")
+			if got := trackedSkills(t, wt); got != c.tracked {
+				t.Errorf("tracked = %q, want %q", got, c.tracked)
+			}
+			if got := gitOut(t, wt, "status", "--porcelain"); got != c.status {
+				t.Errorf("status = %q, want %q", got, c.status)
+			}
+			for e, want := range c.links {
+				if got := linkTarget(t, filepath.Join(skills, e)); got != real(filepath.Join(canon, "skills", want)) {
+					t.Errorf("%q links to %s, want canon's %q", e, got, want)
+				}
+			}
+			for _, w := range c.says {
+				if strings.Count(did, w) != 1 {
+					t.Errorf("%q must be reported once, got:\n%s", w, did)
+				}
+			}
+			if _, whole := c.links[""]; !whole {
+				if b, err := os.ReadFile(filepath.Join(skills, "sprint", "reference", "complete.md")); strings.Contains(c.name, "linked sprint") && (err != nil || string(b) != "CURRENT") {
+					t.Error("sprint/reference/complete.md does not resolve")
+				}
+				if isDirLink(skills) {
+					t.Error("a folder that holds more than canon's copies must stay a folder")
+				}
+			}
+			if c.check != nil {
+				c.check(t, skills)
+			}
+		})
+	}
+}
+
+// A skills folder that is itself a link: the project's own stays, canon's is handled as before.
+func TestLinkWorktreeProjectFolderLink(t *testing.T) {
+	out := t.TempDir()
+	put(t, filepath.Join(out, "skills", "x", "f"), "keep")
+	old := t.TempDir()
+	put(t, filepath.Join(old, "skills", "sprint", "SKILL.md"), oldCopy("sprint"))
+	for name, c := range map[string]struct {
+		target string
+		keep   bool
+	}{
+		"inside the project":           {"../shared", true},
+		"inside the project, dangling": {"../none/skills", true},
+		"outside, not canon":           {filepath.Join(out, "skills"), true},
+		"outside, gone":                {filepath.Join(out, "gone"), false},
+		"an older canon":               {filepath.Join(old, "skills"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			canon, wt := skillsCase(t, func(k string) {
+				put(t, filepath.Join(k, "..", "..", "shared", "mine", "SKILL.md"), "mine")
+				plant(t, c.target, k)
+			})
+			before := listing(t, out)
+			did := strings.Join(LinkWorktree(canon, wt), "\n")
+			link := filepath.Join(wt, ".claude", "skills")
+			if c.keep {
+				if got := readDirLink(link); got != c.target || gitOut(t, wt, "status", "--porcelain") != "" || !strings.Contains(did, ".claude/skills is the project's own link") {
+					t.Errorf("the project's link must stay tracked and be named: -> %s, %q", got, did)
+				}
+			} else if linkTarget(t, link) != real(filepath.Join(canon, "skills")) || trackedSkills(t, wt) != "" {
+				t.Errorf("must be re-pointed to canon and untracked: %s", did)
+			}
+			if after := listing(t, out); after != before {
+				t.Errorf("the outside folder changed: %q", after)
+			}
+		})
+	}
+}
+
+// Turn on git and the first snapshot in a main checkout: canon's staged copies leave the index, the project's skills and every file stay.
+func TestEnsureCanonIgnoredKeepsProjectSkills(t *testing.T) {
+	canon, wt := fakeCanon(t), gitRepo(t)
+	put(t, filepath.Join(wt, ".claude", "skills", "sprint", "SKILL.md"), oldCopy("sprint"))
+	put(t, filepath.Join(wt, ".claude", "skills", "mine", "SKILL.md"), "mine")
+	gitOut(t, wt, "add", "-A")
+	EnsureCanonIgnored(canon, wt)
+	if got := trackedSkills(t, wt); got != ".claude/skills/mine/SKILL.md\n" {
+		t.Errorf("tracked = %q, want the project's skill alone", got)
+	}
+	if !isRegular(filepath.Join(wt, ".claude", "skills", "sprint", "SKILL.md")) {
+		t.Error("untracking must delete nothing")
+	}
+}
+
+func TestSkillFront(t *testing.T) {
+	for text, want := range map[string]struct {
+		name         string
+		category, ok bool
+	}{
+		"---\nname: a\ncategory: x\n---\n":          {"a", true, true},
+		"---\r\nname: \ta \r\ncategory:\r\n---":     {"a", true, true},
+		"---\nname: a\n---\ncategory: x\n":          {"a", false, true},
+		"---\nname: a\nname: b\ncategory: x\n---\n": {"a", true, true},
+		"---\nname: a\u00a0\ncategory: x\n---\n":    {"a\u00a0", true, true}, // only ASCII blanks are trimmed, as in bash
+		"---\nname: a\ncategory: x\n":               {"", false, false},      // never closed
+		"\n---\nname: a\ncategory: x\n---\n":        {"", false, false},
+		"":                                          {"", false, false},
+	} {
+		if n, c, ok := skillFront([]byte(text)); n != want.name || c != want.category || ok != want.ok {
+			t.Errorf("skillFront(%q) = %q, %v, %v; want %+v", text, n, c, ok, want)
 		}
 	}
 }
