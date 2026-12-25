@@ -350,6 +350,8 @@ git remote set-url origin https://github.com/acme/app.git
 for args in "--dry-run" "--dry-run --body-only" ""; do
   rc=0; r="$("$TKT" send-issue "$me" $args 2>&1)" || rc=$?; o+=$'\n'"$r"
   [[ -n "$args" || "$rc" != 0 ]] || fail "t-9087: a real send with an unpushed commit was not refused: $r"
+  # --body-only skips the push check; the other two must have reached the facts, or "no script ran" proves nothing
+  [[ "$args" == *body-only* ]] || assert_contains "$r" "send-issue: unpushed:"
 done
 git remote set-url origin "$W/o3.git"
 [[ ! -e "$W/ran" ]] || fail "t-9087: a preview ran the project's own script"
@@ -358,6 +360,10 @@ git remote set-url origin "$W/o3.git"
 echo p2 >> tools/canon-go/x.go; "$TKT" commit-push "$me" --file tools/canon-go/x.go --message "chore: x" >/dev/null 2>&1 || fail "t-9087: another project's --file push was held"
 [[ ! -e "$W/ran" ]] || fail "t-9087: a push ran the project's own script"
 assert_eq "$(git rev-parse HEAD)" "$(git --git-dir="$W/o3.git" rev-parse main)"
+# removing its own check file is no hold either: that rule is about canon's binaries only
+git rm -q scripts/check-binaries-released.sh; echo p3 >> tools/canon-go/x.go; git add -A; git commit -qm "chore: drop"
+[[ "$(facts)" != *"hold: binaries"* ]] || fail "t-9087: another project that removes its own script got a binaries hold: $(facts)"
+git reset -q --hard origin/main
 
 # binaries, in the running tkt's own repository (a copy of tkt inside this one): its own script's answer decides, and only for commits
 # that touch them
@@ -375,7 +381,7 @@ touch "$W/unreleased"; echo z >> a.txt; git commit -qam "chore: other file"; [[ 
 "$TKT" commit-push "$me" >/dev/null 2>&1 || fail "t-9285: push of a plain file was held"
 # still held: an odd file name, a source moved away, a change made only in a merge, and a commit that removes the check's own files
 unhold() { git reset -q --hard origin/main; }
-same() { has_line "$(facts)" "hold: binaries" || fail "t-9285: $1 does not hold: $(facts)"; unhold; }
+same() { has_line "$(facts)" "hold: binaries" || fail "t-9285: $1 does not hold: $(facts)"; held "they are not released"; unhold; }
 echo q > 'tools/canon-go/a"b.go'; git add -A; git commit -qm q; same "a quoted file name"
 git mv tools/canon-go/x.go y.go; git commit -qm mv; same "a source file moved away"
 git checkout -q -b side; git commit -q --allow-empty -m side; git checkout -q -; git commit -q --allow-empty -m main; git merge -q --no-ff --no-commit side >/dev/null 2>&1; echo m >> tools/canon-go/x.go; git add -A; git commit -qm merge; same "a change made in a merge"
@@ -403,6 +409,8 @@ rm ".tickets/$me/.cockpit-cwd"; git worktree remove -f "$W/wt"; git branch -qD f
 # the same hold when tkt and the checkout are both reached through a symlink
 ln -s "$H" "$W/hl"; touch "$W/unreleased"; echo s >> tools/canon-go/x.go; git commit -qam "chore: linked"
 has_line "$(cd "$W/hl" && "$W/hl/tools/tkt" commit-push "$me" --dry-run 2>&1)" "hold: binaries" || fail "t-9087: no hold through a symlink"
+ln -s "$H/tools/tkt" "$W/tkt-link"
+has_line "$("$W/tkt-link" commit-push "$me" --dry-run 2>&1)" "hold: binaries" || fail "t-9087: no hold when tkt itself is run through a symlink"
 rm "$W/unreleased"; unhold; TKT="$REAL_TKT"
 
 # t-9285: a project with no commit yet has nothing unpushed to describe; its first commit and push still work
