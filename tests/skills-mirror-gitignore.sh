@@ -271,6 +271,9 @@ OWN="$(mktemp -d)"
   for c in add refresh; do run $c dirty; [ "$(readlink "$P/$B")" = ../.claude/skills ] || fail "flink, $c: re-pointed to $(readlink "$P/$B")"
     [ -z "$(G status --porcelain -- $B)" ] || fail "flink, $c: $(G status --porcelain -- $B)"; named "flink, $c" "$B" "left as is"; done
   run add dirty; times flink "$B is the project's own link" 1
+  # break-it: a plain file where the folder would be is the project's: ln would replace it
+  new afile; mkdir "$P/.claude"; echo mine > "$P/$A"; saved; run add dirty
+  [ ! -L "$P/$A" ] && [ "$(cat "$P/$A")" = mine ] || fail "afile: the project's file was replaced"; named afile "$A" "left as is"
   # ... while a tracked link to an older canon install is re-pointed and untracked as before
   new oldlink; copy "$OWN/oldcanon/skills" sprint; mkdir -p "$P/.agents"; ln -s "$OWN/oldcanon/skills" "$P/$B"; saved; run add dirty
   [ "$(readlink "$P/$B")" = "$ROOT/skills" ] && [ -z "$(G ls-files -- $B)" ] || fail "oldlink: $(readlink "$P/$B"), tracked: $(G ls-files -- $B)"

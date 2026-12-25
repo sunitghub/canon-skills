@@ -289,6 +289,45 @@ rest_() { local p; for p in mine wrapup; do [[ "$(git -C "$1/dir" ls-files -s --
   [[ -z "$(git -C "$1/dir" ls-files -- .claude/skills/sprint .claude/skills/capture)" ]] || no "$3: canon's copies behind the link are still tracked"; }
 each rest_ restored
 
+nested_repo() {    # break-it: a repository inside a copy; git lists its files as tracked and never mentions the .git
+  both_dirs copy "$1" sprint; both_dirs copy "$1" capture; commit_wt "$1"; git -C "$1/dir/.claude/skills/capture" init -q
+}
+both nested-repo nested_repo
+nested_() { [[ "$(git -C "$1/dir/.claude/skills/capture" rev-parse --git-dir)" == .git ]] || no "$3: a nested repository was damaged"; }
+each nested_ nested-repo; line nested-repo .claude/skills/capture "left as is"
+
+hidden_edit() {    # an edit git was told not to look at: status, git rm and ls-files --others all miss it
+  both_dirs copy "$1" sprint; both_dirs copy "$1" capture; commit_wt "$1"
+  git -C "$1/dir" update-index --assume-unchanged .claude/skills/capture/SKILL.md; echo mine >> "$1/dir/.claude/skills/capture/SKILL.md"
+  git -C "$1/dir" update-index --skip-worktree .agents/skills/capture/SKILL.md; echo mine >> "$1/dir/.agents/skills/capture/SKILL.md"
+}
+both hidden-edit hidden_edit
+hidden_() { local f; for f in .claude .agents; do grep -qx mine "$1/dir/$f/skills/capture/SKILL.md" || no "$3: a hidden edit in $f was deleted"; done; }
+each hidden_ hidden-edit; line hidden-edit .claude/skills/capture "left as is"
+
+slash() { git -C "$1/main" worktree add -q -b w "$1/dir"; mkdir -p "$1/dir/.claude"; ln -s "$ROOT/skills/" "$1/dir/.claude/skills"; }
+both slash slash
+
+replaced_link() {  # the project's own folder link is committed, but canon's link took its place on disk
+  own "$1/main/.claude/skills" mine; mkdir -p "$1/main/.agents"; ln -s ../.claude/skills "$1/main/.agents/skills"; commit_wt "$1"
+  rm "$1/dir/.agents/skills"; ln -s "$ROOT/skills" "$1/dir/.agents/skills"
+}
+both replaced-link replaced_link
+rl_() { [[ -n "$(git -C "$1/dir" ls-files -- .agents/skills)" ]] || no "$3: the project's committed link was untracked"; }
+each rl_ replaced-link; line replaced-link .agents/skills "left as is"
+
+inner_install() {  # a canon install kept inside the project: its link is canon's, not the project's own
+  copy "$1/main/vendor/skills" sprint; mkdir -p "$1/main/vendor/tools" "$1/main/.claude"; echo x > "$1/main/vendor/tools/skills.sh"; ln -s ../vendor/skills "$1/main/.claude/skills"; commit_wt "$1"
+}
+both inner-install inner_install; canon_link inner-install .claude/skills
+
+# the versioned layout (<home>/current): a link to the place skills had before it is re-pointed, whatever is left there
+V="$W/ver"; mkdir -p "$V/packages/v1" "$V/skills/leftover"; ln -s packages/v1 "$V/current"
+git -C "$ROOT" ls-files -z -- tools skills agents standards VERSION ':(exclude)tools/canon-go' ':(exclude)tools/sprint-check-app' | (cd "$ROOT" && xargs -0 tar cf -) | tar xf - -C "$V/packages/v1"
+for s in go bash; do repo "$W/ver-$s/main"; fresh_worktree "$W/ver-$s"; mkdir -p "$W/ver-$s/dir/.claude"; ln -s "$V/skills" "$W/ver-$s/dir/.claude/skills"; done
+"$GO_BIN" link-worktree "$V/current" "$W/ver-go/dir" >/dev/null; bash "$V/current/tools/skills.sh" link-worktree "$W/ver-bash/dir" >/dev/null
+for s in go bash; do [[ "$(readlink "$W/ver-$s/dir/.claude/skills")" == "$V/current/skills" ]] || no "older install ($s): the link stays at $(readlink "$W/ver-$s/dir/.claude/skills")"; done
+
 two_worktrees() { mixed "$1"; git -C "$1/main" worktree add -q -b other "$1/other"; { git -C "$1/other" ls-files -s; skill_files "$1/other"; } > "$1/other.before"; }
 both two-worktrees two_worktrees
 other_() { [[ "$(git -C "$1/other" ls-files -s; skill_files "$1/other")" == "$(cat "$1/other.before")" ]] || no "$3: linking one worktree changed another"; }

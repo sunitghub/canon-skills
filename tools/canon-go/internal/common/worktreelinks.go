@@ -371,6 +371,12 @@ func projectFolderLink(canonSkills, link, wt string) bool {
 	if p == "" || err != nil || p == filepath.Join(root, "skills") {
 		return false
 	}
+	// canon_current_path: in the versioned layout (<home>/current), a link into <home> from before it is an older install's
+	if raw, cur := filepath.Clean(readDirLink(link)), filepath.Dir(canonSkills); filepath.Base(cur) == "current" {
+		if home := filepath.Dir(cur); isDir(filepath.Join(home, "packages")) && inside(home, raw) && raw != cur && !inside(cur, raw) {
+			return false
+		}
+	}
 	proj, err := filepath.EvalSymlinks(wt)
 	if err != nil {
 		return false
@@ -446,14 +452,14 @@ func gitHoldsAll(wt, path string) bool {
 	if out, err = skillsGit(wt, "ls-files", "--others", "--", path).Output(); err != nil || len(out) > 0 {
 		return false
 	}
-	junction := false
+	foreign := false
 	_ = filepath.WalkDir(filepath.Join(wt, filepath.FromSlash(path)), func(p string, d os.DirEntry, err error) error {
-		if err != nil || (d.Type()&os.ModeSymlink == 0 && isDirLink(p)) {
-			junction = true
+		if err != nil || d.Name() == ".git" || (d.Type()&os.ModeSymlink == 0 && isDirLink(p)) { // git never lists a .git as untracked
+			foreign = true
 		}
 		return nil
 	})
-	return !junction
+	return !foreign
 }
 
 // untrackCanonCopies untracks a committed mirror of canon's skills, entry by entry. It deletes nothing on disk.
@@ -585,7 +591,7 @@ func linkSkillFolder(canonSkills, wt, rel string) (did []string) {
 			copies = append(copies, n)
 		}
 	}
-	if sprint { // last: a run cut short still finds the proof for the rest
+	if sprint { // last: a run cut short here still finds the proof for the rest
 		copies = append(copies, "sprint")
 	}
 	for _, n := range copies {

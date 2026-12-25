@@ -65,7 +65,7 @@ _canon_shape() {   # <skills folder> <name>: the checks on one entry
   local e="$1/$2"
   _canon_has_skill "$2" && [ -d "$e" ] && [ ! -L "$e" ] && [ -f "$e/SKILL.md" ] && [ ! -L "$e/SKILL.md" ] || return 1
   { _skill_front < "$e/SKILL.md"; } 2>/dev/null && [ "$FM_NAME" = "$2" ] && [ "$FM_CATEGORY" = 1 ] || return 1
-  ! _is_dir_link "$e"   # last: it starts PowerShell on Windows
+  ! _is_dir_link "$e" </dev/null   # last: it starts PowerShell on Windows, which must not read a caller's list of entries
 }
 # _canon_copy <skills folder> <name>: a committed copy of canon's skill, beside a sprint that is one too
 _canon_copy() { _canon_shape "$1" "$2" && { [ "$2" = sprint ] || _canon_shape "$1" sprint; }; }
@@ -88,7 +88,7 @@ _link_path() {
 # _canon_link <skills folder> <name>: a link into canon's skills/, or a real folder whose SKILL.md is one. It always serves today's canon.
 _canon_link() {
   local e="$1/$2" p root
-  if [ -L "$e" ] || _is_dir_link "$e"; then p="$(_link_path "$e")" || return 1
+  if [ -L "$e" ] || _is_dir_link "$e" </dev/null; then p="$(_link_path "$e")" || return 1
   elif [ -L "$e/SKILL.md" ]; then p="$(_link_path "$e/SKILL.md")" || return 1
   else return 1; fi
   root="$(cd -P "$SKILLS_ROOT/skills" 2>/dev/null && pwd -P)" || return 1
@@ -143,8 +143,9 @@ _git_holds_all() {
   out="$(_skills_git "$1" ls-files -v -s -- "$2" 2>/dev/null)" && [ -n "$out" ] || return 1
   ! grep -qv '^H 1[02]0' <<< "$out" || return 1
   out="$(_skills_git "$1" ls-files --others -- "$2" 2>/dev/null)" && [ -z "$out" ] || return 1
+  out="$(find "$1/$2" -name .git 2>/dev/null)" && [ -z "$out" ] || return 1   # git never lists a .git as untracked
   if _is_windows; then
-    while IFS= read -r -d '' d; do ! _is_dir_link "$d" || return 1; done < <(find "$1/$2" -mindepth 1 -type d -print0 2>/dev/null)
+    while IFS= read -r -d '' d; do ! _is_dir_link "$d" </dev/null || return 1; done < <(find "$1/$2" -mindepth 1 -type d -print0 2>/dev/null)
   fi
   return 0
 }
@@ -216,7 +217,7 @@ _link_worktree_folder() {
     elif [ "$e" = sprint ]; then sprint=1
     else copies+=("$e"); fi
   done < <(find "$link" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
-  [ -z "$sprint" ] || copies+=(sprint)   # last: a run cut short still finds the proof for the rest
+  [ -z "$sprint" ] || copies+=(sprint)   # last: a run cut short here still finds the proof for the rest
   if [ "${#copies[@]}" -gt 0 ]; then
     for e in "${copies[@]}"; do if _untrack_path "$wt" "$rel/$e" remove; then done_+=("$e"); else all=0; fi; done
   fi
@@ -402,7 +403,7 @@ _ensure_agents_link_gitignored() {
 # no mirror of its own otherwise. In a real skills dir only canon's own committed
 # copies are replaced (_link_worktree_folder); the project's skills stay.
 link_worktree() {
-  local wt_dir target link rel
+  local wt_dir target link rel e
   wt_dir="$(cd "${1:-}" 2>/dev/null && pwd)" || { echo "link-worktree: no such dir: ${1:-}" >&2; return 1; }
   target="$SKILLS_ROOT/skills"
   for link in "$wt_dir/.claude/skills" "$wt_dir/.agents/skills"; do
@@ -411,7 +412,7 @@ link_worktree() {
     if _is_dir_link "$link"; then
       _untrack_canon_copies "$wt_dir" "$rel"
       if _project_folder_link "$link" "$wt_dir"; then _say_folder_link "$wt_dir" "$rel"; continue; fi
-      [ "$(_read_dir_link "$link")" = "$target" ] && continue
+      e="$(_read_dir_link "$link")"; [ "${e%/}" = "$target" ] && continue
       _create_dir_link "$target" "$link"
     elif [ -e "$link" ]; then
       _link_worktree_folder "$wt_dir" "$rel" "$target"
@@ -584,6 +585,8 @@ upsert_skills_symlinks() {
         fi
         [ -d "$skill_dir" ] && _link_skill_children "$skill_dir" "$(dirname "$skill_file")"
       fi
+    elif [ -e "$link" ]; then
+      _say_once "$link" "[skills] ${link#"$project_dir"/} is a file, not a folder — left as is"   # ln would replace it
     else
       _create_dir_link "$target" "$link"
       echo "  [symlink]  created: $link"
