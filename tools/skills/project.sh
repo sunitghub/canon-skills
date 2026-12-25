@@ -97,12 +97,22 @@ _canon_link() {
 }
 # _project_folder_link <link> <project>: 0 when a skills folder that is itself a link is the project's: it leads inside the project, or to
 # something that is not a canon skills folder. A link to canon's, today's or an older install's, or one that dangles outside, is not.
+# _older_install_link <link text> — canon_current_path, with the canon home matched as a folder, not as text: SKILLS_ROOT is the
+# resolved path, while a link may spell the same home through a symlink (macOS /var).
+_older_install_link() {
+  local raw="$1" home="${SKILLS_ROOT%/current}" a="$1"
+  while case "$a" in /?*) true ;; *) false ;; esac; do   # absolute only, as in Go
+    [ "$a" -ef "$home" ] && { raw="$home${raw#"$a"}"; break; }
+    a="${a%/*}"
+  done
+  canon_current_path "$raw" >/dev/null
+}
 _project_folder_link() {
   local p root proj
   p="$(_link_path "$1")" || return 1
   root="$(cd -P "$SKILLS_ROOT" 2>/dev/null && pwd -P)" || return 1
   [ "$p" != "$root/skills" ] || return 1
-  canon_current_path "$(_read_dir_link "$1")" >/dev/null && return 1
+  _older_install_link "$(_read_dir_link "$1")" && return 1
   proj="$(cd -P "$2" 2>/dev/null && pwd -P)" || return 1
   case "$p" in "${proj%/}"/*)
     [ "${p##*/}" = skills ] && [ -f "${p%/*}/tools/skills.sh" ] && _canon_shape "$p" sprint && return 1   # a canon install kept inside it

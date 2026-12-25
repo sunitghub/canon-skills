@@ -328,7 +328,14 @@ V="$W/ver"; mkdir -p "$V/packages/v1" "$V/skills/leftover"; ln -s packages/v1 "$
 git -C "$ROOT" ls-files -z -- tools skills agents standards VERSION ':(exclude)tools/canon-go' ':(exclude)tools/sprint-check-app' | (cd "$ROOT" && xargs -0 tar cf -) | tar xf - -C "$V/packages/v1"
 for s in go bash; do repo "$W/ver-$s/main"; fresh_worktree "$W/ver-$s"; mkdir -p "$W/ver-$s/dir/.claude"; ln -s "$V/skills" "$W/ver-$s/dir/.claude/skills"; done
 SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$V/current" "$W/ver-go/dir" >/dev/null; bash "$V/current/tools/skills.sh" link-worktree "$W/ver-bash/dir" >/dev/null
-for s in go bash; do [[ "$(readlink "$W/ver-$s/dir/.claude/skills")" == "$V/current/skills" ]] || no "older install ($s): the link stays at $(readlink "$W/ver-$s/dir/.claude/skills")"; done
+repointed() { local t; t="$(readlink "$1")"; [[ "$t" == */current/skills && "$t" -ef "$V/current/skills" ]]; }  # either spelling of the home
+for s in go bash; do repointed "$W/ver-$s/dir/.claude/skills" || no "older install ($s): the link stays at $(readlink "$W/ver-$s/dir/.claude/skills")"; done
+
+# the same, with the home spelled through a symlink in the link and resolved for the linkers (what an unresolved macOS /var gives)
+ln -s "$V" "$W/valias"; VP="$(cd -P "$V" && pwd -P)"
+for s in go bash; do repo "$W/alias-$s/main"; fresh_worktree "$W/alias-$s"; mkdir -p "$W/alias-$s/dir/.claude"; ln -s "$W/valias/skills" "$W/alias-$s/dir/.claude/skills"; done
+SPRINT_CHECK_NO_BROWSER=1 "$GO_BIN" link-worktree "$VP/current" "$W/alias-go/dir" >/dev/null; bash "$VP/current/tools/skills.sh" link-worktree "$W/alias-bash/dir" >/dev/null
+for s in go bash; do repointed "$W/alias-$s/dir/.claude/skills" || no "older install through a symlink ($s): the link stays at $(readlink "$W/alias-$s/dir/.claude/skills")"; done
 
 two_worktrees() { mixed "$1"; git -C "$1/main" worktree add -q -b other "$1/other"; { git -C "$1/other" ls-files -s; skill_files "$1/other"; } > "$1/other.before"; }
 both two-worktrees two_worktrees

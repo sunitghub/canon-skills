@@ -373,7 +373,9 @@ func projectFolderLink(canonSkills, link, wt string) bool {
 	}
 	// canon_current_path: in the versioned layout (<home>/current), a link into <home> from before it is an older install's
 	if raw, cur := filepath.Clean(readDirLink(link)), filepath.Dir(canonSkills); filepath.Base(cur) == "current" {
-		if home := filepath.Dir(cur); isDir(filepath.Join(home, "packages")) && inside(home, raw) && raw != cur && !inside(cur, raw) {
+		home := filepath.Dir(cur)
+		raw = underFolder(home, raw)
+		if isDir(filepath.Join(home, "packages")) && inside(home, raw) && raw != cur && !inside(cur, raw) {
 			return false
 		}
 	}
@@ -387,6 +389,20 @@ func projectFolderLink(canonSkills, link, wt string) bool {
 	}
 	_, err = os.Stat(p)
 	return err == nil && !canonShape(canonSkills, p, "sprint")
+}
+
+// underFolder spells p under dir when one of p's folders is dir itself, reached another way (a symlinked home, macOS /var).
+func underFolder(dir, p string) string {
+	want, err := os.Stat(dir)
+	if err != nil || !filepath.IsAbs(p) {
+		return p
+	}
+	for a := p; filepath.Dir(a) != a; a = filepath.Dir(a) {
+		if got, err := os.Stat(a); err == nil && os.SameFile(want, got) {
+			return dir + p[len(a):]
+		}
+	}
+	return p
 }
 
 // said is one report line about a path whose name a branch may have chosen: no control character reaches the log.
