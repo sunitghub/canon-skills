@@ -200,6 +200,15 @@ run start "Controls"; assert_contains "$out" "canon-config/pipeline.yaml selects
 [[ "$out" != *$'\033'* && "$out" != *$'\007'* ]] || fail "t-9087: a control character reached the output"
 dirty_project; printf 'light-check: on\n' > canon-config/pipeline.yaml
 run start "No extends"; assert_contains "$out" "canon-config/pipeline.yaml names no template (no extends: line)."
+# a symlinked or deleted pipeline file is not read; C1 and bidi characters in a name print as ?; a failed git status says so
+dirty_project; printf 'extends: economy\n' > elsewhere.yaml; rm canon-config/pipeline.yaml; ln -s ../elsewhere.yaml canon-config/pipeline.yaml
+run start "Symlinked"; assert_contains "$out" "canon-config/pipeline.yaml names no template (missing or not a regular file)."
+dirty_project; rm canon-config/pipeline.yaml
+run start "Deleted"; assert_contains "$out" "canon-config/pipeline.yaml names no template (missing or not a regular file)."
+dirty_project; odd=$'x\xc2\x9by\xe2\x80\xaez\xc3\xa9'; echo a > "$odd"; git add "$odd"
+run start "Odd name"; assert_contains "$out" $'x?y?z\xc3\xa9'
+dirty_project; echo junk > .git/index
+run start "Broken index"; assert_contains "$out" "Uncommitted changes could not be read (git status failed)."
 
 # 7. C6: without --quick the normal usage line names no option (t-f38f: --lite is gone), and --lite is refused
 run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" 'sprint start <ticket-id>'; [[ "$out" != *--lite* ]] || fail "the usage line still names --lite: $out"

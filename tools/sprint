@@ -151,22 +151,28 @@ _quick_say() {
   echo "Ask the person this one yes/no, quoting the criteria; on a yes run sprint approve $id, then build: Approve these criteria and plan?"
 }
 
-# _uncommitted_lines — t-9087: the tracked files with uncommitted changes in this checkout before the ticket writes anything, so the agent
-# asks about them first. Not .tickets/, HANDOFF.md or canon's own setup lines; read-only, never commits or refuses. Paths are printed
-# with control characters shown as ?; the pipeline file's template keeps only name characters.
+# _shown <path>: control characters, bidi marks and line separators become ?
+_shown() {
+  printf '%s' "$1" | LC_ALL=C tr '\000-\037\177' '?' | LC_ALL=C awk '{ gsub(/\302[\200-\237]/, "?"); gsub(/\330\234/, "?"); gsub(/\342\200[\216\217\250-\256]/, "?"); gsub(/\342\201[\246-\251]/, "?"); printf "%s", $0 }'
+}
+
+# _uncommitted_lines — t-9087: tracked files with uncommitted changes before the ticket writes anything; read-only, never refuses.
 _uncommitted_lines() {
-  local wt entry xy path skip=false n=0 names="" pipeline=false tpl="" f
+  local wt entry xy path skip=false ok=false n=0 names="" pipeline=false tpl="" f
   wt="$(worktree_root)"
+  [[ "$(git -C "$wt" rev-parse --is-inside-work-tree 2>/dev/null)" == true ]] || return 0
   while IFS= read -r -d '' entry; do
     if $skip; then skip=false; continue; fi
+    [[ "$entry" != ok ]] || { ok=true; continue; }   # git status succeeded
     [[ ${#entry} -ge 4 ]] || continue
     xy="${entry:0:2}"; path="${entry:3}"
-    [[ "$xy" == *[RC]* ]] && skip=true   # a rename or copy carries its source path as the next entry
+    [[ "$xy" == *[RC]* ]] && skip=true   # its source path is the next entry
     case "$path" in .tickets/*|*/.tickets/*|HANDOFF.md|*/HANDOFF.md) continue ;; esac
     ! canon_own_change "$wt" "$xy" "$path" || continue
     [[ "$path" != canon-config/pipeline.yaml ]] || pipeline=true
-    n=$((n + 1)); (( n > 10 )) || names+="${names:+, }$(printf '%s' "$path" | LC_ALL=C tr '\000-\037\177' '?')"
-  done < <(git -C "$wt" status --porcelain=v1 -z --untracked-files=no 2>/dev/null)
+    n=$((n + 1)); (( n > 10 )) || names+="${names:+, }$(_shown "$path")"
+  done < <(git -C "$wt" status --porcelain=v1 -z --untracked-files=no 2>/dev/null && printf 'ok\0')
+  $ok || { echo "Uncommitted changes could not be read (git status failed). Ask the person to check git status before planning."; return 0; }
   (( n > 0 )) || return 0
   (( n <= 10 )) || names+=", and $((n - 10)) more"
   printf 'Uncommitted before this ticket: %s. Ask the person whether to commit them on their own first.\n' "$names"
@@ -176,6 +182,7 @@ _uncommitted_lines() {
     tpl="$(LC_ALL=C awk '/^extends:/ { sub(/^extends:/, ""); sub(/#.*/, ""); print; exit }' "$f" | LC_ALL=C tr -cd 'A-Za-z0-9._/-')"
   fi
   if [[ -n "$tpl" ]]; then echo "canon-config/pipeline.yaml selects the $tpl template."
+  elif [[ ! -f "$f" || -L "$f" ]]; then echo "canon-config/pipeline.yaml names no template (missing or not a regular file)."
   else echo "canon-config/pipeline.yaml names no template (no extends: line)."; fi
 }
 

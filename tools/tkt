@@ -1880,8 +1880,7 @@ _sync_clean() {   # _sync_clean title|body < text: drops C0 (but a body's tab an
   # characters that hide text from a reviewer while an agent still reads it (t-fa80): U+E0000-E01FF (tag chars and the variation selectors
   # supplement), U+FEFF, U+00AD, U+061C (Arabic letter mark), U+180B-180F (Mongolian selectors), U+FFF9-FFFB (interlinear annotation), zero-width and direction marks U+200B-200F (ZWJ U+200D included: joined emoji split), bidi
   # embeds/overrides U+202A-202E, U+2060-2064 and bidi isolates U+2066-2069, and the blank fillers U+3164, U+FFA0, U+115F-1160 and U+034F (t-5a3a). U+FE00-FE0F stays: emoji presentation needs it.
-  # t-9087: removing one can form another (the bytes around a removed one join), so it repeats until nothing changes: send and import then
-  # agree on every text. 100 passes at most, then only ASCII stays, so a hostile text cannot stall it. A title's lines and tabs are joined first.
+  # t-9087: a removal can join bytes into another, so it repeats until nothing changes; after 100 passes only ASCII stays.
   LC_ALL=C awk -v mode="$1" '
     function once(s) {
       gsub(/\302[\200-\237]/, "", s); gsub(/[\001-\010\013-\037\177]/, "", s)
