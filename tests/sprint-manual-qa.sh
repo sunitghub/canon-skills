@@ -106,7 +106,7 @@ criteria "- [ ] one\n- [x] [manual] The list looks right in a browser\n- [ ] thr
 ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  manual-qa.md missing: criterion 2 is tagged [manual] (The list looks right in a browser)"
 assert_contains "$out" "sprint manual-qa $ID --step"; assert_contains "$out" "--waived-by"; assert_contains "$out" "do not dispatch it yet"   # t-a238: no typed name
 # t-def0: a label before the tag still makes it a manual criterion, in all three modes; a tag later in the text does not
-for label in 'C2.' 'C2:' 'C2' '**C2.**' 'C6b.'; do
+for label in 'C2.' 'C2:' 'C2' '**C2.**' 'C6b.' 'A12'; do
   criteria "- [ ] one\n- [ ] $label [manual] looks right\n- [ ] three\n"
   ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "criterion 2 is tagged [manual] (looks right)"
   modes() { bash -c 'source "$1"; manual_criteria "$2" "$3"' _ "$ROOT/tools/ticket-root.sh" "$TD/acceptance.md" "$1"; }
@@ -114,6 +114,8 @@ for label in 'C2.' 'C2:' 'C2' '**C2.**' 'C6b.'; do
   [[ "$(modes strip)" != *"looks right"* ]] || fail "strip kept the labelled manual criterion: $label"
   assert_contains "$(modes strip)" "- [ ] three"
 done
+criteria "- [ ] one\n- [ ] C2. [MANUAL] looks right\n"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "criterion 2 is tagged [manual]"
+criteria "- [ ] C1234. [manual] not a label\n- [ ] C2bc [manual] nor this\n"; ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "no stamped logs"
 criteria "- [ ] C1. the [manual] tag is documented\n- [ ] C2 mentions [manual] too\n"
 ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "no stamped logs"
 criteria "- [ ] one\n- [x] [manual] The list looks right in a browser\n- [ ] three\n"

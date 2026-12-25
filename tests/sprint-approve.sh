@@ -94,6 +94,15 @@ note "$six" '- [ ] C1, C6b: t\n'; assert_eq "Note: no Test Plan line names C2, C
 # labels inside a fence are not read, on either side
 note '- [ ] C1. a\n```\n- [ ] C9. fenced\n```\n- [ ] C2. b\n' '- [ ] C1: t\n```\nC2\n```\n'
 assert_eq "Note: no Test Plan line names C2" "$(said)"
+note '- [ ] C1. a\n- [ ] C2. b\n' '- [ ] C1: t\n\n## QA\n- [ ] C2\n'; assert_eq "Note: no Test Plan line names C2" "$(said)"   # only the Test Plan counts
+note '- [ ] C1. a\n- [ ] C2. b\n- [ ] C3. c\n' '- [ ] C3: the pre-C3 case\n'; assert_eq "Note: no Test Plan line names C1, C2" "$(said)"   # a range needs two labels
+note '- [x] C1. a\n* [X] C2. b\n  - [ ] C3. c\n' '- [ ] **C1**\n'; assert_eq "Note: no Test Plan line names C2, C3" "$(said)"   # ticked, * and indented boxes; a bold label
+note '- [ ] C1. a\n  ```\n- [ ] C9. fenced\n  ```\n' '- [ ] C1\n'; assert_eq "" "$(said)"   # an indented fence
+note '- [ ] C1. a\n- [ ] xC2. b\n- [ ] C3x-ray c\n' '- [ ] C1\n'; assert_eq "Note: no Test Plan line names C3x" "$(said)"   # a label starts the item
+# headings: trailing space is fine, a longer title is another section
+printf '## Criteria \n- [ ] C1. a\n- [ ] C2. b\n## Test Plan \n- [ ] C1\n' > "$acc"; assert_eq "Note: no Test Plan line names C2" "$(said)"
+printf '## Criteria\n- [ ] C1. a\n- [ ] C2. b\n## Criteria notes\n- [ ] C9. x\n## Test Plan\n- [ ] C1\n## Test Plan later\n- [ ] C2\n' > "$acc"
+assert_eq "Note: no Test Plan line names C2" "$(said)"
 # 1d. t-def0 malformed input: silent or a note, never an error
 rm -f "$acc"; assert_eq "" "$(said)"
 : > "$acc"; assert_eq "" "$(said)"

@@ -1174,7 +1174,7 @@ _unnamed_labels() {
     /^##[[:space:]]/ { s = /^##[[:space:]]+Criteria[[:space:]]*$/ ? 1 : /^##[[:space:]]+Test Plan[[:space:]]*$/ ? 2 : 0; next }
     s == 1 && /^[[:space:]]*[-*] \[[ xX]\][[:space:]]/ {
       t = $0; sub(/^[[:space:]]*[-*] \[[ xX]\][[:space:]]+[*]*/, "", t)
-      if (!match(t, /^[A-Za-z0-9]+/)) next
+      match(t, /^[A-Za-z0-9]+/)
       l = substr(t, 1, RLENGTH); if (l !~ L || l in at) next
       lab[++n] = l; at[l] = n; man[n] = ($0 in M)
     }
@@ -1184,7 +1184,7 @@ _unnamed_labels() {
       for (i = 1; i <= m; i++) {
         k = split(w[i], p, "-")
         for (j = 1; j <= k; j++) if (p[j] in at) { got[at[p[j]]] = 1; any = 1
-          if (j > 1 && p[j-1] in at) for (x = at[p[j-1]]; x <= at[p[j]]; x++) got[x] = 1 }
+          if (p[j-1] in at) for (x = at[p[j-1]]; x <= at[p[j]]; x++) got[x] = 1 }
       }
     }
     END { if (!any) exit
@@ -1203,7 +1203,7 @@ _approve_echo() {
   echo "...and these ## Criteria (what the evaluator grades):"
   body="$(_echo_lines "Criteria" "$3")"
   printf '%s\n' "${body:-(none)}"
-  _unnamed_labels "$3" 2>/dev/null || true
+  _unnamed_labels "$3" || true
   echo "Anything your brief promised that is not above lives only in chat: add it to plan.md or acceptance.md, then run sprint approve $1 again."
 }
 
@@ -2558,7 +2558,7 @@ _manual_qa_state() {
   MQA_STATE=fresh; MQA_MSG="HEAD ${sha:0:7} = graded, by $who, $n steps: $pass pass"
 }
 
-# _manual_criteria <id> — one line per criterion under `## Criteria` whose text starts with [manual]: "<number>\t<text>" (numbered among all criteria).
+# _manual_criteria <id> — one line per [manual] criterion (manual_criteria's rule): "<number>\t<text>" (numbered among all criteria).
 _manual_criteria() {
   # the same section and bullet forms `sprint complete` accepts (_acceptance_section, _gate_acceptance_sections); one owner (t-e790): ticket-root.sh
   manual_criteria "$(_mqa_dir "$1")/acceptance.md" numbered
