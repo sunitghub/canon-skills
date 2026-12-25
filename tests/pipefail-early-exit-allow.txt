@@ -15,8 +15,6 @@ tools/fetch-daemon.sh	want="$(manifest_lines | awk -v k="$key" -v t="$TARGET" '$
 tools/gate-snapshot.sh	field() { LC_ALL=C sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>	sed -n prints only the one matching key line
 tools/gate-snapshot.sh	fails="$(sed -n 's/^eval_fail_count:[[:space:]]*//p' "$tdir/ticket.md" | head -1)"	sed -n prints only the one matching key line
 tools/platform-lib.sh	2>/dev/null | tr -d '\r\n' | grep -qi "true"	powershell prints True or False (a few bytes); _is_dir_link moved here from skills/project.sh (t-f7e6)
-tools/skills/project.sh	if [ -n "$(git -C "$project_dir" ls-files -- "$rel" 2>/dev/null | head -1)" ]; then	inside $(…) tested with -n: the pipeline status is ignored
-tools/skills/project.sh	if [ -n "$(git -C "$wt_dir" ls-files -- "$rel" 2>/dev/null | head -1)" ] && [ -f "$link/sprint/SKILL.md" ]; then	inside $(…) tested with -n: the pipeline status is ignored
 tools/skills/prompts.sh	if echo "$PATH" | tr ':' '\n' | grep -qxF "$tools_dir"; then return 0; fi	writer is $PATH, bounded by the environment size
 tools/sprint	t="$(find "$cfg/projects/" -maxdepth 2 -name "$CLAUDE_CODE_SESSION_ID.jsonl" -type f 2>/dev/null | head -1 || true)"	the line ends `|| true`; find prints one session file name
 tools/sprint	if ! _acceptance_section "Criteria" "$acceptance" | grep -qE '^[[:space:]]*[-*] \[[ xX]\][[:space:]]+\S'; then	writer is one section of a ticket doc (kept under ~500 words)

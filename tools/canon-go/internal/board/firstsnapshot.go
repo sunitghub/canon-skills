@@ -74,7 +74,7 @@ func untrackedFiles(root string) ([]string, error) {
 // keepMirrorOut (t-d8af) writes canon's ignore lines when the folder holds canon's skill mirror (a project that got the skills
 // before git was turned on has none), then checks git ignores each mirror path that exists; it returns why not, or "".
 func keepMirrorOut(root string) string {
-	common.EnsureCanonIgnored(root)
+	common.EnsureCanonIgnored(filepath.Dir(toolsDir), root)
 	for _, rel := range []string{".claude/skills", ".agents/skills"} {
 		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel))); err != nil {
 			continue

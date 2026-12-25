@@ -6735,7 +6735,7 @@ func trackChanges(root string, confirm any) map[string]any {
 		wroteIgnore = true
 	}
 	// t-d8af: a folder that got canon's skills before git keeps canon's mirror out of its history from the first commit on.
-	if did := common.EnsureCanonIgnored(root); len(did) > 0 && hadIgnore {
+	if did := common.EnsureCanonIgnored(filepath.Dir(toolsDir), root); len(did) > 0 && hadIgnore {
 		appendedIgnore = true
 	}
 	// t-a88d: registration skipped canon's pre-commit hook and .gitattributes while the folder had no git; put them in before the first

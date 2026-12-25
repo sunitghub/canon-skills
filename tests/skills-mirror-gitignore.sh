@@ -21,6 +21,8 @@ source "$ROOT/tools/skills/lib.sh" 2>/dev/null || true
 # shellcheck source=tools/skills/project.sh
 source "$ROOT/tools/skills/project.sh"
 
+# an old committed copy has canon's own frontmatter (t-d816: that is what tells it from a project's skill)
+STALE='---\nname: sprint\ndescription: old text\ncategory: dev\n---\nSTALE\n'
 PROJ="$(mktemp -d)"; WT="$(mktemp -d)"
 cleanup() { rm -rf "$FAKE_CANON" "$PROJ" "$WT"; }
 trap cleanup EXIT
@@ -29,7 +31,7 @@ trap cleanup EXIT
 git -C "$PROJ" init -q
 git -C "$PROJ" config user.email t@t; git -C "$PROJ" config user.name t
 mkdir -p "$PROJ/.agents/skills/sprint"
-echo "STALE" > "$PROJ/.agents/skills/sprint/SKILL.md"       # simulate committed (Windows-junction) contents
+printf -- "$STALE" > "$PROJ/.agents/skills/sprint/SKILL.md"       # simulate committed (Windows-junction) contents
 git -C "$PROJ" add -A && git -C "$PROJ" commit -qm "committed mirror"
 
 _ensure_mirror_gitignored "$PROJ"
@@ -56,7 +58,7 @@ grep -qxF "/.agents/skills" "$WT/.gitignore" || fail "worktree .gitignore missin
 WTC="$(mktemp -d)"
 git -C "$WTC" init -q; git -C "$WTC" config user.email t@t; git -C "$WTC" config user.name t
 mkdir -p "$WTC/.agents/skills/sprint"
-echo "STALE" > "$WTC/.agents/skills/sprint/SKILL.md"          # committed canon mirror (has the marker)
+printf -- "$STALE" > "$WTC/.agents/skills/sprint/SKILL.md"          # committed canon mirror (has the marker)
 git -C "$WTC" add -A && git -C "$WTC" commit -qm "committed mirror"
 link_worktree "$WTC" >/dev/null
 _is_dir_link "$WTC/.agents/skills" || fail "committed mirror was not replaced with a link"
@@ -197,5 +199,91 @@ ends_without_newline "$EW/plain" || fail "a file with no final newline was misse
 rm -rf "$EW"
 # the NUL-blind idiom itself ([ -n "$(tail -c1 f)" ]) is gone from every tools/skills site, ensure_blank_sep included (reviewer t-d8af)
 [ -z "$(git -C "$ROOT" grep -n -e '-n "$(tail -c1' -- tools/skills)" ] || fail "a tools/skills site still reads the last byte with [ -n \"\$(tail -c1 …)\" ]: $(git -C "$ROOT" grep -n -e '-n "$(tail -c1' -- tools/skills)"
+
+# ── 12. t-d816: a project's own committed skills stay tracked, unstaged and on disk through the real skills.sh add and refresh (what
+#        `canon update` runs on every project), on a clean tree and beside an unrelated uncommitted edit; canon's committed copies go. ──
+OWN="$(mktemp -d)"
+(
+  unset SKILLS_ROOT
+  mkdir -p "$OWN/home"; touch "$OWN/home/.zshrc"
+  export HOME="$OWN/home" SHELL=/bin/zsh SKILLS_SH_NO_TTY=1 SKILLS_SH_ASSUME_YES=1
+  G() { git --literal-pathspecs -C "$P" "$@"; }
+  new() { P="$OWN/$1"; mkdir -p "$P"; git -C "$P" init -q; G config user.email t@example.com; G config user.name t; echo x > "$P/f.txt"; }
+  own() { mkdir -p "$1"; printf -- '---\nname: x\ndescription: mine\n---\nMINE\n' > "$1/SKILL.md"; echo data > "$1/data.txt"; }
+  copy() { mkdir -p "$1/$2"; printf -- '---\nname: %s\ndescription: old\ncategory: dev\n---\nSTALE\n' "$2" > "$1/$2/SKILL.md"; }
+  saved() { G add -f -A; G commit -qm base; }
+  # run <command> <clean|dirty>: with its output in $out; same <label> <path>...: index, stage and files of each path unchanged by it
+  run() { if [ "$2" = dirty ]; then echo wip >> "$P/f.txt"; fi
+    if [ "$1" = add ]; then out="$("$ROOT/tools/skills.sh" add sprint "$P" 2>&1)" || fail "add failed: $out"; else out="$("$ROOT/tools/skills.sh" refresh "$P" 2>&1)" || fail "refresh failed: $out"; fi; }
+  before() { rm -rf "$OWN/copy"; cp -R "$P" "$OWN/copy"; }
+  same() { local label="$1" q; shift
+    for q in "$@"; do
+      [ -n "$(git --literal-pathspecs -C "$OWN/copy" ls-files -s -- "$q")" ] || fail "$label: fixture: $q is not tracked"
+      [ "$(G ls-files -s -- "$q")" = "$(git --literal-pathspecs -C "$OWN/copy" ls-files -s -- "$q")" ] || fail "$label: the index of $q changed"
+      [ -z "$(G status --porcelain -- "$q")" ] || fail "$label: $(G status --porcelain -- "$q")"
+      diff -r "$OWN/copy/$q" "$P/$q" >/dev/null || fail "$label: the files of $q changed"
+    done; }
+  times() { [ "$(grep -cF -- "$2" <<<"$out" || true)" = "$3" ] || fail "$1: '$2' is not printed $3 time(s): $out"; }
+  named() { grep -F -- "$2" <<<"$out" | grep -F -- "$3" >/dev/null || fail "$1: no line with '$2' and '$3': $out"; }
+  A=.claude/skills; B=.agents/skills
+
+  # C1 with C4's shape beside it, then C3: a worktree linked and merged back leaves the main folder's skills on disk
+  for shape in own linked; do for tree in clean dirty; do
+    new "$shape-$tree"; own "$P/$A/mine"; own "$P/$B/mine"; paths=("$A/mine" "$B/mine")
+    if [ "$shape" = linked ]; then for f in $A $B; do mkdir -p "$P/$f/sprint"; ln -s "$ROOT/skills/sprint/SKILL.md" "$P/$f/sprint/SKILL.md"; paths+=("$f/sprint/SKILL.md"); done; fi
+    saved
+    for c in add refresh; do before; run $c $tree; same "$c, $shape, $tree" "${paths[@]}"; times "$c, $shape, $tree" "left as is" 0; done
+    G checkout -q -- f.txt; G add -A; G commit -qm setup >/dev/null || true
+    before; git -C "$P" worktree add -q -b w "$P-wt"; "$ROOT/tools/skills.sh" link-worktree "$P-wt" >/dev/null
+    echo more >> "$P-wt/f.txt"; git -C "$P-wt" add f.txt; git -C "$P-wt" commit -qm next
+    [ "$(git -C "$P-wt" show --name-only --format= HEAD)" = f.txt ] || fail "$shape: the worktree's commit lists $(git -C "$P-wt" show --name-only --format= HEAD)"
+    G merge -q w 2>/dev/null; same "merge, $shape" "${paths[@]}"
+  done; done
+
+  # C7: canon's copies are untracked entry by entry, each named once though add reaches the folder once per dependency; the files stay
+  new copies; own "$P/$A/mine"; copy "$P/$A" sprint; copy "$P/$A" capture; saved; before; run add dirty
+  same "copies" $A/mine
+  [ "$(G ls-files -- $A)" = "$(printf '%s\n' $A/mine/SKILL.md $A/mine/data.txt)" ] || fail "copies: tracked after add: $(G ls-files -- $A)"
+  for n in sprint capture; do times copies "untracked previously-committed mirror: $A/$n" 1; grep -q STALE "$P/$A/$n/SKILL.md" || fail "copies: $n's file is gone"; done
+  # ... and a git rm that fails is a failure, not `untracked`
+  new locked; own "$P/$A/mine"; copy "$P/$A" sprint; saved; before; : > "$P/.git/index.lock"; run add dirty; rm "$P/.git/index.lock"
+  named locked "$A/sprint" "could not untrack"; times locked untracked 0; same locked $A/mine/SKILL.md $A/sprint/SKILL.md   # add still puts canon's missing children (reference/) into sprint, as t-38ab does
+
+  # C8: a project's own skill with a canon name, and a skill canon has retired
+  new names; own "$P/$A/capture"; copy "$P/$A" sprint; copy "$P/$A" retired-skill; saved; before; run add dirty
+  same names $A/capture $A/retired-skill; for n in capture retired-skill; do named names "$A/$n" "left as is"; times names "$A/$n" 1; done
+  before; run refresh dirty; same names-refresh $A/capture $A/retired-skill; named names-refresh "$A/capture" "left as is"
+
+  # C9: names git or the shell could read as something else
+  new odd; copy "$P/$A" sprint; for n in 'two words' '*' '-r' $'capture\nsprint' ':(top)x'; do own "$P/$A/$n"; done; saved; before
+  for c in add refresh; do run $c dirty; for n in 'two words' '*' '-r' $'capture\nsprint' ':(top)x'; do same "odd, $c" "$A/$n"; done; done
+
+  # C10: a folder, an entry (live and dangling) and a SKILL.md that lead outside the project and canon: nothing there changes
+  new outside; mkdir -p "$OWN/out/skills/x" "$OWN/out/entry" "$P/$A/capture" "$P/.agents"; echo keep > "$OWN/out/skills/x/f"; copy "$OWN/out" tmp
+  mv "$OWN/out/tmp/SKILL.md" "$OWN/out/one.md"; own "$P/$A/mine"
+  ln -s "$OWN/out/entry" "$P/$A/sprint"; ln -s "$OWN/out/gone" "$P/$A/wrapup"; ln -s "$OWN/out/one.md" "$P/$A/capture/SKILL.md"; ln -s "$OWN/out/skills" "$P/$B"
+  saved; o="$(cd "$OWN/out" && find . | sort; cat "$OWN/out/one.md")"
+  for c in add refresh; do run $c dirty; [ "$(cd "$OWN/out" && find . | sort; cat "$OWN/out/one.md")" = "$o" ] || fail "outside, $c: something outside changed"
+    [ -z "$(G status --porcelain -- $A $B)" ] || fail "outside, $c: $(G status --porcelain -- $A $B)"; done
+
+  # ... and links to what would pass as canon's copies, beside a sprint that is one: only the link checks keep them
+  new linked-copies; copy "$P/$A" sprint; copy "$OWN/out2" wrapup; copy "$OWN/out2" capture; mkdir -p "$P/$A/capture"
+  ln -s "$OWN/out2/wrapup" "$P/$A/wrapup"; ln -s "$OWN/out2/capture/SKILL.md" "$P/$A/capture/SKILL.md"; saved; before
+  for c in add refresh; do run $c dirty; same "linked-copies, $c" $A/wrapup $A/capture/SKILL.md; [ -L "$P/$A/wrapup" ] && [ -L "$P/$A/capture/SKILL.md" ] || fail "linked-copies, $c: a link was replaced"; done
+  named linked-copies "$A/wrapup" "left as is"
+
+  # C10b: the project's own link from one folder to the other
+  new flink; own "$P/$A/mine"; mkdir -p "$P/.agents"; ln -s ../.claude/skills "$P/$B"; saved; before
+  for c in add refresh; do run $c dirty; [ "$(readlink "$P/$B")" = ../.claude/skills ] || fail "flink, $c: re-pointed to $(readlink "$P/$B")"
+    [ -z "$(G status --porcelain -- $B)" ] || fail "flink, $c: $(G status --porcelain -- $B)"; named "flink, $c" "$B" "left as is"; done
+  run add dirty; times flink "$B is the project's own link" 1
+  # break-it: a plain file where the folder would be is the project's: ln would replace it
+  new afile; mkdir "$P/.claude"; echo mine > "$P/$A"; saved; run add dirty
+  [ ! -L "$P/$A" ] && [ "$(cat "$P/$A")" = mine ] || fail "afile: the project's file was replaced"; named afile "$A" "left as is"
+  # ... while a tracked link to an older canon install is re-pointed and untracked as before
+  new oldlink; copy "$OWN/oldcanon/skills" sprint; mkdir -p "$P/.agents"; ln -s "$OWN/oldcanon/skills" "$P/$B"; saved; run add dirty
+  [ "$(readlink "$P/$B")" = "$ROOT/skills" ] && [ -z "$(G ls-files -- $B)" ] || fail "oldlink: $(readlink "$P/$B"), tracked: $(G ls-files -- $B)"
+)
+rm -rf "$OWN"
 
 echo "skills-mirror-gitignore: ok"

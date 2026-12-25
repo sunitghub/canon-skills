@@ -105,6 +105,21 @@ ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "criterion 2 is tagged [ma
 criteria "- [ ] one\n- [x] [manual] The list looks right in a browser\n- [ ] three\n"
 ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  manual-qa.md missing: criterion 2 is tagged [manual] (The list looks right in a browser)"
 assert_contains "$out" "sprint manual-qa $ID --step"; assert_contains "$out" "--waived-by"; assert_contains "$out" "do not dispatch it yet"   # t-a238: no typed name
+# t-def0: a label before the tag still makes it a manual criterion, in all three modes; a tag later in the text does not. One run through
+# the pre-flight; the forms call the function (a pre-flight per form cost seconds)
+criteria "- [ ] one\n- [ ] C2. [manual] looks right\n- [ ] three\n"
+ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "criterion 2 is tagged [manual] (looks right)"
+modes() { bash -c 'source "$1"; manual_criteria "$2" "$3"' _ "$ROOT/tools/ticket-root.sh" "$TD/acceptance.md" "$1"; }
+for label in 'C2.' 'C2:' 'C2' '**C2.**' 'C6b.' 'A12'; do
+  criteria "- [ ] one\n- [ ] $label [manual] looks right\n- [ ] three\n"
+  assert_eq $'2\tlooks right' "$(modes numbered)"
+  assert_eq "- [ ] $label [manual] looks right" "$(modes lines)"
+  [[ "$(modes strip)" != *"looks right"* && "$(modes strip)" == *"- [ ] three"* ]] || fail "strip with a labelled manual criterion: $label"
+done
+criteria "- [ ] one\n- [ ] C2. [MANUAL] looks right\n"; assert_eq $'2\tlooks right' "$(modes numbered)"
+criteria "- [ ] C1234. [manual] not a label\n- [ ] C2bc [manual] nor this\n- [ ] C1. the [manual] tag is documented\n- [ ] C2 mentions [manual] too\n"
+assert_eq "" "$(modes numbered)"
+criteria "- [ ] one\n- [x] [manual] The list looks right in a browser\n- [ ] three\n"
 # a fresh record clears it
 mq "$ID" --by Sunit --step "list looks right|pass" --step "dark mode|n/a"; assert_eq 0 "$code"
 ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "ok      manual-qa.md (HEAD ${C1:0:7} = graded, by Sunit, 2 steps: 1 pass)"

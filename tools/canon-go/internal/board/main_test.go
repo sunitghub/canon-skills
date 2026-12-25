@@ -783,8 +783,8 @@ func TestLinkSkillsIntoWorktreeReplacesCommittedMirror(t *testing.T) {
 
 	wt := t.TempDir()
 	gitInitRepo(t, wt)
-	writeFile(t, filepath.Join(wt, ".agents/skills/sprint/SKILL.md"), "STALE") // committed mirror → replace
-	writeFile(t, filepath.Join(wt, ".claude/skills/myproj/x.md"), "LOCAL")     // committed, no marker → preserve
+	writeFile(t, filepath.Join(wt, ".agents/skills/sprint/SKILL.md"), "---\nname: sprint\ncategory: dev\n---\nSTALE") // committed mirror → replace
+	writeFile(t, filepath.Join(wt, ".claude/skills/myproj/x.md"), "LOCAL") // committed, the project's own → preserve
 	gitCommitAll(t, wt, "mixed")
 
 	linkSkillsIntoWorktree(wt)

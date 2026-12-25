@@ -1,10 +1,12 @@
 # Learnings
 
-learnings-sweep last run: 12-24-2026 22:09
+learnings-sweep last run: 12-25-2026 10:01
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-25 | [t-d816](.tickets/t-d816/learnings.md) | Lesson from: C5. When every entry on disk in a worktree's folder is a canon copy, with LF or with CRLF files, both linkers replace the folder with the link to canon and untrack it, as today. (Amended  | UNPROMOTED |
+| 2026-12-25 | [t-def0](.tickets/t-def0/learnings.md) | Evaluator failed twice on a Test Plan line promising a revert proof for "each new condition": with no stated limit every run found a finer one (a regex's digit, case and suffix bounds). State the closed list, and derive cases from the rule's accept and reject values, not from the lines written. | UNPROMOTED |
 | 2026-12-25 | [t-9087](.tickets/t-9087/learnings.md) | Reviewer: a new read-only line treated a failed `git status` as "nothing uncommitted" and printed C1 and bidi characters, and its symlink guard had no test; all passed the build's own revert proofs | UNPROMOTED |
 | 2026-12-25 | [t-9285](.tickets/t-9285/learnings.md) | A regex that consumes the character on each side of a match misses the next match when they share it: `t-a t-b` hid the open ticket and its work was pushed. Split into words, then match whole words; test two items with one separator between them. | UNPROMOTED |
 | 2026-12-24 | [t-e201](.tickets/t-e201/learnings.md) | A change to a matching rule left two older passages in the same doc stating the opposite (`complete.md`: "timestamp only, never `agent_id`"), steering agents to an id the close can refuse. Grep every statement of the old rule, not only the section you edit. | UNPROMOTED |
