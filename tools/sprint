@@ -1166,7 +1166,7 @@ cmd_pre_gate_check() {
 # Silent if the plan names none. [manual] ones are proved by manual-qa.
 _unnamed_labels() {
   [[ -f "$1" && ! -L "$1" ]] || return 0
-  head -c 262144 -- "$1" | LC_ALL=C tr -d '\000\r' | LC_ALL=C awk '
+  head -c 262144 -- "$1" | LC_ALL=C awk '
     BEGIN { L = "^[A-Z][0-9][0-9]?[0-9]?[a-z]?$" }
     /^[[:space:]]*```/ { f = !f; next }
     f { next }
