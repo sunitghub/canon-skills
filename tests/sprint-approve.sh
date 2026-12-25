@@ -65,6 +65,38 @@ out="$("$SPRINT" approve "$id")" || fail "approve failed with no acceptance.md"
 assert_contains "$out" "grades):"$'\n'"(none)"; assert_grep '^Approved: sha256:' "$plan"
 printf '%s\n' "$savedplan" > "$plan"; "$SPRINT" approve "$id" >/dev/null
 
+# 1c. t-def0: a labelled criterion no Test Plan line names gets one note; approval is never blocked
+note() { printf '# Acceptance\n\n## Criteria\n%b\n## Test Plan\n%b\n' "$1" "$2" > "$acc"; out="$("$SPRINT" approve "$id" 2>&1)" || fail "approve failed: $out"; }
+said() { grep '^Note:' <<< "$out" || true; }
+note '- [ ] C1. a\n- [ ] C2. b\n- [ ] C3. c\n- [ ] C4. d\n' '- [ ] C1 and C3: t\n'
+assert_eq "Note: no Test Plan line names C2, C4" "$(said)"
+for label in 'C2b.' '**C2b.**' 'C2b:' 'A12'; do
+  note "- [ ] C1. a\n- [ ] $label b\n" '- [ ] C1: t\n'; bare="${label//[*.:]/}"; assert_eq "Note: no Test Plan line names $bare" "$(said)"
+done
+note '- [ ] C1. a\n- [ ] C2. b\n' '- [ ] C1: t\n- [ ] C2: u\n'; assert_eq "" "$(said)"     # every label named
+note '- [ ] a\n- [ ] b\n' '- [ ] C1: t\n'; assert_eq "" "$(said)"                        # no criterion labelled
+note '- [ ] C1. a\n- [ ] C2. b\n' '- [ ] a test\n'; assert_eq "" "$(said)"               # the plan names none
+note '- [ ] C1. a\n- [ ] C2. [manual] b\n' '- [ ] C1: t\n'; assert_eq "" "$(said)"        # only a [manual] one unnamed
+# ranges run over the labels in the order the criteria declare them
+six='- [ ] C1. a\n- [ ] C2. b\n- [ ] C3. c\n- [ ] C6. d\n- [ ] C6b. e\n- [ ] C7. f\n'
+for range in 'C1-C6b' 'C1–C6b' 'C1 to C6b' 'C1 - C6b'; do
+  note "$six" "- [ ] $range: t\n"; assert_eq "Note: no Test Plan line names C7" "$(said)"
+done
+note "$six" '- [ ] C1, C6b: t\n'; assert_eq "Note: no Test Plan line names C2, C3, C6, C7" "$(said)"   # a list is not a range
+# labels inside a fence are not read, on either side
+note '- [ ] C1. a\n```\n- [ ] C9. fenced\n```\n- [ ] C2. b\n' '- [ ] C1: t\n```\nC2\n```\n'
+assert_eq "Note: no Test Plan line names C2" "$(said)"
+# 1d. t-def0 malformed input: approval goes on, with no awk error
+quiet() { out="$("$SPRINT" approve "$id" 2>&1)" || fail "approve failed: $1: $out"; [[ "$out" != *awk:* ]] || fail "awk error: $1: $out"; assert_eq "$2" "$(said)"; }
+rm -f "$acc"; quiet missing ""
+: > "$acc"; quiet empty ""
+printf '# Acceptance\r\n\r\n## Criteria\r\n- [ ] C1. a\r\n- [ ] C2. b\r\n\r\n## Test Plan\r\n- [ ] C1\r\n' > "$acc"; quiet crlf "Note: no Test Plan line names C2"
+# a NUL byte is already refused by approve; the note function itself still reads through it
+printf '## Criteria\n- [ ] C1. a\0b\n- [ ] C2. \377\376\n## Test Plan\n- [ ] C1 \0\n' > "$acc"; if out="$("$SPRINT" approve "$id" 2>&1)"; then fail "approve took a NUL byte (the t-7d5a guard)"; fi
+assert_eq "Note: no Test Plan line names C2" "$(eval "$(sed -n '/^_unnamed_labels()/,/^}/p' "$SPRINT")"; _unnamed_labels "$acc" 2>&1)"
+{ printf '## Criteria\n- [ ] C1. a\n## Test Plan\n- [ ] C1\n'; head -c 1048576 /dev/zero | tr '\0' 'x'; } > "$acc"; quiet huge ""
+printf '%s\n' "$savedplan" > "$plan"; "$SPRINT" approve "$id" >/dev/null
+
 # 2. unchanged Approach passes
 gate >/dev/null || fail "unchanged Approach must pass the plan gate"
 

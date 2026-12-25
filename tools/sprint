@@ -1162,8 +1162,38 @@ cmd_pre_gate_check() {
   return "$rc"
 }
 
-# _approve_echo <id> <plan.md> <acceptance.md> — t-1386: the pinned Approach and the graded Criteria, printed back verbatim (comment
-# lines dropped), so a commitment that lived only in the chat brief shows as missing before the build. A missing acceptance.md is (none).
+# _unnamed_labels <acceptance.md> — t-def0: a note naming labelled criteria no Test Plan line names (ranges count in declared order).
+# Silent if the plan names none. [manual] ones are proved by manual-qa.
+_unnamed_labels() {
+  [[ -f "$1" && ! -L "$1" ]] || return 0
+  head -c 262144 -- "$1" | LC_ALL=C tr -d '\000\r' | LC_ALL=C awk '
+    BEGIN { L = "^[A-Z][0-9][0-9]?[0-9]?[a-z]?$" }
+    /^[[:space:]]*```/ { f = !f; next }
+    f { next }
+    /^##[[:space:]]/ { s = /^##[[:space:]]+Criteria[[:space:]]*$/ ? 1 : /^##[[:space:]]+Test Plan[[:space:]]*$/ ? 2 : 0; next }
+    s == 1 && /^[[:space:]]*[-*] \[[ xX]\][[:space:]]/ {
+      t = $0; sub(/^[[:space:]]*[-*] \[[ xX]\][[:space:]]+[*]*/, "", t)
+      if (!match(t, /^[A-Za-z0-9]+/)) next
+      l = substr(t, 1, RLENGTH); if (l !~ L || l in at) next
+      t = substr(t, RLENGTH + 1); sub(/^[*]*[.:]?[*]*[[:space:]]*/, "", t)
+      lab[++n] = l; at[l] = n; man[n] = (tolower(substr(t, 1, 8)) == "[manual]")
+    }
+    s == 2 {
+      t = $0; gsub(/\342\200\223/, "-", t); gsub(/ to /, "-", t); gsub(/[^A-Za-z0-9-]+/, " ", t); gsub(/ *- */, "-", t)
+      m = split(t, w, " ")
+      for (i = 1; i <= m; i++) {
+        k = split(w[i], p, "-")
+        for (j = 1; j <= k; j++) if (p[j] in at) { got[at[p[j]]] = 1; any = 1
+          if (j > 1 && p[j-1] in at) for (x = at[p[j-1]]; x <= at[p[j]]; x++) got[x] = 1 }
+      }
+    }
+    END { if (!any) exit
+      for (i = 1; i <= n; i++) if (!got[i] && !man[i]) out = out (out == "" ? "" : ", ") lab[i]
+      if (out != "") print "Note: no Test Plan line names " out }'
+}
+
+# _approve_echo <id> <plan.md> <acceptance.md> — t-1386: prints the pinned Approach and graded Criteria, so a promise made only in chat
+# shows as missing before the build.
 _approve_echo() {
   local body
   _echo_lines() { [[ -f "$2" ]] || return 0; _acceptance_section "$1" "$2" | grep -vE '^[[:space:]]*(<!--.*-->)?[[:space:]]*$' || true; }
@@ -1173,6 +1203,7 @@ _approve_echo() {
   echo "...and these ## Criteria (what the evaluator grades):"
   body="$(_echo_lines "Criteria" "$3")"
   printf '%s\n' "${body:-(none)}"
+  _unnamed_labels "$3" 2>/dev/null || true
   echo "Anything your brief promised that is not above lives only in chat: add it to plan.md or acceptance.md, then run sprint approve $1 again."
 }
 
@@ -1660,23 +1691,10 @@ _gate_eval_report_verdict() {
   fi
 }
 
-# _gate_eval_report_consistency <id> <tdir> — structural self-consistency backstop
-# (t-eabb). Makes `not-run` a first-class, non-coercible verdict: a `pass:` verdict
-# must not be contradicted by the report's own status tables. If any criterion or
-# test-plan row is graded `not-run` (a load-bearing check that could NOT execute) or
-# `partial` (incomplete), eval.md's verdict rule requires the verdict line to be
-# `fail:` — a pass cannot stand while a check's result is unknown or incomplete. This
-# catches the accidental coercion where an honest `not-run`/`partial` row sits under a
-# `pass:` verdict; it does not claim to defeat deliberate forgery (an evaluator could
-# omit the row) — honest path easy, dishonest path loud (t-277d/t-6098). Structural
-# only: the report's own verdict token vs its own status tokens, never a semantic
-# re-derivation of the work (t-c0e6). Runs only on the `pass:` path — a non-pass
-# verdict is already handled by _gate_eval_report_verdict (block, or the eval_override
-# dated-waiver path, which has no `pass:` line), so this never double-blocks the
-# waiver. Pure-bash grep, Git-Bash/CRLF-safe: the status token is matched pipe-bounded
-# mid-line so a trailing \r never breaks it, and no python3/uuidgen/PowerShell is used
-# (t-f04f). `| pass / fail / partial |` template placeholders do NOT match — the cell
-# must be whitespace + a single token + whitespace.
+# _gate_eval_report_consistency <id> <tdir> — t-eabb: a `pass:` verdict may not sit over a `not-run` or `partial` status row (eval.md
+# requires `fail:`). It compares the report's own tokens only, never re-grading (t-c0e6); a non-pass verdict is handled by
+# _gate_eval_report_verdict. The token is matched pipe-bounded, so a trailing CR is safe (t-f04f) and `pass / fail / partial` template
+# placeholders do not match.
 _gate_eval_report_consistency() {
   local id="$1" tdir="$2" report="$tdir/eval-report.md"
   grep -qE '^pass:' "$report" || return 0
@@ -2035,25 +2053,9 @@ _gate_review_notes_shape() {
   fi
 }
 
-# eval_override (t-c0e6) is deliberately coarse: it checks only that a human set the
-# flag and that acceptance.md records at least one dated waiver — it does NOT try to
-# mechanically re-derive which specific eval-report.md items that waiver covers.
-#
-# A per-item mechanical check was built and abandoned across five rounds of live
-# adversarial review (see DECISIONS.md): text-matching between eval-report.md's
-# "verbatim" criterion text and its acceptance.md bullet cannot be made sound (loose
-# matching collides across bullets; strict matching breaks on real evaluator output);
-# position-based correlation (report row N = acceptance.md's Nth bullet) then failed
-# the same way — nested bullets and malformed tables drift positions without tripping
-# a row-count guard, and even a pipe-safe row-count guard can't detect an evaluator
-# merging/splitting rows while preserving the total count. Every version shipped
-# failed OPEN, never closed. There is no third correlation key.
-#
-# `eval_override` is human-only to set (no tkt command writes it) — a human is always
-# in the loop when it's used, so per-item "is THIS failing item actually waived" is
-# verified by that human at complete.md's steps 4-5 close-gate, not re-derived here.
-# Mirrors t-d8a1's precedent: no CLI gate is bypass-proof; the win is making the
-# override explicit, dated, and greppable — not building an unfoolable verifier.
+# eval_override (t-c0e6) is deliberately coarse: a human set the flag and acceptance.md records a dated waiver. It does NOT re-derive which
+# eval-report.md items the waiver covers: a per-item check failed five adversarial rounds and every version failed OPEN (DECISIONS.md).
+# Only a human can set the flag, and they confirm each failing item at complete.md steps 4-5.
 _eval_override_has_dated_waiver() {
   local acceptance="$1"
   [[ -f "$acceptance" ]] || return 1
@@ -3609,17 +3611,9 @@ cmd_eval_compare() {
   canon_event eval.compared sprint "$(project_root)" "ticket=$id" "model=$m" "disagreements=$n"
 }
 
-# cmd_eval_verdict <id> — records the evaluator's outcome into ticket.md's
-# eval_fail_count field: increments on a fail (or missing/malformed verdict);
-# a pass leaves it unchanged, so the field is the ticket's lifetime fail count
-# (t-ecf8: a reset on pass zeroed every closed ticket, and the board read 0 as clean). Called explicitly by the agent right after reading
-# eval-report.md (complete.md step 3), the same pattern as subagent-log.sh's
-# explicit post-dispatch call — not a hook, so it works whether or not the
-# orchestrating agent goes on to invoke `sprint complete` itself. Prints the
-# resulting count and, on the second fail, a notice to ask the person, or at 3 or more a retry-budget-exhausted notice, but never blocks
-# on its own — _gate_eval_report_verdict (cmd_complete) is the actual close gate.
-# t-c723: a report with no `pass:`/`fail:` line but a verdict in another shape (`verdict: pass —`, `**pass:**`, `## pass`) is refused
-# (exit 1) naming the line it needs, and the count is left alone: the grade may be right, only its line is wrong.
+# cmd_eval_verdict <id> — counts a failed (or missing/malformed) verdict in ticket.md's eval_fail_count, the lifetime count (t-ecf8: a pass
+# leaves it). The agent runs it after reading eval-report.md (complete.md step 3); it notes the second fail and the retry budget but never
+# blocks: _gate_eval_report_verdict is the gate. t-c723: a verdict in another shape is refused, naming the line needed, and not counted.
 cmd_eval_verdict() {
   local id="${1:-}"
   [[ -z "$id" ]] && { echo "Error: ticket ID required" >&2; exit 1; }

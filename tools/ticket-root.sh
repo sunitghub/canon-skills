@@ -612,9 +612,8 @@ copy_ticket_back() {
   echo "copied $id's closed folder back to $main/$id"
 }
 
-# manual_criteria <acceptance.md> <lines|strip|numbered> — t-aa24, t-e790: the one rule for a [manual] criterion: a checkbox bullet (- or *) under
-# `## Criteria` whose text starts with [manual] (any case), outside a fenced block. lines: those lines as written; strip: the file without them;
-# numbered: "<n>\t<text>" (n counted among all criteria), as `sprint check-evidence` lists them. Reads at most 256 KiB, CRs dropped.
+# manual_criteria <acceptance.md> <lines|strip|numbered>: the one rule for [manual]: a `## Criteria` box (unfenced) starting with it, after
+# an optional label such as C2. Modes: those lines; the file without them; "<n>\t<text>". Reads 256 KiB, CRs dropped.
 manual_criteria() {
   [[ -f "$1" && ! -L "$1" ]] || return 0
   head -c 262144 -- "$1" | LC_ALL=C tr -d '\r' | LC_ALL=C awk -v mode="$2" '
@@ -623,6 +622,7 @@ manual_criteria() {
     /^##[[:space:]]/ { inc = ($0 ~ /^##[[:space:]]+Criteria[[:space:]]*$/); if (mode == "strip") print; next }
     inc && /^[[:space:]]*[-*] \[[ xX]\][[:space:]]+[^[:space:]]/ {
       n++; t = $0; sub(/^[[:space:]]*[-*] \[[ xX]\][[:space:]]+/, "", t)
+      u = t; sub(/^[*]*[A-Z][0-9][0-9]?[0-9]?[a-z]?[*]*[.:]?[*]*[[:space:]]*/, "", u); if (tolower(substr(u, 1, 8)) == "[manual]") t = u
       if (tolower(substr(t, 1, 8)) == "[manual]") {
         if (mode == "lines") print
         else if (mode == "numbered") { t = substr(t, 9); sub(/^[[:space:]]+/, "", t); print n "\t" substr(t, 1, 100) }
