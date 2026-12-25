@@ -8,7 +8,7 @@ hidden: true
 
 # Sprint Start — checklist
 
-`start.md` holds each rule's full text: read only the section the last table names.
+`start.md` holds the full text: read only the section the last table names.
 
 ## Steps
 
@@ -16,11 +16,13 @@ hidden: true
    `sprint continue <id>` and resume at the first unchecked item. Read its Start context; open a file only when
    its line says `cut` or `(unavailable)`, or to edit it. A template-only description is not "unspecified" when acceptance.md
    or plan.md hold the contract. A refused start: stop, write no planning file.
-2. **Skill check:** Start context `skills:`; use a skill that covers the work.
+   Uncommitted tracked changes not this ticket's: show them; ask whether to commit them on their own before
+   planning, naming `canon-config/pipeline.yaml`'s template.
+2. **Skill check:** use a Start context `skills:` skill covering the work.
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
    those are close-time downgrades.
 4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
-   skipping `superseded-by:` fragments; Start context HANDOFF; when `sprint start` says 5 or more rows are UNPROMOTED, offer the user `/promote-learnings`; closed tickets that touched the files you will
+   skipping `superseded-by:` fragments; Start context HANDOFF; if `sprint start` reports UNPROMOTED rows, offer `/promote-learnings`; closed tickets that touched the files you will
    change.
 5. **Research:** inspect files and callers; confirm the ticket's premise in code; bullets in `research.md`.
 6. **acceptance.md:**
@@ -33,13 +35,13 @@ hidden: true
      A design guard the brief names is a criterion, or no gate grades it (t-1386).
    - A criterion needing a machine the grader lacks (the Windows VM) fails as not-run: put it on a
      follow-up ticket.
-   - A criterion only a person can judge starts with `[manual]` (`sprint manual-qa` records it). A fix changing a criterion amends it, same step.
+   - A criterion only a person can judge starts with `[manual]` (`sprint manual-qa` records it).
    - `## Test Plan`: a command or check per criterion. Each line names the prod path it protects (a shipped command, a board or daemon route, the release, a close gate); a test with
      none, or repeating another, is not added. Each path, variant or theme named is graded alone.
      A suite fast evidence runs cites `test-sh-fast.log`: no stamp of its own.
      Evidence: `.tickets/<id>/evidence/`, written with
      `sprint evidence stamp <id> <name> -- <command>` on a clean tracked tree.
-   - A new `tests/*.sh` is added to `scripts/test.sh` in the same commit: an unregistered file never runs (P-071).
+   - A new `tests/*.sh` joins `scripts/test.sh` in the same commit, or never runs (P-071).
 7. **plan.md:** `## Approach` (lean, re-read after every compaction), `## Files`, `## Decisions` (answer
    each ticket open question or write `carried forward: <question>`), and the tier with its reason.
    Write the tier now as `Tier: <tier>` in `## Sign-off` (t-fdab).

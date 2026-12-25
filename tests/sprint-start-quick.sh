@@ -168,6 +168,39 @@ refused "runs the spec check on every sprint" "Checker" --quick "${OK[@]}"
 tier_project 'extends: balanced\n' balanced
 refused "the project's light check is off" "Balanced" --quick "${OK[@]}"
 
+# 8. t-9087: uncommitted tracked changes are named at start (normal and --quick) and nothing is committed or staged; untracked files,
+# .tickets/, HANDOFF.md and canon's own setup lines are not named. Protects `sprint start`.
+dirty_project() {
+  local i; project on
+  printf '# app\n' > AGENTS.md; mkdir -p .tickets; echo h > HANDOFF.md; echo t > .tickets/keep
+  for i in 01 02 03 04 05 06 07 08 09 10 11 12; do echo a > "f$i"; done
+  git add -f AGENTS.md HANDOFF.md .tickets/keep f??; git commit -qm files
+  printf '<!-- AI-SKILLS:BEGIN -->\ncanon\n<!-- AI-SKILLS:END -->\n' >> AGENTS.md; echo x >> HANDOFF.md; echo x >> .tickets/keep; echo u > untracked
+}
+LINE="Uncommitted before this ticket: f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, and 2 more. Ask the person whether to commit them on their own first."
+state() { printf '%s|%s|%s' "$(git rev-parse HEAD)" "$(git diff --cached | cksum)" "$(git diff -- f?? canon-config | cksum)"; }
+for mode in quick plain; do
+  opts=(); [[ $mode == quick ]] && opts=(--quick "${OK[@]}")
+  dirty_project; run start "Nothing of mine" ${opts[@]+"${opts[@]}"}; assert_eq 0 "$rc" "$mode: $out"
+  [[ "$out" != *"Uncommitted before"* && "$out" != *"pipeline.yaml selects"* ]] || fail "t-9087 ($mode): canon's own or excluded files were named: $out"
+  dirty_project; for f in f??; do echo b >> "$f"; done; before="$(state)"
+  run start "Mine are dirty" ${opts[@]+"${opts[@]}"}; assert_eq 0 "$rc" "$mode: $out"
+  [[ $'\n'"$out"$'\n' == *$'\n'"$LINE"$'\n'* ]] || fail "t-9087 ($mode): no exact line: $out"
+  assert_eq "$before" "$(state)" "t-9087 ($mode): the start changed or staged a file"
+  [[ $mode != quick ]] || assert_contains "$(tail -1 <<< "$out")" "Approve these criteria and plan?"
+  wid="$(awk '/Sprint started:/ { print $3 }' <<< "$out")"
+  run continue "$wid"; [[ "$out" != *"Uncommitted before"* && "$out" != *"pipeline.yaml selects"* ]] || fail "t-9087: sprint continue printed it: $out"
+done
+dirty_project; printf 'extends: economy\nlight-check: on\n' > canon-config/pipeline.yaml
+run start "Template" --quick "${OK[@]}"; assert_eq 0 "$rc" "$out"
+assert_contains "$out" "Uncommitted before this ticket: canon-config/pipeline.yaml."
+assert_contains "$out" "canon-config/pipeline.yaml selects the economy template."
+dirty_project; printf 'extends: ec\033\007onomy\nlight-check: on\n' > canon-config/pipeline.yaml
+run start "Controls"; assert_contains "$out" "canon-config/pipeline.yaml selects the economy template."
+[[ "$out" != *$'\033'* && "$out" != *$'\007'* ]] || fail "t-9087: a control character reached the output"
+dirty_project; printf 'light-check: on\n' > canon-config/pipeline.yaml
+run start "No extends"; assert_contains "$out" "canon-config/pipeline.yaml names no template (no extends: line)."
+
 # 7. C6: without --quick the normal usage line names no option (t-f38f: --lite is gone), and --lite is refused
 run start x --fast; assert_eq 1 "$rc"; assert_contains "$out" 'sprint start <ticket-id>'; [[ "$out" != *--lite* ]] || fail "the usage line still names --lite: $out"
 run start x --lite; assert_eq 1 "$rc"

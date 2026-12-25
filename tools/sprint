@@ -151,6 +151,34 @@ _quick_say() {
   echo "Ask the person this one yes/no, quoting the criteria; on a yes run sprint approve $id, then build: Approve these criteria and plan?"
 }
 
+# _uncommitted_lines — t-9087: the tracked files with uncommitted changes in this checkout before the ticket writes anything, so the agent
+# asks about them first. Not .tickets/, HANDOFF.md or canon's own setup lines; read-only, never commits or refuses. Paths are printed
+# with control characters shown as ?; the pipeline file's template keeps only name characters.
+_uncommitted_lines() {
+  local wt entry xy path skip=false n=0 names="" pipeline=false tpl="" f
+  wt="$(worktree_root)"
+  while IFS= read -r -d '' entry; do
+    if $skip; then skip=false; continue; fi
+    [[ ${#entry} -ge 4 ]] || continue
+    xy="${entry:0:2}"; path="${entry:3}"
+    [[ "$xy" == *[RC]* ]] && skip=true   # a rename or copy carries its source path as the next entry
+    case "$path" in .tickets/*|*/.tickets/*|HANDOFF.md|*/HANDOFF.md) continue ;; esac
+    ! canon_own_change "$wt" "$xy" "$path" || continue
+    [[ "$path" != canon-config/pipeline.yaml ]] || pipeline=true
+    n=$((n + 1)); (( n > 10 )) || names+="${names:+, }$(printf '%s' "$path" | LC_ALL=C tr '\000-\037\177' '?')"
+  done < <(git -C "$wt" status --porcelain=v1 -z --untracked-files=no 2>/dev/null)
+  (( n > 0 )) || return 0
+  (( n <= 10 )) || names+=", and $((n - 10)) more"
+  printf 'Uncommitted before this ticket: %s. Ask the person whether to commit them on their own first.\n' "$names"
+  $pipeline || return 0
+  f="$wt/canon-config/pipeline.yaml"
+  if [[ -f "$f" && ! -L "$f" ]]; then
+    tpl="$(LC_ALL=C awk '/^extends:/ { sub(/^extends:/, ""); sub(/#.*/, ""); print; exit }' "$f" | LC_ALL=C tr -cd 'A-Za-z0-9._/-')"
+  fi
+  if [[ -n "$tpl" ]]; then echo "canon-config/pipeline.yaml selects the $tpl template."
+  else echo "canon-config/pipeline.yaml names no template (no extends: line)."; fi
+}
+
 cmd_start() {
   local arg="${1:-}" quick=false a
   for a in "$@"; do [[ "$a" != --quick ]] || quick=true; done
@@ -180,6 +208,7 @@ cmd_start() {
   local root dir id tdir
   root="$(project_root)"
   dir="$(tickets_dir)"
+  local uncommitted; uncommitted="$(_uncommitted_lines)" || uncommitted=""   # t-9087: read before this start writes anything
   mkdir -p "$dir"
 
   # Resolve arg as an existing ticket ID; fall back to creating a new ticket.
@@ -282,7 +311,7 @@ EOF
   canon_event sprint.started sprint "$(project_root)" "ticket=$id" ${GATE_AGENTS:+"gate_agents=$GATE_AGENTS"} \
     ${run_preset:+"run_preset=$run_preset"} "run_agent=$run_agent" ${run_pipeline:+"run_pipeline=$run_pipeline"} ${start_base:+"base=$start_base"} \
     ${scratch_sid:+"session=$scratch_sid"}
-  if $quick; then _quick_say "$id" "$tdir"; return 0; fi
+  if $quick; then [[ -z "$uncommitted" ]] || printf '%s\n' "$uncommitted"; _quick_say "$id" "$tdir"; return 0; fi
   cat <<EOF
 Sprint started: $id
 Ticket: $tdir/ticket.md
@@ -296,6 +325,7 @@ else
   echo "3. Fill in plan.md — write the approach, then wait for explicit approval before coding."
 fi)
 EOF
+  [[ -z "$uncommitted" ]] || printf '%s\n' "$uncommitted"
   if $was_cheap && [[ -n "${COCKPIT_TICKET:-}" ]]; then _stage_model_line plan "$tdir/plan.md"; fi
   _models_line "$tdir/plan.md" "$run_agent" "$run_summary"
   _unpromoted_line "$root"
