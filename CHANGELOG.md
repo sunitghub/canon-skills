@@ -6,6 +6,20 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.146] - 2026-12-25
+
+- Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
+- Fixed: a valid evaluator report is no longer discarded because the session logged it late (for example, after waiting for your answer). `sprint gate-done` now compares the report's run-id with the time the report was written and the time the evaluator was dispatched, and `sprint complete` accepts the log entry that holds that exact run-id (t-e201).
+- Changed: the GitHub panel fills its pane, and the issue preview takes the height left over. A Terminal opened below leaves the panel its own height until you drag the divider (t-9285).
+- Added: the Send panel says whose unpushed commits are in the way and offers Send without them. Commit and push is held when it would push another ticket's unfinished work or unreleased canon binaries; `tkt commit-push` refuses too (t-9285).
+- Added: when a plan cannot be approved yet, the Send panel says so before you press Create issue. Copy a prompt for the spec check, or send the plan as a draft (`tkt send-issue --plan-draft`) for the cloud session to check (t-9285).
+- Fixed: To Claude Cloud opens its own Terminal below, also in a short window (a very short one gets a full tab, and the message says so) or with a Terminal already open; on Windows it types `su` for you (t-9285).
+- Fixed: a closed ticket's test logs no longer read "Code changed since" (t-9285).
+- Fixed: the Send panel reads a long ticket's whole preview, so the public-repository box and the hold no longer go missing over 16 KB (t-9285).
+- Security: a Send or push preview, and `tkt commit-push`, no longer run a project's own `scripts/check-binaries-released.sh`. The unreleased-binaries hold now applies only in canon's own repository, judged by canon's own copy of the script (t-9087).
+- Security: invisible characters nested inside each other no longer get through the issue text cleaner, so a quoted plan heading cannot approve a draft on import (t-9087).
+- Added: `sprint start` names tracked files with uncommitted changes, so the agent can ask you to commit them on their own first (t-9087).
+
 ## [0.91.145] - 2026-12-24
 
 - Changed: a `tests/suite-map.txt` pattern can exclude files, for example `src/!(*_test).go` (t-e8fe).
