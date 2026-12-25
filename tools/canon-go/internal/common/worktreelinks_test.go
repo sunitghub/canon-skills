@@ -537,6 +537,7 @@ func trackedSkills(t *testing.T, wt string) string {
 
 func TestLinkWorktreeKeepsProjectSkills(t *testing.T) {
 	const s = ".claude/skills/"
+	outside := t.TempDir()
 	mine := func(skills string) {
 		put(t, filepath.Join(skills, "mine", "SKILL.md"), "---\nname: mine\n---\nMINE\n")
 	}
@@ -594,12 +595,29 @@ func TestLinkWorktreeKeepsProjectSkills(t *testing.T) {
 			says: []string{s + "capture has the name", s + "wrapup has the name", s + "retired: canon has no skill of that name now: left as is"}},
 		{name: "no sprint beside it", prep: func(k string) { put(t, filepath.Join(k, "capture", "SKILL.md"), oldCopy("capture")) },
 			tracked: s + "capture/SKILL.md\n", says: []string{s + "capture has the name"}},
+		{name: "links that lead outside", prep: func(k string) { // both targets would pass as canon's copies: only the link checks keep them
+			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
+			put(t, filepath.Join(outside, "wrapup", "SKILL.md"), oldCopy("wrapup"))
+			put(t, filepath.Join(outside, "one.md"), oldCopy("capture"))
+			plant(t, filepath.Join(outside, "wrapup"), filepath.Join(k, "wrapup"))
+			plant(t, filepath.Join(outside, "one.md"), filepath.Join(k, "capture", "SKILL.md"))
+		}, tracked: s + "capture/SKILL.md\n" + s + "wrapup\n", status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"sprint": "sprint"},
+			says: []string{s + "wrapup has the name", s + "capture has the name"},
+			check: func(t *testing.T, k string) {
+				if readDirLink(filepath.Join(k, "wrapup")) != filepath.Join(outside, "wrapup") || readDirLink(filepath.Join(k, "capture", "SKILL.md")) != filepath.Join(outside, "one.md") {
+					t.Error("a link that leads outside was changed")
+				}
+				if b, _ := os.ReadFile(filepath.Join(outside, "wrapup", "SKILL.md")); string(b) != oldCopy("wrapup") {
+					t.Error("something outside changed")
+				}
+			}},
 		{name: "odd names", prep: func(k string) {
 			put(t, filepath.Join(k, "sprint", "SKILL.md"), oldCopy("sprint"))
 			put(t, filepath.Join(k, "*", "SKILL.md"), "mine")
 			put(t, filepath.Join(k, "-r", "SKILL.md"), "mine")
 			put(t, filepath.Join(k, "two words", "SKILL.md"), "mine")
-		}, tracked: s + "*/SKILL.md\n" + s + "-r/SKILL.md\n" + s + "two words/SKILL.md\n", status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"sprint": "sprint"}},
+			put(t, filepath.Join(k, "capture\nsprint", "SKILL.md"), "mine")
+		}, tracked: s + "*/SKILL.md\n" + s + "-r/SKILL.md\n\"" + s + "capture\\nsprint/SKILL.md\"\n" + s + "two words/SKILL.md\n", status: "D  " + s + "sprint/SKILL.md\n", links: map[string]string{"sprint": "sprint"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if runtime.GOOS == "windows" && c.name == "odd names" {
@@ -626,6 +644,9 @@ func TestLinkWorktreeKeepsProjectSkills(t *testing.T) {
 				if got := linkTarget(t, filepath.Join(skills, e)); got != real(filepath.Join(canon, "skills", want)) {
 					t.Errorf("%q links to %s, want canon's %q", e, got, want)
 				}
+			}
+			if strings.Contains(c.name, "linked sprint") && strings.Contains(did, "left as is") {
+				t.Errorf("a canon link needs no left as is line:\n%s", did)
 			}
 			for _, w := range c.says {
 				if strings.Count(did, w) != 1 {

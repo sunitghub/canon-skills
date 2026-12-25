@@ -262,7 +262,7 @@ odd_() { local b a; b="$(git -C "$1/main" ls-files -s -- .claude/skills .agents/
 each odd_ odd-names
 
 outside_links() {  # C10: a folder, an entry and a SKILL.md that lead outside the project and canon
-  mkdir -p "$1/out/skills/x" "$1/out/entry"; copy "$1/out" entry-src; echo keep > "$1/out/skills/x/f"; cp "$1/out/entry-src/SKILL.md" "$1/out/entry/SKILL.md"; cp "$1/out/entry-src/SKILL.md" "$1/out/one.md"
+  mkdir -p "$1/out/skills/x" "$1/out/entry"; copy "$1/out" entry-src; copy "$1/out" wrapup; copy "$1/out" capture; echo keep > "$1/out/skills/x/f"; cp "$1/out/wrapup/SKILL.md" "$1/out/entry/SKILL.md"; cp "$1/out/capture/SKILL.md" "$1/out/one.md"   # valid copies but for being links: only the link checks keep them
   mkdir -p "$1/main/.claude/skills/capture" "$1/main/.agents"; copy "$1/main/.claude/skills" sprint
   ln -s ../../../out/entry "$1/main/.claude/skills/wrapup"; ln -s ../../../../out/one.md "$1/main/.claude/skills/capture/SKILL.md"; ln -s ../../out/skills "$1/main/.agents/skills"
   (cd "$1/out" && find . | sort; cat "$1/out/one.md" "$1/out/entry/SKILL.md" "$1/out/skills/x/f") > "$1/before"; commit_wt "$1"

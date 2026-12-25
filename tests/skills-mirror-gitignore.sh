@@ -266,6 +266,12 @@ OWN="$(mktemp -d)"
   for c in add refresh; do run $c dirty; [ "$(cd "$OWN/out" && find . | sort; cat "$OWN/out/one.md")" = "$o" ] || fail "outside, $c: something outside changed"
     [ -z "$(G status --porcelain -- $A $B)" ] || fail "outside, $c: $(G status --porcelain -- $A $B)"; done
 
+  # ... and links to what would pass as canon's copies, beside a sprint that is one: only the link checks keep them
+  new linked-copies; copy "$P/$A" sprint; copy "$OWN/out2" wrapup; copy "$OWN/out2" capture; mkdir -p "$P/$A/capture"
+  ln -s "$OWN/out2/wrapup" "$P/$A/wrapup"; ln -s "$OWN/out2/capture/SKILL.md" "$P/$A/capture/SKILL.md"; saved; before
+  for c in add refresh; do run $c dirty; same "linked-copies, $c" $A/wrapup $A/capture/SKILL.md; [ -L "$P/$A/wrapup" ] && [ -L "$P/$A/capture/SKILL.md" ] || fail "linked-copies, $c: a link was replaced"; done
+  named linked-copies "$A/wrapup" "left as is"
+
   # C10b: the project's own link from one folder to the other
   new flink; own "$P/$A/mine"; mkdir -p "$P/.agents"; ln -s ../.claude/skills "$P/$B"; saved; before
   for c in add refresh; do run $c dirty; [ "$(readlink "$P/$B")" = ../.claude/skills ] || fail "flink, $c: re-pointed to $(readlink "$P/$B")"
