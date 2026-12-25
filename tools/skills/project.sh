@@ -127,9 +127,9 @@ _say_kept() {
 # _untrack_path <project> <path> [remove]: take one path out of git and say so, or say that it failed. With `remove` the files go too: git
 # deletes only what it tracks, never through a link, and refuses when a file has changes that are in no commit.
 _untrack_path() {
-  local err how=--cached
-  [ "${3:-}" != remove ] || how=--quiet
-  if err="$(_skills_git "$1" rm -r --quiet "$how" -- "$2" 2>&1)"; then
+  local err rm=(rm -r --quiet)
+  [ "${3:-}" = remove ] || rm+=(--cached)
+  if err="$(_skills_git "$1" "${rm[@]}" -- "$2" 2>&1)"; then
     _say_once "$1|$2" "[gitignore] untracked previously-committed mirror: $2"
   else
     _say_once "$1|$2" "[gitignore] could not untrack $2 — left as is (git: ${err%%$'\n'*})"
