@@ -6,6 +6,15 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.147] - 2026-12-25
+
+- Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
+- Fixed: a criterion written `C2. [manual] …` is now treated as manual, so the evaluator waits for your check (t-def0).
+- Added: `sprint approve` notes any labelled criterion that no Test Plan line names; it never blocks approval (t-def0).
+- Fixed: canon no longer untracks or deletes a project's own skills committed under `.claude/skills` or `.agents/skills`. `skills.sh add` or `refresh` beside another uncommitted edit, and every new worktree, staged them as deleted; a merge of that worktree's branch then deleted them from the main folder. When the project also tracked `sprint/SKILL.md`, the worktree lost the whole folder at once. Only entries shown to be canon's own copies are untracked or replaced now, each named by path, and one that holds a file git does not track is kept (t-d816).
+- Who is affected: projects that commit their own skills in those folders. To look for earlier losses, run `git log --diff-filter=D --name-only -- .claude/skills .agents/skills`; bring a file back with `git restore --source=<commit>^ -- <path>` (t-d816).
+- Fixed: **Turn on git** on a project that got canon's skills before it had git now installs canon's pre-commit hook, so later commits get the secret scan and the sprint checks; until now they went without until the next `skills.sh refresh`. The `.gitattributes` rule for shell scripts goes into the first commit too. A pre-commit hook of your own is never changed, and when canon's hook could not go in, a dialog says so (t-a88d).
+
 ## [0.91.146] - 2026-12-25
 
 - Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.

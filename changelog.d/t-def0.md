@@ -1,2 +1,0 @@
-- Fixed: a criterion written `C2. [manual] …` is now treated as manual, so the evaluator waits for your check (t-def0).
-- Added: `sprint approve` notes any labelled criterion that no Test Plan line names; it never blocks approval (t-def0).
