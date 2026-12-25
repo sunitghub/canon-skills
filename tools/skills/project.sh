@@ -34,7 +34,7 @@ _say_once() {
   printf '  %s\n' "${2//[[:cntrl:]]/?}"
 }
 _skills_git() { local dir="$1"; shift; LC_ALL=C git --literal-pathspecs -C "$dir" "$@"; }
-_is_tracked() { [ -n "$(_skills_git "$1" ls-files -- "$2" 2>/dev/null | head -c 1)" ]; }
+_is_tracked() { [ -n "$(_skills_git "$1" ls-files -- "$2" 2>/dev/null)" ]; }
 
 # _skill_front < SKILL.md: sets FM_NAME and FM_CATEGORY (1 when the frontmatter has a category: line). Reads CRLF as LF, starts no process
 # (a project can hold hundreds of skills). Returns 1 when there is no closed frontmatter.

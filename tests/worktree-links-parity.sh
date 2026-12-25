@@ -165,7 +165,7 @@ next_commit_() {
 next_commit() { each next_commit_ "$@"; }
 said_() { count_is "$2" "$4" "$5" "$3"; }
 said() { each said_ "$@"; }
-line_() { grep -F -- "$4" "$2" | grep -qF -- "$5" || no "$3: no line with '$4' and '$5': $(cat "$2")"; }
+line_() { [[ "$(grep -F -- "$4" "$2")" == *"$5"* ]] || no "$3: no line with '$4' and '$5': $(cat "$2")"; }
 line() { each line_ "$@"; }
 canon_link_() { [[ "$(readlink "$1/dir/$4")" == "$ROOT/skills${5:+/$5}" ]] || no "$3: $4 is not the link to canon's skills${5:+/$5}"; }
 canon_link() { each canon_link_ "$@"; }
