@@ -306,7 +306,11 @@ async function trackChanges(id,name,btn,opts){
     action:async()=>{ try{ out=await call(); }catch(e){ failed=true; } }}))) return false;
   if(failed||!out){ toast('Request failed'); return false; }
   const { r, res } = out;
-  if(res&&res.ok){ toast('✓ '+name+' now keeps a version history'); load(); return true; }
+  if(res&&res.ok){ toast('✓ '+name+' now keeps a version history'); load();
+    // t-a88d: later commits go without canon's hook: said in a dialog that waits for the person, so it never reads as plain success
+    if(res.hook_note) await cockpitConfirm({title:'Commits here are not checked by canon', body:res.hook_note, okOnly:true, okLabel:'OK'});
+    return true;
+  }
   toast((res&&res.error)?res.error:'Could not turn on version history (HTTP '+r.status+')');
   return false;
 }

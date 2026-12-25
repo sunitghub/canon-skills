@@ -75,7 +75,7 @@
   .cmodal .ci{width:44px;height:44px;border-radius:50%;background:var(--accent-dim);color:var(--col-done);display:grid;place-items:center;font-size:18px;margin:0 auto 12px}
   .cmodal .ci.ci-danger{background:color-mix(in srgb,var(--col-discarded) 14%,transparent);color:var(--col-discarded)}
   .cmodal h2{font-size:16px;margin-bottom:8px}
-  .cmodal p{font-size:13px;color:var(--text-body);margin-bottom:18px;line-height:1.5}
+  .cmodal p{overflow-wrap:anywhere;font-size:13px;color:var(--text-body);margin-bottom:18px;line-height:1.5}
   .cmodal .cfoot{display:flex;gap:9px;justify-content:center;flex-wrap:wrap}
   .cmodal .btn{border-radius:8px;padding:9px 14px;font-size:12.5px;cursor:pointer}
   .cmodal .btn.b-primary{border:none;font-weight:600}

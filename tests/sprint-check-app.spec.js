@@ -18207,6 +18207,26 @@ test.describe('Canon Cockpit Projects card: Git status icon (t-8d72)', () => {
     await expect(page.locator('#toast')).toContainText('✓ First snapshot of proj-plain saved');
   });
 
+  test('Turn on shows a hook note until dismissed, then offers a first snapshot (t-a88d)', async ({ page }) => {
+    let turnedOn = false;
+    const note = 'Commits here do not get the secret scan <b>yet</b>. Run: /opt/canon/tools/skills.sh refresh /work/proj-plain';
+    await stubBoard(page, {
+      status: pid => (pid === 'proj-plain' && turnedOn ? { ok: true, tracking: true, synced: null, git_available: true } : defaultStatus(pid)),
+      post: route => { turnedOn = true; return json(route, { ok: true, commit: 'abc1234', hook: 'failed', hook_note: note }); },
+      snap: { preview: { ok: true, can_snapshot: true, files: 1, bytes: 10, folders: [{ name: '.', files: 1 }], large: [] }, post: route => json(route, { ok: true, commit: 'x' }) },
+    });
+    await icon(page, 'proj-plain').click();
+    await page.locator('#cc-ok').click();                      // Turn on
+    await expect(page.locator('#cc-body')).toHaveText(note);   // the tags show as text
+    await expect(page.locator('#cc-body b')).toHaveCount(0);
+    await expect(page.locator('#cc-cancel')).toBeHidden();
+    await page.waitForTimeout(3000);                           // longer than a toast (2.6 s): still there, no snapshot dialog over it
+    await expect(page.locator('#cconfirm')).toHaveClass(/show/);
+    await expect(page.locator('#cc-body')).toHaveText(note);
+    await page.locator('#cc-ok').click();                      // dismissed
+    await expect(page.locator('#cc-title')).toHaveText('Save a first snapshot of “proj-plain”?');
+  });
+
   test('a long findings list shows ten and "and N more"; a path finding has no :line (t-a854)', async ({ page }) => {
     let turnedOn = false;
     const findings = [{ path: '.netrc', line: '', rule: 'netrc-file' }, ...Array.from({ length: 11 }, (_, i) => ({ path: `k${i}.txt`, line: String(i + 1), rule: 'aws-access-key' }))];

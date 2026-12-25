@@ -33,6 +33,8 @@ source "$(dirname "$SCRIPT")/skills/cmd-help.sh"
 source "$(dirname "$SCRIPT")/skills/cmd-init.sh"
 # shellcheck source=tools/skills/cmd-uninstall.sh
 source "$(dirname "$SCRIPT")/skills/cmd-uninstall.sh"
+# shellcheck source=tools/skills/cmd-git-setup.sh
+source "$(dirname "$SCRIPT")/skills/cmd-git-setup.sh"
 
 # Handle: skills.sh --scan [dir]  or  skills.sh [dir] --scan
 _scan_dir=""
@@ -68,7 +70,7 @@ esac
 
 # t-b7df: while a close gate's scope is live, nothing that rewrites registered projects runs on the real HOME/CANON_HOME
 [[ -f "$(dirname "$SCRIPT")/gate-scope-lib.sh" ]] && source "$(dirname "$SCRIPT")/gate-scope-lib.sh" || gate_scope_guard() { return 0; }   # a tools/ copy without the lib has no scope to enforce
-case "$cmd" in add|refresh|remove|init|uninstall|link-worktree) gate_scope_guard "skills.sh $cmd" || exit 1 ;; esac
+case "$cmd" in add|refresh|remove|init|uninstall|link-worktree|git-setup) gate_scope_guard "skills.sh $cmd" || exit 1 ;; esac
 
 case "$cmd" in
   list)    cmd_list    "$@" ;;
@@ -80,6 +82,7 @@ case "$cmd" in
   init)    cmd_init    "$@" ;;
   uninstall) cmd_uninstall "$@" ;;
   link-worktree) link_worktree "$@" ;;
+  git-setup) cmd_git_setup "$@" ;;
   catalog|lint|delete)
     echo "Error: '$cmd' is a contributor command — use canon-dev.sh instead."
     echo "  canon-dev.sh $cmd $*"

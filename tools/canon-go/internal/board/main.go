@@ -4054,11 +4054,15 @@ const otherDirtyCap = 20
 // and with the exit status, which runGitIn discards. GIT_TERMINAL_PROMPT=0: the
 // board has no terminal, so a credential prompt must fail, not hang.
 func gitOutIn(root string, timeout time.Duration, args ...string) (string, string, error) {
+	return gitOutEnv(root, timeout, nil, args...)
+}
+
+func gitOutEnv(root string, timeout time.Duration, env []string, args ...string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
@@ -6658,20 +6662,24 @@ func trackChanges(root string, confirm any) map[string]any {
 	if insideWorkTree(root) {
 		return fail("This folder is already inside a git repository.")
 	}
-	ignoreInfo, statErr := os.Lstat(ignore)
-	hadIgnore := statErr == nil
 	// t-d8af: the user's own bytes, kept only for a regular file canon can read, so a failed start can put them back after
-	// EnsureCanonIgnored appended canon's lines (a link or an unreadable file is never written, by it or by the rollback).
-	var origIgnore []byte
-	canRestore := false
-	if hadIgnore && ignoreInfo.Mode().IsRegular() { // never read a FIFO or a link: a read could block Turn on git
-		var err error
-		origIgnore, err = os.ReadFile(ignore)
-		canRestore = err == nil
+	// EnsureCanonIgnored (and, t-a88d, skills.sh git-setup for .gitattributes) appended canon's lines (a link or an unreadable file is
+	// never written, by them or by the rollback).
+	keep := func(p string) (had, regular, readable bool, raw []byte) {
+		fi, err := os.Lstat(p)
+		if err != nil || !fi.Mode().IsRegular() { // never read a FIFO or a link: a read could block Turn on git
+			return err == nil, false, false, nil
+		}
+		raw, err = os.ReadFile(p)
+		return true, true, err == nil, raw
 	}
-	created, wroteIgnore, appendedIgnore := false, false, false
+	hadIgnore, _, canRestore, origIgnore := keep(ignore)
+	attrs := filepath.Join(root, ".gitattributes")
+	hadAttrs, attrsRegular, canRestoreAttrs, origAttrs := keep(attrs)
+	created, wroteIgnore, appendedIgnore, ranSetup := false, false, false, false
+	var gitEnv []string
 	git := func(args ...string) (string, error) {
-		out, errOut, err := gitOutIn(root, 20*time.Second, args...)
+		out, errOut, err := gitOutEnv(root, 20*time.Second, gitEnv, args...)
 		if err != nil {
 			msg := strings.TrimSpace(errOut)
 			if msg == "" {
@@ -6696,6 +6704,13 @@ func trackChanges(root string, confirm any) map[string]any {
 		} else if appendedIgnore && canRestore {
 			_ = common.WriteFileNoFollow(ignore, origIgnore)
 		}
+		if ranSetup {
+			if _, regular, _, now := keep(attrs); regular && !hadAttrs {
+				_ = os.Remove(attrs)
+			} else if regular && canRestoreAttrs && !bytes.Equal(now, origAttrs) {
+				_ = common.WriteFileNoFollow(attrs, origAttrs)
+			}
+		}
 		msg := "Could not start tracking changes: " + err.Error()
 		if len(msg) > 400 {
 			msg = msg[:400]
@@ -6705,6 +6720,13 @@ func trackChanges(root string, confirm any) map[string]any {
 	created = true // .git was absent a moment ago, so anything there from now on is ours
 	if _, err := git("init", "-q"); err != nil {
 		return rollback(err)
+	}
+	// t-a88d: git reads .gitattributes on every add and commit, and waits forever on a FIFO there: point it at the empty tree instead.
+	// git before 2.41 ignores the variable, and then the 20 s limit ends the wait and Turn on git fails.
+	if hadAttrs && !attrsRegular {
+		if tree, err := git("hash-object", "-t", "tree", "--stdin"); err == nil {
+			gitEnv = []string{"GIT_ATTR_SOURCE=" + tree}
+		}
 	}
 	if !hadIgnore {
 		if err := os.WriteFile(ignore, []byte(trackChangesGitignore), 0o644); err != nil {
@@ -6716,8 +6738,24 @@ func trackChanges(root string, confirm any) map[string]any {
 	if did := common.EnsureCanonIgnored(root); len(did) > 0 && hadIgnore {
 		appendedIgnore = true
 	}
+	// t-a88d: registration skipped canon's pre-commit hook and .gitattributes while the folder had no git; put them in before the first
+	// commit. A failure here never fails Turn on git: hookState below reads what is on disk and says so.
+	registered := needsCanonHook(root)
+	if registered {
+		ranSetup = true
+		_, _, _ = runSkillsSh(root, 60*time.Second, []string{"SKILLS_SH_NO_TTY=1"}, "git-setup", root)
+	}
 	if _, err := git("add", "--", ".gitignore"); err != nil {
 		return rollback(err)
+	}
+	if ranSetup {
+		_, regular, readable, now := keep(attrs)
+		changed := regular && readable && (!hadAttrs || canRestoreAttrs && !bytes.Equal(now, origAttrs))
+		if _, err := git("check-ignore", "-q", "--", ".gitattributes"); changed && err != nil { // one the user ignores stays out
+			if _, err := git("add", "--", ".gitattributes"); err != nil {
+				return rollback(err)
+			}
+		}
 	}
 	var identity []string
 	if _, _, err := gitOutIn(root, 10*time.Second, "config", "user.name"); err != nil {
@@ -6726,14 +6764,22 @@ func trackChanges(root string, confirm any) map[string]any {
 	if _, _, err := gitOutIn(root, 10*time.Second, "config", "user.email"); err != nil {
 		identity = append(identity, "-c", "user.email=canon@localhost")
 	}
-	if _, err := git(append(identity, "commit", "-q", "-m", trackChangesMessage)...); err != nil {
+	if _, err := git(append(append(identity, "commit", "-q", "-m", trackChangesMessage), skipCanonHook(root)...)...); err != nil {
 		return rollback(err)
 	}
 	sha, err := git("rev-parse", "--short", "HEAD")
 	if err != nil {
 		return rollback(err)
 	}
-	return map[string]any{"ok": true, "commit": sha}
+	res := map[string]any{"ok": true, "commit": sha, "hook": "not_registered"}
+	if registered {
+		state, note := hookState(root)
+		res["hook"] = state
+		if note != "" {
+			res["hook_note"] = note
+		}
+	}
+	return res
 }
 
 func exists(path string) bool {
