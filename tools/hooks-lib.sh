@@ -31,6 +31,10 @@ _git_hooks_dir() {
   if [[ -n "$common" ]]; then printf '%s/hooks\n' "$common"; else printf '%s/.git/hooks\n' "$dir"; fi
 }
 
+# _is_canon_hook <file> — true when the file holds canon's marker as a line of its own. t-a88d: a hook of the user's that only mentions the
+# marker (in a comment, say) read as canon's and was overwritten.
+_is_canon_hook() { grep -qE '^# canon-managed-pre-commit-hook'$'\r''?$' "$1" 2>/dev/null; }
+
 _init_git_precommit() {
   local project_dir="$1"
   local hooks_dir
@@ -50,7 +54,7 @@ _init_git_precommit() {
   fi
 
   local local_hook="$hook.local"
-  if [[ -f "$hook" ]] && ! grep -qF "$marker" "$hook" 2>/dev/null; then
+  if [[ -f "$hook" ]] && ! _is_canon_hook "$hook"; then
     if [[ -e "$local_hook" ]]; then
       # A foreign hook over canon's while pre-commit.local is taken: a tool re-installed itself, or a stale
       # .local is left over. Report, never move or overwrite (t-2194) — moving again would loop with that tool.
@@ -87,14 +91,13 @@ _uninstall_git_precommit() {
   local project_dir="$1"
   local hook
   hook="$(_git_hooks_dir "$project_dir")/pre-commit"
-  local marker="# canon-managed-pre-commit-hook"
 
   local local_hook="$hook.local"
   if [[ ! -f "$hook" ]]; then
     echo "  [skip]  $hook not found"
     return 0
   fi
-  if ! grep -qF "$marker" "$hook" 2>/dev/null; then
+  if ! _is_canon_hook "$hook"; then
     echo "  [warn]  $hook did not look canon-managed; skipped"
     return 0
   fi

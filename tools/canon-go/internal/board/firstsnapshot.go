@@ -343,8 +343,8 @@ func skipCanonHook(root string) []string {
 			return nil
 		}
 	}
-	// git 2.54+ also runs hooks set in its config (hook.<name>.event)
-	if out, _, _ := gitOutIn(root, 10*time.Second, "config", "--get-regexp", `^hook\..*\.event$`, "^(pre-commit|commit-msg)$"); strings.TrimSpace(out) != "" {
+	// git 2.54+ also runs hooks set in its config (hook.<name>.event). Exit 1 is git's "none set"; anything else, a failed lookup too, skips nothing.
+	if _, _, code := runIn(root, 10*time.Second, "git", "config", "--get-regexp", `^hook\..*\.event$`, "^(pre-commit|commit-msg)$"); code != 1 {
 		return nil
 	}
 	return []string{"--no-verify"}

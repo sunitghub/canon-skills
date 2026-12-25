@@ -525,6 +525,18 @@ check_hook() {
   reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
   assert_eq "own_hook" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$proj/.git/hooks/pre-commit"
   cmp -s "$home/tmpl/hooks/pre-commit" "$proj/.git/hooks/pre-commit" || fail "$kind: the user's template hook changed"
+  # one that only mentions canon's marker is still the user's
+  hook_file "$home/tmpl/hooks/pre-commit" "# not \"$HOOK_MARK\": mine"; reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"
+  assert_eq "own_hook" "$(jget "${r#* }" hook)"; cmp -s "$home/tmpl/hooks/pre-commit" "$proj/.git/hooks/pre-commit" || fail "$kind: a hook that mentions the marker was overwritten"
+  # links in the template folder (a dangling pre-commit, a linked hooks folder): nothing is written through them
+  if ln -s "$home/no-hook" "$home/tmpl/l" 2>/dev/null && [[ -L "$home/tmpl/l" ]]; then
+    rm "$home/tmpl/l" "$home/tmpl/hooks/pre-commit"; ln -s "$home/no-hook" "$home/tmpl/hooks/pre-commit"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"
+    [[ ! -e "$home/no-hook" ]] || fail "$kind: canon's hook was written through a dangling link"
+    rm -r "$home/tmpl/hooks"; mkdir "$home/shared"; ln -s "$home/shared" "$home/tmpl/hooks"
+    reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "failed" "$(jget "${r#* }" hook)"
+    assert_eq "" "$(ls "$home/shared")"
+  fi
   printf '[core]\n\thooksPath = %s\n' "$home/global" > "$cfg"; hook_file "$home/global/pre-commit" 'exit 0'; cp "$home/global/pre-commit" "$home/global.orig"
   reg_project; proj="$NEW_DIR"; register "$port" "$proj"; r="$(turn_on "$port")"; assert_eq "200" "${r%% *}"
   assert_eq "own_hook" "$(jget "${r#* }" hook)"; assert_contains "$(jget "${r#* }" hook_note)" "$home/global/pre-commit"
@@ -615,6 +627,10 @@ check_hook_failures() {
   new_dir; bin="$NEW_DIR"; ln -s "$(command -v git)" "$bin/git"
   start_server "$kind" "$dflt" "$home" "$bin"; new_dir; mkdir "$NEW_DIR/a b"; cp -a "$REG_BASE/." "$NEW_DIR/a b/"; register "$SERVER_PORT" "$NEW_DIR/a b"
   hook_failed "bash missing" "$(turn_on "$SERVER_PORT")" "'$NEW_DIR/a b'"   # a path with a space is quoted, so the command can be pasted
+  # the lookup for hooks set in git's config fails: canon's commit skips nothing (its hook runs the project's tests, which stop it here)
+  new_dir; bin="$NEW_DIR"; hook_file "$bin/git" "case \" \$* \" in *' --get-regexp '*) exit 128 ;; esac; exec '$(command -v git)' \"\$@\""
+  start_server "$kind" "$dflt" "$home" "$bin:$PATH"; reg_project; hook_file "$NEW_DIR/scripts/test.sh" 'exit 1'; register "$SERVER_PORT" "$NEW_DIR"
+  r="$(turn_on "$SERVER_PORT")"; [[ "${r%% *}" == 400 ]] || fail "$kind: a failed hook lookup still skipped the hooks: $r"
 }
 hung_start() {
   local home; new_dir; home="$NEW_DIR"; new_dir
