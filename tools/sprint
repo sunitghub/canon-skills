@@ -1165,9 +1165,10 @@ cmd_pre_gate_check() {
 # _unnamed_labels <acceptance.md> — t-def0: a note naming labelled criteria no Test Plan line names (ranges count in declared order).
 # Silent if the plan names none. [manual] ones are proved by manual-qa.
 _unnamed_labels() {
-  [[ -f "$1" && ! -L "$1" ]] || return 0
-  head -c 262144 -- "$1" | LC_ALL=C awk '
-    BEGIN { L = "^[A-Z][0-9][0-9]?[0-9]?[a-z]?$" }
+  [[ -f "$1" ]] || return 0
+  MAN="$(manual_criteria "$1" lines)" LC_ALL=C awk '
+    BEGIN { L = "^[A-Z][0-9][0-9]?[0-9]?[a-z]?$"; split(ENVIRON["MAN"], a, "\n"); for (i in a) M[a[i]] = 1 }
+    { gsub(/\r/, "") }
     /^[[:space:]]*```/ { f = !f; next }
     f { next }
     /^##[[:space:]]/ { s = /^##[[:space:]]+Criteria[[:space:]]*$/ ? 1 : /^##[[:space:]]+Test Plan[[:space:]]*$/ ? 2 : 0; next }
@@ -1175,8 +1176,7 @@ _unnamed_labels() {
       t = $0; sub(/^[[:space:]]*[-*] \[[ xX]\][[:space:]]+[*]*/, "", t)
       if (!match(t, /^[A-Za-z0-9]+/)) next
       l = substr(t, 1, RLENGTH); if (l !~ L || l in at) next
-      t = substr(t, RLENGTH + 1); sub(/^[*]*[.:]?[*]*[[:space:]]*/, "", t)
-      lab[++n] = l; at[l] = n; man[n] = (tolower(substr(t, 1, 8)) == "[manual]")
+      lab[++n] = l; at[l] = n; man[n] = ($0 in M)
     }
     s == 2 {
       t = $0; gsub(/\342\200\223/, "-", t); gsub(/ to /, "-", t); gsub(/[^A-Za-z0-9-]+/, " ", t); gsub(/ *- */, "-", t)
@@ -1189,7 +1189,7 @@ _unnamed_labels() {
     }
     END { if (!any) exit
       for (i = 1; i <= n; i++) if (!got[i] && !man[i]) out = out (out == "" ? "" : ", ") lab[i]
-      if (out != "") print "Note: no Test Plan line names " out }'
+      if (out != "") print "Note: no Test Plan line names " out }' "$1"
 }
 
 # _approve_echo <id> <plan.md> <acceptance.md> — t-1386: prints the pinned Approach and graded Criteria, so a promise made only in chat
