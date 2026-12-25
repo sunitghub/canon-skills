@@ -61,7 +61,9 @@ fi
 rc=0; g grep -I -l -e '' > "$work/tracked" 2>"$work/err" || rc=$?
 (( rc <= 1 )) || fail "git grep failed: $(head -n 1 "$work/err")"
 { cat "$work/tracked" "$work/untracked"; } \
-  | { grep -vE '(^|/)(node_modules|dist|build|__pycache__|vendor)/|\.(md|txt|csv|jsonl|log|svg|map|lock|min\.js)$|(^|/)CHANGELOG[^/]*$|^\.tickets/|^\.reports/' || (( $? == 1 )); } > "$work/files"
+  | { grep -vE '(^|/)(node_modules|dist|build|__pycache__|vendor)/|\.(md|txt|csv|jsonl|log|svg|map|lock|min\.js)$|(^|/)CHANGELOG[^/]*$|^\.tickets/|^\.reports/' || (( $? == 1 )); } > "$work/candidates"
+# only regular files are ever opened: a committed symlink could name /dev/zero or a file outside the checkout
+while IFS= read -r f; do [[ ! -f "$f" || -L "$f" ]] || printf '%s\n' "$f"; done < "$work/candidates" > "$work/files"
 
 cat > "$work/names.awk" <<'AWK'
 # the diff (or the plan text) -> kind<TAB>name on stdout; changed new-file lines, unsupported and unscanned files to their own files
@@ -83,12 +85,13 @@ function lang(p,   e, first) {
   if (e ~ /\.(sh|bash)$/) return "sh"
   if (e ~ /\.(css|scss)$/) return "css"
   if (e ~ /\.(cs|rs|java|kt|rb|php|swift|c|h|cpp|scala|lua|ps1)$/) return "bare"
-  if (e !~ /\./) { first = ""; getline first < ("./" p); close("./" p); if (first ~ /^#!.*sh/) return "sh" }
+  if (e !~ /\./ && (p in regular)) { first = ""; getline first < ("./" p); close("./" p); if (first ~ /^#!.*sh/) return "sh" }
   return "other"
 }
 # `const ta = document.getElementById('cx-text')` anywhere in the changed file: a changed line using `ta.` touches cx-text
 function bindings(p,   s, x, v) {
   split("", bound)
+  if (!(p in regular)) return
   while ((getline s < ("./" p)) > 0)
     if (match(s, /(const|let|var) [A-Za-z_$][A-Za-z0-9_$]* *= *document\.getElementById\(.[A-Za-z0-9_-]+/)) {
       x = substr(s, RSTART, RLENGTH); v = x; sub(/^[a-z]+ /, "", v); sub(/[ =].*/, "", v); sub(/.*\(./, "", x); bound[v] = x }
@@ -129,6 +132,7 @@ mode == "plan" {   # backticked tokens only; a path, option or command is not on
   }
   next
 }
+BEGIN { if (files != "") while ((getline f < files) > 0) regular[f] = 1 }
 # headers only before the first @@: an added line that starts `++ ` must not read as a file header
 /^diff --git / { inhdr = 1; path = ""; next }
 inhdr && /^\+\+\+ / { p = substr($0, 5); sub(/\t$/, "", p); if (p != "/dev/null") { path = substr(p, 3); kind = lang(path); test = (path ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/); if (kind == "js") bindings(path) } next }
@@ -147,7 +151,7 @@ AWK
 if [[ -n "$plan" ]]; then
   awk -v mode=plan -f "$work/names.awk" "$plan" > "$work/names" || fail "could not read names from the plan"
 else
-  awk -v chg="$work/chg" -v unsupported="$work/unsupported" -v notscanned="$work/notscanned" -f "$work/names.awk" "$work/diff" > "$work/names" \
+  awk -v files="$work/files" -v chg="$work/chg" -v unsupported="$work/unsupported" -v notscanned="$work/notscanned" -f "$work/names.awk" "$work/diff" > "$work/names" \
     || fail "could not read names from the diff"
 fi
 
@@ -224,5 +228,8 @@ AWK
 
 from="the diff"; [[ -z "$plan" ]] || from="the plan"
 CL_WORK="$work" CL_MAX="$max" CL_TSV="${tsv:+$work/tsv}" CL_FROM="$from" awk -f "$work/scan.awk" > "$work/out" || fail "the scan failed"
-[[ -z "$tsv" ]] || { cp "$work/tsv" "$tsv.$$" && mv -f "$tsv.$$" "$tsv"; } || fail "could not write $tsv"
+if [[ -n "$tsv" ]]; then   # mktemp creates the sibling exclusively under a name nobody can plant
+  sibling="$(mktemp "$(dirname "$tsv")/.callers.XXXXXX")" || fail "could not write $tsv"
+  { cat "$work/tsv" > "$sibling" && mv -f "$sibling" "$tsv"; } || { rm -f -- "$sibling"; fail "could not write $tsv"; }
+fi
 cat "$work/out"

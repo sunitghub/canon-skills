@@ -93,20 +93,29 @@ git checkout -q .; rm -f src/c.json
 printf 'function hostile() {}\n' > src/h.js
 printf "test('a \`b\` \$(touch %s/PWNED) \"q\" \033[31m end', () => hostile());\r\n" "$W" > tests/h.spec.js
 printf 'hostile(); // x\n' > 'src/with space é.js'
-printf 'hostile(); // x\n' > './-dash.js'
+printf 'hostile(); // x\nlateradded();\n' > './-dash.js'
 printf 'hostile\0hostile\n' > src/bin.dat
 git add -A; git commit -q -m hostile
-printf '++ function notaheader() {}\nfunction hostile(a) {}\n' > src/h.js
+printf '++ function notaheader() {}\nfunction lateradded() {}\nfunction hostile(a) {}\n' > src/h.js
 run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
 [[ ! -e "$W/PWNED" ]] || fail "a title reached a shell"
 absent "$out" '`'; [[ "$out" != *$'\033'* && "$out" != *$'\r'* ]] || fail "a control character was printed"
 assert_contains "$out" 'src/with space é.js: hostile:1'
-assert_contains "$out" '  -dash.js: hostile:1'
+assert_contains "$out" '  -dash.js: hostile:1'; assert_contains "$out" 'lateradded:2'   # found only if the ++ line was not read as a file header
 absent "$out" "bin.dat"
 awk 'length($0) > 200 { bad = 1 } END { exit bad }' <<< "$out" || fail "a line over 200 bytes"
 : > "$W/victim"; ln -s "$W/victim" "$W/link.tsv"
 run --base HEAD --tsv "$W/link.tsv"; assert_eq 1 "$code"; assert_contains "$err" "symlink"
 [[ ! -s "$W/victim" ]] || fail "written through a symlink"
+
+# 5b. a committed symlink is never opened: a link to an endless device and one to a file outside the checkout (security review)
+git checkout -q .
+printf 'const zz = document.getElementById("zzsecret");\n' > "$W/outside.js"
+ln -s /dev/zero src/zero; ln -s "$W/outside.js" src/link.js; git add -A; git commit -q -m links
+printf 'function hostile(c) {}\n' > src/h.js; rm src/link.js src/zero; ln -s /dev/zero src/zero; ln -s /dev/zero src/link.js
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"; assert_contains "$out" "hostile:"; absent "$out" "zzsecret"
+absent "$out" "scan stopped"
+git checkout -q .
 
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
@@ -154,8 +163,14 @@ Dismissed: none
 YES
 fine
 EOF
-"$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null || fail "gate-done failed"
 events() { cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.finding"' || true; }
+gd() { "$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1; }
+# a report the close refuses logs nothing, so its correction is not logged twice
+cp "$t/review-notes.md" "$W/good"; grep -v '^Dead code:' "$W/good" > "$t/review-notes.md"
+gd >/dev/null 2>&1 && fail "gate-done passed a report with no Dead code line"
+assert_eq "" "$(events)"; [[ ! -e "$t/gate-findings.reviewer.sum" ]] || fail "a refused report left a marker"
+cp "$W/good" "$t/review-notes.md"
+gd >/dev/null || fail "gate-done failed"
 assert_eq 4 "$(events | wc -l | tr -d ' ')"
 assert_contains "$(events | sed -n 1p)" '"class":"missed-caller","file":"src/other.js","line":"1","listed":"line"'
 assert_contains "$(events | sed -n 2p)" '"listed":"file"'
@@ -163,8 +178,11 @@ assert_contains "$(events | sed -n 3p)" '"listed":"no"'
 assert_contains "$(events | sed -n 4p)" '"class":"unknown"'
 absent "$(events | sed -n 4p)" '"file"'; absent "$(events | sed -n 4p)" '"listed"'
 absent "$(events)" "still passes"
-"$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null 2>&1 || true
+gd >/dev/null 2>&1 || fail "the repeated gate-done failed"
 assert_eq 4 "$(events | wc -l | tr -d ' ')"
+# the marker in the ticket folder trips neither the next gate nor the artifact check
+"$SPRINT" gate-prompt "$id" evaluator >/dev/null 2>"$W/err" || fail "gate-prompt evaluator after the marker: $(tail -3 "$W/err")"
+absent "$("$SPRINT" validate "$id" 2>&1 || true)" "gate-findings"
 
 # 9. a missing list leaves listed out; an incomplete one too
 sed -i.bak 's/^fine$/fine again/' "$t/review-notes.md"; rm "$t/review-notes.md.bak"

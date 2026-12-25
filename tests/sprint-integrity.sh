@@ -14,7 +14,7 @@ export SPRINT_CHECK_NO_BROWSER=1
 board_bin="$(build_board "$work/board")"   # copied into each install
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
-GATE_FILES=(tools/sprint tools/gate-snapshot.sh tools/subagent-log.sh tools/evidence.sh tools/sprint-headless tools/sprint-headless-eval tools/gate-model.sh tools/sprint.cmd tools/sprint-headless.cmd tools/sprint-headless-eval.cmd)
+GATE_FILES=(tools/sprint tools/gate-snapshot.sh tools/subagent-log.sh tools/evidence.sh tools/sprint-headless tools/sprint-headless-eval tools/gate-model.sh tools/callers.sh tools/sprint.cmd tools/sprint-headless.cmd tools/sprint-headless-eval.cmd)
 GATE_PROMPTS=(agents/canon-reviewer.md agents/canon-evaluator.md skills/sprint/reference/review.md skills/sprint/reference/eval.md skills/sprint/reference/shared-gate-protocol.md skills/sprint/reference/visual-verify.md)
 
 # An install copy whose list (saved under CANON_HOME/integrity, as a first online check would) matches the copy exactly.
@@ -53,7 +53,7 @@ not_refused() {
 # Clean install: the gate passes with one line; the close stops later, at a gate that has nothing to do with integrity.
 complete
 not_refused "a clean install"
-assert_contains "$out" "integrity: 19 of 19 files match release v9.8.7"
+assert_contains "$out" "integrity: 20 of 20 files match release v9.8.7"
 
 # One byte appended to a gate file: refused, with the file and the restore command, and an event.
 printf '#' >> "$inst/tools/gate-model.sh"
@@ -73,10 +73,10 @@ complete
 # close names the launcher on its one integrity line. Before this ticket the line said every file matched.
 new_install "$inst"; printf '#' >> "$inst/tools/cockpit-daemon.sha256"
 complete; not_refused "a changed programs manifest"
-assert_contains "$out" "integrity: 18 of 19 files match release v9.8.7"
+assert_contains "$out" "integrity: 19 of 20 files match release v9.8.7"
 new_install "$inst"; printf '@echo Updated\n' >> "$inst/tools/tkt.cmd"
 complete; not_refused "an edited launcher"
-assert_contains "$out" "integrity: 18 of 19 files match release v9.8.7; tools/tkt.cmd differs"
+assert_contains "$out" "integrity: 19 of 20 files match release v9.8.7; tools/tkt.cmd differs"
 # t-ee92: the launchers of the gate files ARE gate files. On Windows `sprint complete` runs through tools/sprint.cmd, so one that is edited (it could
 # run a different script while tools/sprint still matched) refuses the close like its twin; so does a deleted one.
 for l in tools/sprint.cmd tools/sprint-headless.cmd tools/sprint-headless-eval.cmd; do

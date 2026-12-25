@@ -3340,7 +3340,6 @@ cmd_gate_done() {
   fi
   mline="$(sed -n '/^Model: */{s///p;q;}' "$report")"; model="${mline%% *}"
   src=""; [[ "$mline" != *"("*")"* ]] || { src="${mline#*(}"; src="${src%)*}"; }
-  [[ "$role" == speccheck ]] || _gate_findings "$id" "$role" "$tdir" "$report"   # t-7f89
   v="$(gate_verdict "$role" "$report")"; local oc=()   # complete.md rule 5: reviewer YES / evaluator pass -> pass, else fail
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
   bash "$SCRIPT_DIR/subagent-log.sh" --agent-id "$aid" --agent-type "$role" ${model:+--model "$model"} ${oc[@]+"${oc[@]}"} \
@@ -3351,6 +3350,8 @@ cmd_gate_done() {
     reviewer) bash "$SCRIPT_DIR/sprint" check-review-notes "$id" || exit $? ;;
     evaluator) bash "$SCRIPT_DIR/sprint" eval-verdict "$id" || exit $? ;;
   esac
+  # t-7f89: after the report checks, so a refused report logs nothing and its correction is not logged twice
+  [[ "$role" == speccheck ]] || _gate_findings "$id" "$role" "$tdir" "$report"   # t-7f89
   if [[ "$role" != speccheck ]]; then
     # the first line under ## Verdict, its leading verdict word dropped (else the next line), one line, at most 160 characters
     l="$(V="$v" awk '/^## Verdict/ { on = 1; next } /^## / { on = 0 } on && NF { x = $0; gsub(/\*/, "", x); w = ENVIRON["V"]; if (w != "" && index(x, w) == 1) x = substr(x, length(w) + 1); sub(/^[[:space:]]*[:-]?[[:space:]]*/, "", x); if (index(x, "— ") == 1) x = substr(x, length("— ") + 1); if (x != "") { print substr(x, 1, 160); exit } }' "$report")"
