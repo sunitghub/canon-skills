@@ -22,8 +22,7 @@ hidden: true
 3. **Tier:** normal or high-risk (`skills/sprint/SKILL.md` "Workflow tiers"). Never trivial or bugfix:
    those are close-time downgrades.
 4. **Context:** `DECISIONS.md`: only the rows `sprint start` printed as related (more: `sprint decisions related <file or t-id>`),
-   skipping `superseded-by:` fragments; Start context HANDOFF; if `sprint start` reports UNPROMOTED rows, offer `/promote-learnings`; closed tickets that touched the files you will
-   change.
+   skipping `superseded-by:` fragments; Start context HANDOFF; if `sprint start` reports UNPROMOTED rows, offer `/promote-learnings`; closed tickets that touched your files.
 5. **Research:** inspect files and callers; confirm the ticket's premise in code; bullets in `research.md`.
 6. **acceptance.md:**
    - `## Criteria`: binary conditions naming the exact field, value or output.
@@ -61,7 +60,7 @@ hidden: true
 
 - `plan.md` and `acceptance.md` are the source of truth; a scope change needs the user.
 - Tick each box when its evidence exists, never in bulk.
-- A changed or new criterion: update the Test Plan in the same pass.
+- A fix changing a criterion amends it. Changed or new: update the Test Plan, same pass.
 
 ## Read the detail when
 
