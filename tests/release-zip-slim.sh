@@ -72,7 +72,7 @@ check_zip() {
   for p in .github LEARNINGS.md LEARNINGS-archive.md PRs samples .npmignore .git-blame-ignore-revs docs/canon-subagents.md docs/strict-agent-route.md \
            scripts/release.sh scripts/release-daemon.sh scripts/release-zip.sh scripts/integrity-list.sh scripts/check-binaries-released.sh \
            scripts/check-release-live.sh scripts/check-vendored.sh scripts/test.sh scripts/test-hermetic.sh scripts/render-slides.sh \
-           scripts/workshop-install.sh scripts/build-zip.sh; do
+           scripts/workshop-install.sh scripts/build-zip.sh scripts/code-stats.sh; do
     [[ ! -e "$top/$p" ]] || echo "$p is in the zip (t-8ce6: no install reads it)"
   done
   n="$( (cd "$top/meta" 2>/dev/null && find . -type f | wc -l | tr -d ' ') || echo 0)"
@@ -174,7 +174,8 @@ bad ship-dev-folders 's# PRs samples # #'
 bad ship-dotfiles 's# \.npmignore \.git-blame-ignore-revs # #'
 bad ship-research-docs 's# docs/canon-subagents\.md docs/strict-agent-route\.md # #'
 bad ship-release-scripts 's# scripts/release\.sh scripts/release-daemon\.sh scripts/release-zip\.sh scripts/integrity-list\.sh scripts/check-binaries-released\.sh scripts/check-release-live\.sh scripts/check-vendored\.sh # #'
-bad ship-dev-runners 's# scripts/test\.sh scripts/test-hermetic\.sh scripts/render-slides\.sh scripts/workshop-install\.sh scripts/build-zip\.sh\)#)#'
+bad ship-dev-runners 's# scripts/test\.sh scripts/test-hermetic\.sh scripts/render-slides\.sh scripts/workshop-install\.sh scripts/build-zip\.sh scripts/code-stats\.sh\)#)#'
+bad ship-code-stats 's# scripts/code-stats\.sh\)#)#'   # t-a88d
 bad no-keep-shots 's#^  keep_shots="\$\(git .*$#  keep_shots=""#'
 # the size bound measures bytes, not disk blocks, and can fail: filler that costs blocks but no bytes leaves the reading alone, real bytes push it over the cap
 fat="$WORK/fat"; cp -R "$WORK/u1" "$fat"; ft="$fat/canon-9.9.9"; base_kb="$(unpacked_kb "$ft")"
