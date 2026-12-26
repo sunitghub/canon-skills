@@ -412,7 +412,6 @@ cmd_close() {
   trap _close_unlock EXIT
   trap 'exit 130' INT TERM
 
-  if (( answered )); then _close_answer_record "$answer" || return 1; fi
   while true; do
     _close_next || { echo "sprint close: could not decide the next step: nothing ran" >&2; return 1; }
     step="$CLOSE_STEP"
@@ -424,6 +423,12 @@ cmd_close() {
       _close_rows "${rows[@]}" || return 1
       rows=()
       continue
+    fi
+    # the person's answer is written only at its own stop, so never while a gate is out or before one is due
+    if (( answered )) && [[ "$step" == "stop "* || "$step" == "run complete" ]]; then
+      [[ "$step" == "stop answer" ]] || { echo "sprint close: --answer is for the stop after two evaluator fails; this run is at '$step': nothing written" >&2; return 1; }
+      _close_answer_record "$answer" || return 1
+      answered=0; continue
     fi
     [[ "$step" != "$last" ]] || { echo "sprint close: '$step' ran and nothing changed: run it by hand to see why (sprint next $id)" >&2; return 1; }
     last="$step"
@@ -501,7 +506,6 @@ cmd_close() {
         "$TKT_BIN" learn "$id" || { _close_fail "tkt learn" $?; return 1; }
         { wt_write_ok "$CLOSE_TDIR/close-learned" && : > "$CLOSE_TDIR/close-learned"; } || { _close_fail "the tkt learn mark" $?; return 1; } ;;
       "run complete")
-        _close_unlock
         _close_sprint complete "$id" || { rc=$?; echo "sprint close: sprint complete refused (above): fix it, then run sprint close $id" >&2; return "$rc"; }
         return 0 ;;
       *) echo "sprint close: canon-go gave a step this install does not know: $step (run canon update)" >&2; return 1 ;;

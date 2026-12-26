@@ -115,7 +115,16 @@ assert_grep "skill-eval skipped" "$t/summary.md"
 # 1c. the summary stays a stop until both are done
 cl; calls=$((calls - 1)); assert_contains "$out" "finish the record"
 finish_record
-cl; assert_eq 0 "$code" "call 4: $out"; assert_contains "$out" "Sprint completed: $id"; assert_eq 4 "$calls" "a clean normal close"
+# 1e. the lock is held through sprint complete: a second run started from inside it (when complete logs its start) is refused
+cat > "$W/nest-board" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *complete.started* && ! -e "$W/nested.out" ]]; then SPRINT_CHECK_BIN="$SPRINT_CHECK_BIN" "$SPRINT" close "$id" > "$W/nested.out" 2>&1; echo "rc=\$?" >> "$W/nested.out"; fi
+exec "$SPRINT_CHECK_BIN" "\$@"
+EOF
+chmod +x "$W/nest-board"
+real="$SPRINT_CHECK_BIN"; export SPRINT_CHECK_BIN="$W/nest-board"; cl; export SPRINT_CHECK_BIN="$real"
+assert_eq 0 "$code" "call 4: $out"; assert_contains "$out" "Sprint completed: $id"; assert_eq 4 "$calls" "a clean normal close"
+assert_contains "$(cat "$W/nested.out")" "another sprint close is running"; assert_contains "$(cat "$W/nested.out")" "rc=1"
 [[ ! -e "$t/.close-lock" ]] || fail "the lock stayed after the close"
 
 # 1d. the full-suite stamp is close's own step: a failing and a killed run each stop with no exit-0 log, and the next call stamps
@@ -198,9 +207,11 @@ eval_report fail
 cl; assert_eq 0 "$code" "after a fail: $out"; assert_contains "$out" "did not pass"
 assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
 cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
+"$SPRINT" evidence stamp "$id" test-sh-fast -- true >/dev/null 2>&1
 echo fix >> README.md; git commit -q -am fix
 "$SPRINT" evidence stamp "$id" test-sh --clean-copy -- scripts/test.sh >/dev/null 2>&1
-cl; assert_contains "$out" "dispatch the evaluator"   # the stale test-sh-fast log was refreshed, not refused
+cl; assert_eq 0 "$code" "a stale fast log beside a fresh full suite: $out"; assert_contains "$out" "dispatch the evaluator"
+[[ ! -f "$t/evidence/test-sh-fast.log" ]] && compgen -G "$t/evidence/history/test-sh-fast-*.log" >/dev/null || fail "the stale fast log was not moved to history"
 printf '\n## Notes\nan account locks after 2 fails\n' >> "$t/acceptance.md"
 cl --answer "too early"; assert_eq 1 "$code"; assert_contains "$out" "after two evaluator fails"
 sleep 1; eval_report fail; cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 2$' "$t/ticket.md"
@@ -208,6 +219,8 @@ echo fix2 >> README.md; git commit -q -am fix2
 cl; assert_contains "$out" "ask the person"; [[ "$out" != *"dispatch the evaluator"* ]] || fail "a third run went out unasked"
 cl --answer "the criterion is right, run it"; assert_eq 0 "$code" "answered: $out"; assert_contains "$out" "dispatch the evaluator"
 assert_grep "after 2 fails, the person answered: the criterion is right, run it" "$t/acceptance.md"
+before="$(cat "$t/acceptance.md")"; cl --answer "while it runs"; assert_eq 1 "$code" "an answer with the evaluator out: $out"
+assert_eq "$before" "$(cat "$t/acceptance.md")" "--answer wrote while a gate was out"
 
 # 8. an existing summary.md is left as it is; a refusal from sprint complete reaches the caller
 printf '# Summary\nmine\n' > "$t/summary.md"; sum="$(cksum < "$t/summary.md")"
@@ -346,6 +359,8 @@ assert_eq 0 "$code" "switch: $out"; assert_contains "$out" "end your turn now; t
 cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_eq 0 "$code" "no command: $out"; assert_contains "$out" "does not know this project's full test command"
 "$SPRINT" evidence stamp "$id" test-sh --clean-copy -- true >/dev/null 2>&1
 cl; assert_eq 1 "$code" "stale hand-made log: $out"; assert_contains "$out" "fix: sprint evidence stamp $id mine -- true"
+printf 'HEAD %s 2026-11-30T00:00:00Z\n$ run --grep "C1: x"\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/other.log"
+cl; assert_contains "$out" "fix: sprint evidence stamp $id other -- run --grep \"C1: x\""; rm "$t/evidence/other.log"
 "$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1
 cl; assert_contains "$out" "dispatch the evaluator"; eval_report pass
 mkdir -p "$CANON_HOME/cockpit"; printf '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},"models":{"anthropic":[{"id":"claude-opus-5-5"}]}}' > "$CANON_HOME/cockpit/model-tiers.json"

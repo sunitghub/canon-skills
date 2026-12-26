@@ -149,6 +149,7 @@ ev=".tickets/$ID/evidence"; refused_stamp() { rc=0; out="$("$SPRINT" complete 2>
 refused_stamp "Sprint $ID cannot close: the full-suite stamp runs once after the evaluator, and it is missing, stale or red"
 assert_contains "$out" "missed: test-stamp"
 assert_contains "$(event_line gate.rejected "$ID")" '"role":"test-stamp"'; assert_contains "$(event_line gate.rejected "$ID")" '"reason":"stale_evidence"'
+ev_line="$(event_line gate.rejected "$ID")"; [[ "$ev_line" != *'"check"'* && "$ev_line" != *'"log_kind"'* ]] || fail "t-ca5c: a missing full-suite stamp names no log: $ev_line"
 "$SPRINT" evidence stamp "$ID" test-sh -- false >/dev/null 2>&1 || true; refused_stamp "missed: test-stamp"   # red
 er() { printf '# Eval Report\nevaluator-run-id: 1000000000-light1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$(git rev-parse HEAD)" > ".tickets/$ID/eval-report.md"; }
 "$SPRINT" evidence stamp "$ID" test-sh -- true >/dev/null 2>&1; commit src/later.js 'x'; er; refused_stamp "missed: test-stamp"   # stale

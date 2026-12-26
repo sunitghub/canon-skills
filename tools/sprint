@@ -2738,6 +2738,14 @@ cmd_fast_evidence() {
   cd "$(worktree_root)"   # the checkout under test (a land worktree's own, never the main checkout project_root names); evidence.sh finds the tickets
   out="$("$SCRIPT_DIR/evidence.sh" fast-labels "$id" 2>&1)" || { echo "sprint fast-evidence: $out" >&2; exit 2; }
   if [[ "$out" == ALL$'\t'* ]]; then
+    # t-ca5c: the full suite stands in, so an older test-sh-fast.log moves to evidence/history/ (check reads the top level only):
+    # left there stale, it would refuse the evaluator with a fix that never rewrites it
+    local edir; edir="$(ticket_dir_for "$id")/evidence"
+    if [[ -f "$edir/test-sh-fast.log" ]]; then
+      l="$edir/history/test-sh-fast-$(date +%s).log"
+      { wt_write_ok "$edir/test-sh-fast.log" "$l" && mkdir -p "$edir/history" && mv -- "$edir/test-sh-fast.log" "$l"; } \
+        || { echo "sprint fast-evidence: cannot move the old test-sh-fast.log into $edir/history" >&2; exit 1; }
+    fi
     # t-4c25: a fresh exit-0 full test-sh.log already is this evidence (the cloud has no pre-commit cache to reuse). evidence.sh check
     # owns freshness (classify_one and its --only post-pass); its output is read, never printed. No event: nothing ran, nothing was written.
     l="$(grep -m1 '^fresh test-sh\.log exit=0 (HEAD [0-9a-f]\{7\}' <<< "$("$SCRIPT_DIR/evidence.sh" check "$id" 2>/dev/null)")" || true
@@ -2789,6 +2797,7 @@ _evidence_next() {
     esac
   fi
   l="${line%% cmd: *}"; l="${l%% on: *}"
+  [[ "${5:-}" != command ]] || { printf '%s\n' "$cmd"; return 0; }   # t-ca5c: whole, whatever ": " it holds
   if [[ "$kind" == unstamped ]]; then why="$name has no stamp (or move it into a subfolder of evidence/)"
   elif [[ "$kind" == fresh ]]; then why="fix the failure in $name (exit=$code) first"
   elif [[ "$l" == *"tracked files are modified"* ]]; then why="commit or revert the tracked edits first"
@@ -2877,8 +2886,8 @@ cmd_check_evidence() {
   # t-ca5c: a refused log's fix is written once its hint row (if any) has been read, so it sits under the log it fixes
   _ce_fix() {
     [[ -n "$fix_line" ]] || return 0
-    local f; f="$(_evidence_next "$id" "$edir" "$fix_line" "$fix_hint")"; f="${f#Next: }"
-    _ce_o "          fix: ${f%%: *}"
+    local f; f="$(_evidence_next "$id" "$edir" "$fix_line" "$fix_hint" command)"
+    _ce_o "          fix: ${f#Next: }"
     fix_line=""; fix_hint=""
   }
   if [[ -n "$out" ]]; then
