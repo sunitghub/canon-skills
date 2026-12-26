@@ -112,6 +112,7 @@ assert_contains "$out" "Next: commit .tickets/$id and push"
 assert_grep '^status: closed$' "$f"
 assert_grep "^- \[x\] \[manual\] The file opens in a spreadsheet — manual-qa.md $(date -u +%Y-%m-%d)$" "$t/acceptance.md"
 assert_eq 2 "$(events)"
+assert_contains "$(event_line sprint.completed "$id")" "\"head\":\"$(git rev-parse HEAD)\""   # t-9588
 [[ ! -e "$t/.docs-lock" ]] || fail "t-dd77: the manual-after-merge close left its .docs-lock"
 grep -h '"kind":"close.confirmed"' "$CANON_HOME"/events/*.jsonl | grep '"tier":"manual-merged"' >/dev/null || fail "close.confirmed has no tier manual-merged"
 assert_grep '^status: in_progress$' ".tickets/$other/ticket.md"   # the active sprint is untouched

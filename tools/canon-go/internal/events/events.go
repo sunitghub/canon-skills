@@ -44,7 +44,7 @@ var kinds = map[string][]field{
 	"ticket.status_changed": {{"ticket", 64}, {"from", 32}, {"to", 32}},
 	"ticket.closed":         {{"ticket", 64}},
 	"sprint.started":        {{"ticket", 64}, {"gate_agents", 8}, {"run_preset", 40}, {"run_agent", 8}, {"run_pipeline", 16}, {"base", 40}, {"session", 64}}, // t-5eb5: session = the Cockpit scratch session it ran in. t-7a51: base = HEAD at the start (the door's base). t-ff14: gate_agents ok | missing; absent when it could not tell. t-2a21: the run's preset id (custom), agent and pipeline (canon-default or 12 hex)
-	"sprint.completed":      {{"ticket", 64}, {"door", 12}, {"door_why", 200}, {"pipeline_added", 200}},                                                      // t-7932: one-way | two-way from the diff, and its first reason
+	"sprint.completed":      {{"ticket", 64}, {"door", 12}, {"door_why", 200}, {"pipeline_added", 200}, {"head", 40}},                                                      // t-7932: one-way | two-way from the diff, and its first reason
 	// t-7e26: one per closed ticket, written by sprint complete from Claude Code's transcripts: token counts by phase, model ids, no transcript text
 	// t-0829: plan_/build_/close_ x calls|input|cache_read|cache_write|output|peak are the main session's own numbers per phase (peak = the
 	// largest single call's input + cache_read + cache_write); a phase with no calls has no fields. gate.cost: one per subagent run, keyed by agent_id.
@@ -65,7 +65,7 @@ var kinds = map[string][]field{
 		{"unpriced", 120}, {"denied_tools", 200}},
 	// t-7f89: one per class-tagged finding of a reviewer or evaluator report (sprint gate-done). listed = line | file | common | no: did the
 	// saved callers list have that place; absent when it could not tell. Never the finding's text.
-	"gate.finding": {{"ticket", 64}, {"role", 16}, {"class", 40}, {"file", 300}, {"line", 8}, {"listed", 8}},
+	"gate.finding": {{"ticket", 64}, {"role", 16}, {"class", 40}, {"file", 300}, {"line", 8}, {"listed", 8}, {"head", 40}},
 	// t-8854: close gates and Cockpit sessions
 	"gate.started":     {{"ticket", 64}, {"role", 16}, {"attempt", 4}, {"docs", 12}, {"model", 80}},                                                                                                 // t-e7f6: model = the dispatch model gate-snapshot resolved (absent for a ticket rule)
 	"gate.finished":    {{"ticket", 64}, {"role", 16}, {"verdict", 16}, {"model", 80}, {"tokens", 12}, {"usage", 12}, {"minutes", 8}, {"tier", 16}, {"agent", 32}, {"act_on", 4}, {"model_id", 80}}, // t-9cc4: model_id = the full id the gate's own transcript names; t-ff14: agent = the transcript's agentType; t-9113: act_on = the reviewer's Act On items; t-9f75: usage = transcript | typed, with tokens
@@ -106,8 +106,8 @@ var kinds = map[string][]field{
 	"github.sent":             {{"ticket", 64}, {"issue", 12}},
 	"github.previewed":        {{"ticket", 64}, {"part", 8}, {"ms", 8}, {"ok", 5}, {"hint", 5}}, // t-74e5: one per Send-panel preview run (part body|checks; hint = a cached visibility was passed); no repo name, URL or output
 	"github.results_imported": {{"ticket", 64}, {"pr", 12}},
-	"github.merged":           {{"ticket", 64}, {"pr", 12}},
-	"branch.merged":           {{"ticket", 64}, {"branch", 100}}, // t-2906: tkt merge, a worktree branch merged into the main checkout's branch
+	"github.merged":           {{"ticket", 64}, {"pr", 12}, {"sha", 40}},
+	"branch.merged":           {{"ticket", 64}, {"branch", 100}, {"sha", 40}}, // t-2906: tkt merge, a worktree branch merged into the main checkout's branch
 	"github.synced":           {{"count", 8}},
 	"setting.changed":         {{"name", 48}, {"old", 64}, {"new", 64}},
 	"integrity.restored":      {{"item", 64}, {"count", 8}},

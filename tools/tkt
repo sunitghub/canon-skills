@@ -2639,7 +2639,8 @@ cmd_merge_pr() {
   # t-9807: recorded once. The board's github-status poll may see MERGED first; under the lock merged: is read again.
   _ticket_lock "$tdir"
   local rec=false; [[ -n "$(get_field "$file" merged)" ]] || rec=true
-  $rec && canon_event github.merged tkt "$root" "ticket=$id" "pr=$pr"   # t-4c09
+  local shaf; shaf="$(event_id_field github.merged sha "$sha")"   # t-9588
+  $rec && canon_event github.merged tkt "$root" "ticket=$id" "pr=$pr" ${shaf:+"$shaf"}   # t-4c09
   _mp_local_update "$root" "$base" "$id"   # t-ab7e: the ticket's own close records are kept
   handoff_recent "$root"   # t-2db7: after the fast-forward, which set a block-only HANDOFF.md difference aside
   # t-41ff: written after the local update, so ticket.md is not yet dirty from this merge when the fast-forward runs.
@@ -2843,7 +2844,8 @@ _merge_branch() {
     || _mb_no "git could not write the merge commit: $new"
   _advance_local "$root" "$base" "$id" "$bsha" "$new" "tkt merge $id" || _mb_no "not merged; $base is unchanged at ${bsha:0:8}"
   echo "Merged $branch into $base ($new)."
-  canon_event branch.merged tkt "$root" "ticket=$id" "branch=$branch"
+  local shaf; shaf="$(event_id_field branch.merged sha "$new")"
+  canon_event branch.merged tkt "$root" "ticket=$id" "branch=$branch" ${shaf:+"$shaf"}
   handoff_recent "$root"   # t-2db7
   set_or_add_field "$file" merged "$new"
   set_or_add_field "$file" merged_into "$base"; set_or_add_field "$file" merged_branch "$branch"   # t-e1a2: what tkt finish reads
@@ -3054,8 +3056,10 @@ _record_merge_locked() {
   git -C "$root" merge-base --is-ancestor "$head" "$bt" \
     || { echo "$label: GitHub says PR #$pr is merged but its head ${head:0:8} is not on $base; nothing recorded" >&2; return 1; }
   [[ "$mc" != - ]] || mc=""
+  # t-9588: the event names only the commit GitHub reports; a typed --sha that is short or another commit leaves it out
+  local shaf=""; [[ -n "$sha" && "$sha" != "$mc" ]] || shaf="$(event_id_field github.merged sha "$mc")"
   sha="${sha:-$mc}"
-  CANON_EVENT_ACTOR="$actor" canon_event github.merged tkt "$root" "ticket=$id" "pr=$pr"
+  CANON_EVENT_ACTOR="$actor" canon_event github.merged tkt "$root" "ticket=$id" "pr=$pr" ${shaf:+"$shaf"}
   handoff_recent "$root"   # t-2db7
   set_or_add_field "$file" merged "${sha:-PR #$pr}"
   _gh_trail "$tdir" merged "PR: #$pr" "merge commit: ${sha:-unknown}" "base: $base" "recorded by: $label"

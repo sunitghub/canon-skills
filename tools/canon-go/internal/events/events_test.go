@@ -209,7 +209,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"ticket.status_changed": {"ticket", "from", "to"},
 		"ticket.closed":         {"ticket"},
 		"sprint.started":        {"ticket", "gate_agents", "run_preset", "run_agent", "run_pipeline", "base"}, // t-7a51 base
-		"sprint.completed":      {"ticket", "door", "door_why", "pipeline_added"},                             // t-7932
+		"sprint.completed":      {"ticket", "door", "door_why", "pipeline_added", "head"},                     // t-7932, t-9588
 		"gate.started":          {"ticket", "role", "attempt", "docs", "model"},                               // t-e7f6
 		"gate.finished":         {"ticket", "role", "verdict", "model", "tokens", "usage", "minutes", "tier", "agent", "act_on", "model_id"},
 		"evidence.started":      {"ticket", "name", "heavy"}, // t-9cc4
@@ -228,7 +228,7 @@ func TestKindFieldsAndSources(t *testing.T) {
 			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools"}, // t-0abe
 		"step.cost": {"ticket", "step", "calls", "input", "cache_read", "cache_write", "output", "peak", "floor", "growth", "tool_calls", "tools", // t-0abe
 			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools"},
-		"gate.finding":           {"ticket", "role", "class", "file", "line", "listed"},
+		"gate.finding":           {"ticket", "role", "class", "file", "line", "listed", "head"},
 		"gate.rejected":          {"ticket", "role", "reason", "check"},
 		"budget.warned":          {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990
 		"budget.exceeded":        {"ticket", "cap", "used", "limit", "unit", "stage"},
@@ -246,8 +246,8 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"github.sent":             {"ticket", "issue"},
 		"github.previewed":        {"ticket", "part", "ms", "ok", "hint"}, // t-74e5
 		"github.results_imported": {"ticket", "pr"},
-		"github.merged":           {"ticket", "pr"},
-		"branch.merged":           {"ticket", "branch"},
+		"github.merged":           {"ticket", "pr", "sha"},
+		"branch.merged":           {"ticket", "branch", "sha"},
 		"github.synced":           {"count"},
 		"setting.changed":         {"name", "old", "new"},
 		"implement.started":       {"ticket", "session", "agent", "model", "tier", "source"},

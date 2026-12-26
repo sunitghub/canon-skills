@@ -236,6 +236,19 @@ use_fresh_board() {
   SPRINT_CHECK_BIN="$(build_board "$1")"; export SPRINT_CHECK_BIN
 }
 
+# old_schema_board <dir> — a canon-go from before t-9588's commit ids: `api schema` names no head or sha, and it drops a whole event
+# that carries one, as the real one does for a field it does not know. Wraps $SPRINT_CHECK_BIN; prints the wrapper's path.
+old_schema_board() {
+  cat > "$1/old-schema-board" <<EOF
+#!/usr/bin/env bash
+export SPRINT_CHECK_NO_BROWSER=1
+if [[ "\$1 \$2" == "api schema" ]]; then "$SPRINT_CHECK_BIN" "\$@" | grep -vE '"name": "(head|sha)"'; exit 0; fi
+if [[ "\$1" == event ]]; then for a in "\$@"; do [[ "\$a" != head=* && "\$a" != sha=* ]] || exit 2; done; fi
+exec "$SPRINT_CHECK_BIN" "\$@"
+EOF
+  chmod +x "$1/old-schema-board"; printf '%s\n' "$1/old-schema-board"
+}
+
 # event_line <kind> <ticket>: the newest event of that kind for that ticket in $CANON_HOME/events (t-f182), or nothing.
 event_line() {
   cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F "\"kind\":\"$1\"" | grep -F "\"ticket\":\"$2\"" | tail -1 || true

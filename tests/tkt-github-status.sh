@@ -32,7 +32,7 @@ printf '%s\n' "$*" >> "$STUB_LOG"
 [[ "$1 $2" == "issue view" ]] && { cat "$STUB_W/issue" 2>/dev/null || echo 2026-10-20T10:00:00Z; exit 0; }
 [[ "$1 $2" == "pr view" && "${STUB_CROSS:-}" == fail ]] && { echo "HTTP 502: pr view" >&2; exit 1; }
 # t-7c89: _record_merge's read of a merged PR (state, head, base, fork flag, merge commit).
-[[ "$1 $2" == "pr view" && "$*" == *headRefOid* ]] && { printf '%s\tHEADSHA\tmain\tfalse\tmergesha1\n' "${STUB_RM_STATE:-MERGED}" | sed "s/HEADSHA/$(cat "$STUB_W/rmhead")/"; exit 0; }
+[[ "$1 $2" == "pr view" && "$*" == *headRefOid* ]] && { printf '%s\tHEADSHA\tmain\tfalse\ta1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\n' "${STUB_RM_STATE:-MERGED}" | sed "s/HEADSHA/$(cat "$STUB_W/rmhead")/"; exit 0; }
 [[ "$1 $2" == "pr view" ]] && {
   [[ "$*" =~ ^pr\ view\ [0-9]+\ --repo\ acme/app\ --json\ isCrossRepository\ --jq\ \.isCrossRepository$ ]] || { echo "bad PR question: $*" >&2; exit 9; }
   echo "${STUB_CROSS:-false}"; exit 0; }
@@ -324,11 +324,11 @@ printf '24\tOPEN\t%s\n' "$HEAD7" > "$W/prs"   # an open PR is not a failed check
 grep -q '^merged:' "$f" && fail "an open PR was recorded as merged"
 printf '24\tMERGED\t%s\n' "$HEAD7" > "$W/prs"
 printf '%s' "$HEAD7" > "$W/rmhead"; git push -q origin "+$HEAD7:refs/pull/24/head"
-assert_eq "merged|mergesha1|" "$(wj)"
-grep -q '^merged: mergesha1$' "$f" || fail "the poll did not write merged:"
+assert_eq "merged|a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1|" "$(wj)"
+grep -q '^merged: a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1$' "$f" || fail "the poll did not write merged:"
 assert_eq "$((blocks + 1))" "$(grep -c '^## ' "$gt")"
-assert_eq "merged|mergesha1|" "$(wj)"; assert_eq "$((blocks + 1))" "$(grep -c '^## ' "$gt")"   # once
+assert_eq "merged|a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1|" "$(wj)"; assert_eq "$((blocks + 1))" "$(grep -c '^## ' "$gt")"   # once
 # the poll wrote one github.merged event for the ticket, as the system, across all the polls above (failed, open, recorded, repeated)
 [[ "$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"github.merged"' | grep -cF "\"ticket\":\"$id\"")" == 1 ]] || fail "the poll did not write exactly one github.merged event"
-gm="$(event_line github.merged "$id")"; assert_contains "$gm" '"actor":"system"'; assert_contains "$gm" '"pr":"24"'; assert_contains "$gm" '"source":"tkt"'
+gm="$(event_line github.merged "$id")"; assert_contains "$gm" '"actor":"system"'; assert_contains "$gm" '"pr":"24"'; assert_contains "$gm" '"source":"tkt"'; assert_contains "$gm" '"sha":"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"'   # t-9588
 echo "tkt-github-status: ok"

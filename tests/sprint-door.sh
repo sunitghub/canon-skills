@@ -116,18 +116,21 @@ assert_eq 2 "$rc"; assert_eq "sprint door: this install's canon-go has no door (
 
 # 9. sprint complete prints the door after "Sprint completed:" and records it on sprint.completed
 close_case() {   # close_case <file> <content>: a fresh project, one sprint, one commit, closed
-  cd "$(project)"
+  cd "$(project)"; MAIN="$PWD"
+  if [[ -n "${WT:-}" ]]; then git worktree add -q "$MAIN-wt" -b wt; cd "$MAIN-wt"; fi
   ID="$("$SPRINT" start "door close" | awk '/Sprint started:/ { print $3 }')"
-  printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n## Approach\ntest\n' > ".tickets/$ID/plan.md"
-  spec_verdict ".tickets/$ID"; "$SPRINT" approve "$ID" >/dev/null
-  printf '# Acceptance\n## Criteria\n- [x] Some criterion. **Waived (partial):** user-approved waiver, 2026-07-11: no real run.\n## Test Plan\n- [x] npm test\n## Wrapup Gates\n| Gate | Status | Reason |\n|------|--------|--------|\n| eval | ran | verdict: fail |\n' > ".tickets/$ID/acceptance.md"
-  printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > ".tickets/$ID/summary.md"
-  mkdir -p .claude
-  printf '{"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-door","agent_type":"general-purpose","transcript_path":"/tmp/door.jsonl"}\n' > .claude/subagent-runs.jsonl
-  sed -i.bak 's/^eval_override: false$/eval_override: true/' ".tickets/$ID/ticket.md"; rm -f ".tickets/$ID/ticket.md.bak"
-  printf '.tickets/\n.claude/\n' > .git/info/exclude
+  printf '# Plan\n## Sign-off\nTier: normal | Risk: low\n- [ ] Plan approved\n## Approach\ntest\n' > "$MAIN/.tickets/$ID/plan.md"
+  spec_verdict "$MAIN/.tickets/$ID"; "$SPRINT" approve "$ID" >/dev/null
+  printf '# Acceptance\n## Criteria\n- [x] Some criterion. **Waived (partial):** user-approved waiver, 2026-07-11: no real run.\n## Test Plan\n- [x] npm test\n## Wrapup Gates\n| Gate | Status | Reason |\n|------|--------|--------|\n| eval | ran | verdict: fail |\n' > "$MAIN/.tickets/$ID/acceptance.md"
+  printf '# Summary\n| Item | Status |\n|---|---|\n| done | delivered |\n' > "$MAIN/.tickets/$ID/summary.md"
+  mkdir -p "$MAIN/.claude"
+  printf '{"ts":"2001-09-09T02:16:40Z","session_id":"s1","agent_id":"agent-door","agent_type":"general-purpose","transcript_path":"/tmp/door.jsonl"}\n' > "$MAIN/.claude/subagent-runs.jsonl"
+  sed -i.bak 's/^eval_override: false$/eval_override: true/' "$MAIN/.tickets/$ID/ticket.md"; rm -f "$MAIN/.tickets/$ID/ticket.md.bak"
+  printf '.tickets/\n.claude/\n' > "$(git rev-parse --git-common-dir)/info/exclude"
   commit "$1" "$2"
-  printf '# Eval Report\nevaluator-run-id: 1000000000-door1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$(git rev-parse HEAD)" > ".tickets/$ID/eval-report.md"
+  local graded; graded="$(git rev-parse HEAD)"
+  [[ -z "${NOGIT:-}" ]] || rm -rf .git
+  printf '# Eval Report\nevaluator-run-id: 1000000000-door1\ngraded-head: %s\nModel: test-model\n## Verdict\nfail: one criterion partial\n' "$graded" > "$MAIN/.tickets/$ID/eval-report.md"
   rc=0; out="$(confirm_active; "$SPRINT" complete 2>&1)" || rc=$?
   assert_eq 0 "$rc"
 }
@@ -142,6 +145,20 @@ assert_contains "$out" "Sprint completed: $ID
 door: two-way"
 ev="$(event_line sprint.completed "$ID")"
 assert_contains "$ev" '"door":"two-way"'; [[ "$ev" != *door_why* ]] || fail "a two-way close recorded a door_why: $ev"
+assert_contains "$ev" "\"head\":\"$(git rev-parse HEAD)\""   # t-9588: the commit the sprint shipped
+
+# t-9588: a canon-go that does not know the field still records the close; a folder with no git records it without a head
+real_bin="$SPRINT_CHECK_BIN"; SPRINT_CHECK_BIN="$(old_schema_board "$work")"; export SPRINT_CHECK_BIN
+close_case src/app.js 'console.log(4)'
+export SPRINT_CHECK_BIN="$real_bin"
+ev="$(event_line sprint.completed "$ID")"; assert_contains "$ev" '"door":'; [[ "$ev" != *'"head"'* ]] || fail "an older canon-go got a head: $ev"
+NOGIT=1 close_case src/app.js 'console.log(5)'
+ev="$(event_line sprint.completed "$ID")"; assert_contains "$ev" '"door":'; [[ "$ev" != *'"head"'* ]] || fail "no git, yet a head: $ev"
+
+# t-9588: a sprint run in a linked worktree records that worktree's HEAD, not the main checkout's
+WT=1 close_case src/app.js 'console.log(6)'
+ev="$(event_line sprint.completed "$ID")"; assert_contains "$ev" "\"head\":\"$(git rev-parse HEAD)\""
+[[ "$(git rev-parse HEAD)" != "$(git -C "$MAIN" rev-parse HEAD)" ]] || fail "the worktree case has no HEAD of its own"
 
 # a canon-go with the event helper but no door (an install part-way through an update): the close records one-way doubt
 printf '#!/usr/bin/env bash\nif [[ "$1" == --help ]]; then "%s" --help | grep -v "^  door "; exit 0; fi\nexec "%s" "$@"\n' "$SPRINT_CHECK_BIN" "$SPRINT_CHECK_BIN" > "$work/nodoor"; chmod +x "$work/nodoor"

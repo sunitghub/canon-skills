@@ -1405,6 +1405,13 @@ _callers_block() {
   printf '%s\n' "$out"
 }
 
+# _closed_head — t-9588: `head=<id>` for sprint.completed, the commit of the checkout this sprint ran in (a linked worktree's own)
+_closed_head() {
+  local at
+  at="$(git -C "$(worktree_root 2>/dev/null || project_root)" rev-parse -q --verify HEAD 2>/dev/null)" || return 0
+  event_id_field sprint.completed head "$at"
+}
+
 # _gate_findings <id> <role> <ticket dir> <report> — one gate.finding event per class-tagged finding (canon-go gate-findings, the parser
 # finding-classes uses). Once per report: a marker holds its checksum. Observer-only: it never changes gate-done's exit.
 _gate_findings() {
@@ -1415,10 +1422,17 @@ _gate_findings() {
   [[ ! -L "$mark" && ( ! -e "$mark" || -f "$mark" ) ]] || return 0   # a FIFO there would hang the write
   [[ -f "$mark" && "$(cat "$mark")" == "$sum" ]] && return 0
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
+  # t-9588: the commit the gate read, not the checkout now: the reviewer's from its own snapshot, the evaluator's its graded-head
+  local at="" hf
+  if [[ "$role" == evaluator ]]; then at="$(sed -n 's/^graded-head:[[:space:]]*//p' "$report" | tr -d '\r' | sort -u)"
+  elif [[ "$(sed -n '/^role=/{s///p;q;}' "$tdir/gate-snapshot.txt" 2>/dev/null)" == reviewer ]]; then
+    at="$(sed -n '/^head=/{s///p;q;}' "$tdir/gate-snapshot.txt")"
+  fi
+  hf="$(event_id_field gate.finding head "$at")"
   rows="$("$b" gate-findings --report "$report" --role "$role" --table "$(class_table)" --root "$repo" --callers "$tdir/evidence/callers.tsv" </dev/null)" || return 0
   while IFS=$'\x1f' read -r cls file line listed; do
     [[ -n "$cls" ]] || continue
-    canon_event gate.finding sprint "$(project_root)" "ticket=$id" "role=$role" "class=$cls" ${file:+"file=$file"} ${line:+"line=$line"} ${listed:+"listed=$listed"}
+    canon_event gate.finding sprint "$(project_root)" "ticket=$id" "role=$role" "class=$cls" ${file:+"file=$file"} ${line:+"line=$line"} ${listed:+"listed=$listed"} ${hf:+"$hf"}
   done <<<"$rows"
   printf '%s\n' "$sum" > "$mark" || true
 }
@@ -2319,7 +2333,8 @@ cmd_complete() {
   [[ "${_door_kv[0]}" == door=one-way ]] && _door_kv+=("door_why=$(sed -n '2s/^  //p' <<< "$_door")")
   [[ -z "$PIPELINE_ADDED_NODES" ]] || _door_kv+=("pipeline_added=$PIPELINE_ADDED_NODES")   # t-4025: canon-added nodes the close accepted
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
-  canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}"
+  local _hf; _hf="$(_closed_head)"
+  canon_event sprint.completed sprint "$(project_root)" "ticket=$id" "${_door_kv[@]}" ${_hf:+"$_hf"}
   COMPLETE_OPEN=""
   cmd_token_spend --ticket "$id" --record 2>/dev/null || true   # t-7e26: the cost line; never fails a close
   _rule_audit_line "$id"   # t-8bf0: bulk-read misses, recorded; advice only
@@ -2423,7 +2438,8 @@ _complete_manual_merged() {
     _docs_unlock
   fi
   TKT_SPRINT_GATE_PASSED=1 "$TKT_BIN" close "$id"
-  canon_event sprint.completed sprint "$(project_root)" "ticket=$id"
+  local hf; hf="$(_closed_head)"
+  canon_event sprint.completed sprint "$(project_root)" "ticket=$id" ${hf:+"$hf"}
   canon_event close.confirmed sprint "$(project_root)" "ticket=$id" "tier=manual-merged"
   handoff_recent "$(project_root)"
   echo "Sprint completed: $id (manual-after-merge: the cloud's gates on the graded code, and $( (( MQA_WAIVED )) && echo "your waiver (by $MQA_WHO)" || echo "your test of the merged code here: $MQA_PASS pass"))"

@@ -132,7 +132,7 @@ assert_eq "$(git rev-parse "$new^{tree}")" "$(git merge-tree --write-tree "$new^
 assert_eq change "$(cat change.txt)"
 [[ -z "$(git status --porcelain)" ]] || fail "the main checkout is not clean after the merge: $(git status --porcelain)"
 assert_grep "^merged: $new$" "$f"
-line="$(event_line branch.merged "$id")"; assert_contains "$line" '"branch":"feat/x"'
+line="$(event_line branch.merged "$id")"; assert_contains "$line" '"branch":"feat/x"'; assert_contains "$line" "\"sha\":\"$new\""
 echo "merge --yes: one merge commit with both parents, the tested tree, merged: and the event"
 
 refuses "an already merged ticket" "is already merged" --yes

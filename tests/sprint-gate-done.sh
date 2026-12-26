@@ -282,16 +282,19 @@ assert_not_contains "$(last)" '"tokens"'; assert_not_contains "$(last)" '"source
 cc_off; gp reviewer; review "Not Claude Code."; gd reviewer; assert_eq 0 "$code"; assert_contains "$out" "no usage logged for the reviewer: not running under Claude Code"
 
 # 9e. evaluator: the transcript is the one holding the run-id; no figures leaves the row note without minutes; a re-run whose run-id and file time disagree refuses
+# t-9588: the graded commit is one behind HEAD (only a ticket file since), so gate.finding's head can only come from graded-head
+graded="$(git rev-parse HEAD)"; git commit -q --allow-empty -m "late ticket doc"
 gp evaluator; now="$(date +%s)"; rid="$now-777"
 tx canon-evaluator reference/eval.md "evaluator-run-id: 1-1" agent-other
 tx canon-evaluator reference/eval.md "evaluator-run-id: $rid" agent-e1 "pass: derived"
 # t-9cc4: the full model ids that run used; Claude Code's own `<synthetic>` line is not one
 printf '{"type":"assistant","message":{"id":"m3","model":"claude-sonnet-5-6"}}\n{"type":"assistant","message":{"id":"m4","model":"<synthetic>"}}\n' >> "$TXD/agent-e1.jsonl"
-printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Verdict\npass: derived\n' "$rid" "$(git rev-parse HEAD)" > "$t/eval-report.md"
+printf 'evaluator-run-id: %s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n## Findings\n1. a gap [class: missing-test]\n\n## Verdict\npass: derived\n' "$rid" "$graded" > "$t/eval-report.md"
 # t-87bd (C8), t-9f75: gate-done hands subagent-log the transcript it found, and the stored gate.finished event names that run's agent type and
 # carries the usage source and tokens; the board drops an event whose field its schema lacks, so the stored event is what is read, plus emit-errors.log
 mkdir -p "$CANON_HOME/events"; cc_on; gd evaluator; cc_off; assert_eq 0 "$code" "evaluator derived: $err"
 assert_contains "$out" "usage from $TXD/agent-e1.jsonl"; assert_contains "$(row eval)" "; 1.5m)"
+assert_contains "$(event_line gate.finding "$id")" "\"head\":\"$graded\""
 ev="$(event_line gate.finished "$id")"; assert_contains "$ev" '"agent":"canon-evaluator"'; assert_contains "$ev" '"usage":"transcript"'; assert_contains "$ev" '"tokens"'
 assert_contains "$ev" '"model":"sonnet","model_id":"claude-sonnet-5-6"'
 rev="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.finished"' | grep -F '"role":"reviewer"' | tail -1)"

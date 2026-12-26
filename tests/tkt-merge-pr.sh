@@ -50,7 +50,7 @@ case "$1 $2" in
                 printf '%s\t%s\tmain\t%s\t%s\n' "${STUB_RM_STATE:-MERGED}" "${STUB_HEAD:?}" "${STUB_CROSS:-false}" "${STUB_RM_MC:-mergesha0000000000000000000000000000000000}"; exit 0; fi
               if [[ "$*" == *mergeCommit* ]]; then   # STUB_NO_SHA: GitHub has no merge commit; gh's --jq then prints "null" unless "// empty"
                 if [[ -s "$STUB_W/mc" ]]; then cat "$STUB_W/mc"   # t-788f: the real merge commit STUB_MERGE_COMMIT made
-                elif [[ -z "${STUB_NO_SHA:-}" ]]; then echo "mergesha0000000000000000000000000000000000"; elif [[ "$*" != *"// empty"* ]]; then echo null; fi
+                elif [[ -z "${STUB_NO_SHA:-}" ]]; then echo "${STUB_MC:-mergesha0000000000000000000000000000000000}"; elif [[ "$*" != *"// empty"* ]]; then echo null; fi
                 exit 0; fi
               if [[ "$*" == *"--json state --jq"* ]]; then echo "${STUB_AFTER:-OPEN}"; exit 0; fi
               # STUB_SCRIPT: a file of "MG MS" lines, one per read (the last repeats); STUB_READS counts the reads.
@@ -947,6 +947,8 @@ refuse_merged "--sha takes a commit hash" "$TKT" merged "$id" --pr 7 --sha "!abc
 merged_events="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"github.merged"' | grep -cF "\"ticket\":\"$id\"")"
 out="$("$TKT" merged "$id" --pr 7 --sha abc1234 2>&1)" || fail "tkt merged --sha failed: $out"
 grep -q '^merged: abc1234$' "$f" || fail "--sha did not win over GitHub's merge commit"
+absent_sha() { [[ "$(event_line github.merged "$id")" != *'"sha"'* ]] || fail "$1: the event names a sha"; }
+absent_sha "a short --sha"   # t-9588
 trail="$(tail -8 "$gt")"; assert_contains "$trail" "PR: #7"; assert_contains "$trail" "merge commit: abc1234"
 assert_contains "$trail" "base: main"; assert_contains "$trail" "recorded by: merged"
 [[ "$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"github.merged"' | grep -cF "\"ticket\":\"$id\"")" == "$((merged_events + 1))" ]] || fail "tkt merged did not write exactly one github.merged event"
@@ -956,6 +958,15 @@ sed -i.bak '/^merged: /d' "$f" && rm -f "$f.bak"
 out="$(env STUB_RM_MC=- "$TKT" merged "$id" --pr 7 2>&1)" || fail "tkt merged without a merge commit failed: $out"
 grep -q '^merged: PR #7$' "$f" || fail "no merge commit: merged: is not the PR number"
 assert_contains "$(tail -6 "$gt")" "merge commit: unknown"
+absent_sha "no merge commit on GitHub"
+# t-9588: the merge commit GitHub reports goes on the event; a --sha naming another commit leaves it out
+mc="$(printf 'b2%.0s' {1..20})"
+sed -i.bak '/^merged: /d' "$f" && rm -f "$f.bak"
+env STUB_RM_MC="$mc" "$TKT" merged "$id" --pr 7 >/dev/null 2>&1 || fail "tkt merged failed"
+assert_contains "$(event_line github.merged "$id")" "\"sha\":\"$mc\""
+sed -i.bak '/^merged: /d' "$f" && rm -f "$f.bak"
+env STUB_RM_MC="$mc" "$TKT" merged "$id" --pr 7 --sha "$(printf 'c3%.0s' {1..20})" >/dev/null 2>&1 || fail "tkt merged --sha failed"
+absent_sha "a --sha that is not GitHub's commit"
 echo "tkt merged: every refusal names its reason; the record has the fields merge-pr writes (t-7c89)"
 
 # t-9807: after the merge, the linked issue (acme/app#21) is read; one still OPEN is closed with a comment, and every outcome is said.
@@ -970,6 +981,15 @@ assert_contains "$out" "could not read issue #21"; assert_contains "$out" "HTTP 
 nsmerge; out="$(STUB_ISSUE=OPEN STUB_ISSUE_CLOSE_FAIL=1 "$TKT" merge-pr "$id" --pr 7 --yes 2>&1)" || fail "a failed issue close failed the merge: $out"
 assert_contains "$out" "could not close issue #21"; assert_contains "$out" "HTTP 403"; assert_grep '^merged: mergesha' "$f"
 echo "merge-pr: the linked issue is closed when GitHub left it open, and every outcome is reported (t-9807)"
+
+# t-9588: merge-pr's event names GitHub's merge commit, and none when GitHub gives none or canon-go does not know the field
+nsmerge; STUB_MC="$mc" "$TKT" merge-pr "$id" --pr 7 --yes >/dev/null 2>&1 || fail "merge-pr failed"
+assert_contains "$(event_line github.merged "$id")" "\"sha\":\"$mc\""
+nsmerge; STUB_NO_SHA=1 "$TKT" merge-pr "$id" --pr 7 --yes >/dev/null 2>&1 || fail "merge-pr without a merge commit failed"
+absent_sha "merge-pr with no merge commit"
+nsmerge; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"github.merged"')"
+SPRINT_CHECK_BIN="$(old_schema_board "$W")" STUB_MC="$mc" "$TKT" merge-pr "$id" --pr 7 --yes >/dev/null 2>&1 || fail "merge-pr with an older canon-go failed"
+assert_eq "$((n + 1))" "$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"github.merged"')"; absent_sha "an older canon-go"
 
 # t-9807: merge-pr and a poll's _record_merge (tkt merged shares it with github-status) at once record ONE trail entry and ONE event.
 nsmerge; mt="$(grep -c ' — merged$' "$gt")"; me="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"github.merged"' | grep -cF "\"ticket\":\"$id\"")"

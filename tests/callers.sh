@@ -308,12 +308,15 @@ events() { cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.finding"' ||
 gd() { "$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1; }
 # a report the close refuses logs nothing, so its correction is not logged twice
 cp "$t/review-notes.md" "$W/good"; grep -v '^Dead code:' "$W/good" > "$t/review-notes.md"
+graded="$(sed -n 's/^head=//p' "$t/gate-snapshot.txt")"; [[ "$graded" =~ ^[0-9a-f]{40}$ ]] || fail "the snapshot holds no head"
 gd >/dev/null 2>&1 && fail "gate-done passed a report with no Dead code line"
 assert_eq "" "$(events)"; [[ ! -e "$t/gate-findings.reviewer.sum" ]] || fail "a refused report left a marker"
 cp "$W/good" "$t/review-notes.md"
+git commit -q --allow-empty -m "after the review"   # t-9588: a later commit does not change the commit the reviewer read
 gd >/dev/null || fail "gate-done failed"
+assert_eq 4 "$(events | grep -cF "\"head\":\"$graded\"")"
 assert_eq 4 "$(events | wc -l | tr -d ' ')"
-assert_contains "$(events | sed -n 1p)" '"class":"missed-caller","file":"src/other.js","line":"1","listed":"line"'
+one="$(events | sed -n 1p)"; assert_contains "$one" '"class":"missed-caller","file":"src/other.js"'; assert_contains "$one" '"line":"1","listed":"line"'
 assert_contains "$(events | sed -n 2p)" '"listed":"file"'
 assert_contains "$(events | sed -n 3p)" '"listed":"no"'
 assert_contains "$(events | sed -n 4p)" '"class":"unknown"'
@@ -324,6 +327,16 @@ assert_eq 4 "$(events | wc -l | tr -d ' ')"
 # the marker in the ticket folder trips neither the next gate nor the artifact check
 "$SPRINT" gate-prompt "$id" evaluator >/dev/null 2>"$W/err" || fail "gate-prompt evaluator after the marker: $(tail -3 "$W/err")"
 absent "$("$SPRINT" validate "$id" 2>&1 || true)" "gate-findings"
+
+# t-9588: a snapshot of another role gives no head, and an older canon-go still gets the finding
+"$SPRINT" gate-prompt "$id" evaluator >/dev/null 2>&1 || fail "gate-prompt evaluator failed"
+rm "$t/gate-findings.reviewer.sum"; : > "$W/before"; events > "$W/before"
+"$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null 2>&1 || fail "gate-done on the evaluator's snapshot failed"
+new="$(events | tail -n +"$(( $(wc -l < "$W/before") + 1 ))")"; assert_contains "$new" '"class":"missed-caller"'; absent "$new" '"head"'
+"$SPRINT" gate-prompt "$id" reviewer >/dev/null 2>&1 || fail "gate-prompt reviewer failed"
+rm "$t/gate-findings.reviewer.sum"; events > "$W/before"
+SPRINT_CHECK_BIN="$(old_schema_board "$W")" "$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null 2>&1 || fail "gate-done with an older canon-go failed"
+new="$(events | tail -n +"$(( $(wc -l < "$W/before") + 1 ))")"; assert_contains "$new" '"class":"missed-caller"'; absent "$new" '"head"'
 
 # a gate prompt with no baseline leaves no earlier list either (C9)
 git update-ref -d "$ref"; mkdir -p "$t/evidence"; echo stale > "$t/evidence/callers.tsv"
