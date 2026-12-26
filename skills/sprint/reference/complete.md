@@ -20,7 +20,7 @@ Wait for explicit confirmation. Don't proceed on a broad instruction like "resum
 
 ## `sprint close <id>` (t-ca5c)
 
-One command runs the deterministic steps below (pre-gate, rows for skips canon can prove, gate prompt, `gate-done`, fast evidence, the full-suite stamp, acceptance ticks, the `summary.md` draft, `tkt learn`, `sprint complete`) and stops where a model or a person is needed. canon-go `close-step` picks the next step from the ticket's files; `tools/close-lib.sh` runs it. A killed or failed step records nothing as passed: run it again. It records no yes, verdict or manual test. The by-hand steps below stay for what it stops at, and for a second evaluator.
+One command runs the deterministic steps below (pre-gate, rows for skips canon can prove, gate prompt, `gate-done`, fast evidence, the full-suite stamp, acceptance ticks, the `summary.md` draft, `tkt learn`, `sprint complete`) and stops where a model or a person is needed. canon-go `close-step` picks the next step from the ticket's files; `tools/close-lib.sh` runs it. A killed or failed step records nothing as passed: run it again. It records no yes, verdict or manual test. In a folder without git it skips the stamped steps and tracks a dispatched gate by its saved prompt; after an evaluator fail, fix, remove `eval-report.md` and run it again. The by-hand steps below stay for what it stops at, and for a second evaluator.
 
 ## Contents
 

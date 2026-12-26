@@ -1350,6 +1350,14 @@ _evidence_ok() {
   [[ "$1" =~ ^fresh\ [a-z0-9][a-z0-9._-]*\.log\ exit=0\ \( || "$1" =~ ^covered\ [a-z0-9][a-z0-9._-]*\.log\ exit=[0-9?]+\ \( ]]
 }
 
+# _no_git_pipeline <resolved pipeline> — t-ca5c: in a folder without git, evidence.sh can stamp nothing, so the steps whose output
+# is a stamped log are off (as sprint complete and the graded-head gate already skip them). One rule for the walk and sprint close.
+# A repository with no commit yet keeps them: committing is the fix there.
+_no_git_pipeline() {
+  if git rev-parse --git-dir >/dev/null 2>&1; then printf '%s\n' "$1"
+  else awk -F'\t' 'BEGIN { OFS = "\t" } $12 ~ /^evidence\./ { $4 = "off" } { print }' <<< "$1"; fi
+}
+
 # _walk <root> <ticket dir> [--at <node>] — t-2bfe: canon-go walk over this project's resolved pipeline (pipeline.sh, the one reader).
 # Exit is walk's: 0, 1 (a missed node before --at's node), 2 (unreadable). A pipeline the reader refuses, or a canon-go with no walk, is 2
 # with one line naming the fix: a check that cannot run never reads as passed. t-a4e8: with any evidence/*.log (t-749b: the fast
@@ -1361,6 +1369,7 @@ _walk() {
   local root="$1" tdir="$2" full b out line ev=""; shift 2
   [[ -x "$SCRIPT_DIR/pipeline.sh" ]] || { echo "this install has no tools/pipeline.sh (run canon update)"; return 2; }
   full="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>&1)" || { printf '%s\n' "${full##*$'\n'}"; return 2; }
+  full="$(_no_git_pipeline "$full")"
   b="$(board_has 'walk <ticket dir> [--at <node>] [--evidence')" || { echo "this install's canon-go has no walk (run canon update)"; return 2; }
   if compgen -G "$tdir/evidence/*.log" > /dev/null; then
     out="$(CANON_TICKETS_DIR="$(dirname "$tdir")" "$SCRIPT_DIR/evidence.sh" check "$(basename "$tdir")" 2>&1)" \
@@ -3360,7 +3369,7 @@ cmd_gate_done() {
     echo "gate-done: snapshot post already passed for this gate: not compared again (a new gate-prompt records a new snapshot)"
   else
     bash "$SCRIPT_DIR/gate-snapshot.sh" post "$snap" || exit $?
-    wt_write_ok "$snap.checked" && cksum < "$snap" > "$snap.checked" 2>/dev/null || true
+    [[ ! -f "$snap" ]] || { wt_write_ok "$snap.checked" && cksum < "$snap" > "$snap.checked" 2>/dev/null; } || true   # no git: no snapshot
   fi
   aid="$role-$id"
   if [[ "$role" == evaluator ]]; then
@@ -3500,6 +3509,7 @@ _gate_ready() {
   fi
   if [[ "$role" == reviewer ]]; then _gate_checks_red "$id" "$tdir"; return; fi
   [[ "$role" == evaluator || "$role" == evaluator2 ]] || return 0
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0   # t-ca5c: no git, so no log can exist and evidence.sh refuses to read
   ev="$(cmd_check_evidence "$id" 2>&1)" || rc=$?
   if (( rc != 0 )); then
     _lead_next "gate-prompt: sprint check-evidence $id refuses, so the evaluator must not run yet; fix what it names, then run gate-prompt again:" "$ev" >&2

@@ -1,1 +1,1 @@
-- Added: `sprint close <id>` runs every close step canon can and stops only for a check, a gate or a record that needs you; run it again after each stop. `gate.rejected` now names the refused evidence log and its kind (t-ca5c)
+- Added: `sprint close <id>` runs every close step canon can and stops only for a check, a gate or a record that needs you; run it again after each stop. It also closes a sprint in a folder without git, where the evaluator prompt used to be refused. `gate.rejected` now names the refused evidence log and its kind (t-ca5c)

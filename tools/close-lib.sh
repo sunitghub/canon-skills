@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # close-lib.sh — `sprint close <id>` (t-ca5c), sourced by tools/sprint only when that command runs. It does every close step
 # canon can do, then stops at the one thing only a model or a person can do, and is run again after that. canon-go close-step
 # decides the step (internal/walk, one owner); this file reads the facts it needs and runs the existing commands, each as its
@@ -47,6 +48,24 @@ _close_ok_evidence() {
 # _close_ran_row <gate> — 0 when acceptance.md's ## Wrapup Gates holds a `ran` row for it
 _close_ran_row() {
   grep -qE "^\|[[:space:]]*$1[[:space:]]*\|[[:space:]]*ran[[:space:]]*\|" <<< "$(_acceptance_section "Wrapup Gates" "$CLOSE_TDIR/acceptance.md" 2>/dev/null)"
+}
+
+_close_has_git() { git -C "$CLOSE_REPO" rev-parse --verify -q HEAD >/dev/null 2>&1; }
+
+# _close_dispatched — the gate last dispatched: the snapshot's role; with no git there is no snapshot, so the prompt file that
+# has no matching "recorded" mark. Sets CLOSE_ROLE and CLOSE_SENT (the file whose time is the dispatch's).
+_close_dispatched() {
+  local r p
+  CLOSE_ROLE=""; CLOSE_SENT="$CLOSE_TDIR/gate-snapshot.txt"
+  if _close_has_git; then
+    [[ ! -f "$CLOSE_SENT" ]] || CLOSE_ROLE="$(sed -n '/^role=/{s///p;q;}' "$CLOSE_SENT")"
+    return 0
+  fi
+  for r in evaluator reviewer; do
+    p="$CLOSE_TDIR/close-prompt-$r.txt"
+    [[ -f "$p" && ! -f "$CLOSE_TDIR/gate-done.$r" ]] || continue
+    CLOSE_ROLE="$r"; CLOSE_SENT="$p"; return 0
+  done
 }
 
 # _close_changed — the files changed since the gates' base, outside .tickets/. An empty list is an error: it would make "every
@@ -179,7 +198,7 @@ _close_facts() {
   CLOSE_FACTS=()
   [[ "$(close_answer "$CLOSE_ID")" != yes ]] || answer=yes
 
-  [[ ! -f "$snap" ]] || role="$(sed -n '/^role=/{s///p;q;}' "$snap")"
+  _close_dispatched; role="$CLOSE_ROLE"; snap="$CLOSE_SENT"
   if [[ "$role" == reviewer || "$role" == evaluator ]]; then
     report="$CLOSE_TDIR/$(gate_report "$role")"; mark="$CLOSE_TDIR/gate-done.$role"
     if ! [[ -f "$report" && -f "$mark" && "$(cat "$mark")" == "$(cksum < "$report")" ]]; then
@@ -250,6 +269,7 @@ _close_facts() {
 _close_next() {
   local full b f args=()
   full="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$CLOSE_ROOT" 2>&1)" || { echo "sprint close: ${full##*$'\n'}" >&2; return 1; }
+  full="$(_no_git_pipeline "$full")"
   CLOSE_FULL="$full"
   CLOSE_CHECKS="$(awk -F'\t' '$4 != "off" && $12 == "acceptance.wrapup-row" { print $2 }' <<< "$full")"
   b="$(board_has 'close-step <ticket dir>')" || { echo "sprint close: this install's canon-go has no close-step (run canon update)" >&2; return 1; }
@@ -305,6 +325,7 @@ _close_stop_gate() {
     _close_fail "gate-prompt $role" "$rc"; return 1
   fi
   wt_write_ok "$CLOSE_TDIR/close-prompt-$role.txt" || { rm -f "$err"; return 1; }
+  _close_has_git || rm -f "$CLOSE_TDIR/gate-done.$role"   # with git, gate-snapshot pre clears it
   { printf '%s\n' "$out"; grep '^gate-prompt: dispatch' "$err" || true; } > "$CLOSE_TDIR/close-prompt-$role.txt"
   echo "sprint close: stop — dispatch the $role with the prompt below, verbatim. When it returns: sprint close $CLOSE_ID"
   cat "$err" >&2; rm -f "$err"
@@ -414,7 +435,10 @@ cmd_close() {
       "stop checks "*) _close_stop_checks "${step##* }"; return 0 ;;
       "stop gate "*) _close_stop_gate "${step##* }"; return ;;
       "stop findings")
-        echo "sprint close: stop — the evaluator did not pass ($(gate_verdict evaluator "$CLOSE_TDIR/eval-report.md")). Read $CLOSE_TDIR/eval-report.md, fix, commit, then run sprint close $id"
+        local after="fix, commit"
+        # with no git canon cannot see a fix: the person's session removes the recorded report, and the next run dispatches again
+        _close_has_git || after="fix, then remove that report"
+        echo "sprint close: stop — the evaluator did not pass ($(gate_verdict evaluator "$CLOSE_TDIR/eval-report.md")). Read $CLOSE_TDIR/eval-report.md, $after, then run sprint close $id"
         return 0 ;;
       "stop answer")
         echo "sprint close: stop — the evaluator failed twice on this ticket. If the same criterion failed twice, ask the person whether it is wrong before a third run."

@@ -33,7 +33,7 @@ sprint_subs="$(subs sprint)"; tkt_subs="$(subs tkt)"
 tops="$(cd "$root" && for d in */; do printf '%s|' "${d%/}"; done)"; tops="${tops%|}"
 
 bad=0
-for f in "${files[@]}"; do
+for f in ${files[@]+"${files[@]}"}; do   # no doc at all: nothing to check (bash 3.2 + set -u)
   [[ -f "$f" ]] || { echo "doc-check: no such file: $f" >&2; exit 2; }
   dir="$(cd "$(dirname "$f")" && pwd)"
   while IFS=$'\t' read -r line kind what; do

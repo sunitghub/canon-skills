@@ -48,6 +48,7 @@ new_ticket() {
 cl() { set +e; out="$("$SPRINT" close "$id" "$@" 2>&1)"; code=$?; set -e; calls=$((calls + 1)); }
 row() { grep -F "| $1 |" "$t/acceptance.md" || true; }
 rows() { local g; ROWS=(); for g in "$@"; do ROWS+=(--row "$g" ran "checked by the fixture"); done; }
+rows_listed() { local -a g; IFS=, read -r -a g <<< "$1"; rows "${g[@]}"; }
 # the checks named by the last stop, from its `Then:` line
 listed() { sed -n 's/^Then: sprint close [^ ]* //p' <<< "$out" | grep -oE -- '--row [a-z-]+' | awk '{print $2}' | paste -sd, -; }
 
@@ -89,7 +90,7 @@ cl; assert_eq 0 "$code" "call 1: $out"
 assert_eq "code-simplifier,code-reviewer,doc-audit,break-it,security-review,mutation-test" "$(listed)" "the checks stop: $out"
 assert_contains "$out" "tools/doc-check:"
 assert_contains "$(row skill-eval)" "no skill or gate agent changed"
-rows $(tr , ' ' <<< "$(listed)")
+rows_listed "$(listed)"
 cl "${ROWS[@]}"; assert_eq 0 "$code" "call 2: $out"
 assert_contains "$out" "dispatch the evaluator"; assert_contains "$out" "You are canon's binding evaluator for ticket $id"
 assert_contains "$out" "gate-prompt: dispatch canon-evaluator"
@@ -119,7 +120,7 @@ cl; assert_eq 0 "$code" "call 4: $out"; assert_contains "$out" "Sprint completed
 # 1d. the full-suite stamp is close's own step: a failing and a killed run each stop with no exit-0 log, and the next call stamps
 new_project stamp; printf '#!/usr/bin/env bash\ncase "${CLOSE_SUITE:-}" in fail) exit 1 ;; kill) kill -TERM $$ ;; esac\n' > scripts/test.sh; git commit -q -am suite
 git update-ref refs/remotes/origin/main HEAD; new_ticket normal
-cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
+cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
 rm -rf "$t/evidence/test-sh.log" .git/canon; eval_report pass   # no kept green run either (evidence.sh would reuse it)
 for how in fail kill; do
   export CLOSE_SUITE="$how"; cl; unset CLOSE_SUITE
@@ -136,7 +137,7 @@ new_project high; new_ticket high-risk; calls=0
 cl; assert_eq 0 "$code" "high 1: $out"; assert_eq "code-simplifier,code-reviewer,doc-audit,break-it" "$(listed)" "$out"
 first="$(listed)"
 cl --row security-review ran early; assert_eq 1 "$code"; assert_contains "$out" "comes after the reviewer"; assert_eq "" "$(row security-review)"; calls=$((calls - 1))
-rows $(tr , ' ' <<< "$first"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
+rows_listed "$first"; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
 review
 cl; assert_eq 0 "$code" "high 3: $out"; assert_eq "security-review,mutation-test" "$(listed)" "$out"
 assert_contains "$(row reviewer)" "verdict: YES"
@@ -205,7 +206,7 @@ cl; [[ "$code" != 0 ]] || fail "close passed a plan changed after approval: $out
 assert_contains "$out" "sprint complete refused"; assert_contains "$out" "after approval"
 
 # 8b. a second dispatch of the same gate is still a running gate: the old, recorded report does not stand in for it
-new_project again; new_ticket normal; cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"
+new_project again; new_ticket normal; cl; rows_listed "$(listed)"; cl "${ROWS[@]}"
 eval_report fail; cl; assert_contains "$out" "did not pass"; echo fix >> README.md; git commit -q -am fix
 sleep 1; cl; assert_contains "$out" "dispatch the evaluator"
 before="$(find "$t" -type f | sort | xargs cksum)"
@@ -238,7 +239,7 @@ new_ticket normal; git update-ref refs/remotes/origin/main HEAD; echo 'echo two'
 cl; assert_eq 0 "$code" "code only: $out"
 assert_contains "$(row doc-audit)" "no user-facing doc changed"; assert_contains "$(row break-it)" "removed in this project's pipeline"
 assert_eq "code-simplifier,code-reviewer,security-review,mutation-test" "$(listed)" "$out"
-rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; eval_report pass; cl; assert_contains "$out" "finish the record"
+rows_listed "$(listed)"; cl "${ROWS[@]}"; eval_report pass; cl; assert_contains "$out" "finish the record"
 assert_grep '^Pipeline: removed break-it \(canon-config/pipeline.yaml\)$' "$t/summary.md"
 finish_record; cl; assert_contains "$out" "Sprint completed: $id"
 
@@ -287,7 +288,7 @@ EOF
 # 11. Copilot CLI: the gate writes nothing; close copies its report from the session record (relay-report) and records it
 new_project copilot; new_ticket normal
 export COPILOT_CLI=1 COPILOT_HOME="$W/copilot-home"
-cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
+cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
 cl; assert_contains "$out" "has not reported a verdict"
 mkdir -p "$COPILOT_HOME/session-state/s1"
 eval_report pass; body="$(cat "$t/eval-report.md")"; rm "$t/eval-report.md"
@@ -309,7 +310,7 @@ sed -i.bak 's/^Tier: normal | Risk: x$/Tier: normal | Risk: x | Close model: hai
 export COCKPIT_TICKET="$id"; cl; unset COCKPIT_TICKET
 assert_eq 0 "$code" "switch: $out"; assert_contains "$out" "end your turn now; then run sprint close $id"; assert_eq "" "$(row code-simplifier)"
 "$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1; rm scripts/test.sh; git commit -q -am "no test command"
-cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_eq 0 "$code" "no command: $out"; assert_contains "$out" "does not know this project's full test command"
+cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_eq 0 "$code" "no command: $out"; assert_contains "$out" "does not know this project's full test command"
 "$SPRINT" evidence stamp "$id" test-sh --clean-copy -- true >/dev/null 2>&1
 cl; assert_eq 1 "$code" "stale hand-made log: $out"; assert_contains "$out" "fix: sprint evidence stamp $id mine -- true"
 "$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1
@@ -338,7 +339,7 @@ git update-ref refs/remotes/origin/main HEAD; new_ticket normal
 mkdir -p "$W/killbin"; printf '#!/bin/sh\nkill -TERM $PPID\nexit 143\n' > "$W/killbin/shellcheck"; chmod +x "$W/killbin/shellcheck"
 PATH="$W/killbin:$opath"; cl; PATH="$opath"
 assert_eq 1 "$code" "killed pre-gate: $out"; assert_contains "$out" "pre-gate-check failed"; ! grep -qx 'exit 0' "$t/evidence/pre-gate.log" 2>/dev/null || fail "a killed pre-gate left an exit-0 log"
-cl; rows $(tr , ' ' <<< "$(listed)")
+cl; rows_listed "$(listed)"
 export CLOSE_SUITE=hang CLOSE_MARK="$W/hanging"
 set -m; "$SPRINT" close "$id" "${ROWS[@]}" >/dev/null 2>&1 & pid=$!; set +m
 for _ in $(seq 1 600); do [[ -f "$CLOSE_MARK" ]] && break; sleep 0.1; done
@@ -353,8 +354,30 @@ new_project noorigin; git update-ref -d refs/remotes/origin/main; new_ticket nor
 cl; assert_eq 0 "$code" "no origin: $out"; assert_contains "$out" "no git baseline"
 assert_eq "code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test" "$(listed)" "$out"
 assert_eq "" "$(row skill-eval)$(row code-simplifier)$(row mutation-test)"
-rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"; eval_report pass
+rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"; eval_report pass
 cl; assert_contains "$out" "finish the record"; finish_record; cl; assert_contains "$out" "Sprint completed: $id"
+
+# 16. a folder without git (a PM or designer's): nothing can be stamped or diffed, and the close still completes, fail and all
+for suite in yes no; do
+  mkdir -p "$W/plain-$suite/scripts"; cd "$W/plain-$suite"
+  [[ "$suite" == no ]] || { printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; chmod +x scripts/test.sh; }
+  id="$("$SPRINT" start "No git $suite" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$id"
+  printf '# Plan\n\n## Sign-off\nTier: normal | Risk: x\n\n- [ ] Plan approved\n\n## Approach\nx\n' > "$t/plan.md"; pin_plan "$t/plan.md"
+  printf '# Acceptance\n\n## Criteria\n- [ ] C1. the thing works\n\n## Test Plan\n- [ ] C1: `bash scripts/test.sh` (protects the close)\n\n## QA\n- [ ] Tested locally\n' > "$t/acceptance.md"
+  echo note > notes.md; "$SPRINT" confirm-close "$id" >/dev/null 2>&1
+  cl; assert_eq 0 "$code" "no git $suite: $out"; assert_eq "code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test" "$(listed)" "$out"
+  [[ "$out" != *"unbound variable"* ]] || fail "doc-check crashed: $out"
+  rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_eq 0 "$code" "no git call 2: $out"; assert_contains "$out" "dispatch the evaluator"
+  cl; assert_contains "$out" "has not reported a verdict"
+  nogit_report() { sleep 1; printf 'evaluator-run-id: %s-%s\ngraded-head: none\nModel: sonnet (Admin Evaluator default, claude)\n\n## Criteria\n| Criterion | Status | Evidence |\n|---|---|---|\n| C1: it | %s | x |\n\n## Test Plan\n| Item | Status | Notes |\n|---|---|---|\n| C1: `bash scripts/test.sh` (protects the close) | %s | x |\n\n## Verdict\n%s: fixture\n' "$(date +%s)" "$RANDOM" "$1" "$1" "$1" > "$t/eval-report.md"; }
+  nogit_report fail; cl; assert_eq 0 "$code" "no git fail: $out"; assert_contains "$out" "fix, then remove that report"
+  rm "$t/eval-report.md"; cl; assert_contains "$out" "dispatch the evaluator"
+  cl; assert_contains "$out" "has not reported a verdict"
+  nogit_report pass; cl; assert_eq 0 "$code" "no git pass: $out"; assert_contains "$out" "finish the record"
+  assert_contains "$(row eval)" "pass — fixture"
+  finish_record; cl; assert_eq 0 "$code" "no git complete: $out"; assert_contains "$out" "Sprint completed: $id"
+  [[ ! -d "$t/evidence" ]] || fail "a folder without git got an evidence log"
+done
 
 DONE=1
 echo "sprint-close: ok"
