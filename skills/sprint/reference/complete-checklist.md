@@ -26,7 +26,7 @@ The steps below say how to do what it stops for.
      follow `skills/skill-eval/SKILL.md`; advisory, batched in step 2.
    - `reviewer` ≠ `code-reviewer`.
    - No push to `origin/main` until reviewer and evaluator report.
-2. **Reviewer** (advisory; high-risk always, normal if switched on): `Agent` with `subagent_type: "canon-reviewer"`, batched with break-it, skill-eval executors; `sprint close` after all, before any fix or commit. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
+2. **Reviewer** (advisory; high-risk always, normal if switched on): `Agent` with `subagent_type: "canon-reviewer"`, after break-it and skill-eval are reported; `sprint close` when it returns, before any fix or commit. A stop names its step (snapshot differs: show PRE hash; `shape refused`: re-dispatch). NO: surfaced, not blocking.
 3. **Evaluator** (binding). First `security-review` (inline) on the final diff. Then,
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`

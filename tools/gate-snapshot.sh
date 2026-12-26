@@ -243,6 +243,8 @@ if [[ "$mode" == pre ]]; then
   # digest is recorded so post can say if the gate changed what it grades
   wt_write_ok "$file" "$file.scope" "$file.checked" || exit 1   # t-f7e6
   rm -f "$file.checked"   # t-2f0b: a new snapshot ends the last gate-done's "post already passed" (sprint gate-done)
+  # t-ca5c: and its "recorded" mark: the report on disk is the last run's until this gate reports
+  [[ -z "$role" ]] || ! wt_write_ok "$(dirname "$file")/gate-done.$role" || rm -f "$(dirname "$file")/gate-done.$role"
   # t-bb74: set -e does not stop on a failed redirect of a { } group: without the check pre said "recorded" and logged gate.started
   { snapshot; echo "stash=${stash:-none}"; [[ -z "$role" ]] || echo "role=$role"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$file" \
     || { echo "gate-snapshot: pre could not write $file (nothing recorded)" >&2; exit 1; }

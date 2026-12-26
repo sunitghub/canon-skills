@@ -17,7 +17,9 @@ cleanup() {
     d="$(sed -n 's/^dir=//p' "$f")"; [[ "$d" == /*/* ]] && rm -rf "$d"
   done
   rm -rf "$W"
+  [[ -n "$DONE" ]] || exit 1   # bash 3.2 can reach this trap with status 0 after a set -u crash
 }
+DONE=""
 trap cleanup EXIT
 unset COCKPIT_AGENT COPILOT_CLI CLAUDECODE CANON_TICKETS_DIR
 
@@ -132,7 +134,9 @@ cl; assert_eq 0 "$code" "after the suite is back: $out"; assert_contains "$out" 
 # 2. high-risk: six calls, security-review and the sweep only after the reviewer
 new_project high; new_ticket high-risk; calls=0
 cl; assert_eq 0 "$code" "high 1: $out"; assert_eq "code-simplifier,code-reviewer,doc-audit,break-it" "$(listed)" "$out"
-rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
+first="$(listed)"
+cl --row security-review ran early; assert_eq 1 "$code"; assert_contains "$out" "comes after the reviewer"; assert_eq "" "$(row security-review)"; calls=$((calls - 1))
+rows $(tr , ' ' <<< "$first"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
 review
 cl; assert_eq 0 "$code" "high 3: $out"; assert_eq "security-review,mutation-test" "$(listed)" "$out"
 assert_contains "$(row reviewer)" "verdict: YES"
@@ -199,6 +203,20 @@ sed -i.bak 's/^- \[ \] Tested locally$/- [x] Tested locally/' "$t/acceptance.md"
 sed -i.bak 's/^x$/changed after approval/' "$t/plan.md"; rm -f "$t/plan.md.bak" "$t/acceptance.md.bak"
 cl; [[ "$code" != 0 ]] || fail "close passed a plan changed after approval: $out"
 assert_contains "$out" "sprint complete refused"; assert_contains "$out" "after approval"
+
+# 8b. a second dispatch of the same gate is still a running gate: the old, recorded report does not stand in for it
+new_project again; new_ticket normal; cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"
+eval_report fail; cl; assert_contains "$out" "did not pass"; echo fix >> README.md; git commit -q -am fix
+sleep 1; cl; assert_contains "$out" "dispatch the evaluator"
+before="$(find "$t" -type f | sort | xargs cksum)"
+cl; assert_contains "$out" "has not reported a verdict"; assert_eq "$before" "$(find "$t" -type f | sort | xargs cksum)"
+cl --row code-reviewer ran late; assert_contains "$out" "no row written"
+# 8c. a report gate-done refuses (a commit after it graded) names the way to dispatch again, and that way takes a new snapshot
+eval_report pass; echo late >> README.md; git commit -q -am late
+cl; assert_eq 1 "$code" "a stale graded-head: $out"; assert_contains "$out" "gate-done evaluator failed"; assert_contains "$out" "To dispatch the evaluator again instead"
+rm "$t/eval-report.md" "$t/gate-snapshot.txt"
+cl; assert_eq 0 "$code" "re-dispatch: $out"; assert_contains "$out" "dispatch the evaluator"; [[ -f "$t/gate-snapshot.txt" ]] || fail "no new snapshot"
+"$TKT" close "$id" --no-sprint >/dev/null
 
 # 9. automatic skips: a docs-only change skips the simplifier; a failed scope command or an empty list records nothing
 new_project skips; new_ticket normal
@@ -284,4 +302,5 @@ node -e '
 cl; assert_eq 0 "$code" "copilot: $out"; assert_contains "$out" "finish the record"; assert_contains "$(row eval)" "pass — fixture"
 unset COPILOT_CLI COPILOT_HOME
 
+DONE=1
 echo "sprint-close: ok"

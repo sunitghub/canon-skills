@@ -234,6 +234,7 @@ _close_facts() {
   while IFS= read -r g; do
     [[ -z "$g" ]] || grep -qE "^\|[[:space:]]*${g}[[:space:]]*\|" <<< "$(_acceptance_section "Wrapup Gates" "$acc")" || need=1
   done <<< "$CLOSE_CHECKS"
+  [[ "$answer" == yes ]] || need=0   # no yes: the question is the step, whatever git can say
   _close_kind_facts "$need" || return 1
 
   CLOSE_FACTS+=("answer=$answer" "open=$open" "returned=$returned" "dirty=$dirty" "verdict=$verdict" "graded=$graded" "fails=$fails"
@@ -258,7 +259,8 @@ _close_next() {
 _close_prompt_path() {
   local p; p="$(awk -F'\t' -v g="$1" '$2 == g { print $8; exit }' <<< "$CLOSE_FULL")"
   [[ "$p" == - || -z "$p" ]] && return 0
-  if [[ -f "$CLOSE_ROOT/$p" ]]; then echo "$p"; else echo "${p/skills\//.claude/skills/}"; fi
+  local dir=.claude; [[ "$(_report_harness)" != copilot ]] || dir=.agents
+  if [[ -f "$CLOSE_ROOT/$p" ]]; then echo "$p"; else echo "${p/skills\//$dir/skills/}"; fi
 }
 
 _close_stop_checks() {
@@ -328,11 +330,14 @@ _close_stop_summary() {
 # _close_rows <gate status evidence>... — the model's results. Every triple is checked before any is written.
 _close_rows() {
   local -a rows=("$@")
-  local i g full on
+  local i g full on late=""
   full="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$CLOSE_ROOT")" || return 1
   on="$(awk -F'\t' '$4 != "off" && $12 == "acceptance.wrapup-row" { print $2 }' <<< "$full")"
+  # high-risk: security-review and the sweep see the reviewer's fixes, so their rows wait for its report
+  if [[ "$(_signoff_tier "$CLOSE_TDIR/plan.md")" == high-risk && ! -f "$CLOSE_TDIR/review-notes.md" ]]; then late=" security-review mutation-test "; fi
   for (( i = 0; i < ${#rows[@]}; i += 3 )); do
     g="${rows[i]}"
+    [[ "$late" != *" $g "* ]] || { echo "sprint close: --row $g comes after the reviewer, which has not reported" >&2; return 1; }
     [[ "$g" != reviewer && "$g" != eval ]] || { echo "sprint close: --row $g is refused: canon records a gate's verdict from its report" >&2; return 1; }
     grep -qxF -- "$g" <<< "$on" || { echo "sprint close: --row $g is not a check that is on in this pipeline (one of: ${on//$'\n'/ })" >&2; return 1; }
     [[ "${rows[i+1]}" == ran || "${rows[i+1]}" == skipped ]] || { echo "sprint close: --row $g: the status is ran or skipped, not '${rows[i+1]}'" >&2; return 1; }
@@ -435,7 +440,10 @@ cmd_close() {
         esac
         _close_sprint wrapup-row "$id" "$gate" skipped "$why" || { _close_fail "wrapup-row $gate" $?; return 1; } ;;
       "run gate-done "*)
-        _close_sprint gate-done "$id" "${step##* }" || { _close_fail "gate-done ${step##* }" $?; return 1; } ;;
+        _close_sprint gate-done "$id" "${step##* }" || {
+          _close_fail "gate-done ${step##* }" $? || true   # the hint below must still print under errexit
+          echo "To dispatch the ${step##* } again instead: remove $CLOSE_TDIR/$(gate_report "${step##* }") and $CLOSE_TDIR/gate-snapshot.txt, then run sprint close $id" >&2
+          return 1; } ;;
       "run pre-gate")
         out="$(_close_sprint pre-gate-check "$id" 2>&1)" || rc=$?
         printf '%s\n' "$out"
