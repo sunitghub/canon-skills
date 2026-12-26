@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.148] - 2026-12-26
+
+- Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
+- Added: a list of what else uses the names you changed. `sprint callers <id>` prints it, `sprint approve`, `sprint pre-gate-check` and the reviewer and evaluator prompts carry it, and every tagged gate finding is now logged as a `gate.finding` event, with whether the list had it (t-7f89)
+
 ## [0.91.147] - 2026-12-25
 
 - Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
