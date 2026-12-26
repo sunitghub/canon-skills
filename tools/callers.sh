@@ -63,11 +63,23 @@ fi
 # the files references are read from: tracked text files (-I skips binaries) plus new untracked ones
 rc=0; g grep -z -I -l -e '' > "$work/tracked.z" 2>"$work/err" || rc=$?
 (( rc <= 1 )) || fail "git grep failed: $(head -n 1 "$work/err")"
-tr '\0' '\n' < "$work/tracked.z" > "$work/tracked"
+# a name with a newline would split into two other paths: said, not read
+: > "$work/badnames"
+while IFS= read -r -d '' f; do
+  if [[ "$f" == *$'\n'* ]]; then printf '%s\n' "${f//$'\n'/?}" >> "$work/badnames"; else printf '%s\n' "$f"; fi
+done < "$work/tracked.z" > "$work/tracked"
 cat "$work/tracked" "$work/untracked" \
   | { grep -vE '(^|/)(node_modules|dist|build|__pycache__|vendor)/|\.(md|txt|csv|jsonl|log|svg|map|lock|min\.js)$|(^|/)CHANGELOG[^/]*$|^\.tickets/|^\.reports/' || (( $? == 1 )); } > "$work/candidates"
 # only regular files are ever opened: a committed symlink could name /dev/zero or a file outside the checkout
-while IFS= read -r f; do [[ ! -f "$f" || -L "$f" ]] || printf '%s\n' "$f"; done < "$work/candidates" > "$work/files"
+lastdir="" linked=0
+while IFS= read -r f; do
+  d="${f%/*}"; [[ "$d" != "$f" ]] || d=""
+  if [[ "$d" != "$lastdir" ]]; then   # a folder swapped for a symlink would lead the read outside the checkout
+    lastdir="$d"; linked=0
+    while [[ -n "$d" ]]; do [[ ! -L "$d" ]] || linked=1; [[ "$d" == */* ]] || break; d="${d%/*}"; done
+  fi
+  (( linked )) || [[ ! -f "$f" || -L "$f" ]] || printf '%s\n' "$f"
+done < "$work/candidates" > "$work/files"
 
 cat > "$work/names.awk" <<'AWK'
 # the diff (or the plan text) -> kind<TAB>name on stdout; changed new-file lines, unsupported and unscanned files to their own files
@@ -153,7 +165,7 @@ inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) oldpath =
 !inhdr && /^[+-]/ { changed(substr($0, 2)) }
 AWK
 
-: > "$work/chg"; : > "$work/unsupported"; : > "$work/notscanned"; : > "$work/headers"
+: > "$work/chg"; : > "$work/unsupported"; cp "$work/badnames" "$work/notscanned"; : > "$work/headers"
 if [[ -n "$plan" ]]; then
   awk -v mode=plan -f "$work/names.awk" "$plan" > "$work/names" || fail "could not read names from the plan"
 else
@@ -174,7 +186,7 @@ function cut(s, n) {
   if (substr(s, n + 1, 1) !~ /[\200-\277]/) return substr(s, 1, n)
   s = substr(s, 1, n); sub(/[\300-\377][\200-\277]*$/, "", s); return s
 }
-function clean(s) { gsub(/[[:cntrl:]`]/, "", s); gsub(/\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]/, "", s); return cut(s, 200) }
+function clean(s) { gsub(/[[:cntrl:]`]/, "", s); while (gsub(/\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]/, "", s)) {}; return cut(s, 200) }
 function title(s,   q, i, c, r) {
   if (match(s, /^[ \t]*(test|it)(\.(only|skip|fixme))?\([ \t]*['"`]/)) {
     q = substr(s, RLENGTH, 1); r = substr(s, RLENGTH + 1)
@@ -209,7 +221,7 @@ BEGIN {
         word(w[i])
         if (w[i] !~ /[-$]/) continue
         np = split(w[i], part, /[-$]+/)
-        for (j = 1; j <= np; j++) if (part[j] != w[i] && kind[part[j]] != "sel" && kind[part[j]] != "route") word(part[j])
+        for (j = 1; j <= np; j++) if (part[j] != w[i] && (part[j] in kind) && kind[part[j]] != "sel" && kind[part[j]] != "route") word(part[j])
       }
     }
     close("./" f)

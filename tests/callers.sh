@@ -164,6 +164,16 @@ mkdir -p "$W/real/sub"; run --base HEAD --tsv "$W/linkdir/sub/l.tsv"; assert_eq 
 [[ ! -e "$W/real/l.tsv" && ! -e "$W/real/sub/l.tsv" ]] || fail "written through a symlinked folder"
 echo stale > "$W/stale.tsv"; TMPDIR="$W/nowhere" run --base HEAD --tsv "$W/stale.tsv"; [[ "$code" != 0 && ! -e "$W/stale.tsv" ]] || fail "a dead run left an earlier list"
 
+# 5g. a newline in a name, a folder swapped for a symlink, nested control sequences (C8)
+git checkout -q .
+mkdir -p sw; printf 'hostile();\n' > sw/in.js; printf 'hostile();\n' > "$(printf 'nl\nname.js')"
+printf "test('a\302\302\233\233b', () => ctlfn());\n" > tests/ctl.spec.js; git add -A; git commit -q -m shapes
+rm -r sw; mkdir "$W/out-sw"; printf 'hostile();\nhostile();\n' > "$W/out-sw/in.js"; ln -s "$W/out-sw" sw
+printf 'function hostile(e) {}\n' > src/h.js; printf 'function ctlfn(b) {}\n' > src/ctl.js
+run --base HEAD; assert_eq 0 "$code"
+assert_contains "$out" "nl?name.js"; absent "$out" "sw/in.js:"; assert_contains "$out" 'tests/ctl.spec.js "ab": ctlfn:1'
+rm sw; git checkout -q .; git rm -q "$(printf 'nl\nname.js')"; git commit -q -m nonl
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"
