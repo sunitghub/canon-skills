@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.149] - 2026-12-26
+
+- Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
+- Added: the activity log records which commits a sprint shipped: `head` on `sprint.completed` and `gate.finding`, `sha` on `github.merged` and `branch.merged` (t-9588)
+- Added: `sprint close <id>` runs every close step canon can and stops only for a check, a gate or a record that needs you; run it again after each stop. It also closes a sprint in a folder without git, where the evaluator prompt used to be refused. `gate.rejected` now names the refused evidence log and its kind (t-ca5c)
+
 ## [0.91.148] - 2026-12-26
 
 - Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
