@@ -260,6 +260,17 @@ assert_eq 1 "$(wc -l < "$SG/.claude/subagent-runs.jsonl" | tr -d ' ')"
 grep -q '"tokens":900' "$SG/.claude/subagent-runs.jsonl" || fail "the lone row was not replaced by the later one"
 rm -rf "$SG"
 # t-7c89: CANON_EVENT_ACTOR=system puts actor:system on an event canon records itself.
+# t-9588: each of the four kinds gets its commit id from a canon-go that takes it, and none from an older one or for a short id
+idf() { (source "$ROOT/tools/platform-lib.sh"; event_id_field "$@"); }
+full="$(printf 'd4%.0s' {1..20})"; ob="$(mktemp -d)"; old="$(old_schema_board "$ob")"
+for pair in "sprint.completed head" "gate.finding head" "github.merged sha" "branch.merged sha"; do
+  read -r kind field <<< "$pair"
+  assert_eq "$field=$full" "$(idf "$kind" "$field" "$full")"
+  assert_eq "" "$(SPRINT_CHECK_BIN="$old" idf "$kind" "$field" "$full")"
+  assert_eq "" "$(idf "$kind" "$field" "${full:0:7}")"
+done
+rm -rf "$ob"
+
 (source "$ROOT/tools/platform-lib.sh"; CANON_EVENT_ACTOR=system canon_event github.merged tkt "$G" "ticket=$gid" pr=7)
 assert_contains "$(event_line github.merged "$gid")" '"actor":"system"'
 # t-7c89: canon_event passes --actor only when the board advertises it and CANON_EVENT_ACTOR is set; a failing board never fails it.
