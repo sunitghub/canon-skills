@@ -30,11 +30,12 @@ done
 [[ "$max" =~ ^[0-9]+$ ]] || max=5
 
 work=""
-fail() { [[ -z "$tsv" ]] || rm -f -- "$tsv"; echo "callers: $1" >&2; exit 1; }
+fail() { printf 'callers: %s\n' "$(printf '%s' "$1" | LC_ALL=C tr -d '[:cntrl:]`' | cut -c1-180)" >&2; exit 1; }
 trap '[[ -z "$work" ]] || rm -rf "$work"' EXIT
 # the list is written inside a checkout an agent can write: never through a symlinked file or folder
 if [[ -n "$tsv" ]]; then
   [[ ! -L "$tsv" && ! -L "$(dirname "$tsv")" && ! -L "$(dirname "$(dirname "$tsv")")" ]] || { echo "callers: $tsv is (under) a symlink; not written" >&2; exit 1; }
+  rm -f -- "$tsv"   # an earlier run's list must not survive a run that dies
 fi
 [[ -z "$plan" ]] || { [[ -f "$plan" && -r "$plan" ]] || fail "cannot read $plan"; plan="$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")"; }
 [[ -z "$tsv" ]] || { mkdir -p "$(dirname "$tsv")" || fail "cannot create the folder for $tsv"; tsv="$(cd "$(dirname "$tsv")" && pwd -P)/$(basename "$tsv")"; }
@@ -47,21 +48,22 @@ g() { git -c core.quotePath=false "$@"; }
 : > "$work/diff"; : > "$work/untracked"
 if [[ -n "$base" ]]; then
   range=("$base"); [[ -z "$head" ]] || range+=("$head")
-  g diff -U0 --no-color --no-ext-diff --no-textconv --no-renames --no-relative --src-prefix=a/ --dst-prefix=b/ "${range[@]}" -- > "$work/diff" 2>"$work/err" \
+  g diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --no-renames --no-relative --src-prefix=a/ --dst-prefix=b/ "${range[@]}" -- > "$work/diff" 2>"$work/err" \
     || fail "git diff failed: $(head -n 1 "$work/err")"
   if [[ -z "$head" ]]; then
     g ls-files -z --others --exclude-standard > "$work/u0" 2>"$work/err" || fail "git ls-files failed: $(head -n 1 "$work/err")"
     while IFS= read -r -d '' f; do
       [[ "$f" != .tickets/* && -f "$f" && ! -L "$f" && "$f" != *$'\n'* ]] || continue
       printf '%s\n' "$f" >> "$work/untracked"
-      rc=0; g diff -U0 --no-color --no-ext-diff --no-textconv --no-index --src-prefix=a/ --dst-prefix=b/ -- /dev/null "$f" >> "$work/diff" 2>"$work/err" || rc=$?
+      rc=0; g diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --no-index --src-prefix=a/ --dst-prefix=b/ -- /dev/null "$f" >> "$work/diff" 2>"$work/err" || rc=$?
       (( rc <= 1 )) || fail "git diff failed: $(head -n 1 "$work/err")"
     done < "$work/u0"
   fi
 fi
 # the files references are read from: tracked text files (-I skips binaries) plus new untracked ones
-rc=0; g grep -I -l -e '' > "$work/tracked" 2>"$work/err" || rc=$?
+rc=0; g grep -z -I -l -e '' > "$work/tracked.z" 2>"$work/err" || rc=$?
 (( rc <= 1 )) || fail "git grep failed: $(head -n 1 "$work/err")"
+tr '\0' '\n' < "$work/tracked.z" > "$work/tracked"
 cat "$work/tracked" "$work/untracked" \
   | { grep -vE '(^|/)(node_modules|dist|build|__pycache__|vendor)/|\.(md|txt|csv|jsonl|log|svg|map|lock|min\.js)$|(^|/)CHANGELOG[^/]*$|^\.tickets/|^\.reports/' || (( $? == 1 )); } > "$work/candidates"
 # only regular files are ever opened: a committed symlink could name /dev/zero or a file outside the checkout
@@ -102,6 +104,7 @@ function bindings(p,   s, x, v) {
 function changed(l,   t, x, y, n, p, i, d, v) {
   if (kind == "doc") return
   if (kind == "other") { if (!(path in other)) { other[path] = 1; print path > notscanned } return }
+  if (length(l) > 5000) { if (!(path in long)) { long[path] = 1; print path " (long line)" > notscanned } return }
   if (kind == "bare") {
     e = path; sub(/.*\./, ".", e); if (!(e in ext)) { ext[e] = 1; print e > unsupported }
     t = l; while (match(t, /[A-Za-z_][A-Za-z0-9_]*/)) { if (RLENGTH >= 5) out("bare", substr(t, RSTART, RLENGTH)); t = substr(t, RSTART + RLENGTH) }
@@ -137,8 +140,9 @@ mode == "plan" {   # backticked tokens only; a path, option or command is not on
 BEGIN { if (files != "") while ((getline f < files) > 0) regular[f] = 1 }
 # headers only before the first @@: an added line that starts `++ ` must not read as a file header
 /^diff --git / { inhdr = 1; path = ""; next }
-inhdr && /^\+\+\+ / { p = substr($0, 5); sub(/\t$/, "", p); if (p != "/dev/null") { path = substr(p, 3); kind = lang(path); test = (path ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/); if (kind == "js") bindings(path) } next }
-inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p != "/dev/null") { oldpath = substr(p, 3) } next }
+inhdr && /^\+\+\+ / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) { path = "\""; kind = "doc"; next }   # a quoted path is left to the unnamed-file list
+  if (p != "/dev/null") { path = substr(p, 3); print path > headers; kind = lang(path); test = (path ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/); if (kind == "js") bindings(path) } next }
+inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) oldpath = "quoted.md"; else if (p != "/dev/null") { oldpath = substr(p, 3); print oldpath > headers } next }
 /^@@/ {
   inhdr = 0
   if (path == "") { path = oldpath; kind = lang(path); test = 0; deleted = 1 } else deleted = 0
@@ -149,17 +153,28 @@ inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p != "/dev/null") {
 !inhdr && /^[+-]/ { changed(substr($0, 2)) }
 AWK
 
-: > "$work/chg"; : > "$work/unsupported"; : > "$work/notscanned"
+: > "$work/chg"; : > "$work/unsupported"; : > "$work/notscanned"; : > "$work/headers"
 if [[ -n "$plan" ]]; then
   awk -v mode=plan -f "$work/names.awk" "$plan" > "$work/names" || fail "could not read names from the plan"
 else
-  awk -v files="$work/files" -v chg="$work/chg" -v unsupported="$work/unsupported" -v notscanned="$work/notscanned" -f "$work/names.awk" "$work/diff" > "$work/names" \
+  awk -v files="$work/files" -v chg="$work/chg" -v unsupported="$work/unsupported" -v notscanned="$work/notscanned" -v headers="$work/headers" -f "$work/names.awk" "$work/diff" > "$work/names" \
     || fail "could not read names from the diff"
+  # a changed file the headers did not name (binary to git, or a path git quotes) is said, never silently left out
+  g diff --name-only -z --no-renames --no-relative "${range[@]}" -- > "$work/changed.z" 2>"$work/err" || fail "git diff failed: $(head -n 1 "$work/err")"
+  { tr '\0' '\n' < "$work/changed.z"; cat "$work/untracked"; } \
+    | awk -v headers="$work/headers" 'BEGIN { while ((getline h < headers) > 0) seen[h] = 1 }
+        !($0 in seen) && $0 !~ /^\.(tickets|reports)\/|\.(md|txt)$/' >> "$work/notscanned"
 fi
 
 cat > "$work/scan.awk" <<'AWK'
 function now() { srand(); return srand() }
-function clean(s) { gsub(/[[:cntrl:]`]/, "", s); return substr(s, 1, 200) }
+# also C1 controls, line separators and bidi overrides (bytes, under LC_ALL=C); a cut never splits a UTF-8 character
+function cut(s, n) {
+  if (length(s) <= n) return s
+  if (substr(s, n + 1, 1) !~ /[\200-\277]/) return substr(s, 1, n)
+  s = substr(s, 1, n); sub(/[\300-\377][\200-\277]*$/, "", s); return s
+}
+function clean(s) { gsub(/[[:cntrl:]`]/, "", s); gsub(/\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]/, "", s); return cut(s, 200) }
 function title(s,   q, i, c, r) {
   if (match(s, /^[ \t]*(test|it)(\.(only|skip|fixme))?\([ \t]*['"`]/)) {
     q = substr(s, RLENGTH, 1); r = substr(s, RLENGTH + 1)
@@ -175,6 +190,7 @@ function hit(m,   k) {
   if (!((m, f) in infile)) { infile[m, f] = 1; mfiles[m] = mfiles[m] f "\n" }
   if (count[m] <= 20) { nh[m]++; hfile[m, nh[m]] = f; hline[m, nh[m]] = ln; htitle[m, nh[m]] = istest ? cur : ""; htest[m, nh[m]] = istest }
 }
+function word(m) { if ((m in kind) && kind[m] != "key" && last[m] != f ":" ln) { last[m] = f ":" ln; hit(m) } }
 BEGIN {
   list = ENVIRON["CL_WORK"]; max = ENVIRON["CL_MAX"] + 0; tsv = ENVIRON["CL_TSV"]
   while ((getline s < (list "/names")) > 0) { split(s, a, "\t"); if (!(a[2] in kind)) { kind[a[2]] = a[1]; order[++nn] = a[2]; if (a[1] == "key") nk++ } }
@@ -182,13 +198,19 @@ BEGIN {
   start = now(); stopped = 0
   while (nn && !stopped && (getline f < (list "/files")) > 0) {
     istest = (f ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$|(^|\/)test_[^\/]*\.py$/)
-    ln = 0; cur = ""
+    ln = 0; cur = ""; bytes = 0
     while ((getline s < ("./" f)) > 0) {
-      if (ln++ % 2000 == 0 && now() - start >= max) { stopped = 1; break }
+      bytes += length(s)   # long lines: read the clock by bytes too
+      if (ln++ % 2000 == 0 || bytes > 1000000) { bytes = 0; if (now() - start >= max) { stopped = 1; break } }
       if (istest) cur = title(s)
       if (nk && index(s, "(")) for (m in kind) if (kind[m] == "key" && (index(s, "('" m "')") || index(s, "(\"" m "\")"))) hit(m)
       gsub(/[^A-Za-z0-9_$-]+/, " ", s); nw = split(s, w, " ")
-      for (i = 1; i <= nw; i++) if ((w[i] in kind) && kind[w[i]] != "key" && last[w[i]] != f ":" ln) { last[w[i]] = f ":" ln; hit(w[i]) }
+      for (i = 1; i <= nw; i++) {
+        word(w[i])
+        if (w[i] !~ /[-$]/) continue
+        np = split(w[i], part, /[-$]+/)
+        for (j = 1; j <= np; j++) if (part[j] != w[i] && kind[part[j]] != "sel" && kind[part[j]] != "route") word(part[j])
+      }
     }
     close("./" f)
   }
@@ -196,7 +218,7 @@ BEGIN {
   for (i = 1; i <= nn; i++) {
     m = order[i]; if (!count[m]) continue
     if (count[m] > 20) {
-      common = common "  too common to list: " clean(m) " (" count[m] " references)\n"
+      common = common "  too common to list: " cut(clean(m), 150) " (" count[m] " references)\n"
       if (tsv != "") { c = split(mfiles[m], p, "\n"); for (j = 1; j < c; j++) if (p[j] !~ /\t/) print m "\t" kind[m] "\t" p[j] "\t0" > tsv }
       continue
     }
@@ -215,15 +237,19 @@ BEGIN {
   else printf "callers: %d names from %s; %d references outside it in %d files, %d tests\n", nn, ENVIRON["CL_FROM"], refs, nf, ntests
   if (stopped) printf "  scan stopped at %d s: the list is incomplete\n", max
   while ((getline s < (list "/unsupported")) > 0) printf "  no definition finder for %s; showing bare-name matches\n", clean(s)
-  while ((getline s < (list "/notscanned")) > 0) unsc = unsc " " s
-  if (unsc != "") print "  not scanned:" clean(unsc)
-  # tests first, then the groups touching the most names
-  for (g = 1; g <= ng; g++) {
-    w1 = (gtest[g] ? 1000000 : 0) + gn[g]
-    for (i = g - 1; i >= 1 && weight[i] < w1; i--) { weight[i + 1] = weight[i]; sorted[i + 1] = sorted[i] }
-    weight[i + 1] = w1; sorted[i + 1] = g
+  # every unscanned file is named: as many lines as it takes, none cut
+  while ((getline s < (list "/notscanned")) > 0) {
+    s = clean(s)
+    if (unsc != "" && length(unsc) + length(s) > 180) { print "  not scanned:" unsc; unsc = "" }
+    unsc = unsc " " cut(s, 180)
   }
-  for (i = 1; i <= ng; i++) { g = sorted[i]; print clean("  " gfile[g] (gtitle[g] != "" ? " \"" substr(gtitle[g], 1, 90) "\"" : "") ":" gnames[g]) }
+  if (unsc != "") print "  not scanned:" unsc
+  # tests first, then the groups touching the most names (bucketed: no sort that grows with the square of the groups)
+  for (g = 1; g <= ng; g++) bucket[gtest[g] ? 1 : 0, gn[g]] = bucket[gtest[g] ? 1 : 0, gn[g]] g " "
+  for (t = 1; t >= 0; t--) for (sz = nn; sz >= 1; sz--) {
+    c = split(bucket[t, sz], p, " ")
+    for (i = 1; i <= c; i++) { g = p[i]; print clean("  " gfile[g] (gtitle[g] != "" ? " \"" cut(gtitle[g], 90) "\"" : "") ":" gnames[g]) }
+  }
   printf "%s", common
 }
 AWK

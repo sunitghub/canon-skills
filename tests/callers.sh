@@ -117,6 +117,53 @@ run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"; assert_contains "$out" "hos
 absent "$out" "scan stopped"
 git checkout -q .
 
+# 5c. what git hides or the finder cannot read is said, never a silent "no callers" (C2, C4)
+git checkout -q .
+printf 'function loadcfg() { :; }\nloadcfg --caller\nx=1\n' > src/hunk.sh
+printf 'function binfn() {}\n' > src/bin.js; printf 'function quoted() {}\n' > 'src/q"u.js'; printf 'function quotedref() {}\n' > src/qr.js; printf 'quotedref();\n' > 'src/r"r.js'
+printf 'function Ptrname() {}\nfunction dashfn() {}\n' > src/word.js; printf 'Ptrname->count;\nx = dashfn-1;\necho $Ptrname;\n' > src/word.php
+git add -A; git commit -q -m hidden
+git config diff.interHunkContext 50
+printf 'function loadcfg() { true; }\nloadcfg --caller\nx=2\n' > src/hunk.sh
+echo 'src/bin.js -diff' > .gitattributes
+printf 'function binfn(a) {}\n' > src/bin.js; printf 'function quoted(a) {}\n' > 'src/q"u.js'; printf 'function quotedref(a) {}\n' > src/qr.js
+printf 'function Ptrname(a) {}\nfunction dashfn(a) {}\n' > src/word.js; printf '#!/bin/sh\nhostile() { :; }\n' > src/newtool
+run --base HEAD; assert_eq 0 "$code"
+assert_contains "$out" "src/hunk.sh: loadcfg:2"
+assert_contains "$out" 'src/r"r.js: quotedref:1'
+assert_contains "$out" "hostile:"   # named by an untracked script with no extension
+assert_contains "$out" "src/word.php: Ptrname:1,3 dashfn:2"
+unscanned="$(grep '^  not scanned:' <<< "$out")"; assert_contains "$unscanned" "src/bin.js"; assert_contains "$unscanned" 'src/q"u.js'; absent "$unscanned" '\"'
+git config --unset diff.interHunkContext; git checkout -q .; rm .gitattributes src/newtool
+
+# 5d. long lines: name reading skips them and says so, and the time cap still bounds the scan (C5)
+mkdir -p zz; awk 'BEGIN { s = "a."; while (length(s) < 40000) s = s s; for (i = 0; i < 600; i++) print s }' > zz/long.js; git add -A; git commit -q -m long
+printf 'function hostile(d) {}\n' > src/h.js
+CANON_CALLERS_MAX_S=1 run --base HEAD; assert_contains "$out" "scan stopped at 1 s"
+git checkout -q .; awk 'BEGIN { for (i = 0; i < 2000; i++) printf "o.abc;"; print "" }' > zz/long.js
+run --base HEAD; assert_contains "$out" "not scanned: zz/long.js (long line)"
+git checkout -q .; git rm -q zz/long.js; git commit -q -m nolong
+
+# 5e. every printed line fits, every unscanned file is named, direction and C1 controls are dropped (C4, C8)
+for i in $(seq 12); do echo x > "src/a-rather-long-file-name-number-$i.json"; done
+longname="$(printf 'n%.0s' $(seq 300))"; printf 'function %s() {}\n' "$longname" > src/ln.js; for i in $(seq 21); do echo "$longname();"; done > src/lnuse.js
+printf 'function ctlfn() {}\n' > src/ctl.js; printf "test('a\302\233b\342\200\256c', () => ctlfn());\n" > tests/ctl.spec.js
+git add -A; git commit -q -m wide
+for i in $(seq 12); do echo y > "src/a-rather-long-file-name-number-$i.json"; done
+printf 'function %s(a) {}\n' "$longname" > src/ln.js; printf 'function ctlfn(a) {}\n' > src/ctl.js
+run --base HEAD; assert_eq 0 "$code"
+awk 'length($0) > 200 { bad = 1 } END { exit bad }' <<< "$out" || fail "a line over 200 bytes: $out"
+for i in $(seq 12); do assert_contains "$out" "number-$i.json"; done
+assert_contains "$out" 'tests/ctl.spec.js "abc": ctlfn:1'
+git checkout -q .
+
+# 5f. no list is written through a symlinked folder, and a run that dies leaves no earlier list (C9)
+mkdir "$W/real"; ln -s "$W/real" "$W/linkdir"
+run --base HEAD --tsv "$W/linkdir/l.tsv"; assert_eq 1 "$code"; assert_contains "$err" "symlink"
+mkdir -p "$W/real/sub"; run --base HEAD --tsv "$W/linkdir/sub/l.tsv"; assert_eq 1 "$code"
+[[ ! -e "$W/real/l.tsv" && ! -e "$W/real/sub/l.tsv" ]] || fail "written through a symlinked folder"
+echo stale > "$W/stale.tsv"; TMPDIR="$W/nowhere" run --base HEAD --tsv "$W/stale.tsv"; [[ "$code" != 0 && ! -e "$W/stale.tsv" ]] || fail "a dead run left an earlier list"
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"
@@ -136,6 +183,10 @@ out="$("$SPRINT" callers "$id")"
 assert_contains "$out" "saveDraft:"; assert_contains "$out" "hostile:"
 assert_grep $'^saveDraft\tfn\tsrc/other\.js\t1$' "$t/evidence/callers.tsv"
 git checkout -q .
+mkdir "$W/elsewhere"; mv "$t" "$W/elsewhere/t"; ln -s "$W/elsewhere/t" "$t"; rm -rf "$W/elsewhere/t/evidence"
+"$SPRINT" callers "$id" >/dev/null 2>&1 && fail "sprint callers ran in a symlinked ticket folder"
+[[ ! -e "$W/elsewhere/t/evidence/callers.tsv" ]] || fail "written through a symlinked ticket folder"
+rm "$t"; mv "$W/elsewhere/t" "$t"
 
 # 8. gate-done writes one gate.finding per tagged finding, once per report (C10, C11)
 printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: x\n\n- [x] Plan approved\n\n## Approach\nx\n' > "$t/plan.md"; pin_plan "$t/plan.md"
@@ -191,6 +242,14 @@ got="$("$SPRINT_CHECK_BIN" gate-findings --report "$t/review-notes.md" --role re
 assert_eq $'missed-caller\x1fsrc/other.js\x1f1\x1f' "$got"
 grep -q '^missed-caller' "$TOOLS_DIR/finding-classes.tsv" || fail "missed-caller is not a finding class"
 grep -qF 'missed-caller' "$ROOT/skills/sprint/reference/review.md" && grep -qF 'missed-caller' "$ROOT/skills/sprint/reference/eval.md" || fail "a gate doc does not name missed-caller"
+
+# 9b. a list past the report limit is still read, and a FIFO marker never hangs gate-done (C10)
+{ for i in $(seq 9000); do printf 'common\tfn\tsome/long/path/number/%s.js\t0\n' "$i"; done; printf 'saveDraft\tfn\tsrc/other.js\t1\n'; } > "$W/big"
+got="$("$SPRINT_CHECK_BIN" gate-findings --report "$t/review-notes.md" --role reviewer --table "$TOOLS_DIR/finding-classes.tsv" --root "$project" --callers "$W/big" | sed -n 1p)"
+assert_eq $'missed-caller\x1fsrc/other.js\x1f1\x1fline' "$got"
+rm "$t/gate-findings.reviewer.sum"; mkfifo "$t/gate-findings.reviewer.sum"
+gd >/dev/null 2>&1 || fail "gate-done failed with a FIFO marker"
+rm "$t/gate-findings.reviewer.sum"
 
 # 10. an evaluator report's numbered findings are logged the same way (C10)
 printf 'evaluator-run-id: 1-1\n\n## Findings\n1. src/other.js:1 still passes one argument [class: missed-caller]\n' > "$W/eval.md"

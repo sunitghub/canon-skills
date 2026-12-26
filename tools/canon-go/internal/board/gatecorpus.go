@@ -90,7 +90,9 @@ func gcoModel(raw string) string {
 }
 
 // gcoRead returns a regular file's lines (at most gcoMaxFile bytes), or a fixed reason it could not.
-func gcoRead(path string) ([]string, string) {
+func gcoRead(path string) ([]string, string) { return gcoReadMax(path, gcoMaxFile) }
+
+func gcoReadMax(path string, max int64) ([]string, string) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -101,8 +103,9 @@ func gcoRead(path string) ([]string, string) {
 	if !fi.Mode().IsRegular() {
 		return nil, "not a regular file"
 	}
-	if fi.Size() > gcoMaxFile {
-		return nil, "larger than 256 KB"
+	tooBig := fmt.Sprintf("larger than %d KB", max>>10)
+	if fi.Size() > max {
+		return nil, tooBig
 	}
 	f, ofi, err := common.OpenRegular(path) // t-f172: a FIFO swapped in after the Lstat is refused, never blocks
 	if errors.Is(err, common.ErrNotRegular) || errors.Is(err, common.ErrChanged) {
@@ -111,12 +114,12 @@ func gcoRead(path string) ([]string, string) {
 		return nil, "unreadable"
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, gcoMaxFile+1))
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, "unreadable"
 	}
-	if ofi.Size() > gcoMaxFile || len(b) > gcoMaxFile {
-		return nil, "larger than 256 KB"
+	if ofi.Size() > max || int64(len(b)) > max {
+		return nil, tooBig
 	}
 	txt := strings.TrimPrefix(string(b), "\ufeff")
 	return strings.Split(strings.ReplaceAll(txt, "\r\n", "\n"), "\n"), ""

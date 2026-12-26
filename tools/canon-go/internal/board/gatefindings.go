@@ -12,6 +12,9 @@ import (
 // gate.finding event. It reads findings with finding-classes' own parser. The report is untrusted: only a table slug (else `unknown`), a
 // path git tracks, digits and a fixed word are printed, never the finding's text.
 
+// the saved callers list has a row per file for each too-common name, so a large change passes the report limit
+const gfMaxList = 8 << 20
+
 var gfRefRe = regexp.MustCompile(`([A-Za-z0-9_.@+/-]+):([0-9]{1,8})`)
 
 // gfListed says whether the saved callers list (name, kind, path, line; line 0 = a too-common name) had the finding's place: line, file,
@@ -73,9 +76,11 @@ func gateFindingsCLI(args []string, stdout, stderr io.Writer) int {
 	}
 	var tsv []string
 	if opt["callers"] != "" {
-		if ls, why := gcoRead(opt["callers"]); why == "" {
-			tsv = ls
+		ls, why := gcoReadMax(opt["callers"], gfMaxList)
+		if why != "" {
+			fmt.Fprintln(stderr, "gate-findings: the callers list was not read, so listed is left out:", why)
 		}
+		tsv = ls
 	}
 	for _, body := range fcFindingLines(report, opt["role"] == "reviewer") {
 		tag := fcTagRe.FindStringSubmatch(body)

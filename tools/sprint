@@ -1375,6 +1375,7 @@ cmd_callers() {
   [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint callers <ticket-id>" >&2; exit 2; }
   tdir="$(ticket_dir_for "$id")"
   [[ -f "$tdir/ticket.md" ]] || { echo "sprint callers: no ticket $id here" >&2; exit 2; }
+  [[ ! -L "$tdir" ]] || { echo "sprint callers: $tdir is a symlink; no list written" >&2; exit 1; }
   tdir="$(cd "$tdir" && pwd -P)"
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
   base="$(gate_base "$repo")" || { echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
@@ -1408,10 +1409,10 @@ _gate_findings() {
   b="$(board_has 'gate-findings --report')" || return 0
   sum="$(cksum < "$report")" || return 0
   mark="$tdir/gate-findings.$role.sum"
-  [[ ! -L "$mark" ]] || return 0
+  [[ ! -L "$mark" && ( ! -e "$mark" || -f "$mark" ) ]] || return 0   # a FIFO there would hang the write
   [[ -f "$mark" && "$(cat "$mark")" == "$sum" ]] && return 0
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
-  rows="$("$b" gate-findings --report "$report" --role "$role" --table "$(class_table)" --root "$repo" --callers "$tdir/evidence/callers.tsv" 2>/dev/null </dev/null)" || return 0
+  rows="$("$b" gate-findings --report "$report" --role "$role" --table "$(class_table)" --root "$repo" --callers "$tdir/evidence/callers.tsv" </dev/null)" || return 0
   while IFS=$'\x1f' read -r cls file line listed; do
     [[ -n "$cls" ]] || continue
     canon_event gate.finding sprint "$(project_root)" "ticket=$id" "role=$role" "class=$cls" ${file:+"file=$file"} ${line:+"line=$line"} ${listed:+"listed=$listed"}
