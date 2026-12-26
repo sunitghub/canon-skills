@@ -204,6 +204,27 @@ rm -f ".git/objects/${blob:0:2}/${blob:2}"
 run --base HEAD~1 --head HEAD; assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "git diff failed"
 cd "$project"
 
+# 5j. the recognised definition, id and class forms (C2)
+git checkout -q .
+printf 'export enum Colour { a }\nexport const enum Kinds { b }\nexport abstract class Shape {}\ndeclare function declared(): void;\nfunction* generated() {}\n' > src/forms.ts
+printf 'const a = <div className="my-card" />;\nconst b = "<p class=\x27solo-box\x27 id=\x27solo-id\x27>";\n' > src/forms.jsx
+printf 'functionBeta()\n{\n  :\n}\ndash-name() { :; }\n' > src/forms.sh
+printf 'Colour; Kinds; Shape; declared; generated;\nmy-card solo-box solo-id\nfunctionBeta\ndash-name\n' > src/forms-use.js
+git add -A; git commit -q -m forms
+sed -i.bak 's/$/ /' src/forms.ts src/forms.jsx src/forms.sh; rm src/forms.*.bak
+printf 'functionBeta() \n{\n  :\n}\ndash-name() { :; } \n' > src/forms.sh
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+for n in Colour Kinds Shape declared generated functionBeta dash-name; do assert_eq "$([[ $n == functionBeta ]] && echo 3 || { [[ $n == dash-name ]] && echo 4 || echo 1; })," "$(row "$n" fn src/forms-use.js)"; done
+for n in my-card solo-box solo-id; do assert_eq "2," "$(row "$n" sel src/forms-use.js)"; done
+git checkout -q .
+
+# 5k. the cap on reading untracked files marks the saved list too (C5, C9)
+mkdir "$W/slow"; printf '#!/bin/sh\nfor a; do [ "$a" = --no-index ] && sleep 1.2; done\nexec %s "$@"\n' "$(command -v git)" > "$W/slow/git"; chmod +x "$W/slow/git"
+for i in 1 2 3 4; do echo x > "untracked$i.js"; done
+PATH="$W/slow:$PATH" CANON_CALLERS_MAX_S=1 run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+assert_contains "$out" "scan stopped at 1 s"; assert_eq "# incomplete" "$(head -n 1 "$W/tsv")"
+rm untracked[1-4].js
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"

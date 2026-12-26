@@ -90,13 +90,14 @@ cat > "$work/names.awk" <<'AWK'
 # the diff (or the plan text) -> kind<TAB>name on stdout; changed new-file lines, unsupported and unscanned files to their own files
 function out(k, n) { if (length(n) > 2 || k == "key") if (!((k, n) in seen)) { seen[k, n] = 1; print k "\t" n } }
 function def(l) {
-  sub(/^[ \t]+/, "", l); sub(/^export (default )?/, "", l); sub(/^async /, "", l)
-  if (l ~ /^function\*? *[A-Za-z_$]/) sub(/^function\*? */, "", l)
-  else if (l ~ /^(class|def|type|interface) /) sub(/^[a-z]+ /, "", l)
+  sub(/^[ \t]+/, "", l); sub(/^export (default )?/, "", l); sub(/^declare /, "", l); sub(/^abstract /, "", l); sub(/^async /, "", l); sub(/^const enum /, "enum ", l)
+  if (l ~ /^function([ \t]+\*?|\*)[ \t]*[A-Za-z_$]/) sub(/^function[ \t]*\*?[ \t]*/, "", l)
+  else if (l ~ /^(class|def|type|interface|enum) /) sub(/^[a-z]+ /, "", l)
   else if (l ~ /^(const|let|var) [A-Za-z_$][A-Za-z0-9_$]* *[:=]/) sub(/^[a-z]+ /, "", l)
   else if (l ~ /^func /) sub(/^func (\([^)]*\) )?/, "", l)
-  else if (l !~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*\{/) return ""
-  match(l, /^[A-Za-z_$][A-Za-z0-9_$]*/); return substr(l, 1, RLENGTH)
+  else if (l !~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*\{/ && !(kind == "sh" && l ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*$/)) return ""
+  if (kind == "sh") match(l, /^[A-Za-z_][A-Za-z0-9_-]*/); else match(l, /^[A-Za-z_$][A-Za-z0-9_$]*/)
+  return substr(l, 1, RLENGTH)
 }
 function lang(p,   e, first) {
   e = p; sub(/.*\//, "", e)
@@ -136,8 +137,8 @@ function changed(l,   t, x, y, n, p, i, d, v) {
     while (match(t, /[.#][A-Za-z_][A-Za-z0-9_-]*/)) { out("sel", substr(t, RSTART + 1, RLENGTH - 1)); t = substr(t, RSTART + RLENGTH) }
   }
   if (kind != "js" || test) return
-  t = l; while (match(t, /(^|[ \t<"'])(id|class)="[A-Za-z][A-Za-z0-9_ -]*["$]/)) {
-    x = substr(t, RSTART, RLENGTH); sub(/^[^=]*="/, "", x); sub(/["$]$/, "", x); n = split(x, p, " "); for (i = 1; i <= n; i++) out("sel", p[i]); t = substr(t, RSTART + RLENGTH) }
+  t = l; while (match(t, /(^|[ \t<"'])(id|class|className)=["'][A-Za-z][A-Za-z0-9_ -]*["'$]/)) {
+    x = substr(t, RSTART, RLENGTH); sub(/^[^=]*=./, "", x); sub(/["'$]$/, "", x); n = split(x, p, " "); for (i = 1; i <= n; i++) out("sel", p[i]); t = substr(t, RSTART + RLENGTH) }
   t = l; while (match(t, /getElementById\(.[A-Za-z0-9_-]+/)) { out("sel", substr(t, RSTART + 16, RLENGTH - 16)); t = substr(t, RSTART + RLENGTH) }
   if (l ~ /\]\$?\/\.test\((k|key)\)|(^|[^A-Za-z0-9_])(k|key) === '[a-z]'/) {
     t = l; while (match(t, /\[[A-Za-z0-9-]+\]|=== '[a-z]'/)) {
@@ -232,6 +233,7 @@ BEGIN {
     }
     close("./" f)
   }
+  if (ENVIRON["CL_LATE"] != "") stopped = 1   # the untracked files were not all read
   if (tsv != "") { printf "" > tsv; if (stopped) print "# incomplete" > tsv }
   for (i = 1; i <= nn; i++) {
     m = order[i]; if (!count[m]) continue
@@ -273,7 +275,7 @@ BEGIN {
 AWK
 
 from="the diff"; [[ -z "$plan" ]] || from="the plan"
-CL_WORK="$work" CL_MAX="$max" CL_TSV="${tsv:+$work/tsv}" CL_FROM="$from" awk -f "$work/scan.awk" > "$work/out" || fail "the scan failed"
+CL_WORK="$work" CL_MAX="$max" CL_TSV="${tsv:+$work/tsv}" CL_FROM="$from" CL_LATE="$(head -n 1 "$work/late")" awk -f "$work/scan.awk" > "$work/out" || fail "the scan failed"
 if [[ -n "$tsv" ]]; then   # mktemp creates the sibling exclusively under a name nobody can plant
   sibling="$(mktemp "$(dirname "$tsv")/.callers.XXXXXX")" || fail "could not write $tsv"
   { cat "$work/tsv" > "$sibling" && mv -f "$sibling" "$tsv"; } || { rm -f -- "$sibling"; fail "could not write $tsv"; }
