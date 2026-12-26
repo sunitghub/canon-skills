@@ -1378,9 +1378,12 @@ cmd_callers() {
   [[ ! -L "$tdir" ]] || { echo "sprint callers: $tdir is a symlink; no list written" >&2; exit 1; }
   tdir="$(cd "$tdir" && pwd -P)"
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
-  base="$(gate_base "$repo")" || { echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
+  base="$(gate_base "$repo")" || { _callers_drop "$tdir"; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
   cd "$repo" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --tsv "$tdir/evidence/callers.tsv"
 }
+
+# a run that cannot start leaves no earlier list for gate.finding to read; never through a symlinked folder
+_callers_drop() { [[ -L "$1" || -L "$1/evidence" ]] || rm -f -- "$1/evidence/callers.tsv"; }
 
 # _callers_plan <plan.md> — the list for the names ## Approach puts in backticks (there is no diff at approval)
 _callers_plan() {
@@ -1396,7 +1399,7 @@ _callers_plan() {
 # _callers_block <repo> <ticket dir> — the list of a gate prompt: HEAD against the gates' base, at most 60 lines, the full one saved
 _callers_block() {
   local base out
-  base="$(gate_base "$1")" || { echo "callers: the list is missing (no git baseline)"; return 0; }
+  base="$(gate_base "$1")" || { _callers_drop "$2"; echo "callers: the list is missing (no git baseline)"; return 0; }
   out="$(cd "$1" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head HEAD --tsv "$2/evidence/callers.tsv" --max-lines 60 2>&1)" \
     || { echo "callers: the list is missing (${out##*$'\n'})"; return 0; }
   printf '%s\n' "$out"

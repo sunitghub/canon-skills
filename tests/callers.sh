@@ -230,18 +230,25 @@ git checkout -q .
 printf 'fetch(`/api/tickets/${t.id}/shut`);\nmux.Handle("POST /api/sessions/{id}/resume", h)\napp.get("/api/users/:uid/rename", f)\nfetch(`/api/boards/purge${qs}`);\nfetch(`/api/items/${id}`);\n' > src/routes.js
 printf 'namespace N {\n  export class Inner {}\n  interface Shape2 {}\n  type Alias = string;\n  let render2 = () => 1;\n  function nested2() {}\n  const local2 = list.map(i => i);\n}\nvar legacy = 1;\n' > src/indent.ts
 printf 'def pyfunc(a):\n    pass\n' > src/forms.py
-printf 'func (s *S) GoMethod() {}\n' > src/forms.go
+printf 'func (s *S) GoMethod() {}\nfunc PlainGo() {}\n' > src/forms.go
+printf 'class Plain {}\nfunction pick(k) { if (k === \x27z\x27) go(); }\nconst q = document.getElementById(\x27direct-id\x27);\nrun_it () # why\n' > src/plain.js
+printf 'sh_fn () # why\n{ :; }\n' > src/plain.sh
+printf 'Plain PlainGo direct-id sh_fn\npress(\x27z\x27);\n' > src/plain-use.js
 printf 'shut resume rename purge items\nInner Shape2 Alias render2 legacy pyfunc GoMethod nested2 local2 idsel\n' > src/more-use.js
 printf '#idsel { }\n' > src/ids.css
 git add -A; git commit -q -m spellings
-sed -i.bak 's/$/ /' src/routes.js src/indent.ts src/forms.py src/forms.go; rm src/*.bak; printf '#idsel { color: red }\n' > src/ids.css
+sed -i.bak 's/$/ /' src/routes.js src/indent.ts src/forms.py src/forms.go src/plain.js; rm src/*.bak; printf 'sh_fn () # because\n{ :; }\n' > src/plain.sh; printf '#idsel { color: red }\n' > src/ids.css
 run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
 for n in shut resume rename purge items; do assert_eq "1," "$(row "$n" route src/more-use.js)"; done
 assert_eq "2," "$(row idsel sel src/more-use.js)"; assert_eq "" "$(row local2 fn src/more-use.js)"
 for n in Inner Shape2 Alias render2 legacy pyfunc GoMethod nested2; do assert_eq "2," "$(row "$n" fn src/more-use.js)"; done
+for n in Plain PlainGo sh_fn; do assert_eq "1," "$(row "$n" fn src/plain-use.js)"; done
+assert_eq "1," "$(row direct-id sel src/plain-use.js)"; assert_eq "2," "$(row z key src/plain-use.js)"
 absent "$out" "tickets"; absent "$out" "sessions"; absent "$out" "boards"
 git checkout -q .
 printf 'Change `/api/tickets/{id}/shut`.\n' > "$W/plan.txt"; run --plan "$W/plan.txt"; assert_contains "$out" "shut:"
+
+echo stale > "$W/stale.tsv"; run --base "" --tsv "$W/stale.tsv"; [[ "$code" == 2 && ! -e "$W/stale.tsv" ]] || fail "a run with no base left an earlier list"
 
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
@@ -262,6 +269,10 @@ out="$("$SPRINT" callers "$id")"
 assert_contains "$out" "saveDraft:"; assert_contains "$out" "hostile:"
 assert_grep $'^saveDraft\tfn\tsrc/other\.js\t1$' "$t/evidence/callers.tsv"
 git checkout -q .
+ref="refs/remotes/origin/$(git rev-parse --abbrev-ref HEAD)"; at="$(git rev-parse "$ref")"; git update-ref -d "$ref"
+"$SPRINT" callers "$id" >/dev/null 2>&1 && fail "sprint callers ran with no baseline"
+[[ ! -e "$t/evidence/callers.tsv" ]] || fail "no baseline left an earlier list"
+git update-ref "$ref" "$at"
 mkdir "$W/elsewhere"; mv "$t" "$W/elsewhere/t"; ln -s "$W/elsewhere/t" "$t"; rm -rf "$W/elsewhere/t/evidence"
 "$SPRINT" callers "$id" >/dev/null 2>&1 && fail "sprint callers ran in a symlinked ticket folder"
 [[ ! -e "$W/elsewhere/t/evidence/callers.tsv" ]] || fail "written through a symlinked ticket folder"
@@ -313,6 +324,12 @@ assert_eq 4 "$(events | wc -l | tr -d ' ')"
 # the marker in the ticket folder trips neither the next gate nor the artifact check
 "$SPRINT" gate-prompt "$id" evaluator >/dev/null 2>"$W/err" || fail "gate-prompt evaluator after the marker: $(tail -3 "$W/err")"
 absent "$("$SPRINT" validate "$id" 2>&1 || true)" "gate-findings"
+
+# a gate prompt with no baseline leaves no earlier list either (C9)
+git update-ref -d "$ref"; mkdir -p "$t/evidence"; echo stale > "$t/evidence/callers.tsv"
+"$SPRINT" gate-prompt "$id" evaluator >/dev/null 2>&1 || true
+[[ ! -e "$t/evidence/callers.tsv" ]] || fail "gate-prompt with no baseline left an earlier list"
+git update-ref "$ref" "$at"
 
 # 9. a missing list leaves listed out; an incomplete one too
 sed -i.bak 's/^fine$/fine again/' "$t/review-notes.md"; rm "$t/review-notes.md.bak"

@@ -25,7 +25,6 @@ while (( $# )); do
     *) usage ;;
   esac
 done
-[[ -n "$base" || -n "$plan" ]] || usage
 [[ "$base" != -* && "$head" != -* ]] || usage
 [[ "$max" =~ ^[0-9]+$ ]] || max=5
 
@@ -37,6 +36,7 @@ if [[ -n "$tsv" ]]; then
   [[ ! -L "$tsv" && ! -L "$(dirname "$tsv")" && ! -L "$(dirname "$(dirname "$tsv")")" ]] || { echo "callers: $tsv is (under) a symlink; not written" >&2; exit 1; }
   rm -f -- "$tsv"   # an earlier run's list must not survive a run that dies
 fi
+[[ -n "$base" || -n "$plan" ]] || usage
 [[ -z "$plan" ]] || { [[ -f "$plan" && -r "$plan" ]] || fail "cannot read $plan"; plan="$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")"; }
 [[ -z "$tsv" ]] || { mkdir -p "$(dirname "$tsv")" || fail "cannot create the folder for $tsv"; tsv="$(cd "$(dirname "$tsv")" && pwd -P)/$(basename "$tsv")"; }
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not a git repository"
@@ -100,7 +100,7 @@ function def(l) {
   else if (l ~ /^(class|def|type|interface|enum) /) sub(/^[a-z]+ /, "", l)
   else if (l ~ /^(const|let|var) [A-Za-z_$][A-Za-z0-9_$]* *[:=]/) sub(/^[a-z]+ /, "", l)
   else if (l ~ /^func /) sub(/^func (\([^)]*\) )?/, "", l)
-  else if (l !~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*\{/ && !(kind == "sh" && l ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*$/)) return ""
+  else if (l !~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*\{/ && !(kind == "sh" && l ~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*(#.*)?$/)) return ""
   if (kind == "sh") match(l, /^[A-Za-z_][A-Za-z0-9_-]*/); else match(l, /^[A-Za-z_$][A-Za-z0-9_$]*/)
   return substr(l, 1, RLENGTH)
 }
