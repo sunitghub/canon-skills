@@ -83,7 +83,13 @@ ev="$(event_line session.fresh "$id")"; assert_contains "$ev" '"stage":"close"';
 assert_contains "$ev" "\"project\":\"$P\""   # the daemon answers only its own project's asks
 ! grep -qF "Fresh session" "$P/.tickets/$id/evidence/pre-gate.log" || fail "fresh: the ask reached the stamped log"
 again="$(ck pg)"; [[ "$again" != *"$FRESH"* && "$(asked)" == 1 ]] || fail "fresh: a second pre-gate asked again"
-rc_ask="$(tail -1 <<< "$out")"; fresh_start closeplain; out="$(F='' ck pg)"; no_ask "no stage allowed" "$out"
+rc_ask="$(tail -1 <<< "$out")"
+# sprint close ends the turn on that ask: it never goes on to the checks in a session about to be cleared
+fresh_start closecmd; git -C "$P" update-ref "refs/remotes/origin/$(git -C "$P" branch --show-current)" HEAD; echo x > "$P/x.txt"; git -C "$P" add x.txt; git -C "$P" -c user.email=t@t -c user.name=t commit -q -m x
+(cd "$P" && "$ROOT/tools/sprint" confirm-close "$id" >/dev/null)
+cout="$(cd "$P" && ck "$ROOT/tools/sprint" close "$id" 2>&1)" || fail "fresh: sprint close failed: $cout"
+assert_contains "$cout" "end your turn now; then run sprint close $id"; [[ "$cout" != *"your checks"* ]] || fail "fresh: close went on: $cout"
+fresh_start closeplain; out="$(F='' ck pg)"; no_ask "no stage allowed" "$out"
 [[ "$rc_ask" == "$(tail -1 <<< "$out")" ]] || fail "fresh: the ask changed pre-gate's exit: $rc_ask"
 
 session "$(usage 0 400000 0)"   # over the advice's 350000: the ask replaces the advice

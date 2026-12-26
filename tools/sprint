@@ -575,6 +575,7 @@ _closing_step() {
   else step="skills/sprint/reference/complete-checklist.md step 1, after its pre-gate (re-run sprint pre-gate-check $id if evidence/pre-gate.log is red or stale)"; fi
   echo "The close is under way: the person confirmed it, so do not ask again."
   echo "Next close step: $step"
+  echo "sprint close $id runs it, and every step canon can after it."
 }
 
 cmd_continue() {

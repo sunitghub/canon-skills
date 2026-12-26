@@ -57,7 +57,8 @@ eval_report() {   # <pass|fail> — the fixture evaluator: its report, after the
   printf 'evaluator-run-id: %s-%s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Criteria\n| Criterion | Status | Evidence |\n|---|---|---|\n| C1: the thing works | %s | x |\n\n## Test Plan\n| Item | Status | Notes |\n|---|---|---|\n| C1: `bash scripts/test.sh` (protects the close) | %s | x |\n\n## Verdict\n%s: fixture\n' \
     "$(date +%s)" "$RANDOM" "$(git rev-parse HEAD)" "$v" "$v" "$v" > "$t/eval-report.md"
 }
-review() {
+review() {   # [YES|NO]
+  local act=none; [[ "${1:-YES}" == YES ]] || act="README.md:1 is wrong"
   cat > "$t/review-notes.md" <<EOF
 # Review Notes
 Model: sonnet (Admin Reviewer default, claude)
@@ -69,12 +70,12 @@ Dead code: none — checked no code orphaned, plan.md:1
 Unnecessary complexity: none — checked one file, plan.md:1
 Standards violations: none — checked efficiency.md, plan.md:1
 ## Triage
-Act On: none
+Act On: $act
 Consider: none
 Noted: none
 Dismissed: none
 ## Verdict
-YES
+${1:-YES}
 fine
 EOF
 }
@@ -145,6 +146,15 @@ rows security-review mutation-test; cl "${ROWS[@]}"; assert_contains "$out" "dis
 eval_report pass; cl; assert_contains "$out" "finish the record"
 finish_record; cl; assert_contains "$out" "Sprint completed: $id"; assert_eq 6 "$calls" "a clean high-risk close"
 
+# 2b. a reviewer NO stops once, naming its findings; the next call goes on
+new_ticket high-risk
+cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
+review NO
+cl; assert_eq 0 "$code" "reviewer NO: $out"; assert_contains "$out" "the reviewer said NO"; assert_contains "$out" "review-notes.md"
+[[ "$out" != *"your checks"* ]] || fail "a reviewer NO did not stop: $out"
+cl; assert_eq "security-review,mutation-test" "$(listed)" "$out"
+"$TKT" close "$id" --no-sprint >/dev/null
+
 # 3. no confirmed close: exit 1 with the question, nothing else done
 new_project noyes; new_ticket normal
 "$SPRINT" ask-close "$id" --no >/dev/null
@@ -189,7 +199,9 @@ cl; assert_eq 0 "$code" "after a fail: $out"; assert_contains "$out" "did not pa
 assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
 cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
 echo fix >> README.md; git commit -q -am fix
-cl; assert_contains "$out" "dispatch the evaluator"
+"$SPRINT" evidence stamp "$id" test-sh --clean-copy -- scripts/test.sh >/dev/null 2>&1
+cl; assert_contains "$out" "dispatch the evaluator"   # the stale test-sh-fast log was refreshed, not refused
+printf '\n## Notes\nan account locks after 2 fails\n' >> "$t/acceptance.md"
 cl --answer "too early"; assert_eq 1 "$code"; assert_contains "$out" "after two evaluator fails"
 sleep 1; eval_report fail; cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 2$' "$t/ticket.md"
 echo fix2 >> README.md; git commit -q -am fix2
@@ -259,6 +271,8 @@ finish_record; cl; assert_contains "$out" "Sprint completed: $id"
 | C3: graded partial | partial |
 | C4: manual one | pass |
 | Unlabelled criterion | pass |
+| C6: on a phone | pass |
+| S3 upload works | pass |
 ## Test Plan
 | Item | Status |
 |---|---|
@@ -273,6 +287,9 @@ EOF
 - [ ] C4. [manual] a person judges it
 - [ ] C5. no row at all
 - [ ] Unlabelled criterion
+- [ ] C6. check on a phone [Manual]
+- [ ] S3 bucket is encrypted
+- [ ] C1.2 lockout
 ## Test Plan
 - [ ] `a | b` prints one line
 ## QA
@@ -283,6 +300,21 @@ EOF
   assert_eq '- [x] C1. the full wording
 - [x] Unlabelled criterion
 - [x] `a | b` prints one line' "$(grep '^- \[x\]' "$CLOSE_TDIR/acceptance.md")"
+)
+
+# 10b. the drafted summary keeps a criterion's pipe inside its cell; a project in a subfolder keeps doc-audit; .mjs is logic
+(
+  source "$TOOLS_DIR/close-lib.sh"
+  wt_write_ok() { :; }; _close_events() { echo 0; }; _acceptance_section() { :; }
+  CLOSE_ID=t-test; CLOSE_TDIR="$W/sum"; mkdir -p "$CLOSE_TDIR"
+  printf '## Criteria\n- [x] C1. ran|skipped is recorded\n' > "$CLOSE_TDIR/acceptance.md"
+  _close_summary none >/dev/null
+  assert_grep '^\| C1\. ran\\\|skipped is recorded \| delivered \|' "$CLOSE_TDIR/summary.md"
+  git init -q "$W/nest"; mkdir -p "$W/nest/app"
+  CLOSE_REPO="$W/nest"; CLOSE_ROOT="$W/nest/app"; SCRIPT_DIR="$TOOLS_DIR"; CLOSE_FACTS=()
+  _close_changed() { printf 'app/README.md\napp/src/a.mjs\n'; }
+  _close_kind_facts 1
+  assert_contains "${CLOSE_FACTS[*]}" "user-docs=1"; assert_contains "${CLOSE_FACTS[*]}" "code=1"
 )
 
 # 11. Copilot CLI: the gate writes nothing; close copies its report from the session record (relay-report) and records it

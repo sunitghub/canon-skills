@@ -84,13 +84,14 @@ _close_changed() {
 # _close_kind_facts — md-only, user-docs, code, skill-run, sweep. Read only while a check has no row; otherwise the values that
 # skip nothing are passed.
 _close_kind_facts() {
-  local need="$1" files f first md_only=1 docs=0 code=0 skill=1 sweep=1 out rc=0
+  local need="$1" files f first pfx md_only=1 docs=0 code=0 skill=1 sweep=1 out rc=0
   if (( need )); then files="$(_close_changed)" || { rc=$?; (( rc == 3 )) || return 1; need=0; }; fi
   if (( ! need )); then CLOSE_FACTS+=(md-only=0 user-docs=1 code=1 skill-run=1 sweep=1); return 0; fi
   rc=0
+  pfx="$(git -C "$CLOSE_ROOT" rev-parse --show-prefix)" || return 1   # a project in a subfolder of its repo: docs are its own
   while IFS= read -r f; do
     [[ "$f" == *.md ]] || md_only=0
-    case "$f" in
+    case "${f#"$pfx"}" in
       README.md) docs=1 ;;
       docs/*/*|tools/*/*|standards/*/*) ;;
       docs/*.md|tools/*.md|standards/*.md) docs=1 ;;
@@ -98,7 +99,7 @@ _close_kind_facts() {
       skills/*/SKILL.md) docs=1 ;;
     esac
     case "$f" in
-      *.sh|*.bash|*.js|*.py|*.go) code=1 ;;
+      *.sh|*.bash|*.js|*.mjs|*.cjs|*.py|*.go) code=1 ;;
       *) first=""; IFS= read -r -n 2 first < <(git -C "$CLOSE_REPO" show "HEAD:./$f" 2>/dev/null) || true
          [[ "$first" != '#!' ]] || code=1 ;;
     esac
@@ -126,11 +127,12 @@ _close_tick() {
   tmp="$(mktemp)" || return 1
   n="$(ROWS="$rows" LC_ALL=C awk -v out="$tmp" '
     function norm(x) { gsub(/\\\|/, "|", x); gsub(/\*/, "", x); gsub(/[[:space:]]+/, " ", x); sub(/^ /, "", x); sub(/ $/, "", x); return x }
-    function label(x) { return match(x, /^[A-Z][0-9]+[a-z]?/) && substr(x, RLENGTH + 1, 1) !~ /[A-Za-z0-9_]/ ? substr(x, RSTART, RLENGTH) : "" }
+    # a label is followed by its separator: `S3 bucket` and `C1.2` are not the labels S3 and C1
+    function label(x) { return match(x, /^[A-Z][0-9]+[a-z]?/) && substr(x, RLENGTH + 1) ~ /^($|[:)]|\.($|[^0-9])| +(-|—))/ ? substr(x, RSTART, RLENGTH) : "" }
     BEGIN { k = split(ENVIRON["ROWS"], r, "\n"); for (i = 1; i <= k; i++) { split(r[i], c, "\t"); sec[i] = c[1]; txt[i] = norm(c[2]); st[i] = c[3] } }
     { line = $0 }
     /^## / { s = /^## Criteria[[:space:]]*$/ ? "Criteria" : /^## Test Plan[[:space:]]*$/ ? "Test Plan" : "" }
-    s != "" && /^[[:space:]]*[-*] \[ \] / && !/\[manual\]/ {
+    s != "" && /^[[:space:]]*[-*] \[ \] / && tolower($0) !~ /\[manual\]/ {
       t = $0; sub(/^[[:space:]]*[-*] \[ \] /, "", t); t = norm(t); l = s == "Criteria" ? label(t) : ""
       m = 0
       for (i = 1; i <= k; i++) if (sec[i] == s && (l != "" ? label(txt[i]) == l : txt[i] == t)) { m++; got = st[i] }
@@ -172,7 +174,7 @@ _close_summary() {
       on && /^[[:space:]]*[-*] \[[ xX]\] / {
         t = $0; done = ($0 ~ /^[[:space:]]*[-*] \[[xX]\]/); sub(/^[[:space:]]*[-*] \[[ xX]\] /, "", t)
         if (length(t) > 160) t = substr(t, 1, 157) "..."
-        gsub(/\|/, "\\\\|", t); print "| " t " | " (done ? "delivered" : "partial") " |  |"
+        gsub(/\|/, "\\|", t); print "| " t " | " (done ? "delivered" : "partial") " |  |"
       }' "$acc"
     echo
     echo "## Gates"
@@ -219,7 +221,7 @@ _close_facts() {
 
   fails="$(get_field "$CLOSE_TDIR/ticket.md" eval_fail_count 2>/dev/null)" || fails=""
   [[ "$fails" =~ ^[0-9]+$ ]] || fails=0
-  ! grep -q 'after 2 fails' "$acc" 2>/dev/null || answered=1
+  ! grep -qE '^- [0-9-]{10}, after 2 fails, the person answered: ' "$acc" 2>/dev/null || answered=1   # only --answer's own line
   [[ "$(get_field "$CLOSE_TDIR/ticket.md" eval_override 2>/dev/null)" != true ]] || override=1
 
   report="$CLOSE_TDIR/eval-report.md"
@@ -340,7 +342,7 @@ _close_stop_summary() {
   if [[ -n "$boxes" ]]; then
     echo "- unticked boxes in acceptance.md (tick each only once evidenced):"
     while IFS=$'\t' read -r s l; do
-      if [[ "$l" == *"[manual]"* ]]; then echo "    $l  (the person tests it: sprint manual-qa)"
+      if [[ "$l" == *\[[Mm][Aa][Nn][Uu][Aa][Ll]\]* ]]; then echo "    $l  (the person tests it: sprint manual-qa)"
       elif [[ "$s" == QA* ]]; then echo "    $l  (you, on the person's words or automated evidence)"
       else echo "    $l  (you, with dated evidence: the evaluator's rows matched no single pass)"; fi
     done <<< "$boxes"
@@ -472,12 +474,18 @@ cmd_close() {
         _close_sprint gate-done "$id" "${step##* }" || {
           _close_fail "gate-done ${step##* }" $? || true   # the hint below must still print under errexit
           echo "To dispatch the ${step##* } again instead: remove $CLOSE_TDIR/$(gate_report "${step##* }") and $CLOSE_TDIR/gate-snapshot.txt, then run sprint close $id" >&2
-          return 1; } ;;
+          return 1; }
+        # advisory, so it stops once: the gate is recorded and the next run goes on
+        if [[ "${step##* }" == reviewer && "$(gate_verdict reviewer "$CLOSE_TDIR/review-notes.md")" == NO ]]; then
+          echo "sprint close: stop — the reviewer said NO (advisory). Read $CLOSE_TDIR/review-notes.md, fix what you accept and commit, then run sprint close $id"
+          (( ! ${#rows[@]} )) || echo "No row was written: send --row again with that call."
+          return 0
+        fi ;;
       "run pre-gate")
         out="$(_close_sprint pre-gate-check "$id" 2>&1)" || rc=$?
         printf '%s\n' "$out"
         (( rc == 0 )) || { _close_fail pre-gate-check "$rc"; return 1; }
-        if grep -qE 'switches to the Close model|^Fresh session:' <<< "$out"; then
+        if grep -qE 'switches to the Close model|Fresh session:' <<< "$out"; then
           echo "sprint close: stop — end your turn now; then run sprint close $id"; return 0
         fi ;;
       "run fast-evidence")

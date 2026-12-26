@@ -117,7 +117,7 @@ fill `acceptance.md` and `plan.md`, present the brief, then wait for explicit ap
 
 ## sprint complete
 
-Run `sprint close <id>`: it does every close step canon can, stops at the one you or the person owns, and is run again until the ticket closes.
+First the person says yes to closing (the checklist below has the question); then run `sprint close <id>`: it does every close step canon can, stops at the one you or the person owns, and is run again until the ticket closes.
 Read `skills/sprint/reference/complete-checklist.md` first: the normal close on one page (confirm with the
 user, wrapup, fresh reviewer and evaluator subagents, summary, `sprint complete`, then ask before pushing). Read
 `skills/sprint/reference/complete.md` (the full protocol, trigger, confirmation, steps 1-10) only for a
