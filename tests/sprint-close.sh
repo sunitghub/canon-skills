@@ -113,6 +113,21 @@ finish_record
 cl; assert_eq 0 "$code" "call 4: $out"; assert_contains "$out" "Sprint completed: $id"; assert_eq 4 "$calls" "a clean normal close"
 [[ ! -e "$t/.close-lock" ]] || fail "the lock stayed after the close"
 
+# 1d. the full-suite stamp is close's own step: a failing and a killed run each stop with no exit-0 log, and the next call stamps
+new_project stamp; printf '#!/usr/bin/env bash\ncase "${CLOSE_SUITE:-}" in fail) exit 1 ;; kill) kill -TERM $$ ;; esac\n' > scripts/test.sh; git commit -q -am suite
+git update-ref refs/remotes/origin/main HEAD; new_ticket normal
+cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
+rm -rf "$t/evidence/test-sh.log" .git/canon; eval_report pass   # no kept green run either (evidence.sh would reuse it)
+for how in fail kill; do
+  export CLOSE_SUITE="$how"; cl; unset CLOSE_SUITE
+  [[ "$code" != 0 ]] || fail "a $how suite run closed: $out"
+  assert_contains "$out" "the full-suite stamp failed"
+  ! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a $how run left an exit-0 log"
+  [[ ! -f "$t/summary.md" ]] || fail "close went past a $how suite run"
+done
+cl; assert_eq 0 "$code" "after the suite is back: $out"; assert_contains "$out" "stamping the full suite"; assert_contains "$out" "finish the record"
+"$TKT" close "$id" --no-sprint >/dev/null
+
 # 2. high-risk: six calls, security-review and the sweep only after the reviewer
 new_project high; new_ticket high-risk; calls=0
 cl; assert_eq 0 "$code" "high 1: $out"; assert_eq "code-simplifier,code-reviewer,doc-audit,break-it" "$(listed)" "$out"
