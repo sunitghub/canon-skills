@@ -327,6 +327,10 @@ _close_stop_summary() {
   [[ ! -f "$CLOSE_TDIR/learnings.md" ]] || echo "- tkt learn wrote learnings.md: run /learnings-sweep $CLOSE_ID"
 }
 
+_close_say_testcmd() {
+  echo "sprint close: stop — canon does not know this project's full test command: sprint evidence stamp $CLOSE_ID test-sh --clean-copy -- <project test command>, then sprint close $CLOSE_ID"
+}
+
 # _close_rows <gate status evidence>... — the model's results. Every triple is checked before any is written.
 _close_rows() {
   local -a rows=("$@")
@@ -423,9 +427,7 @@ cmd_close() {
         echo "  sprint eval-compare $id (show the person), then sprint wrapup-row $id second-eval ran \"<model>; Disagreements: <n>; <what they decided>\""
         echo "Then: sprint close $id"
         return 0 ;;
-      "stop testcmd")
-        echo "sprint close: stop — canon does not know this project's full test command: sprint evidence stamp $id test-sh --clean-copy -- <project test command>, then sprint close $id"
-        return 0 ;;
+      "stop testcmd") _close_say_testcmd; return 0 ;;
       "stop summary") _close_stop_summary; return 0 ;;
       "skip "*)
         local gate why
@@ -451,7 +453,10 @@ cmd_close() {
         if grep -qE 'switches to the Close model|^Fresh session:' <<< "$out"; then
           echo "sprint close: stop — end your turn now; then run sprint close $id"; return 0
         fi ;;
-      "run fast-evidence") _close_sprint fast-evidence "$id" || { _close_fail fast-evidence $?; return 1; } ;;
+      "run fast-evidence")
+        # with no scripts/test.sh the narrowed run cannot exist: the project's full-suite stamp is the fast evidence
+        [[ -f "$CLOSE_REPO/scripts/test.sh" ]] || { _close_say_testcmd; return 0; }
+        _close_sprint fast-evidence "$id" || { _close_fail fast-evidence $?; return 1; } ;;
       "run test-stamp")
         echo "sprint close: stamping the full suite (several minutes; run sprint close in the background if your tool has a time limit)"
         _close_sprint evidence stamp "$id" test-sh --clean-copy -- scripts/test.sh || { _close_fail "the full-suite stamp" $?; return 1; } ;;

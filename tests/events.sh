@@ -317,6 +317,12 @@ mkdir -p "$gt/evidence"; printf 'not a stamped log\n' > "$gt/evidence/x.log"
 (cd "$G" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
 assert_contains "$(event_line gate.rejected "$gid")" '"reason":"stale_evidence","role":"evaluator"'
 assert_contains "$(event_line gate.rejected "$gid")" '"check":"x","log_kind":"unstamped"'   # t-ca5c: the log and its kind
+# t-ca5c: a canon-go that does not take log_kind still gets the event, without it
+printf '#!/usr/bin/env bash\nif [[ "${1:-} ${2:-}" == "api schema" ]]; then "%s" "$@" | grep -v log_kind; else exec "%s" "$@"; fi\n' "$SPRINT_CHECK_BIN" "$SPRINT_CHECK_BIN" > "$W/old-go"; chmod +x "$W/old-go"
+n0="$(grep -c gate.rejected <<< "$(cat "$CANON_HOME"/events/*.jsonl)")"
+(cd "$G" && SPRINT_CHECK_BIN="$W/old-go" "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
+assert_eq "$((n0 + 1))" "$(grep -c gate.rejected <<< "$(cat "$CANON_HOME"/events/*.jsonl)")"
+assert_contains "$(event_line gate.rejected "$gid")" '"check":"x"'; [[ "$(event_line gate.rejected "$gid")" != *log_kind* ]] || fail "t-ca5c: an older canon-go was sent log_kind"
 [[ "$("$SPRINT_CHECK_BIN" api schema | sed -n '/"gate.rejected"/,/]/p')" == *'"name": "log_kind"'* ]] || fail "t-ca5c: api schema lists no log_kind field on gate.rejected"
 # t-0517: a fresh red pre-gate or suite log among the refused ones makes the one event check_red, naming that log (the first such);
 # protects the activity log's readers (gate-insights, close-hint) and the schema the board serves (canon-go api schema)

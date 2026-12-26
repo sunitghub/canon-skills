@@ -302,5 +302,51 @@ node -e '
 cl; assert_eq 0 "$code" "copilot: $out"; assert_contains "$out" "finish the record"; assert_contains "$(row eval)" "pass — fixture"
 unset COPILOT_CLI COPILOT_HOME
 
+# 12. the other stops: uncommitted work, a model switch, a stale hand-made log, an unknown full-suite command, a second evaluator
+new_project stops; new_ticket normal
+echo dirty >> README.md; cl; assert_eq 0 "$code"; assert_contains "$out" "commit these first"; assert_contains "$out" "README.md"; git checkout -q README.md
+sed -i.bak 's/^Tier: normal | Risk: x$/Tier: normal | Risk: x | Close model: haiku/' "$t/plan.md"; rm -f "$t/plan.md.bak"
+export COCKPIT_TICKET="$id"; cl; unset COCKPIT_TICKET
+assert_eq 0 "$code" "switch: $out"; assert_contains "$out" "end your turn now; then run sprint close $id"; assert_eq "" "$(row code-simplifier)"
+"$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1; rm scripts/test.sh; git commit -q -am "no test command"
+cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_eq 0 "$code" "no command: $out"; assert_contains "$out" "does not know this project's full test command"
+"$SPRINT" evidence stamp "$id" test-sh --clean-copy -- true >/dev/null 2>&1
+cl; assert_eq 1 "$code" "stale hand-made log: $out"; assert_contains "$out" "fix: sprint evidence stamp $id mine -- true"
+"$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1
+cl; assert_contains "$out" "dispatch the evaluator"; eval_report pass
+mkdir -p "$CANON_HOME/cockpit"; printf '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},"models":{"anthropic":[{"id":"claude-opus-5-5"}]}}' > "$CANON_HOME/cockpit/model-tiers.json"
+sed -i.bak 's/ | Close model: haiku$/ | Second eval: on/' "$t/plan.md"; rm -f "$t/plan.md.bak"
+cl; assert_eq 0 "$code" "second: $out"; assert_contains "$out" "a second evaluator is due on claude-opus-5-5"
+"$SPRINT" wrapup-row "$id" second-eval ran "opus; Disagreements: 0" >/dev/null
+cl; assert_contains "$out" "finish the record"; rm "$CANON_HOME/cockpit/model-tiers.json"
+
+# 13. what may be skipped and what may not: a `run` line keeps skill-eval, no run line skips it, a shebang is logic, no python3 skips the sweep
+new_project near; new_ticket normal; mkdir -p tools; printf '#!/usr/bin/env bash\necho "run demo"\n' > tools/skill-eval-scope.sh; git add tools; git commit -q -m scope
+cl; assert_contains "$(listed)" "skill-eval"
+"$TKT" close "$id" --no-sprint >/dev/null; git update-ref refs/remotes/origin/main HEAD
+new_ticket normal; printf '#!/usr/bin/env bash\necho "skip demo"\n' > tools/skill-eval-scope.sh; git commit -q -am noscope; git update-ref refs/remotes/origin/main HEAD
+printf '#!/bin/sh\ntrue\n' > tool; git add tool; git commit -q -m tool
+cl; assert_contains "$(row skill-eval)" "no skill or gate agent changed"; assert_contains "$(listed)" "mutation-test"
+"$TKT" close "$id" --no-sprint >/dev/null; new_ticket normal
+mkdir -p "$W/nopy"; printf '#!/bin/sh\nexit 1\n' > "$W/nopy/python3"; cp "$W/nopy/python3" "$W/nopy/python"; chmod +x "$W/nopy/python3" "$W/nopy/python"
+opath="$PATH"; PATH="$W/nopy:$opath"; cl; PATH="$opath"
+assert_contains "$(row mutation-test)" "no pyth""on3"
+
+# 14. a killed pre-gate and a killed sprint close leave no exit-0 log, and the next call goes on
+new_project killed; printf '#!/usr/bin/env bash\nif [[ "${CLOSE_SUITE:-}" == hang ]]; then : > "$CLOSE_MARK"; sleep 60; fi\n' > scripts/test.sh; git commit -q -am suite
+git update-ref refs/remotes/origin/main HEAD; new_ticket normal
+mkdir -p "$W/killbin"; printf '#!/bin/sh\nkill -TERM $PPID\nexit 143\n' > "$W/killbin/shellcheck"; chmod +x "$W/killbin/shellcheck"
+PATH="$W/killbin:$opath"; cl; PATH="$opath"
+assert_eq 1 "$code" "killed pre-gate: $out"; assert_contains "$out" "pre-gate-check failed"; ! grep -qx 'exit 0' "$t/evidence/pre-gate.log" 2>/dev/null || fail "a killed pre-gate left an exit-0 log"
+cl; rows $(tr , ' ' <<< "$(listed)")
+export CLOSE_SUITE=hang CLOSE_MARK="$W/hanging"
+set -m; "$SPRINT" close "$id" "${ROWS[@]}" >/dev/null 2>&1 & pid=$!; set +m
+for _ in $(seq 1 600); do [[ -f "$CLOSE_MARK" ]] && break; sleep 0.1; done
+[[ -f "$CLOSE_MARK" ]] || fail "the suite never started"
+kill -KILL -- "-$pid"; wait "$pid" 2>/dev/null || true   # the group this test started
+unset CLOSE_SUITE CLOSE_MARK
+! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a killed close left an exit-0 log"
+cl; assert_eq 0 "$code" "after the kill: $out"; assert_contains "$out" "dispatch the evaluator"
+
 DONE=1
 echo "sprint-close: ok"

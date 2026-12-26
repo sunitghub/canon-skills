@@ -32,7 +32,7 @@ assert_eq "" "$(hint)"
 ev 10:00:00 close.started
 ev 10:01:00 gate.started "" '"role":"reviewer"'
 ev 10:02:00 evidence.stamped "/tmp/clone" '"name":"test-sh","exit":"1"'
-ev 10:03:00 gate.rejected "" '"role":"evaluator","reason":"stale_evidence"'
+ev 10:03:00 gate.rejected "" '"role":"evaluator","reason":"stale_evidence","check":"go","log_kind":"stale"'
 ev 10:04:00 evidence.stamped "" '"name":"test-sh","exit":"0"'
 ev 10:04:30 evidence.stamped "" '"name":"pre-gate","exit":"0"'
 ev 10:05:00 gate.started "" '"role":"evaluator"'

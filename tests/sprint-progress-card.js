@@ -40,6 +40,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ['evaluator other verdict', [['gate.finished', { role: 'evaluator', verdict: 'error' }]], {}, 'eval', 'red', ['Evaluator: error']],
     ['reviewer refused', [['gate.rejected', { role: 'reviewer', reason: 'stale' }]], {}, 'reviewer', 'red', ['Close refused', 'stale']],
     ['evaluator refused', [['gate.rejected', { role: 'evaluator', reason: 'stale' }]], {}, 'eval', 'red', ['Close refused', 'stale']],
+    ['evaluator refused, naming its log (t-ca5c)', [['gate.rejected', { role: 'evaluator', reason: 'stale_evidence', check: 'go', log_kind: 'stale' }]], {}, 'eval', 'red', ['Close refused', 'stale_evidence']],
     ['gate refused for a missed step (t-7f89)', [['gate.rejected', { role: 'evaluator', reason: 'step_missed', check: 'doc-audit' }]], {}, 'eval', 'red', ['Gate refused', 'doc-audit']],
     ['evaluator passed', [['gate.finished', { role: 'evaluator', verdict: 'pass' }]], {}, '', 'blue', ['Ready to close']],
     ['close confirmed (t-9cc4: Build ends, Closing is active)', [['plan.approved'], ['close.confirmed']], {}, '', 'blue', ['Close confirmed']],

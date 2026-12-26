@@ -62,7 +62,7 @@ func giHome(t *testing.T) string {
 		gf("2026-11-06T11:05:00.000Z", mac, one, "reviewer", "t-bbbb", "YES", "m2", "", "", ""), // an older event: no act_on
 		st("2026-11-06T12:00:00.000Z", mac, one, "t-aaaa", "suite", "1", "50"),                  // the same ticket and name again: a rerun
 		st("2026-11-06T12:10:00.000Z", mac, one, "t-aaaa", "mutant-sweep", "0", "20"),
-		giEv("2026-11-06T12:20:00.000Z", mac, one, "gate.rejected", "sprint", map[string]string{"ticket": "t-aaaa", "role": "evaluator", "reason": "stale_evidence"}),
+		giEv("2026-11-06T12:20:00.000Z", mac, one, "gate.rejected", "sprint", map[string]string{"ticket": "t-aaaa", "role": "evaluator", "reason": "stale_evidence", "check": "go", "log_kind": "stale"}),
 		giEv("2026-11-06T12:19:00.000Z", mac, "/p/noise", "ticket.created", "tkt", map[string]string{"ticket": "t-zzzz"}), // not this report's kind: no group, not counted
 		gf("2026-11-06T11:10:00.000Z", mac, one, "evaluator", "t-ffff", "unknown", "a0", "5", "0.5", ""),                  // a second evaluator model, listed before m1
 		gf("2026-11-06T11:15:00.000Z", mac, one, "reviewer", "t-gggg", "unknown", "a0", "", "", ""),                       // a reviewer model that sorts before the evaluator's m1: role, then model
