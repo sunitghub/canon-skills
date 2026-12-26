@@ -95,6 +95,7 @@ assert_contains "$out" "gate-prompt: dispatch canon-evaluator"
 snap="$(cksum < "$t/gate-snapshot.txt")"; before="$(find "$t" -type f | sort | xargs cksum)"
 cl; assert_eq 0 "$code"; assert_contains "$out" "has not reported a verdict"; assert_contains "$out" "You are canon's binding evaluator for ticket $id"
 assert_eq "$snap" "$(cksum < "$t/gate-snapshot.txt")"; assert_eq "$before" "$(find "$t" -type f | sort | xargs cksum)"
+cl --row code-reviewer ran late; assert_eq 1 "$code"; assert_contains "$out" "no row written"; assert_eq "$before" "$(find "$t" -type f | sort | xargs cksum)"
 echo "evaluator-run-id: $(date +%s)-1" > "$t/eval-report.md"; cl; assert_contains "$out" "has not reported a verdict"
 rm "$t/eval-report.md"
 calls=2

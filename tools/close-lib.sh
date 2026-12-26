@@ -382,6 +382,9 @@ cmd_close() {
     _close_next || { echo "sprint close: could not decide the next step: nothing ran" >&2; return 1; }
     step="$CLOSE_STEP"
     # the model's results go in once a returned gate is recorded, never before the yes
+    if (( ${#rows[@]} )) && [[ "$step" == "stop waiting "* ]]; then
+      echo "sprint close: no row written while the ${step##* } has not reported: send --row again with the call after it returns" >&2; return 1
+    fi
     if (( ${#rows[@]} )) && [[ "$step" != "run gate-done "* && "$step" != "stop close-question" ]]; then
       _close_rows "${rows[@]}" || return 1
       rows=()
