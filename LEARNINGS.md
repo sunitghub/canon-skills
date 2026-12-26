@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-25-2026 21:34
+learnings-sweep last run: 12-26-2026 13:14
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-26 | [t-9588](.tickets/t-9588/learnings.md) | A rule used in two places (which ticket owns a commit) was read two ways; fixing only the named failure after each evaluator run left the next consumer for the next run, and used up the retry budget: list every consumer of a rule before the first re-run. | UNPROMOTED |
 | 2026-12-26 | [t-7f89](.tickets/t-7f89/learnings.md) | A criterion promising every spelling of a name ("definitions, routes, selectors") fails grading each time a new form is tried: promise the asserted examples in the test file and call the rest best effort. | UNPROMOTED |
 | 2026-12-25 | [t-a88d](.tickets/t-a88d/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
 | 2026-12-25 | [t-d816](.tickets/t-d816/learnings.md) | Lesson from: C5. When every entry on disk in a worktree's folder is a canon copy, with LF or with CRLF files, both linkers replace the folder with the link to canon and untrack it, as today. (Amended  | UNPROMOTED |
