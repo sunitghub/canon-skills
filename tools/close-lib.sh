@@ -194,7 +194,7 @@ _close_summary() {
 # _close_facts — sets CLOSE_FACTS (every fact canon-go close-step requires), CLOSE_EV and CLOSE_REMOVED.
 _close_facts() {
   local answer=no open=none returned=0 dirty=0 verdict=none graded=current fails answered=0 override=0 second=0 testcmd=0 tick=0 summary=missing learned=0 why=0 boxes=0
-  local snap="$CLOSE_TDIR/gate-snapshot.txt" acc="$CLOSE_TDIR/acceptance.md" role="" report mark v out n need=0 g
+  local snap acc="$CLOSE_TDIR/acceptance.md" role report mark v out n need=0 g
   CLOSE_FACTS=()
   [[ "$(close_answer "$CLOSE_ID")" != yes ]] || answer=yes
 
@@ -209,7 +209,7 @@ _close_facts() {
     fi
   fi
 
-  if git -C "$CLOSE_REPO" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+  if _close_has_git; then
     out="$(git -C "$CLOSE_REPO" -c core.quotePath=false status --porcelain --untracked-files=no -- ':/' ':(top,exclude).tickets' ':(top,exclude)HANDOFF.md' \
       ':(top,exclude)DECISIONS.md' ':(top,exclude)LEARNINGS.md' ':(top,exclude)LEARNINGS-archive.md' ":(top,exclude)$MERGE_SAFE_AUDIT_LOG")" \
       || { echo "sprint close: git status failed" >&2; return 1; }
@@ -491,7 +491,7 @@ cmd_close() {
       "run summary") _close_summary "$CLOSE_REMOVED" || { _close_fail summary $?; return 1; } ;;
       "run learn")
         "$TKT_BIN" learn "$id" || { _close_fail "tkt learn" $?; return 1; }
-        : > "$CLOSE_TDIR/close-learned" ;;
+        { wt_write_ok "$CLOSE_TDIR/close-learned" && : > "$CLOSE_TDIR/close-learned"; } || { _close_fail "the tkt learn mark" $?; return 1; } ;;
       "run complete")
         _close_unlock
         _close_sprint complete "$id" || { rc=$?; echo "sprint close: sprint complete refused (above): fix it, then run sprint close $id" >&2; return "$rc"; }
