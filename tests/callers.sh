@@ -192,6 +192,18 @@ mkdir -p vendor; printf 'function loadAll() {}\n' > vendor/untracked.js
 run --base HEAD; assert_eq "callers: no names found in the diff" "$out"   # an untracked vendored file gives no names
 rm -r vendor
 
+# 5i. a diff that cannot read a blob is a failure, though the file names can still be listed; bad arguments are refused (C4, C8)
+git checkout -q .
+run --base -O; assert_eq 2 "$code"
+run --base HEAD --max-lines 1x; assert_eq 2 "$code"
+rc=0; "$SPRINT" callers '../x' >/dev/null 2>"$W/err" || rc=$?; assert_eq 2 "$rc"; grep -q '^usage:' "$W/err" || fail "sprint callers accepted a path as a ticket id"
+git init -q "$W/broken"; cd "$W/broken"
+printf 'function gone() {}\n' > a.js; git add -A; git -c user.name=t -c user.email=t@e commit -q -m one
+blob="$(git rev-parse HEAD:a.js)"; printf 'function gone(a) {}\n' > a.js; git -c user.name=t -c user.email=t@e commit -q -am two
+rm -f ".git/objects/${blob:0:2}/${blob:2}"
+run --base HEAD~1 --head HEAD; assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "git diff failed"
+cd "$project"
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"
