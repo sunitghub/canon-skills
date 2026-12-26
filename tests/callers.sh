@@ -174,6 +174,24 @@ run --base HEAD; assert_eq 0 "$code"
 assert_contains "$out" "nl?name.js"; absent "$out" "sw/in.js:"; assert_contains "$out" 'tests/ctl.spec.js "ab": ctlfn:1'
 rm sw; git checkout -q .; git rm -q "$(printf 'nl\nname.js')"; git commit -q -m nonl
 
+# 5h. colour config, a dirty tree under --head, a typed const, CRLF CSS, direction marks (C2, C4, C8)
+git checkout -q .
+printf 'function targetfn() {}\n' > src/t.js; printf 'a\nb\nold\ntargetfn();\n' > src/tu.js
+printf 'export const loadAll: Loader = () => 1;\n' > src/l.ts; printf 'loadAll();\n' > src/lu.ts
+printf '.zed-old,\r\n.zed-two { }\r\n' > src/z.css; printf '<i class="zed-one">\n' > src/z.html
+printf "test('a\342\200\217\330\234b', () => targetfn());\n" > tests/ctl.spec.js; git add -A; git commit -q -m five-h
+printf 'function targetfn(a) {}\n' > src/t.js; printf 'a\nb\nNEW\ntargetfn();\n' > src/tu.js
+printf 'export const loadAll: Loader = () => 2;\n' > src/l.ts; printf '.zed-one,\r\n.zed-two { color: red }\r\n' > src/z.css
+git add -A; git commit -q -m change
+git config color.ui always; sed -i.bak 1d src/tu.js; rm src/tu.js.bak
+run --base HEAD~1 --head HEAD; assert_eq 0 "$code"
+assert_contains "$out" "src/tu.js: targetfn:3"; assert_contains "$out" "src/lu.ts: loadAll:1"; assert_contains "$out" "src/z.html: zed-one:1"
+assert_contains "$out" 'tests/ctl.spec.js "ab": targetfn:1'
+git config --unset color.ui; git checkout -q .
+mkdir -p vendor; printf 'function loadAll() {}\n' > vendor/untracked.js
+run --base HEAD; assert_eq "callers: no names found in the diff" "$out"   # an untracked vendored file gives no names
+rm -r vendor
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"

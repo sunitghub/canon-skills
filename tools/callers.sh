@@ -45,14 +45,19 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/callers.XXXXXX")"
 export LC_ALL=C
 g() { git -c core.quotePath=false "$@"; }
 
-: > "$work/diff"; : > "$work/untracked"
+: > "$work/diff"; : > "$work/untracked"; : > "$work/late"
+# references are read from the checkout: --head's line numbers hold only while the tree matches it, else compare with the tree
+[[ -z "$head" ]] || git diff --quiet --no-ext-diff "$head" -- 2>/dev/null || head=""
 if [[ -n "$base" ]]; then
   range=("$base"); [[ -z "$head" ]] || range+=("$head")
   g diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --no-renames --no-relative --src-prefix=a/ --dst-prefix=b/ "${range[@]}" -- > "$work/diff" 2>"$work/err" \
     || fail "git diff failed: $(head -n 1 "$work/err")"
   if [[ -z "$head" ]]; then
     g ls-files -z --others --exclude-standard > "$work/u0" 2>"$work/err" || fail "git ls-files failed: $(head -n 1 "$work/err")"
+    since=$SECONDS
     while IFS= read -r -d '' f; do
+      [[ ! "$f" =~ (^|/)(node_modules|dist|build|__pycache__|vendor)/ ]] || continue
+      (( SECONDS - since <= max )) || { echo "(more untracked files: time cap)" >> "$work/late"; break; }
       [[ "$f" != .tickets/* && -f "$f" && ! -L "$f" && "$f" != *$'\n'* ]] || continue
       printf '%s\n' "$f" >> "$work/untracked"
       rc=0; g diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --no-index --src-prefix=a/ --dst-prefix=b/ -- /dev/null "$f" >> "$work/diff" 2>"$work/err" || rc=$?
@@ -61,7 +66,7 @@ if [[ -n "$base" ]]; then
   fi
 fi
 # the files references are read from: tracked text files (-I skips binaries) plus new untracked ones
-rc=0; g grep -z -I -l -e '' > "$work/tracked.z" 2>"$work/err" || rc=$?
+rc=0; g grep --no-color -z -I -l -e '' > "$work/tracked.z" 2>"$work/err" || rc=$?
 (( rc <= 1 )) || fail "git grep failed: $(head -n 1 "$work/err")"
 # a name with a newline would split into two other paths: said, not read
 : > "$work/badnames"
@@ -88,7 +93,7 @@ function def(l) {
   sub(/^[ \t]+/, "", l); sub(/^export (default )?/, "", l); sub(/^async /, "", l)
   if (l ~ /^function\*? *[A-Za-z_$]/) sub(/^function\*? */, "", l)
   else if (l ~ /^(class|def|type|interface) /) sub(/^[a-z]+ /, "", l)
-  else if (l ~ /^(const|let|var) [A-Za-z_$][A-Za-z0-9_$]* *=/) sub(/^[a-z]+ /, "", l)
+  else if (l ~ /^(const|let|var) [A-Za-z_$][A-Za-z0-9_$]* *[:=]/) sub(/^[a-z]+ /, "", l)
   else if (l ~ /^func /) sub(/^func (\([^)]*\) )?/, "", l)
   else if (l !~ /^[A-Za-z_][A-Za-z0-9_-]*[ \t]*\(\)[ \t]*\{/) return ""
   match(l, /^[A-Za-z_$][A-Za-z0-9_$]*/); return substr(l, 1, RLENGTH)
@@ -114,6 +119,7 @@ function bindings(p,   s, x, v) {
   close("./" p)
 }
 function changed(l,   t, x, y, n, p, i, d, v) {
+  sub(/\r$/, "", l)
   if (kind == "doc") return
   if (kind == "other") { if (!(path in other)) { other[path] = 1; print path > notscanned } return }
   if (length(l) > 5000) { if (!(path in long)) { long[path] = 1; print path " (long line)" > notscanned } return }
@@ -165,7 +171,7 @@ inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) oldpath =
 !inhdr && /^[+-]/ { changed(substr($0, 2)) }
 AWK
 
-: > "$work/chg"; : > "$work/unsupported"; cp "$work/badnames" "$work/notscanned"; : > "$work/headers"
+: > "$work/chg"; : > "$work/unsupported"; cat "$work/badnames" "$work/late" > "$work/notscanned"; : > "$work/headers"
 if [[ -n "$plan" ]]; then
   awk -v mode=plan -f "$work/names.awk" "$plan" > "$work/names" || fail "could not read names from the plan"
 else
@@ -186,7 +192,7 @@ function cut(s, n) {
   if (substr(s, n + 1, 1) !~ /[\200-\277]/) return substr(s, 1, n)
   s = substr(s, 1, n); sub(/[\300-\377][\200-\277]*$/, "", s); return s
 }
-function clean(s) { gsub(/[[:cntrl:]`]/, "", s); while (gsub(/\302[\200-\237]|\342\200[\250-\256]|\342\201[\246-\251]/, "", s)) {}; return cut(s, 200) }
+function clean(s) { gsub(/[[:cntrl:]`]/, "", s); while (gsub(/\302[\200-\237]|\342\200[\216\217\250-\256]|\330\234|\342\201[\246-\251]/, "", s)) {}; return cut(s, 200) }
 function title(s,   q, i, c, r) {
   if (match(s, /^[ \t]*(test|it)(\.(only|skip|fixme))?\([ \t]*['"`]/)) {
     q = substr(s, RLENGTH, 1); r = substr(s, RLENGTH + 1)
