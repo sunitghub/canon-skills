@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-26-2026 13:14
+learnings-sweep last run: 12-26-2026 14:15
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-26 | [t-ca5c](.tickets/t-ca5c/learnings.md) | A test named for a behavior is not proof it runs: a grep for a message that is printed with a prefix never matched, and a fixture that never wrote the stale log passed while the fix could not work; print the real producer's output in the test and revert the fix. | UNPROMOTED |
 | 2026-12-26 | [t-9588](.tickets/t-9588/learnings.md) | A rule used in two places (which ticket owns a commit) was read two ways; fixing only the named failure after each evaluator run left the next consumer for the next run, and used up the retry budget: list every consumer of a rule before the first re-run. | UNPROMOTED |
 | 2026-12-26 | [t-7f89](.tickets/t-7f89/learnings.md) | A criterion promising every spelling of a name ("definitions, routes, selectors") fails grading each time a new form is tried: promise the asserted examples in the test file and call the rest best effort. | UNPROMOTED |
 | 2026-12-25 | [t-a88d](.tickets/t-a88d/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
