@@ -348,5 +348,13 @@ unset CLOSE_SUITE CLOSE_MARK
 ! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a killed close left an exit-0 log"
 cl; assert_eq 0 "$code" "after the kill: $out"; assert_contains "$out" "dispatch the evaluator"
 
+# 15. a project with no origin: no baseline, so nothing is skipped on canon's own, and the close still completes
+new_project noorigin; git update-ref -d refs/remotes/origin/main; new_ticket normal
+cl; assert_eq 0 "$code" "no origin: $out"; assert_contains "$out" "no git baseline"
+assert_eq "code-simplifier,code-reviewer,doc-audit,skill-eval,break-it,security-review,mutation-test" "$(listed)" "$out"
+assert_eq "" "$(row skill-eval)$(row code-simplifier)$(row mutation-test)"
+rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"; eval_report pass
+cl; assert_contains "$out" "finish the record"; finish_record; cl; assert_contains "$out" "Sprint completed: $id"
+
 DONE=1
 echo "sprint-close: ok"

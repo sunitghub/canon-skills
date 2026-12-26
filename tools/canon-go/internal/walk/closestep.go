@@ -21,6 +21,7 @@ var factValues = map[string]string{
 	"open":      "none reviewer evaluator",        // a gate was dispatched and is not yet recorded
 	"returned":  "0 1",                            // that gate's report holds a verdict, newer than its snapshot
 	"dirty":     "0 1",                            // uncommitted tracked files
+	"baseline":  "0 1",                            // a git base to diff against; without one the pre-gate check cannot run
 	"verdict":   "none pass fail partial not-run", // the recorded evaluator report
 	"graded":    "current moved",                  // HEAD against that report's graded-head, late docs excepted
 	"fails":     "",                               // ticket.md eval_fail_count
@@ -101,7 +102,7 @@ func Step(dir string, nodes []Node, ev []string, pairs []string) (string, error)
 		return artifact.Holds(dir, "acceptance.wrapup-row", artifact.In{Node: id})
 	}
 	holds := func(id string) bool { i, ok := node[id]; return ok && c[i].holds }
-	pregate := slices.Contains(ev, "pre-gate")
+	pregate := slices.Contains(ev, "pre-gate") || !f.on("baseline")
 
 	switch {
 	case f["answer"] != "yes":

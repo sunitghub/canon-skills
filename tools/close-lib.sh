@@ -49,13 +49,14 @@ _close_ran_row() {
   grep -qE "^\|[[:space:]]*$1[[:space:]]*\|[[:space:]]*ran[[:space:]]*\|" <<< "$(_acceptance_section "Wrapup Gates" "$CLOSE_TDIR/acceptance.md" 2>/dev/null)"
 }
 
-# _close_changed — the files changed since the gates' base, outside .tickets/. An empty or unreadable list is an error: it
-# would make "every file is a doc" true, and a skip would be recorded on nothing.
+# _close_changed — the files changed since the gates' base, outside .tickets/. An empty list is an error: it would make "every
+# file is a doc" true, and a skip would be recorded on nothing. Exit 3: the list cannot be had at all (no baseline, as in a
+# project with no origin, or a failed git diff), so nothing is skipped.
 _close_changed() {
   local base out
-  base="$(gate_base "$CLOSE_REPO")" || { echo "sprint close: no git baseline ($base): no check can be skipped on canon's own" >&2; return 1; }
+  base="$(gate_base "$CLOSE_REPO")" || { echo "sprint close: no git baseline ($base): every check is yours, canon skips none" >&2; return 3; }
   out="$(git -C "$CLOSE_REPO" -c core.quotePath=false diff --name-only --no-renames --relative "$base" HEAD)" \
-    || { echo "sprint close: git diff failed: no check can be skipped on canon's own" >&2; return 1; }
+    || { echo "sprint close: git diff failed: every check is yours, canon skips none" >&2; return 3; }
   out="$(grep -v '^\.tickets/' <<< "$out" || true)"
   [[ -n "$out" ]] || { echo "sprint close: no file changed since $base: commit the build first" >&2; return 1; }
   printf '%s\n' "$out"
@@ -65,8 +66,9 @@ _close_changed() {
 # skip nothing are passed.
 _close_kind_facts() {
   local need="$1" files f first md_only=1 docs=0 code=0 skill=1 sweep=1 out rc=0
+  if (( need )); then files="$(_close_changed)" || { rc=$?; (( rc == 3 )) || return 1; need=0; }; fi
   if (( ! need )); then CLOSE_FACTS+=(md-only=0 user-docs=1 code=1 skill-run=1 sweep=1); return 0; fi
-  files="$(_close_changed)" || return 1
+  rc=0
   while IFS= read -r f; do
     [[ "$f" == *.md ]] || md_only=0
     case "$f" in
@@ -237,7 +239,8 @@ _close_facts() {
   [[ "$answer" == yes ]] || need=0   # no yes: the question is the step, whatever git can say
   _close_kind_facts "$need" || return 1
 
-  CLOSE_FACTS+=("answer=$answer" "open=$open" "returned=$returned" "dirty=$dirty" "verdict=$verdict" "graded=$graded" "fails=$fails"
+  local baseline=1; gate_base "$CLOSE_REPO" >/dev/null 2>&1 || baseline=0
+  CLOSE_FACTS+=("baseline=$baseline" "answer=$answer" "open=$open" "returned=$returned" "dirty=$dirty" "verdict=$verdict" "graded=$graded" "fails=$fails"
     "answered=$answered" "override=$override" "removed=$CLOSE_REMOVED" "second=$second" "testcmd=$testcmd" "tick=$tick"
     "summary=$summary" "learned=$learned" "why=$why" "boxes=$boxes")
 }

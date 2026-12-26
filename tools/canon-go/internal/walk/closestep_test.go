@@ -18,7 +18,7 @@ func base() map[string]string {
 	return map[string]string{
 		"answer": "yes", "open": "none", "returned": "0", "dirty": "0", "verdict": "none", "graded": "current", "fails": "0",
 		"answered": "0", "override": "0", "md-only": "0", "user-docs": "1", "code": "1", "skill-run": "1", "sweep": "1",
-		"removed": "none", "second": "0", "testcmd": "1", "tick": "0", "summary": "missing", "learned": "0", "why": "0", "boxes": "0",
+		"removed": "none", "baseline": "1", "second": "0", "testcmd": "1", "tick": "0", "summary": "missing", "learned": "0", "why": "0", "boxes": "0",
 	}
 }
 
@@ -87,6 +87,7 @@ func TestStep(t *testing.T) {
 		{"a running gate is waited for", nil, "", map[string]string{"open": "reviewer", "dirty": "1"}, "stop waiting reviewer"},
 		{"dirty", nil, "", map[string]string{"dirty": "1"}, "stop commit"},
 		{"pre-gate first", nil, "", nil, "run pre-gate"},
+		{"no baseline: no pre-gate to run", nil, "", map[string]string{"baseline": "0"}, "stop checks " + strings.Join(allNormal, ",")},
 		{"normal: every check in one stop", nil, "pre-gate", nil, "stop checks " + strings.Join(allNormal, ",")},
 		{"md only skips the simplifier", nil, "pre-gate", map[string]string{"md-only": "1"}, "skip code-simplifier md-only"},
 		{"no user doc", nil, "pre-gate", map[string]string{"user-docs": "0"}, "skip doc-audit no-user-docs"},
