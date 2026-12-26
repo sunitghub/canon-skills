@@ -24,7 +24,7 @@ if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum "$1" | cut -d' '
 elif command -v shasum >/dev/null 2>&1; then sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 else die "no sha256sum or shasum on this machine"; fi
 
-# The eleven files that decide a close or choose who grades it (t-ee92: the three Windows launchers that start a gate file's program count as much as the program), and the prompts and protocol the gates read. One owner: the Go check
+# The twelve files that decide a close or choose who grades it (t-ee92: the three Windows launchers that start a gate file's program count as much as the program), and the prompts and protocol the gates read. One owner: the Go check
 # reads these lists from the signed-off JSON, never from the install it is checking.
 GATE_FILES=(tools/sprint tools/gate-snapshot.sh tools/subagent-log.sh tools/evidence.sh tools/sprint-headless tools/sprint-headless-eval tools/gate-model.sh tools/callers.sh tools/close-lib.sh tools/sprint.cmd tools/sprint-headless.cmd tools/sprint-headless-eval.cmd)
 GATE_PROMPTS=(agents/canon-reviewer.md agents/canon-evaluator.md agents/canon-spec-checker.md skills/sprint/reference/review.md skills/sprint/reference/eval.md skills/sprint/reference/spec-check.md skills/sprint/reference/shared-gate-protocol.md skills/sprint/reference/visual-verify.md)
