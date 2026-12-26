@@ -303,10 +303,11 @@ EOF
 )
 
 # 10b. the drafted summary keeps a criterion's pipe inside its cell; a project in a subfolder keeps doc-audit; .mjs is logic
+# shellcheck disable=SC2034   # these set what the sourced functions read
 (
   source "$TOOLS_DIR/close-lib.sh"
   wt_write_ok() { :; }; _close_events() { echo 0; }; _acceptance_section() { :; }
-  CLOSE_ID=t-test; CLOSE_TDIR="$W/sum"; mkdir -p "$CLOSE_TDIR"
+  CLOSE_ID="t-test"; CLOSE_TDIR="$W/sum"; mkdir -p "$CLOSE_TDIR"
   printf '## Criteria\n- [x] C1. ran|skipped is recorded\n' > "$CLOSE_TDIR/acceptance.md"
   _close_summary none >/dev/null
   assert_grep '^\| C1\. ran\\\|skipped is recorded \| delivered \|' "$CLOSE_TDIR/summary.md"
