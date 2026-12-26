@@ -100,6 +100,9 @@ func TestStep(t *testing.T) {
 		{"high-risk: security and sweep after it", map[string]string{"plan.md": high, "acceptance.md": rows("code-simplifier", "doc-audit", "skill-eval"), "review-notes.md": reviewMD}, "pre-gate", nil, "stop checks security-review,mutation-test"},
 		{"fast evidence before the evaluator", done, "pre-gate", nil, "run fast-evidence"},
 		{"then the evaluator", done, "pre-gate,test-sh-fast", nil, "stop gate evaluator"},
+		{"pre-gate before the reviewer", map[string]string{"plan.md": high, "acceptance.md": rows("code-simplifier", "doc-audit", "skill-eval")}, "", nil, "run pre-gate"},
+		{"pre-gate before the evaluator", done, "", nil, "run pre-gate"},
+		{"an override does not stand in for a first verdict", done, "pre-gate,test-sh-fast", map[string]string{"override": "1"}, "stop gate evaluator"},
 		{"a fail on the graded commit", passed, "pre-gate,test-sh-fast", map[string]string{"verdict": "fail", "fails": "1"}, "stop findings"},
 		{"a fix after a fail", passed, "pre-gate,test-sh-fast", map[string]string{"verdict": "fail", "graded": "moved", "fails": "1"}, "stop gate evaluator"},
 		{"a change after a pass", passed, "pre-gate,test-sh-fast", map[string]string{"verdict": "pass", "graded": "moved"}, "stop gate evaluator"},
@@ -134,5 +137,18 @@ func TestStepRefusesBadFacts(t *testing.T) {
 		if got, code := stepIn(t, nil, "", set); code != 2 || strings.HasPrefix(got, "run ") || strings.HasPrefix(got, "stop ") {
 			t.Errorf("%s: got %q (exit %d), want exit 2", name, got, code)
 		}
+	}
+}
+
+// every closed fact refuses a value outside its list: listed here by name, so a list emptied in factValues fails.
+func TestStepRefusesAValueOutsideAFactsList(t *testing.T) {
+	for _, name := range []string{"answer", "open", "returned", "dirty", "baseline", "verdict", "graded", "answered", "override", "md-only",
+		"user-docs", "code", "skill-run", "sweep", "second", "testcmd", "tick", "summary", "learned", "why", "boxes"} {
+		if got, code := stepIn(t, nil, "", map[string]string{name: "bogus"}); code != 2 {
+			t.Errorf("%s=bogus: got %q (exit %d), want exit 2", name, got, code)
+		}
+	}
+	if got, code := stepIn(t, nil, "../x", nil); code != 2 {
+		t.Errorf("a bad --evidence: got %q (exit %d), want exit 2", got, code)
 	}
 }
