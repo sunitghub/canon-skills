@@ -174,6 +174,8 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 		return validateCLI(args[1:], stdout, stderr), true
 	case "walk": // t-2bfe: the next pipeline node for a ticket and the earlier ones passed over (pipeline.sh resolve --full on stdin); read-only
 		return walk.Run(args[1:], stdin, stdout, stderr), true
+	case "close-step": // t-ca5c: the next thing `sprint close` does, from the pipeline and the facts it read; read-only
+		return walk.RunStep(args[1:], stdin, stdout, stderr), true
 	case "machine":
 		return machineCLI(args[1:], stdout, stderr), true
 	case "recent":

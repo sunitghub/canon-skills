@@ -94,6 +94,7 @@ tests=(
   "$ROOT/tests/sprint-stale-report.sh"
   "$ROOT/tests/sprint-approve.sh"
   "$ROOT/tests/sprint-next.sh"
+  "$ROOT/tests/sprint-close.sh"
   "$ROOT/tests/sprint-second-eval.sh"
   "$ROOT/tests/sprint-manual-merged.sh"
   "$ROOT/tests/sprint-gate-model.sh"

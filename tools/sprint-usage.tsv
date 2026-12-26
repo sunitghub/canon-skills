@@ -22,6 +22,7 @@ Start and plan	skills <args>	Run tools/skills.sh (same args, exit code): list, a
 Start and plan	pipeline <args>	Run tools/pipeline.sh (same args, exit code): resolve the project's sprint pipeline
 Close	ask-close <ticket-id> [--no]	Ask "Ready to close" (logs close.asked); --no logs the no (close.declined)
 Close	confirm-close <ticket-id>	Record the person's yes to "Ready to close" (sprint complete needs it)
+Close	close <ticket-id> [--row <gate> ran|skipped "<evidence>"]... [--answer "<words>"]	Run every close step canon can, stop for yours; run it again after each stop
 Close	complete [<ticket-id>]	Validate the acceptance checklist, close the ticket
 Close	pre-gate-check <args>	The close's cheap checks before any gate
 Close	fast-evidence <id>	Stamp the evaluator's fast evidence: the suites tests/suite-map.txt selects for the change

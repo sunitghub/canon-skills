@@ -930,6 +930,30 @@ PIPELINE_REMOVED_PHRASE="removed in this project's pipeline"
 PIPELINE_OFF_NODES=""   # set by _gate_pipeline: the removed nodes of a close that passed it, for the events written after the close
 PIPELINE_ADDED_NODES="" # t-4025: set by _gate_pipeline: the nodes canon added since approval (the close accepted them), for sprint.completed
 
+# _pipeline_off_shown <root> <state> — the nodes the project's pipeline removed that the close must show (a row and a summary
+# line), comma-joined or `-`: not a tier-gated node switched off by default, nor what the tier itself switches off.
+_pipeline_off_shown() {
+  local root="$1" state="$2" off gated req_off tier_now tier_offs
+  off="${state#* off=}"; off="${off%% wrapup=*}"
+  # t-1a01: a tier-gated node (skip_on normal) switched off by the project is the default, not a removal to show: no row or summary line
+  gated="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>/dev/null | awk -F'\t' '$10 ~ /(^|,)normal(,|$)/ { printf "%s%s", (n++ ? "," : ""), $2 }')"
+  req_off="$(_pipeline_ids_minus "$off" "${gated:--}")"
+  if [[ "$req_off" != "-" ]]; then   # t-525d: what the tier itself switches off (Economy's code-simplifier) is the tier's default, not a removal the project made
+    tier_now="$("$SCRIPT_DIR/pipeline.sh" tier --project "$root" 2>/dev/null </dev/null)" || tier_now=""
+    tier_offs=""; [[ -z "$tier_now" ]] || tier_offs="$("$SCRIPT_DIR/pipeline.sh" tier --as "$tier_now" --nodes 2>/dev/null </dev/null | awk -F'\t' '$3 == "off" { printf "%s%s", (n++ ? "," : ""), $1 }')"
+    req_off="$(_pipeline_ids_minus "$req_off" "${tier_offs:--}")"
+  fi
+  echo "$req_off"
+}
+
+# _pipeline_removed <root> — _pipeline_off_shown for the project as it is now; exit 1 with the reason when the pipeline cannot be read
+_pipeline_removed() {
+  local root="$1" state rc=0
+  state="$(_pipeline_state "$root")" || rc=$?
+  case "$rc" in 0) ;; 3) echo "-"; return 0 ;; *) echo "$state"; return 1 ;; esac
+  _pipeline_off_shown "$root" "$state"
+}
+
 # _gate_pipeline <id> <ticket dir> <acceptance.md> <project root> — t-7e76: sprint complete reads the project's pipeline. A node the
 # project removed must be visible: its Wrapup Gates row (skipped, reason containing the phrase above) and a `Pipeline: removed <ids>` line
 # in summary.md. The pipeline is pinned by `sprint approve` (plan.md Sign-off, `Pipeline:`); a close whose resolved pipeline differs is
@@ -939,7 +963,7 @@ _gate_pipeline() {
   local id="$1" tdir="$2" acceptance="$3" root="$4" state rc=0 off node problems="" pin pin_off pin_wrapup pin_nodes now_off now_wrapup now_nodes changed="" n
   local pin_digest plain added="" removed="" reordered="" cur_wrapup p_c n_c unknown_old="" pin_tier="" pin_tier_bad="" tier_now tier_offs nowtier
   local -a offs
-  local gated req_off
+  local req_off
   PIPELINE_OFF_NODES=""; PIPELINE_ADDED_NODES=""
   state="$(_pipeline_state "$root")" || rc=$?
   case "$rc" in
@@ -950,14 +974,7 @@ _gate_pipeline() {
        return 1 ;;
   esac
   off="${state#* off=}"; off="${off%% wrapup=*}"
-  # t-1a01: a tier-gated node (skip_on normal) switched off by the project is the default, not a removal to show: no row or summary line
-  gated="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$root" 2>/dev/null | awk -F'\t' '$10 ~ /(^|,)normal(,|$)/ { printf "%s%s", (n++ ? "," : ""), $2 }')"
-  req_off="$(_pipeline_ids_minus "$off" "${gated:--}")"
-  if [[ "$req_off" != "-" ]]; then   # t-525d: what the tier itself switches off (Economy's code-simplifier) is the tier's default, not a removal the project made
-    tier_now="$("$SCRIPT_DIR/pipeline.sh" tier --project "$root" 2>/dev/null </dev/null)" || tier_now=""
-    tier_offs=""; [[ -z "$tier_now" ]] || tier_offs="$("$SCRIPT_DIR/pipeline.sh" tier --as "$tier_now" --nodes 2>/dev/null </dev/null | awk -F'\t' '$3 == "off" { printf "%s%s", (n++ ? "," : ""), $1 }')"
-    req_off="$(_pipeline_ids_minus "$req_off" "${tier_offs:--}")"
-  fi
+  req_off="$(_pipeline_off_shown "$root" "$state")"
   if [[ "$req_off" != "-" ]]; then
     IFS=, read -r -a offs <<< "$req_off"
     for node in "${offs[@]}"; do
@@ -1846,11 +1863,13 @@ _gate_eval_report_fresh() {
   return 1
 }
 
-# _gate_reject <id> <ticket dir> <role> <reason> [<check>] — a gate.rejected event (t-8854) for a refusal just printed; t-0517: check
+# _gate_reject <id> <ticket dir> <role> <reason> [<check> [<log kind>]] — a gate.rejected event (t-8854) for a refusal just printed; t-0517: check
 # names the red or stale log (no .log) behind a check_red. Observer-only.
 _gate_reject() {
   COMPLETE_OPEN=""   # t-9cc4: this refusal ends the close attempt
-  canon_event gate.rejected sprint "$(dirname "$(dirname "$2")")" "ticket=$1" "role=$3" "reason=$4" ${5:+"check=$5"}
+  local kind="${6:-}"
+  [[ -z "$kind" ]] || event_takes gate.rejected log_kind || kind=""   # t-ca5c: an older canon-go refuses the whole event
+  canon_event gate.rejected sprint "$(dirname "$(dirname "$2")")" "ticket=$1" "role=$3" "reason=$4" ${5:+"check=$5"} ${kind:+"log_kind=$kind"}
 }
 
 # _gate_integrity <id> <ticket dir> — t-2af0: refuse the close when this install came from a release and a gate file or gate prompt
@@ -2791,6 +2810,7 @@ _lead_next() {
 cmd_check_evidence() {
   local id="${1:-}" out line bad=0 n=0 edir f name close=0 role=evaluator red=""
   local nx="" nx_hint="" nx_open=0 c_stale=0 c_red=0 c_flake=0 c_unst=0 CE_BUF=""   # t-f096
+  local first_name="" first_kind="" fix_line="" fix_hint=""   # t-ca5c
   [[ "$id" =~ ^t-[a-z0-9]{4}$ && ( $# -eq 1 || ( $# -eq 2 && "$2" == --close ) ) ]] || { echo "usage: sprint check-evidence <ticket-id> [--close]" >&2; exit 2; }
   [[ "${2:-}" != --close ]] || { close=1; role=test-stamp; }
   _gate_ctrl_chars "$id" "$(ticket_dir_for "$id")" "check-evidence" || exit 1   # t-7d5a: before reading any log
@@ -2844,11 +2864,19 @@ cmd_check_evidence() {
     echo "check-evidence: no stamped logs in .tickets/$id/evidence/ (nothing to reuse: the evaluator runs every check itself)"
     exit 0
   fi
+  # t-ca5c: a refused log's fix is written once its hint row (if any) has been read, so it sits under the log it fixes
+  _ce_fix() {
+    [[ -n "$fix_line" ]] || return 0
+    local f; f="$(_evidence_next "$id" "$edir" "$fix_line" "$fix_hint")"; f="${f#Next: }"
+    _ce_o "          fix: ${f%%: *}"
+    fix_line=""; fix_hint=""
+  }
   if [[ -n "$out" ]]; then
   while IFS= read -r line; do
     [[ "$line" =~ ^[a-z]+\ ([^\ ]+)\  ]] && [[ ! "${BASH_REMATCH[1]}" =~ ^[a-z0-9][a-z0-9._-]*\.log$ ]] && continue   # refused above by name
-    if [[ "$line" == "  hint: "* ]]; then _ce_o "          ${line#  }"; (( nx_open )) && nx_hint="$line"; nx_open=0; continue; fi   # t-ef9c: the recipe under the log above, not a log
+    if [[ "$line" == "  hint: "* ]]; then _ce_o "          ${line#  }"; (( nx_open )) && nx_hint="$line"; nx_open=0; [[ -z "$fix_line" ]] || fix_hint="$line"; continue; fi   # t-ef9c: the recipe under the log above, not a log
     nx_open=0
+    _ce_fix
     n=$((n + 1))
     if _evidence_ok "$line"; then _ce_o "  ok      $line"
     elif [[ "$line" =~ ^stale\ ([a-z0-9][a-z0-9._-]*\.log)\ exit=0\ \( ]] && _is_sweep_log "$edir/${BASH_REMATCH[1]}"; then
@@ -2858,7 +2886,11 @@ cmd_check_evidence() {
       _ce_o "  defer   $line (deferred: re-stamp after the evaluator; sprint complete refuses it until then)"   # t-749b
     elif (( manual_on )); then _ce_o "  note    $line (not required: a Manual ticket closes on the user's testing)"
     else
-      bad=$((bad + 1)); _ce_o "  REFUSE  $line"
+      bad=$((bad + 1)); _ce_o "  REFUSE  $line"; fix_line="$line"
+      if [[ -z "$first_name" && "$line" =~ ^([a-z]+)\ ([a-z0-9][a-z0-9._-]*)\.log\ exit= ]]; then
+        first_name="${BASH_REMATCH[2]}"
+        case "${BASH_REMATCH[1]}" in stale) first_kind=stale ;; unstamped) first_kind=unstamped ;; *) first_kind=failed ;; esac
+      fi
       # t-f096: which hint rows apply, and the first refused log's Next line (its hint line follows it)
       [[ "$line" =~ ^stale\  ]] && c_stale=1
       [[ "$line" =~ ^unstamped\  ]] && c_unst=1
@@ -2873,7 +2905,9 @@ cmd_check_evidence() {
       fi
     fi
   done <<< "$out"
+  _ce_fix
   fi
+  unset -f _ce_fix
   if (( bad )); then
     if (( close )); then _ce_o "check-evidence: $bad of $n log(s) are not fresh with exit 0 at the graded commit; the close refuses them."
     else _ce_o "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."; fi
@@ -2894,7 +2928,8 @@ cmd_check_evidence() {
     (( bad < 2 )) || nx+=" (+$((bad - 1)) more below)"
     printf '%s\n' "$nx"; printf '%s' "$CE_BUF"
     if [[ -n "$red" ]]; then _gate_reject "$id" "$(dirname "$edir")" "$role" check_red "$red"
-    else _gate_reject "$id" "$(dirname "$edir")" "$role" "$( (( mbad )) && echo manual_qa || echo stale_evidence )"; fi
+    elif (( mbad )); then _gate_reject "$id" "$(dirname "$edir")" "$role" manual_qa
+    else _gate_reject "$id" "$(dirname "$edir")" "$role" stale_evidence "$first_name" "$first_kind"; fi
     exit 1
   fi
   printf '%s' "$CE_BUF"; echo "check-evidence: ok ($n log(s) fresh with exit 0 or covered$( (( mq )) && echo ", plus the user's manual QA" ))"
@@ -3380,6 +3415,9 @@ cmd_gate_done() {
     notes+=")"
     bash "$SCRIPT_DIR/sprint" wrapup-row "$id" "$key" ran "$notes" || exit $?
   fi
+  # t-ca5c: last, so a kill above leaves the gate unrecorded and sprint close runs this again
+  local done_mark="$tdir/gate-done.$role"
+  wt_write_ok "$done_mark" && cksum < "$report" > "$done_mark" || true
   echo "gate-done: $role ${v:-?}"
 }
 
@@ -3727,7 +3765,16 @@ cmd_eval_verdict() {
   fi
   local failed=0
   grep -qE '^pass:' "$report" || failed=1
-  new=$((current + failed))
+  # t-ca5c: one report raises the count once. The marker (report checksum and the count it led to) is written first, so a run killed
+  # before the field lands sets the same count again, never one more.
+  local mark="$tdir/eval-verdict.sum" sum prev
+  sum="$(cksum < "$report" | tr ' ' '-')"
+  if [[ -f "$mark" && ! -L "$mark" ]] && read -r prev new < "$mark" && [[ "$prev" == "$sum" && "$new" =~ ^[0-9]+$ ]]; then
+    failed=0   # already counted: no second notice
+  else
+    new=$((current + failed))
+    wt_write_ok "$mark" && printf '%s %s\n' "$sum" "$new" > "$mark"
+  fi
 
   set_or_add_field "$ticket_file" eval_fail_count "$new"
   echo "$id: eval_fail_count=$new"
@@ -4266,8 +4313,8 @@ main() {
   # t-96f1: the close's .sh tools skip the project check: each script resolves its own folder, so the output stays the script's.
   case "$cmd" in help|--help|-h|gate-snapshot|evidence|subagent-log|skills|pipeline|pre-gate-check|base-ref) ;; *) require_project_folder sprint ;; esac   # t-b2ff
 
-  case "$cmd" in start|continue|approve|next|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _export_user_tier ;; esac   # t-90c6: the commands that read the pipeline
-  case "$cmd" in next|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _use_pinned_tier "${1:-}" ;; esac   # t-525d: after approval, the tier the ticket was approved on
+  case "$cmd" in start|continue|approve|next|close|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _export_user_tier ;; esac   # t-90c6: the commands that read the pipeline
+  case "$cmd" in next|close|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _use_pinned_tier "${1:-}" ;; esac   # t-525d: after approval, the tier the ticket was approved on
   case "$cmd" in
     start) cmd_start "$@" ;;
     import-issue) cmd_import_issue "$@" ;;
@@ -4281,6 +4328,9 @@ main() {
     recent) cmd_recent "$@" ;;
     ask-close) cmd_ask_close "$@" ;;
     confirm-close) cmd_confirm_close "$@" ;;
+    close)
+      source "$SCRIPT_DIR/close-lib.sh"
+      cmd_close "$@" ;;
     complete) cmd_complete "$@" ;;
     suggest-tier) cmd_suggest_tier "$@" ;;
     door) cmd_door "$@" ;;

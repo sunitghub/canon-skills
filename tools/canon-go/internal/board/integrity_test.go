@@ -20,7 +20,7 @@ import (
 // whose hash equals the published pin is ever used, that a changed gate file is found and a hostile list is not followed out of the
 // install, and that nothing but a verified release install can block.
 
-var gateFiles = []string{"tools/sprint", "tools/gate-snapshot.sh", "tools/subagent-log.sh", "tools/evidence.sh", "tools/sprint-headless", "tools/sprint-headless-eval", "tools/gate-model.sh", "tools/callers.sh", "tools/sprint.cmd", "tools/sprint-headless.cmd", "tools/sprint-headless-eval.cmd"}
+var gateFiles = []string{"tools/sprint", "tools/gate-snapshot.sh", "tools/subagent-log.sh", "tools/evidence.sh", "tools/sprint-headless", "tools/sprint-headless-eval", "tools/gate-model.sh", "tools/callers.sh", "tools/close-lib.sh", "tools/sprint.cmd", "tools/sprint-headless.cmd", "tools/sprint-headless-eval.cmd"}
 
 // integAll is how many files a clean fixture install lists: every gate file and prompt, plus the daemon manifest (t-9b13: derived, so a new
 // gate file needs no count edited here).
@@ -898,7 +898,7 @@ func TestIntegrityPreviewListsFilesWithoutClaimingAnything(t *testing.T) {
 	for _, x := range r.Files {
 		groups[x.Group]++
 	}
-	if groups["agents"] != 3 || groups["prompts"] != 5 || groups["tools"] != 11 || groups["programs"] != 1 {
+	if groups["agents"] != 3 || groups["prompts"] != 5 || groups["tools"] != 12 || groups["programs"] != 1 {
 		t.Errorf("groups: %v", groups)
 	}
 	h := newIntegFx(t)

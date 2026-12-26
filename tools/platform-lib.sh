@@ -349,16 +349,20 @@ heavy_kind() {
 # canon_run_events — t-9cc4: 0 when the board binary takes the started/refused events and their fields (it has transcript-model, added with
 # them); an older one refuses a whole event for one unknown field, so the callers then write what they wrote before.
 canon_run_events() { board_has 'transcript-model' >/dev/null; }
-# event_id_field <kind> <field> <id> — t-9588: prints `<field>=<id>` when <id> is a full commit id and this canon-go takes that field
-# on that kind, else nothing: an older one refuses a whole event for one unknown field. `--help` first: an older board takes an unknown
-# word for a port and serves.
-event_id_field() {
+# event_takes <kind> <field> — 0 when this canon-go takes <field> on <kind>: an older one refuses a whole event for one unknown field.
+# `--help` first: an older board takes an unknown word for a port and serves.
+event_takes() {
   local b s
-  [[ "${3:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
-  b="$(board_has 'api schema')" || return 0
-  s="$("$b" api schema --json 2>/dev/null)" || return 0
+  b="$(board_has 'api schema')" || return 1
+  s="$("$b" api schema --json 2>/dev/null)" || return 1
   K="\"$1\": [" N="\"name\": \"$2\"" awk 'index($0, ENVIRON["K"]) { on = 1; next } on && /\]/ { exit }
-    on && index($0, ENVIRON["N"]) { found = 1; exit } END { exit !found }' <<< "$s" && printf '%s=%s' "$2" "$3"
+    on && index($0, ENVIRON["N"]) { found = 1; exit } END { exit !found }' <<< "$s"
+}
+# event_id_field <kind> <field> <id> — t-9588: prints `<field>=<id>` when <id> is a full commit id and this canon-go takes that field
+# on that kind, else nothing.
+event_id_field() {
+  [[ "${3:-}" =~ ^[0-9a-f]{40}$ ]] || return 0
+  if event_takes "$1" "$2"; then printf '%s=%s' "$2" "$3"; fi
   return 0
 }
 # class_table — this install's tools/finding-classes.tsv (t-70f2), the one table of finding classes.

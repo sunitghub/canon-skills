@@ -226,10 +226,10 @@ gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "NO review: $err"
 assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" '"outcome":"fail"'
 assert_eq "| reviewer | ran | verdict: NO — the guard is untested (model: opus) |" "$(row reviewer)"
 
-# 8. the close checklist names the folded commands, so a session runs two calls a gate, not six (t-2756)
+# 8. the close checklist leaves the gates' steps to sprint close (t-ca5c; t-2756 folded them into gate-done, which close runs)
 cl="$ROOT/skills/sprint/reference/complete-checklist.md"
-assert_grep 'sprint gate-done <id> reviewer`' "$cl"
-assert_grep 'sprint gate-done <id> evaluator`' "$cl"
+assert_grep 'sprint close <id>' "$cl"
+! grep -q -- 'gate-done <id> \(reviewer\|evaluator\)`' "$cl" || fail "complete-checklist tells the agent to run gate-done, which sprint close runs"
 ! grep -q -- 'gate-done <id> [a-z]* --tokens' "$cl" || fail "complete-checklist tells the agent to type the usage flags"
 ! grep -q -- '--role reviewer\|--role evaluator\|check-review-notes <id>\|eval-verdict <id>' "$cl" || fail "complete-checklist still names a step gate-done runs: $(grep -n -- '--role reviewer\|--role evaluator\|check-review-notes <id>\|eval-verdict <id>' "$cl")"
 assert_grep 'sprint gate-done <id> speccheck' "$ROOT/skills/sprint/reference/start-checklist.md"

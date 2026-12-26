@@ -1229,6 +1229,13 @@ v1="$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
 assert_eq "$eval_id: eval_fail_count=1" "$v1"                  # no notice on a first fail
 assert_grep "^eval_fail_count: 1$" ".tickets/$eval_id/ticket.md"
 
+# t-ca5c: the same report again is the same run, never a second fail
+assert_eq "$eval_id: eval_fail_count=1" "$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
+# t-ca5c: a kill between the marker and the field (the field set back) is completed, not counted again
+sed -i.bak 's/^eval_fail_count: 1$/eval_fail_count: 0/' ".tickets/$eval_id/ticket.md" && rm -f ".tickets/$eval_id/ticket.md.bak"
+assert_eq "$eval_id: eval_fail_count=1" "$("$SPRINT" eval-verdict "$eval_id" 2>&1)"
+
+echo "fail: second attempt" > ".tickets/$eval_id/eval-report.md"
 v2_err="$(mktemp)"
 v2="$("$SPRINT" eval-verdict "$eval_id" 2>"$v2_err")"          # exits 0: the notice never blocks
 assert_eq "$eval_id: eval_fail_count=2" "$v2"

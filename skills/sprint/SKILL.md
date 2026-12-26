@@ -14,7 +14,7 @@ CLI-backed commands:
 |---|---|
 | `sprint start` | Any normal or high-risk dev request |
 | `sprint continue <id>` | Resume an in_progress ticket (the cockpit sends it when no conversation can be resumed) |
-| `sprint complete` | When you believe the work is done |
+| `sprint complete` | When you believe the work is done (`sprint close <id>` runs it) |
 
 The `sprint` CLI owns deterministic workflow state: ticket creation, active
 ticket tracking, context file creation, and close validation. The agent owns
@@ -117,6 +117,7 @@ fill `acceptance.md` and `plan.md`, present the brief, then wait for explicit ap
 
 ## sprint complete
 
+Run `sprint close <id>`: it does every close step canon can, stops at the one you or the person owns, and is run again until the ticket closes.
 Read `skills/sprint/reference/complete-checklist.md` first: the normal close on one page (confirm with the
 user, wrapup, fresh reviewer and evaluator subagents, summary, `sprint complete`, then ask before pushing). Read
 `skills/sprint/reference/complete.md` (the full protocol, trigger, confirmation, steps 1-10) only for a

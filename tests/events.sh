@@ -316,7 +316,8 @@ assert_contains "$(event_line gate.rejected "$gid")" '"reason":"review_shape","r
 mkdir -p "$gt/evidence"; printf 'not a stamped log\n' > "$gt/evidence/x.log"
 (cd "$G" && "$SPRINT" check-evidence "$gid" >/dev/null 2>&1) || true
 assert_contains "$(event_line gate.rejected "$gid")" '"reason":"stale_evidence","role":"evaluator"'
-[[ "$(event_line gate.rejected "$gid")" != *'"check"'* ]] || fail "t-0517: a stale_evidence rejection named a check"
+assert_contains "$(event_line gate.rejected "$gid")" '"check":"x","log_kind":"unstamped"'   # t-ca5c: the log and its kind
+[[ "$("$SPRINT_CHECK_BIN" api schema | sed -n '/"gate.rejected"/,/]/p')" == *'"name": "log_kind"'* ]] || fail "t-ca5c: api schema lists no log_kind field on gate.rejected"
 # t-0517: a fresh red pre-gate or suite log among the refused ones makes the one event check_red, naming that log (the first such);
 # protects the activity log's readers (gate-insights, close-hint) and the schema the board serves (canon-go api schema)
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ scripts/test.sh\nexit 1\n' "$(git -C "$G" rev-parse HEAD)" > "$gt/evidence/test-sh.log"

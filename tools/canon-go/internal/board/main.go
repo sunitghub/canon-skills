@@ -274,6 +274,7 @@ Helpers (used by canon's shell tools; see helpers.go):
   door                     one-way or two-way from a git diff -U0 on stdin (t-7932)
   ticket-base --project <root> <id>   the commit the ticket's sprint started from (t-7a51)
   walk <ticket dir> [--at <node>] [--evidence <name,...>]   the next pipeline node, from pipeline.sh resolve --full on stdin (t-2bfe; --evidence: the ok logs, t-a4e8)
+  close-step <ticket dir> ...              the next thing sprint close does (t-ca5c; pipeline on stdin, facts as --fact)
   machine [--json]         this machine's OS, chip, cores and RAM (no hostname)
   recent --project <root> [--n N] [--handoff <file>] | recent --strip   a project's recent stage events
 

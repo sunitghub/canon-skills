@@ -1,0 +1,271 @@
+#!/usr/bin/env bash
+# sprint-close — t-ca5c: `sprint close <id>` runs every close step canon can and stops at the one a model or a person owns.
+# Protects the shipped `sprint close` command (complete-checklist.md) and, through it, the close gate's rows and boxes: the
+# calls a clean close takes, what it may skip or tick on its own, that a failed step records nothing, and that `sprint
+# complete` still decides.
+
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+use_fresh_board "$(mktemp -d)"
+
+W="$(mktemp -d)"; W="$(cd "$W" && pwd -P)"
+export CANON_GATE_SCOPE_DIR="$W/registry" CANON_HOME="$W/canon-home"
+cleanup() {
+  local f d
+  for f in "$CANON_GATE_SCOPE_DIR"/*; do
+    [[ -f "$f" ]] || continue
+    d="$(sed -n 's/^dir=//p' "$f")"; [[ "$d" == /*/* ]] && rm -rf "$d"
+  done
+  rm -rf "$W"
+}
+trap cleanup EXIT
+unset COCKPIT_AGENT COPILOT_CLI CLAUDECODE CANON_TICKETS_DIR
+
+# new_project <name> — a committed project with an origin/main to diff against, its own test command and a clean shell file
+new_project() {
+  local p="$W/$1"
+  mkdir -p "$p/scripts"; cd "$p"
+  git init -q; git symbolic-ref HEAD refs/heads/main
+  printf '.tickets/\n.claude/\nHANDOFF.md\n' > .gitignore
+  printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; chmod +x scripts/test.sh
+  echo "# demo" > README.md
+  git add -A; git commit -q -m init; git update-ref refs/remotes/origin/main HEAD
+}
+
+# new_ticket <tier> — an approved, confirmed sprint with a committed build (a shell file and a README line); sets id and t
+new_ticket() {
+  id="$("$SPRINT" start "Close $1 $RANDOM" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$id"
+  printf '# Plan\n\n## Sign-off\nTier: %s | Risk: x\n\n- [ ] Plan approved\n\n## Approach\nx\n' "$1" > "$t/plan.md"; pin_plan "$t/plan.md"
+  printf '# Acceptance\n\n## Criteria\n- [ ] C1. the thing works\n\n## Test Plan\n- [ ] C1: `bash scripts/test.sh` (protects the close)\n\n## QA\n- [ ] Tested locally\n' > "$t/acceptance.md"
+  spec_verdict "$t"
+  printf '#!/usr/bin/env bash\necho %s\n' "$id" > "app-$id.sh"; echo "line $id" >> README.md
+  git add -A; git commit -q -m "build $id"
+  "$SPRINT" confirm-close "$id" >/dev/null
+}
+
+cl() { set +e; out="$("$SPRINT" close "$id" "$@" 2>&1)"; code=$?; set -e; calls=$((calls + 1)); }
+row() { grep -F "| $1 |" "$t/acceptance.md" || true; }
+rows() { local g; ROWS=(); for g in "$@"; do ROWS+=(--row "$g" ran "checked by the fixture"); done; }
+# the checks named by the last stop, from its `Then:` line
+listed() { sed -n 's/^Then: sprint close [^ ]* //p' <<< "$out" | grep -oE -- '--row [a-z-]+' | awk '{print $2}' | paste -sd, -; }
+
+eval_report() {   # <pass|fail> — the fixture evaluator: its report, after the dispatch's snapshot
+  local v="$1"
+  printf 'evaluator-run-id: %s-%s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Criteria\n| Criterion | Status | Evidence |\n|---|---|---|\n| C1: the thing works | %s | x |\n\n## Test Plan\n| Item | Status | Notes |\n|---|---|---|\n| C1: `bash scripts/test.sh` (protects the close) | %s | x |\n\n## Verdict\n%s: fixture\n' \
+    "$(date +%s)" "$RANDOM" "$(git rev-parse HEAD)" "$v" "$v" "$v" > "$t/eval-report.md"
+}
+review() {
+  cat > "$t/review-notes.md" <<EOF
+# Review Notes
+Model: sonnet (Admin Reviewer default, claude)
+Changed files: README.md
+## Findings
+Scope creep: none — checked plan.md vs diff, plan.md:1
+Visual regression: none — checked no UI files changed, plan.md:1
+Dead code: none — checked no code orphaned, plan.md:1
+Unnecessary complexity: none — checked one file, plan.md:1
+Standards violations: none — checked efficiency.md, plan.md:1
+## Triage
+Act On: none
+Consider: none
+Noted: none
+Dismissed: none
+## Verdict
+YES
+fine
+EOF
+}
+finish_record() {   # what the summary stop asks of the model
+  sed -i.bak 's/^Why: .*$/Why: as planned./' "$t/summary.md"
+  sed -i.bak 's/^- \[ \] Tested locally$/- [x] Tested locally/' "$t/acceptance.md"
+  rm -f "$t/summary.md.bak" "$t/acceptance.md.bak"
+}
+
+# 1. a normal-tier close with no findings: four calls, nothing run by hand
+new_project normal; new_ticket normal; calls=0
+cl; assert_eq 0 "$code" "call 1: $out"
+assert_eq "code-simplifier,code-reviewer,doc-audit,break-it,security-review,mutation-test" "$(listed)" "the checks stop: $out"
+assert_contains "$out" "tools/doc-check:"
+assert_contains "$(row skill-eval)" "no skill or gate agent changed"
+rows $(tr , ' ' <<< "$(listed)")
+cl "${ROWS[@]}"; assert_eq 0 "$code" "call 2: $out"
+assert_contains "$out" "dispatch the evaluator"; assert_contains "$out" "You are canon's binding evaluator for ticket $id"
+assert_contains "$out" "gate-prompt: dispatch canon-evaluator"
+# 1b. not reported yet: the same prompt, no new snapshot, nothing written; a provisional report is not a report
+snap="$(cksum < "$t/gate-snapshot.txt")"; before="$(find "$t" -type f | sort | xargs cksum)"
+cl; assert_eq 0 "$code"; assert_contains "$out" "has not reported a verdict"; assert_contains "$out" "You are canon's binding evaluator for ticket $id"
+assert_eq "$snap" "$(cksum < "$t/gate-snapshot.txt")"; assert_eq "$before" "$(find "$t" -type f | sort | xargs cksum)"
+echo "evaluator-run-id: $(date +%s)-1" > "$t/eval-report.md"; cl; assert_contains "$out" "has not reported a verdict"
+rm "$t/eval-report.md"
+calls=2
+eval_report pass
+cl; assert_eq 0 "$code" "call 3: $out"
+assert_contains "$out" "finish the record"; assert_contains "$out" "replace the Why line"; assert_contains "$out" "Tested locally"
+assert_contains "$(row eval)" "pass — fixture"
+assert_grep '^- \[x\] C1\. the thing works$' "$t/acceptance.md"
+assert_grep '^- \[x\] C1: ' "$t/acceptance.md"
+assert_grep '^- \[ \] Tested locally$' "$t/acceptance.md"   # never ticked by canon
+assert_contains "$(cat "$t/summary.md")" '| C1. the thing works | delivered |'
+assert_grep "skill-eval skipped" "$t/summary.md"
+# 1c. the summary stays a stop until both are done
+cl; calls=$((calls - 1)); assert_contains "$out" "finish the record"
+finish_record
+cl; assert_eq 0 "$code" "call 4: $out"; assert_contains "$out" "Sprint completed: $id"; assert_eq 4 "$calls" "a clean normal close"
+[[ ! -e "$t/.close-lock" ]] || fail "the lock stayed after the close"
+
+# 2. high-risk: six calls, security-review and the sweep only after the reviewer
+new_project high; new_ticket high-risk; calls=0
+cl; assert_eq 0 "$code" "high 1: $out"; assert_eq "code-simplifier,code-reviewer,doc-audit,break-it" "$(listed)" "$out"
+rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the reviewer"
+review
+cl; assert_eq 0 "$code" "high 3: $out"; assert_eq "security-review,mutation-test" "$(listed)" "$out"
+assert_contains "$(row reviewer)" "verdict: YES"
+rows security-review mutation-test; cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
+eval_report pass; cl; assert_contains "$out" "finish the record"
+finish_record; cl; assert_contains "$out" "Sprint completed: $id"; assert_eq 6 "$calls" "a clean high-risk close"
+
+# 3. no confirmed close: exit 1 with the question, nothing else done
+new_project noyes; new_ticket normal
+"$SPRINT" ask-close "$id" --no >/dev/null
+cl; assert_eq 1 "$code"; assert_contains "$out" "Ready to close sprint"; [[ ! -e "$t/evidence" ]] || fail "a close with no yes stamped evidence"
+
+# 4. --row refuses a gate's verdict, an unknown gate and empty evidence, writing nothing
+"$SPRINT" confirm-close "$id" >/dev/null
+cl; before="$(cat "$t/acceptance.md")"
+for bad in "reviewer ran x" "eval ran x" "no-such ran x" "code-reviewer maybe x"; do
+  set -- $bad; cl --row code-simplifier ran ok --row "$1" "$2" "$3"; assert_eq 1 "$code" "--row $bad: $out"
+  assert_eq "$before" "$(cat "$t/acceptance.md")" "--row $bad wrote a row"
+done
+cl --row code-simplifier ran "  "; assert_eq 1 "$code"; assert_contains "$out" "needs its evidence"
+assert_eq "$before" "$(cat "$t/acceptance.md")"
+
+# 5. one close at a time: a live lock is named, a dead one is taken over
+mkdir "$t/.close-lock"; echo "$$" > "$t/.close-lock/pid"
+cl; assert_eq 1 "$code"; assert_contains "$out" "PID $$"; assert_eq "$before" "$(cat "$t/acceptance.md")"
+true & dead=$!; wait "$dead"; echo "$dead" > "$t/.close-lock/pid"
+cl; assert_eq 0 "$code" "a dead lock: $out"; [[ ! -e "$t/.close-lock" ]] || fail "the taken-over lock stayed"
+
+# 6. a failed step exits non-zero, records nothing as passed, leaves another ticket alone, and the next call starts there
+other=".tickets/t-zz99"; mkdir -p "$other"; echo keep > "$other/ticket.md"; osum="$(cksum < "$other/ticket.md")"
+printf '#!/usr/bin/env bash\nif [ $x = 1 ]; then echo $y; fi\ncd /nowhere\n' > broken.sh; git add broken.sh; git commit -q -m broken
+cl; assert_eq 1 "$code" "a red pre-gate: $out"; assert_contains "$out" "pre-gate-check failed"
+! grep -qx 'exit 0' "$t/evidence/pre-gate.log" || fail "a red pre-gate left an exit-0 log"
+assert_eq "$osum" "$(cksum < "$other/ticket.md")"; assert_eq "keep" "$(cat "$other/ticket.md")"
+git rm -q broken.sh; git commit -q -m fixed
+cl; assert_eq 0 "$code" "resumed after the fix: $out"
+rows code-simplifier code-reviewer doc-audit break-it security-review mutation-test
+printf '#!/usr/bin/env bash\nkill -TERM $$\n' > scripts/test.sh; git commit -q -am "killed suite"
+cl "${ROWS[@]}"; assert_eq 1 "$code" "a killed test command: $out"; assert_contains "$out" "fast-evidence failed"
+! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a killed run left an exit-0 log"
+[[ "$out" != *"dispatch the evaluator"* ]] || fail "the evaluator was dispatched over a failed run"
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; git commit -q -am "suite back"
+cl; assert_contains "$out" "dispatch the evaluator"
+
+# 7. a fail, a fix and a new dispatch; the same report is counted once; a third run needs the person's words
+eval_report fail
+"$SPRINT" eval-verdict "$id" >/dev/null   # as a gate-done killed after the count and before the row would have
+cl; assert_eq 0 "$code" "after a fail: $out"; assert_contains "$out" "did not pass"
+assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
+cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 1$' "$t/ticket.md"
+echo fix >> README.md; git commit -q -am fix
+cl; assert_contains "$out" "dispatch the evaluator"
+cl --answer "too early"; assert_eq 1 "$code"; assert_contains "$out" "after two evaluator fails"
+sleep 1; eval_report fail; cl; assert_contains "$out" "did not pass"; assert_grep '^eval_fail_count: 2$' "$t/ticket.md"
+echo fix2 >> README.md; git commit -q -am fix2
+cl; assert_contains "$out" "ask the person"; [[ "$out" != *"dispatch the evaluator"* ]] || fail "a third run went out unasked"
+cl --answer "the criterion is right, run it"; assert_eq 0 "$code" "answered: $out"; assert_contains "$out" "dispatch the evaluator"
+assert_grep "after 2 fails, the person answered: the criterion is right, run it" "$t/acceptance.md"
+
+# 8. an existing summary.md is left as it is; a refusal from sprint complete reaches the caller
+printf '# Summary\nmine\n' > "$t/summary.md"; sum="$(cksum < "$t/summary.md")"
+sleep 1; eval_report pass; cl; assert_contains "$out" "finish the record"; assert_eq "$sum" "$(cksum < "$t/summary.md")"
+sed -i.bak 's/^- \[ \] Tested locally$/- [x] Tested locally/' "$t/acceptance.md"
+sed -i.bak 's/^x$/changed after approval/' "$t/plan.md"; rm -f "$t/plan.md.bak" "$t/acceptance.md.bak"
+cl; [[ "$code" != 0 ]] || fail "close passed a plan changed after approval: $out"
+assert_contains "$out" "sprint complete refused"; assert_contains "$out" "after approval"
+
+# 9. automatic skips: a docs-only change skips the simplifier; a failed scope command or an empty list records nothing
+new_project skips; new_ticket normal
+git update-ref refs/remotes/origin/main HEAD; echo more >> README.md; git commit -q -am docs
+cl; assert_eq 0 "$code" "docs only: $out"
+assert_contains "$(row code-simplifier)" "every changed file is *.md"; assert_contains "$(row mutation-test)" "no logic files changed"
+assert_eq "code-reviewer,doc-audit,break-it,security-review" "$(listed)"
+"$TKT" close "$id" --no-sprint >/dev/null
+new_ticket normal; mkdir -p tools; printf '#!/usr/bin/env bash\nexit 3\n' > tools/skill-eval-scope.sh
+git add tools; git commit -q -m scope
+cl; assert_eq 1 "$code" "a failed scope command: $out"; assert_contains "$out" "skill-eval-scope.sh failed"; assert_eq "" "$(row skill-eval)"
+git rm -q tools/skill-eval-scope.sh; git commit -q -m noscope; git update-ref refs/remotes/origin/main HEAD
+cl; assert_eq 1 "$code" "an empty list: $out"; assert_contains "$out" "no file changed"; assert_eq "" "$(row code-simplifier)"
+
+# 9b. code only: doc-audit is skipped and the simplifier is not; a node the project removed gets its row and summary line
+new_project removed; mkdir -p canon-config; printf 'extends: balanced\noff: [break-it]\n' > canon-config/pipeline.yaml
+git add canon-config; git commit -q -m pipeline; git update-ref refs/remotes/origin/main HEAD
+new_ticket normal; git update-ref refs/remotes/origin/main HEAD; echo 'echo two' >> "app-$id.sh"; git commit -q -am code
+cl; assert_eq 0 "$code" "code only: $out"
+assert_contains "$(row doc-audit)" "no user-facing doc changed"; assert_contains "$(row break-it)" "removed in this project's pipeline"
+assert_eq "code-simplifier,code-reviewer,security-review,mutation-test" "$(listed)" "$out"
+rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; eval_report pass; cl; assert_contains "$out" "finish the record"
+assert_grep '^Pipeline: removed break-it \(canon-config/pipeline.yaml\)$' "$t/summary.md"
+finish_record; cl; assert_contains "$out" "Sprint completed: $id"
+
+# 10. the ticks: by label, by whole text; no match, two matches, another grade, [manual] and QA are left
+(
+  eval "$(sed -n '/^_eval_rows()/,/^}/p' "$SPRINT")"
+  wt_write_ok() { :; }; _docs_lock() { :; }; _docs_unlock() { :; }
+  source "$TOOLS_DIR/close-lib.sh"
+  CLOSE_TDIR="$W/tick"; mkdir -p "$CLOSE_TDIR"
+  cat > "$CLOSE_TDIR/eval-report.md" <<'EOF'
+## Criteria
+| Criterion | Status |
+|---|---|
+| **C1**: shortened by the evaluator | pass |
+| C2: two rows | pass |
+| C2: two rows | pass |
+| C3: graded partial | partial |
+| C4: manual one | pass |
+| Unlabelled criterion | pass |
+## Test Plan
+| Item | Status |
+|---|---|
+| `a \| b` prints one line | pass |
+| Tested locally | pass |
+EOF
+  cat > "$CLOSE_TDIR/acceptance.md" <<'EOF'
+## Criteria
+- [ ] C1. the full wording
+- [ ] C2. two rows
+- [ ] C3. partial
+- [ ] C4. [manual] a person judges it
+- [ ] C5. no row at all
+- [ ] Unlabelled criterion
+## Test Plan
+- [ ] `a | b` prints one line
+## QA
+- [ ] Tested locally
+EOF
+  assert_eq 3 "$(_close_tick 0)"
+  _close_tick 1 >/dev/null
+  assert_eq '- [x] C1. the full wording
+- [x] Unlabelled criterion
+- [x] `a | b` prints one line' "$(grep '^- \[x\]' "$CLOSE_TDIR/acceptance.md")"
+)
+
+# 11. Copilot CLI: the gate writes nothing; close copies its report from the session record (relay-report) and records it
+new_project copilot; new_ticket normal
+export COPILOT_CLI=1 COPILOT_HOME="$W/copilot-home"
+cl; rows $(tr , ' ' <<< "$(listed)"); cl "${ROWS[@]}"; assert_contains "$out" "dispatch the evaluator"
+cl; assert_contains "$out" "has not reported a verdict"
+mkdir -p "$COPILOT_HOME/session-state/s1"
+eval_report pass; body="$(cat "$t/eval-report.md")"; rm "$t/eval-report.md"
+node -e '
+  const [f, id, prompt, result, at] = process.argv.slice(1); const ts = new Date(at * 1000).toISOString();
+  require("fs").appendFileSync(f, [
+    { type: "tool.execution_start", timestamp: ts, data: { toolCallId: "c1", toolName: "task", arguments: { agent_type: "canon-evaluator", prompt, name: "gate", mode: "sync" } } },
+    { type: "subagent.started", timestamp: ts, agentId: "ag1", data: { toolCallId: "c1", agentName: "canon-evaluator", agentType: "canon-evaluator" } },
+    { type: "tool.execution_complete", timestamp: ts, data: { toolCallId: "c1", success: true, result: { content: result } } },
+  ].map(l => JSON.stringify(l)).join("\n") + "\n");' \
+  "$COPILOT_HOME/session-state/s1/events.jsonl" "$id" "$(cat "$t/close-prompt-evaluator.txt")" "$body" "$(date +%s)"
+cl; assert_eq 0 "$code" "copilot: $out"; assert_contains "$out" "finish the record"; assert_contains "$(row eval)" "pass — fixture"
+unset COPILOT_CLI COPILOT_HOME
+
+echo "sprint-close: ok"

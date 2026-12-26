@@ -347,22 +347,26 @@ gp evaluator; assert_eq 1 "$code"; assert_contains "$err" "REFUSE  fresh board-s
 assert_contains "$(event_line gate.rejected "$id")" '"check":"board-spec"'; assert_contains "$(event_line gate.rejected "$id")" '"reason":"check_red"'
 printf 'HEAD %s 2026-11-22T00:00:00Z\n$ tests/run-board-spec.sh --out x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/board-spec.log"
 # t-0517: which refused log names the evaluator's check (check-evidence, before the evaluator): a fresh red pre-gate or test-sh* log, or a
-# heavy one; any other refused log keeps stale_evidence with no check; --close (role test-stamp) never names one
+# heavy one; any other refused log keeps stale_evidence, and (t-ca5c) names the first refused log in check with its kind in log_kind
 ev="$t/evidence"; red() { printf 'HEAD %s 2026-11-22T00:00:00Z\n$ %s\nexit %s\n' "$1" "$2" "$3" > "$ev/$4"; }
 ce() { set +e; out="$("$SPRINT" check-evidence "$id" "$@" 2>&1)"; code=$?; set -e; }
 rj() { event_line gate.rejected "$id"; }
-nocheck() { assert_contains "$(rj)" '"reason":"stale_evidence"'; [[ "$(rj)" != *'"check"'* ]] || fail "t-0517: $1 named a check: $(rj)"; }
+# named <log> <kind> <label>: the refusal keeps stale_evidence and names that log, never as a red check
+named() { assert_contains "$(rj)" '"reason":"stale_evidence"'; assert_contains "$(rj)" "\"check\":\"$1\""; assert_contains "$(rj)" "\"log_kind\":\"$2\""; }
 cp "$ev/test-sh-fast.log" "$W/fast"; "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
 red "$(git rev-parse HEAD)" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
 ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"pre-gate"'; assert_contains "$(rj)" '"reason":"check_red"'
-ce --close; assert_eq 1 "$code"; assert_contains "$(rj)" '"role":"test-stamp"'; nocheck "check-evidence --close"
+ce --close; assert_eq 1 "$code"; assert_contains "$(rj)" '"role":"test-stamp"'; named board-spec stale   # --close refuses every log: the first one is named
 "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1
 red "$(git rev-parse HEAD)" "true" 1 pre-x.log
-ce; assert_eq 1 "$code"; nocheck "a fresh red log named like pre-gate"; rm "$ev/pre-x.log"
+ce; assert_eq 1 "$code"; named pre-x failed; assert_contains "$out" "fix: sprint evidence stamp $id pre-x -- true"; rm "$ev/pre-x.log"
 red "$(git rev-parse HEAD)" "true" 1 other.log
-ce; assert_eq 1 "$code"; nocheck "a fresh red log that is no check"; rm "$ev/other.log"
+ce; assert_eq 1 "$code"; named other failed; rm "$ev/other.log"
 red "$(git rev-parse HEAD~1)" "echo fresh pre-gate.log exit=1" 1 old.log   # stale; its cmd text looks like a fresh red pre-gate line
-ce; assert_eq 1 "$code"; nocheck "a stale log whose cmd text looks fresh"; rm "$ev/old.log"
+ce; assert_eq 1 "$code"; named old stale; rm "$ev/old.log"
+red "$(git rev-parse HEAD~1)" "touch $W/planted-ran" 0 old.log; ce; assert_eq 1 "$code"
+[[ ! -e "$W/planted-ran" ]] || fail "t-ca5c: check-evidence ran a command read from a log"; rm "$ev/old.log"
+: > "$ev/Bad Name.log"; ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"reason":"stale_evidence"'; [[ "$(rj)" != *'"check"'* && "$(rj)" != *'"log_kind"'* ]] || fail "t-ca5c: a name canon never writes sent a field: $(rj)"; rm "$ev/Bad Name.log"
 red "$(git rev-parse HEAD)" "scripts/test.sh --only tests/a.sh" 1 test-sh-fast.log
 ce; assert_eq 1 "$code"; assert_contains "$(rj)" '"check":"test-sh-fast"'; assert_contains "$(rj)" '"reason":"check_red"'
 red "$(git rev-parse HEAD)" "bash tools/pre-gate-check.sh --run" 1 pre-gate.log
