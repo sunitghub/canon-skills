@@ -89,6 +89,11 @@ done < "$work/candidates" > "$work/files"
 cat > "$work/names.awk" <<'AWK'
 # the diff (or the plan text) -> kind<TAB>name on stdout; changed new-file lines, unsupported and unscanned files to their own files
 function out(k, n) { if (length(n) > 2 || k == "key") if (!((k, n) in seen)) { seen[k, n] = 1; print k "\t" n } }
+# the last literal segment of a route: `${id}`, `{id}` and `:id` parts are parameters, not names
+function route(r,   n, p, i) {
+  gsub(/\$?\{[^}]*\}/, "/:/", r); n = split(r, p, "/")
+  for (i = n; i > 0; i--) if (p[i] ~ /^[A-Za-z0-9_-]+$/) { if (p[i] != "api") out("route", p[i]); return }
+}
 function def(l) {
   sub(/^[ \t]+/, "", l); sub(/^export (default )?/, "", l); sub(/^declare /, "", l); sub(/^abstract /, "", l); sub(/^async /, "", l); sub(/^const enum /, "enum ", l)
   if (l ~ /^function([ \t]+\*?|\*)[ \t]*[A-Za-z_$]/) sub(/^function[ \t]*\*?[ \t]*/, "", l)
@@ -129,9 +134,9 @@ function changed(l,   t, x, y, n, p, i, d, v) {
     t = l; while (match(t, /[A-Za-z_][A-Za-z0-9_]*/)) { if (RLENGTH >= 5) out("bare", substr(t, RSTART, RLENGTH)); t = substr(t, RSTART + RLENGTH) }
     return
   }
-  d = def(l); if (d != "" && (l !~ /^[ \t]/ || l ~ /function|def |func /)) out("fn", d)
-  t = l; while (match(t, /\/api\/[A-Za-z0-9_\/-]+/)) {
-    x = substr(t, RSTART + 5, RLENGTH - 5); sub(/\/+$/, "", x); n = split(x, p, "/"); if (n) out("route", p[n]); t = substr(t, RSTART + RLENGTH) }
+  # indented: functions, types and arrow values count; other indented values are locals
+  d = def(l); if (d != "" && (l !~ /^[ \t]/ || l ~ /function|def |func |=[ \t]*(async[ \t]*)?(\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>|^[ \t]+(export )?(default )?(declare )?(abstract )?(const )?(class|interface|type|enum) /)) out("fn", d)
+  t = l; while (match(t, /\/api\/([A-Za-z0-9_\/:-]|\$?\{[^}]*\})+/)) { route(substr(t, RSTART, RLENGTH)); t = substr(t, RSTART + RLENGTH) }
   if (kind == "css" && (l ~ /\{/ || l ~ /,[ \t]*$/)) {
     t = l; sub(/\{.*/, "", t)
     while (match(t, /[.#][A-Za-z_][A-Za-z0-9_-]*/)) { out("sel", substr(t, RSTART + 1, RLENGTH - 1)); t = substr(t, RSTART + RLENGTH) }
@@ -150,7 +155,7 @@ mode == "plan" {   # backticked tokens only; a path, option or command is not on
   n = split($0, part, "`")
   for (i = 2; i <= n; i += 2) {
     t = part[i]; sub(/\(\)$/, "", t)
-    if (t ~ /^\/api\/[A-Za-z0-9_\/-]+$/) { sub(/\/+$/, "", t); sub(/.*\//, "", t); out("route", t) }
+    if (t ~ /^\/api\/([A-Za-z0-9_\/:-]|\$?\{[^}]*\})+$/) route(t)
     else if (t ~ /^[#.][A-Za-z_][A-Za-z0-9_-]*$/) out("sel", substr(t, 2))
     else if (t ~ /^[A-Za-z_$][A-Za-z0-9_$]*$/) out("fn", t)
   }

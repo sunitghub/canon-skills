@@ -225,6 +225,24 @@ PATH="$W/slow:$PATH" CANON_CALLERS_MAX_S=1 run --base HEAD --tsv "$W/tsv"; asser
 assert_contains "$out" "scan stopped at 1 s"; assert_eq "# incomplete" "$(head -n 1 "$W/tsv")"
 rm untracked[1-4].js
 
+# 5l. routes with parameters, indented definitions, and the other promised spellings (C2)
+git checkout -q .
+printf 'fetch(`/api/tickets/${t.id}/shut`);\nmux.Handle("POST /api/sessions/{id}/resume", h)\napp.get("/api/users/:uid/rename", f)\nfetch(`/api/boards/purge${qs}`);\nfetch(`/api/items/${id}`);\n' > src/routes.js
+printf 'namespace N {\n  export class Inner {}\n  interface Shape2 {}\n  type Alias = string;\n  let render2 = () => 1;\n  function nested2() {}\n  const local2 = list.map(i => i);\n}\nvar legacy = 1;\n' > src/indent.ts
+printf 'def pyfunc(a):\n    pass\n' > src/forms.py
+printf 'func (s *S) GoMethod() {}\n' > src/forms.go
+printf 'shut resume rename purge items\nInner Shape2 Alias render2 legacy pyfunc GoMethod nested2 local2 idsel\n' > src/more-use.js
+printf '#idsel { }\n' > src/ids.css
+git add -A; git commit -q -m spellings
+sed -i.bak 's/$/ /' src/routes.js src/indent.ts src/forms.py src/forms.go; rm src/*.bak; printf '#idsel { color: red }\n' > src/ids.css
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+for n in shut resume rename purge items; do assert_eq "1," "$(row "$n" route src/more-use.js)"; done
+assert_eq "2," "$(row idsel sel src/more-use.js)"; assert_eq "" "$(row local2 fn src/more-use.js)"
+for n in Inner Shape2 Alias render2 legacy pyfunc GoMethod nested2; do assert_eq "2," "$(row "$n" fn src/more-use.js)"; done
+absent "$out" "tickets"; absent "$out" "sessions"; absent "$out" "boards"
+git checkout -q .
+printf 'Change `/api/tickets/{id}/shut`.\n' > "$W/plan.txt"; run --plan "$W/plan.txt"; assert_contains "$out" "shut:"
+
 # 6. --plan: backticked identifiers, ids, classes and routes; paths, options and commands are skipped (C6)
 git checkout -q .
 printf 'Use `saveDraft` and `#cx-text`; run `LC_ALL=C` and `--names` from `tools/x.sh`.\n' > "$W/plan.txt"
