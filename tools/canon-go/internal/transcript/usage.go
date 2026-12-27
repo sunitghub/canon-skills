@@ -206,6 +206,31 @@ func ParseUser(raw []byte) (User, bool) {
 // IsTaskNotice is true for the prompt text Claude Code submits when a background task ends (t-b098).
 func IsTaskNotice(prompt string) bool { return strings.HasPrefix(prompt, "<task-notification>") }
 
+// QueuedPrompt is when a person's message typed while the agent worked was sent (t-b098): Claude Code records it as a queued_command
+// attachment, never as a user line. A queued task notice or another agent's message is none.
+func QueuedPrompt(raw []byte) (ts string, ok bool) {
+	if !bytes.Contains(raw, []byte(`"queued_command"`)) {
+		return "", false
+	}
+	var l struct {
+		Type       string `json:"type"`
+		Timestamp  string `json:"timestamp"`
+		Sidechain  bool   `json:"isSidechain"`
+		Attachment struct {
+			Type   string `json:"type"`
+			Mode   string `json:"commandMode"`
+			Origin struct {
+				Kind string `json:"kind"`
+			} `json:"origin"`
+		} `json:"attachment"`
+	}
+	if json.Unmarshal(raw, &l) != nil || l.Type != "attachment" || l.Sidechain {
+		return "", false
+	}
+	a := l.Attachment
+	return l.Timestamp, a.Type == "queued_command" && a.Mode == "prompt" && a.Origin.Kind == "human"
+}
+
 // SubagentUsage is what a Claude Code usage notice reports for one subagent run, read from the run's own transcript (t-2f0b): the last
 // usage-bearing assistant line's context plus output (the notice is the final call's figure, not a sum), the distinct tool_use ids
 // excluding the hand-back call, and the time from the first user line (line 1 can be an attachment stamped hours earlier) to the last

@@ -182,7 +182,8 @@ for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-rev
   [[ "$(spr $c)" == 1 && "$(head -1 "$W/err")" == *"end your turn now"* ]] || fail "rules: $c was not refused: $(cat "$W/err")"
 done
 before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
-for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id"; do
+for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id" "approve $id --check" "repair-escapes $id" \
+  "door $id" "gate-model $id evaluator" run-id "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help; do
   # shellcheck disable=SC2086
   spr $c >/dev/null; ! grep -q "end your turn now" "$W/err" || fail "rules: $c was refused"
 done
@@ -198,6 +199,7 @@ for c in $arms; do grep -qx -- "$c" <<<"$lists" || fail "rules: sprint $c is in 
 # what lifts or never starts the refusal
 runs() { local c; c="$(spr wrapup-start "$id" code-simplifier)"; [[ "$c" == 0 ]] || fail "rules: refused, $1: $(cat "$W/err")"; }
 rules_start lifted1; turn "$(prompt $NEW)"; ask; runs "a prompt after the ask"
+rules_start midturn; turn '{"type":"attachment","timestamp":"2099-01-01T00:00:00.000Z","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"go on"}}'; ask; runs "a message typed mid-turn"
 rules_start notice; turn "$(prompt $NEW '<task-notification> done')"; ask
 [[ "$(spr wrapup-start "$id" code-simplifier)" == 1 ]] || fail "rules: a task notice lifted the refusal"
 rules_start lifted2; turn; ask; event session.fresh stage=close outcome=skipped reason=prompt; runs "an outcome"

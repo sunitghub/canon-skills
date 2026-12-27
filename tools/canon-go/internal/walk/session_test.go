@@ -59,6 +59,11 @@ func (b *ruleBed) transcript(t *testing.T, lines ...string) {
 	}
 }
 
+// queued is Claude Code's record of something that arrived while the agent worked (copied from a real transcript, ids cut).
+func queued(mode, origin string) string {
+	return `{"isSidechain":false,"type":"attachment","timestamp":"` + future + `","attachment":{"type":"queued_command","prompt":"Yes push","commandMode":"` + mode + `","origin":{"kind":"` + origin + `"}}}`
+}
+
 func TestStopIgnored(t *testing.T) {
 	turn := []string{userLine(past, "go"), modelLine(past, "claude-sonnet-5-5", false)}
 	for _, c := range []struct {
@@ -71,6 +76,10 @@ func TestStopIgnored(t *testing.T) {
 		{"a tool result and a task notice are no prompt", append(turn, `{"type":"user","timestamp":"`+future+`","message":{"content":[{"type":"tool_result"}]}}`,
 			userLine(future, "<task-notification> x"), `{"type":"user","timestamp":"`+future+`","origin":{"kind":"task-notification"},"message":{"content":"y"}}`), nil, true},
 		{"a typed prompt", append(turn, userLine(future, "go on")), nil, false},
+		{"a message typed mid-turn", append(turn, queued("prompt", "human")), nil, false},
+		{"a task notice queued mid-turn", append(turn, queued("task-notification", "task-notification")), nil, true},
+		{"another agent's queued message", append(turn, queued("prompt", "peer")), nil, true},
+		{"a task notice that starts a turn", append(turn, `{"type":"user","timestamp":"`+future+`","origin":{"kind":"task-notification","producer":"session-task"},"promptSource":"system","message":{"content":"<task-notification>\n<task-id>x</task-id>"}}`), nil, true},
 		{"no assistant line", []string{userLine(past, "go")}, nil, false},
 		{"an outcome", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "session.fresh", "stage", "build", "outcome", "started") }, false},
 		{"a gate ran", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "gate.started", "role", "reviewer") }, false},

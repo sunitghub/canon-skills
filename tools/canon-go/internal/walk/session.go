@@ -138,6 +138,12 @@ func readTurns(path string, since time.Time) (t turns) {
 			}
 			return
 		}
+		if ts, ok := transcript.QueuedPrompt(line); ok { // typed mid-turn: it lifts a refusal, but the session has had no turn end to switch at
+			if at, err := time.Parse(time.RFC3339, ts); err == nil && at.After(t.lastPrompt) {
+				t.lastPrompt = at
+			}
+			return
+		}
 		a, ok := transcript.ParseAssistant(line)
 		if !ok || transcript.ClaudeID(a.Model) == "" || isSidechain(line) {
 			return
