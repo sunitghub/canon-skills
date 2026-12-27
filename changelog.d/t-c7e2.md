@@ -1,2 +1,0 @@
-- Fixed: the desktop app no longer gets stuck on "Starting canon…" after Back or a reload in its window (t-c7e2).
-- Added: **Reload window** in the desktop app's menu-bar or tray menu replaces a frozen or blank window with a fresh one; no session ends (t-c7e2).

@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.151] - 2026-12-27
+
+- This release changes the desktop app: after `canon update`, an app that is already open keeps the old menu until you quit it and open it again. On a Mac press Cmd+Q in its window; your sessions keep running.
+- Fixed: the desktop app no longer gets stuck on "Starting canon…" after Back or a reload in its window; tried on macOS, not on Windows (t-c7e2).
+- Added: **Reload window** in the desktop app's menu-bar or tray menu replaces a frozen or blank window with a fresh one; no session ends (t-c7e2).
+
 ## [0.91.150] - 2026-12-27
 
 - Restart the daemon after updating (Admin's **Restart Daemon** button): the Cockpit changed how it tells a typed prompt from a background task's notice.
