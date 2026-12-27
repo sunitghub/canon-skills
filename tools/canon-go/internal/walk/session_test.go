@@ -90,6 +90,7 @@ func TestStopIgnored(t *testing.T) {
 		{"a node the pipeline removed", turn, func(b *ruleBed, t *testing.T) {
 			b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "removed")
 		}, true},
+		{"a gate's cost recorded late", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "gate.cost", "role", "reviewer") }, true},
 		{"a wrapup row that ran", turn, func(b *ruleBed, t *testing.T) {
 			b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "ran")
 		}, false},

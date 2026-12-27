@@ -286,9 +286,13 @@ func cut(s string, max int) string {
 }
 
 // SprintMoved is whether an event shows the sprint past a fresh-session ask (t-b098): a gate, a wrapup row or the close question.
-// A skipped or removed wrapup row is no work (confirm-close writes the light check's in one go), so it moves nothing. The daemon's
-// clear and the ignored-stop refusal both read this.
+// A skipped or removed wrapup row is no work (confirm-close writes the light check's in one go), and gate.cost only records what a gate
+// already spent (`token-spend --record` can write it late), so neither moves anything. The daemon's clear and the ignored-stop refusal
+// both read this.
 func SprintMoved(kind string, data map[string]string) bool {
+	if kind == "gate.cost" {
+		return false
+	}
 	if kind == "wrapup.gate_finished" && (data["result"] == "skipped" || data["result"] == "removed") {
 		return false
 	}

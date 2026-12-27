@@ -695,6 +695,7 @@ func TestFreshSwitchIgnoresSkippedRows(t *testing.T) {
 	b := newFreshBed(t, oneModel, true, true)
 	b.ask(t, "build")
 	b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "skipped")
+	b.emit(t, "gate.cost", "role", "reviewer")
 	b.rest()
 	b.want(t, []string{"/clear", "/model sonnet", "sprint continue t-ab12"}, []string{"build started"}, "build")
 }
