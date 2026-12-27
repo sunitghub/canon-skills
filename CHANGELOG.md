@@ -11,6 +11,9 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 - Restart the daemon after updating (Admin's **Restart Daemon** button): the Cockpit changed how it tells a typed prompt from a background task's notice.
 - Added: in a Claude Code Cockpit session, a `sprint` step run after canon told the agent to end its turn for a fresh session is refused until the turn ends or a new prompt arrives, and `sprint` warns once when Build or Close runs on another model than the one picked. `sprint rules` lists both; the Sprint progress card and `sprint recent` show when one fired (t-b098).
 - Fixed: a background task finishing could cancel the Cockpit's fresh-session clear, because its notice counted as a typed prompt (t-b098).
+- Fixed: with the light check on, `sprint confirm-close` no longer cancels the fresh-session clear: skipped gate rows and late cost records do not count as the sprint moving on (t-b098).
+- Fixed: Claude Code's automatic conversation summary does not count as a typed prompt, so it does not lift the refusal (t-b098).
+- Changed: `sprint token-spend` no longer counts those summaries as prompts (t-b098).
 
 ## [0.91.149] - 2026-12-26
 
