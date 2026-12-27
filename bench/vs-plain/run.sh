@@ -270,7 +270,9 @@ for step in $(seq 1 "$steps"); do
               const d = e && e.kind === "gate.cost" && e.data;
               if (!d || d.ticket !== ticket || !["speccheck", "reviewer", "evaluator"].includes(d.role) || runs.has(d.agent_id)) continue;
               const tok = Number(d.input) + Number(d.cache_write) + Number(d.output);
-              runs.set(d.agent_id, `${d.role}=${Number.isFinite(tok) ? tok : "n/a"}tok/${d.minutes ?? "n/a"}min`);
+              // the session can write its event log: only numbers reach the tab-separated row
+              const min = /^[0-9]+(\.[0-9]+)?$/.test(d.minutes) ? d.minutes : "n/a";
+              runs.set(d.agent_id, `${d.role}=${Number.isFinite(tok) ? tok : "n/a"}tok/${min}min`);
             }
           console.log([...runs.values()].join(";") || "n/a");
         ' "$CH/events" "$tid")" || gate_runs=n/a
