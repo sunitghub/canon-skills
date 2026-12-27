@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"canon-desktop/internal/corelink"
 )
@@ -96,6 +97,81 @@ func TestNextZoomStepsAndClamps(t *testing.T) {
 	want := map[string]float64{"Ctrl+OEM_PLUS": zoomStep, "Ctrl+Shift+OEM_PLUS": zoomStep, "Ctrl+ADD": zoomStep, "Ctrl+OEM_MINUS": -zoomStep, "Ctrl+SUBTRACT": -zoomStep}
 	if got := windowsZoomSteps(); !maps.Equal(got, want) {
 		t.Errorf("windowsZoomSteps = %v, want %v", got, want)
+	}
+}
+
+// get is what the app origin answers for path.
+func get(st *status, path string) (int, string) {
+	rec := httptest.NewRecorder()
+	st.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://wails.localhost"+path, nil))
+	return rec.Code, rec.Body.String()
+}
+
+// Protects the window after a good load (t-c7e2): a reload or Back to the app origin goes to the Cockpit, not "Starting canon…";
+// with core down it says so; and Wails' runtime stays unreachable.
+func TestAppOriginAfterGoodLoad(t *testing.T) {
+	for _, u := range []string{"http://127.0.0.1:8899/desktop?app=0.91.150", "http://127.0.0.1:9001/desktop?app=dev"} {
+		st := &status{page: startingPage, loading: true}
+		st.result(u, nil, "canon")
+		for _, p := range []string{"/", "/?n=2"} {
+			_, body := get(st, p)
+			if !strings.Contains(body, `<script>location.replace("`+u+`")</script>`) || strings.Contains(body, "Starting canon") {
+				t.Errorf("%s after %s: %q", p, u, body)
+			}
+		}
+		if code, _ := get(st, "/wails/runtime"); code != http.StatusNotFound {
+			t.Errorf("/wails/runtime after a good load: %d", code)
+		}
+		st.show(notRunningPage)
+		if _, body := get(st, "/?n=2"); !strings.Contains(body, "canon is not running") || strings.Contains(body, "location.replace") {
+			t.Errorf("core down: %q", body)
+		}
+		st.result(u, nil, "canon")
+		if _, body := get(st, "/"); !strings.Contains(body, `location.replace("`+u+`")`) {
+			t.Errorf("core back: %q", body)
+		}
+	}
+}
+
+// Protects Back (t-c7e2): every page of the app's own reloads itself when WebKit restores it from cache.
+func TestEveryAppPageReloadsWhenRestored(t *testing.T) {
+	const line = `<script>addEventListener('pageshow',e=>{if(e.persisted)location.reload()})</script>`
+	for name, page := range map[string]string{"starting": startingPage, "stopping": stoppingPage, "not running": notRunningPage,
+		"error": errorPage(&corelinkErr), "return": returnPage("http://127.0.0.1:8899/desktop")} {
+		if _, body := get(&status{page: page}, "/"); strings.Count(body, line) != 1 {
+			t.Errorf("%s page: %q", name, body)
+		}
+	}
+}
+
+// Protects Reload canon's window swap (t-c7e2): the current window's close hides it, a replaced one's goes through, and no call
+// is still on the old window when the swap returns.
+func TestWindowHolder(t *testing.T) {
+	h := &holder[int]{cur: 1}
+	hidden := 0
+	if !h.closing(1, func() { hidden++ }) || hidden != 1 {
+		t.Errorf("current window's close: hidden %d", hidden)
+	}
+	inUse, release, replaced := make(chan struct{}), make(chan struct{}), make(chan int)
+	go h.use(func(int) { close(inUse); <-release })
+	<-inUse
+	go func() { replaced <- h.replace(func(old int) int { return old + 1 }) }()
+	select {
+	case <-replaced:
+		t.Fatal("replaced the window while a call was on it")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if old := <-replaced; old != 1 {
+		t.Errorf("replace returned %d, want 1", old)
+	}
+	h.use(func(w int) {
+		if w != 2 {
+			t.Errorf("a later call reached window %d", w)
+		}
+	})
+	if h.closing(1, func() { hidden++ }) || hidden != 1 {
+		t.Errorf("the replaced window's close was cancelled or hid it (hidden %d)", hidden)
 	}
 }
 

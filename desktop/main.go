@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -81,7 +82,17 @@ func errorPage(e *corelink.StartError) string {
 	return b.String()
 }
 
-// status is the app's own page (starting, or the error), served from the Wails asset origin. The window
+// reloadOnRestore is on every page of the app's own: WebKit restores a Back target from its cache without asking the app, so a
+// restored page asks again and gets the current one (t-c7e2).
+const reloadOnRestore = `<script>addEventListener('pageshow',e=>{if(e.persisted)location.reload()})</script>`
+
+// returnPage is what the app origin serves once a load succeeded (t-c7e2): a reload or Back there goes straight to the Cockpit.
+func returnPage(url string) string {
+	target, _ := json.Marshal(url) // a string always marshals; it escapes < > & for the script
+	return `<!doctype html><meta charset="utf-8"><title>canon</title><script>location.replace(` + string(target) + `)</script>`
+}
+
+// status is the app's own page (starting, the error, or the way back to the Cockpit), served from the Wails asset origin. The window
 // navigates between it and the Cockpit with SetURL only: an HTML window option set before Run outranks a
 // later URL on both platforms, and SetHTML on Windows rewrites whatever document is loaded.
 type status struct {
@@ -105,7 +116,7 @@ func (s *status) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = io.WriteString(w, page)
+	_, _ = io.WriteString(w, page+reloadOnRestore)
 }
 
 // show sets the status page and returns a fresh local URL for it, so navigating there always reloads.
@@ -122,6 +133,9 @@ func (s *status) show(page string) string {
 func (s *status) result(url string, err error, launcher string) string {
 	s.mu.Lock()
 	s.loading, s.failed = false, err != nil
+	if err == nil {
+		s.page = returnPage(url)
+	}
 	s.mu.Unlock()
 	var se *corelink.StartError
 	switch {
@@ -154,6 +168,40 @@ func (s *status) wantsRetry() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.failed && !s.loading
+}
+
+// holder is the app's one window, which Reload canon replaces (t-c7e2). A Wails call on a closed window reaches freed memory, so
+// every call goes through the lock that replaces it. Never take it on the main thread: the calls under it wait for that thread.
+type holder[W comparable] struct {
+	mu  sync.Mutex
+	cur W
+}
+
+// use runs f on the current window.
+func (h *holder[W]) use(f func(W)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f(h.cur)
+}
+
+// replace swaps in the window fresh builds from the current one and returns the old one, for the caller to close.
+func (h *holder[W]) replace(fresh func(old W) W) (old W) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	old = h.cur
+	h.cur = fresh(old)
+	return old
+}
+
+// closing handles w's close: the current window is hidden and the close cancelled (true); a replaced one closes.
+func (h *holder[W]) closing(w W, hide func()) (cancel bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if w != h.cur {
+		return false
+	}
+	hide()
+	return true
 }
 
 // confirmStop asks before running `canon stop`, which ends every agent session, then quits the app. Cancel is the
@@ -253,15 +301,29 @@ func main() {
 		},
 	})
 
-	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "canon",
-		Width:  1400,
-		Height: 900,
-		URL:    "/",
-		// Ctrl+scroll zooms on Windows (WebView2's own zoom); the keys are zoomKeys below, the same on every platform.
-		ZoomControlEnabled: true,
-		KeyBindings:        zoomKeys(),
-	})
+	var windows holder[*application.WebviewWindow]
+	// Closing the window hides it; core, its sessions and the tray keep running, and Open canon shows it again with its sessions
+	// attached. The tray's Close window does the same, and the tray has no Quit (t-d280): only Stop canon… ends the app.
+	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
+	hide := func(w *application.WebviewWindow) { w.Hide(); closeItem.SetEnabled(false); go hideFromDock() }
+	newWindow := func() *application.WebviewWindow {
+		w := app.Window.NewWithOptions(application.WebviewWindowOptions{
+			Title:  "canon",
+			Width:  1400,
+			Height: 900,
+			URL:    "/",
+			// Ctrl+scroll zooms on Windows (WebView2's own zoom); the keys are zoomKeys below, the same on every platform.
+			ZoomControlEnabled: true,
+			KeyBindings:        zoomKeys(),
+		})
+		w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			if windows.closing(w, func() { hide(w) }) {
+				e.Cancel()
+			}
+		})
+		return w
+	}
+	windows.cur = newWindow()
 	if runtime.GOOS == "windows" {
 		// Wails names = and - on Windows oem_plus / oem_minus and the keypad's add / subtract, which its accelerator parser rejects
 		// (keys.go namedKeys), so these are bound app-wide by the exact string it builds from the key (processKeyBinding).
@@ -269,15 +331,23 @@ func main() {
 			app.KeyBinding.Add(acc, func(w application.Window) { zoomBy(w, step) })
 		}
 	}
-	// Closing the window hides it; core, its sessions and the tray keep running, and Open canon shows it again with its sessions
-	// attached. The tray's Close window does the same, and the tray has no Quit (t-d280): only Stop canon… ends the app.
-	// On macOS the hidden app also leaves the Dock and the menu bar (dock_darwin.go).
-	hideWindow := func() { win.Hide(); closeItem.SetEnabled(false); go hideFromDock() }
-	showWindow := func() { showInDock(); win.Show(); win.Focus(); closeItem.SetEnabled(true) }
-	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		hideWindow()
-		e.Cancel()
-	})
+	hideWindow := func() { windows.use(hide) }
+	showWindow := func() {
+		windows.use(func(w *application.WebviewWindow) { showInDock(); w.Show(); w.Focus(); closeItem.SetEnabled(true) })
+	}
+	setURL := func(url string) { windows.use(func(w *application.WebviewWindow) { w.SetURL(url) }) }
+	// freshWindow replaces the window with a new web view on the Starting page, at the old one's place and zoom. The new one
+	// exists before the old one closes, so Windows never sees its last window go.
+	freshWindow := func() {
+		st.show(startingPage)
+		old := windows.replace(func(old *application.WebviewWindow) *application.WebviewWindow {
+			w := newWindow()
+			w.SetBounds(old.Bounds())
+			w.SetZoom(old.GetZoom())
+			return w
+		})
+		old.Close()
+	}
 
 	load := func() {
 		st.mu.Lock()
@@ -288,7 +358,7 @@ func main() {
 		st.loading = true
 		st.mu.Unlock()
 		url, _, err := corelink.Ensure(context.Background(), cfg)
-		win.SetURL(st.result(url, err, cfg.Launcher))
+		setURL(st.result(url, err, cfg.Launcher))
 		if err == nil && showVersion != nil {
 			showVersion()
 		}
@@ -303,7 +373,7 @@ func main() {
 				showVersion() // core may have been updated since the last look
 			}
 			if st.wantsRetry() {
-				win.SetURL(st.show(startingPage))
+				setURL(st.show(startingPage))
 				load()
 			}
 		}()
@@ -316,7 +386,7 @@ func main() {
 		tray.SetIcon(trayIcon)
 	}
 	menu := app.NewMenu()
-	var verItem, stopItem *application.MenuItem
+	var verItem, stopItem, reloadItem *application.MenuItem
 	stopLabel := trayLabel(true)
 	for _, k := range trayOrder {
 		switch k {
@@ -326,6 +396,8 @@ func main() {
 			menu.AddSeparator()
 		case trayOpen:
 			menu.Add("Open canon").OnClick(func(*application.Context) { open() })
+		case trayReload:
+			reloadItem = menu.Add("Reload canon")
 		case trayClose:
 			closeItem = menu.Add("Close window")
 			closeItem.OnClick(func(*application.Context) { hideWindow() })
@@ -342,11 +414,13 @@ func main() {
 		setLabels: func(up bool) {
 			stopItem.SetLabel(trayLabel(up))
 		},
-		showDown:   func() { win.SetURL(st.show(notRunningPage)); st.markFailed() },
-		showStart:  func() { win.SetURL(st.show(startingPage)) },
-		showWindow: showWindow,
-		load:       load,
+		showDown:    func() { setURL(st.show(notRunningPage)); st.markFailed() },
+		showStart:   func() { setURL(st.show(startingPage)) },
+		showWindow:  showWindow,
+		freshWindow: freshWindow,
+		load:        load,
 	}
+	reloadItem.OnClick(func(*application.Context) { go watcher.reload() })
 	stopItem.OnClick(func(*application.Context) {
 		if !watcher.isUp() {
 			go watcher.start()
@@ -355,11 +429,13 @@ func main() {
 		confirmStop(app, cfg, func() {
 			stopping.Store(true)
 			stopItem.SetLabel("Stopping canon…").SetEnabled(false) // the tray says so too, and a second click cannot start a second stop
-			go func() { win.SetURL(st.show(stoppingPage)); showWindow() }()
+			reloadItem.SetEnabled(false)
+			go func() { setURL(st.show(stoppingPage)); showWindow() }()
 		}, func(err error) {
 			stopping.Store(false)
 			stopItem.SetLabel(stopLabel).SetEnabled(true)
-			win.SetURL(st.result("", err, cfg.Launcher)) // the error page; Open canon tries again
+			reloadItem.SetEnabled(true)
+			setURL(st.result("", err, cfg.Launcher)) // the error page; Open canon tries again
 		})
 	})
 	tray.SetMenu(menu)

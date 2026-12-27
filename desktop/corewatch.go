@@ -19,14 +19,15 @@ const notRunningPage = `<!doctype html><meta charset="utf-8"><title>canon</title
 <p>Choose <b>Start canon</b> from the menu-bar or tray icon, or run <code>canon</code> in a terminal. This window returns to canon by itself when it answers.</p></div></body>`
 
 // trayOrder is the tray menu's lines top to bottom; main builds the menu from it, so a test can pin the order.
-var trayOrder = []string{trayVersion, traySeparator, trayOpen, trayClose, traySeparator, trayStop}
+var trayOrder = []string{trayVersion, traySeparator, trayOpen, trayReload, trayClose, traySeparator, trayStop}
 
 const (
 	trayVersion   = "version"
 	traySeparator = "-"
 	trayOpen      = "open"
-	trayClose     = "close" // hides the window like the red button: the tray and every session stay
-	trayStop      = "stop"  // Stop canon… while core answers, Start canon while it does not: the only way out of the app
+	trayReload    = "reload" // replaces a frozen or blank window with a new one; no session ends (t-c7e2)
+	trayClose     = "close"  // hides the window like the red button: the tray and every session stay
+	trayStop      = "stop"   // Stop canon… while core answers, Start canon while it does not: the only way out of the app
 )
 
 // trayLabel is the tray's core item for a core that answers (up) or not.
@@ -59,18 +60,19 @@ func coreChangeOf(wasUp, up, stopping bool) coreChange {
 
 // coreWatcher polls corelink.Up and keeps the tray labels and the window in step with it. Its actions run on the tick's goroutine.
 type coreWatcher struct {
-	up         func() bool // does core answer now
-	stopping   func() bool // the app's own Stop canon is running
-	loading    func() bool // a load (launch, Open canon, Start canon) is running: it owns the window
-	setLabels  func(up bool)
-	showDown   func() // the not-running page, and the load marked failed so Open canon starts core
-	showStart  func() // the Starting page
-	showWindow func() // show and focus a hidden window: only a user's own action does this
-	load       func() // the checked start-and-attach; its caller ends it with settle
-	mu         sync.Mutex
-	wasUp      bool
-	labeled    bool
-	labeledUp  bool
+	up          func() bool // does core answer now
+	stopping    func() bool // the app's own Stop canon is running
+	loading     func() bool // a load (launch, Open canon, Start canon) is running: it owns the window
+	setLabels   func(up bool)
+	showDown    func() // the not-running page, and the load marked failed so Open canon starts core
+	showStart   func() // the Starting page
+	showWindow  func() // show and focus a hidden window: only a user's own action does this
+	freshWindow func() // replace the window with a new one on the Starting page
+	load        func() // the checked start-and-attach; its caller ends it with settle
+	mu          sync.Mutex
+	wasUp       bool
+	labeled     bool
+	labeledUp   bool
 }
 
 // apply sets the tray labels when they differ from what is shown.
@@ -123,6 +125,16 @@ func (w *coreWatcher) isUp() bool {
 func (w *coreWatcher) start() {
 	w.showWindow()
 	w.showStart()
+	w.load()
+}
+
+// reload is the tray's Reload canon (t-c7e2): a new window, then the same start-and-attach as launch. It stops nothing.
+func (w *coreWatcher) reload() {
+	if w.stopping() {
+		return
+	}
+	w.freshWindow()
+	w.showWindow()
 	w.load()
 }
 

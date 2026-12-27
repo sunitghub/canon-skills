@@ -47,14 +47,15 @@ type fakes struct {
 func (f *fakes) watcher() *coreWatcher {
 	f.st = &status{}
 	return &coreWatcher{
-		up:         func() bool { return f.up },
-		stopping:   func() bool { return f.stopping },
-		loading:    func() bool { return f.loading },
-		setLabels:  func(up bool) { f.calls = append(f.calls, "labels:"+trayLabel(up)) },
-		showDown:   func() { f.calls = append(f.calls, "down-page"); f.st.markFailed() },
-		showStart:  func() { f.calls = append(f.calls, "starting-page") },
-		showWindow: func() { f.calls = append(f.calls, "show-window") },
-		load:       func() { f.calls = append(f.calls, "load") },
+		up:          func() bool { return f.up },
+		stopping:    func() bool { return f.stopping },
+		loading:     func() bool { return f.loading },
+		setLabels:   func(up bool) { f.calls = append(f.calls, "labels:"+trayLabel(up)) },
+		showDown:    func() { f.calls = append(f.calls, "down-page"); f.st.markFailed() },
+		showStart:   func() { f.calls = append(f.calls, "starting-page") },
+		showWindow:  func() { f.calls = append(f.calls, "show-window") },
+		freshWindow: func() { f.calls = append(f.calls, "fresh-window") },
+		load:        func() { f.calls = append(f.calls, "load") },
 	}
 }
 
@@ -117,6 +118,21 @@ func TestStartCanon(t *testing.T) {
 	}
 }
 
+// Protects the tray's Reload canon (t-c7e2): a new window, shown, then the launch load, and nothing while the app stops canon.
+func TestReloadCanon(t *testing.T) {
+	f := &fakes{up: true}
+	w := f.watcher()
+	w.reload()
+	if f.got() != "fresh-window,show-window,load" {
+		t.Errorf("Reload canon: %q", f.got())
+	}
+	f.calls, f.stopping = nil, true
+	w.reload()
+	if f.got() != "" {
+		t.Errorf("during Stop canon: %q", f.got())
+	}
+}
+
 func TestNotRunningPage(t *testing.T) {
 	st := &status{page: startingPage}
 	rec := httptest.NewRecorder()
@@ -125,7 +141,7 @@ func TestNotRunningPage(t *testing.T) {
 	if !strings.Contains(body, "canon is not running") || !strings.Contains(body, "Start canon") {
 		t.Errorf("page: %q", body)
 	}
-	if regexp.MustCompile(`(?i)<(a|button|form|script|iframe)[\s>]`).MatchString(body) {
+	if strings.Count(body, reloadOnRestore) != 1 || regexp.MustCompile(`(?i)<(a|button|form|script|iframe)[\s>]`).MatchString(strings.Replace(body, reloadOnRestore, "", 1)) {
 		t.Errorf("the page carries a link, button, form or script: %q", body)
 	}
 	rt := httptest.NewRecorder()
@@ -135,9 +151,9 @@ func TestNotRunningPage(t *testing.T) {
 	}
 }
 
-// The tray's order: Close window sits right after Open canon (t-d280), and the core item is last: there is no Quit.
+// The tray's order: Reload canon and Close window follow Open canon (t-d280, t-c7e2), and the core item is last: there is no Quit.
 func TestTrayOrder(t *testing.T) {
-	want := "version,-,open,close,-,stop"
+	want := "version,-,open,reload,close,-,stop"
 	if got := strings.Join(trayOrder, ","); got != want {
 		t.Errorf("tray order %q, want %q", got, want)
 	}
