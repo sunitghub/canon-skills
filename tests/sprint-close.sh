@@ -438,5 +438,15 @@ for suite in yes no; do
   [[ ! -d "$t/evidence" ]] || fail "a folder without git got an evidence log"
 done
 
+# 17. t-3208: a .git that git cannot read is never "no git": with no log left to fail on, gate-prompt, next and close refuse, naming the folder
+new_project broken; new_ticket normal; cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; rm -rf "$t/evidence"
+for m in dubious missing; do
+  for c in "gate-prompt $id evaluator --check" "next $id" "close $id"; do
+    set +e; out="$(git_broken $m "$W" "$SPRINT" $c 2>&1)"; code=$?; set -e
+    [[ "$code" != 0 ]] || fail "sprint $c passed with git $m: $out"
+    assert_contains "$out" "git cannot read the repository at $PWD" "sprint $c, git $m: $out"
+  done
+done
+
 DONE=1
 echo "sprint-close: ok"

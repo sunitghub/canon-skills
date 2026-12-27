@@ -154,6 +154,39 @@ fr_gate_docs() { # <ticket dir> <jsonl file> <run-id> <graded-head>
   printf '# Eval Report\nevaluator-run-id: %s\ngraded-head: %s\nModel: test-model\n## Verdict\npass: all criteria met\n' "$3" "$4" > "$t/eval-report.md"
 }
 
+# t-3208: with git broken and .git there, sprint complete and eval-report check refuse on a normal and on a trivial ticket (the
+# trivial one reaches only the close's own stamp gate), and a Manual ticket's record is not read as fresh
+gb_project="$(make_project)"; gb_scratch="$(mktemp -d)"
+(
+  cd "$gb_project"; here="$(pwd -P)"
+  git config user.email t@example.com; git config user.name test
+  mkdir -p src; echo a > src/app.js; printf '.tickets/\n.claude/\n' > .gitignore; git add -A >/dev/null && git commit -qm base
+  for tier in normal trivial manual; do
+    gid="$("$SPRINT" start "broken git $tier" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$gid"
+    mkdir -p .claude; fr_gate_docs "$t" .claude/subagent-runs.jsonl "$(date +%s)-7000" "$(git rev-parse HEAD)"
+    [[ "$tier" != trivial ]] || { printf '# Plan\n## Sign-off\nTier: trivial | Risk: x\n\n- [x] Plan approved\n## Approach\ntest\n' > "$t/plan.md"; pin_plan "$t/plan.md"; }
+    if [[ "$tier" == manual ]]; then "$TKT" manual "$gid" on >/dev/null; "$SPRINT" manual-qa "$gid" --step "it works|pass" >/dev/null; fi
+    confirm_active
+    for m in dubious missing; do
+      set +e; out="$(git_broken $m "$gb_scratch" env -u CLAUDECODE "$SPRINT" complete 2>&1)"; code=$?; set -e
+      [[ "$code" != 0 ]] || fail "complete passed a $tier ticket with git $m: $out"
+      # with no git on PATH, a canon install that is a git checkout refuses first at its own integrity gate (it needs git too)
+      if [[ "$m" == dubious ]]; then
+        assert_contains "$out" "git cannot read the repository at $here" "complete $tier $m: $out"
+        [[ "$tier" != manual ]] || assert_contains "$out" "manual-qa.md is bad" "complete manual $m: $out"
+      fi
+      assert_contains "$(cat "$t/ticket.md")" "status: in_progress"
+      if [[ "$tier" == normal ]]; then
+        set +e; out="$(git_broken $m "$gb_scratch" env -u CLAUDECODE "$SPRINT" eval-report check "$gid" 2>&1)"; code=$?; set -e
+        [[ "$code" != 0 ]] || fail "eval-report check passed with git $m: $out"
+        assert_contains "$out" "git cannot be read here"
+      fi
+    done
+    "$TKT" close "$gid" --no-sprint >/dev/null
+  done
+)
+rm -rf "$gb_project" "$gb_scratch"
+
 # t-1b74: a sprint run from a linked worktree is graded against the worktree's own commits, not the main checkout's working tree
 wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
 (

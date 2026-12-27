@@ -11,7 +11,8 @@
 # on anything else: an overwrite, a removed row, an added row naming this ticket, no ticket or not well formed. Limit: a gate's own
 # row naming another ticket, or a same-agent_id, same-ticket rewrite of another ticket's row, passes. A snapshot elsewhere: any change stops.
 # `pre` also prints a recovery hash (`git stash create`, non-destructive); on a difference `post` names each one and exits 1: stop and
-# surface it, never auto-apply the hash. Where git cannot be asked (no repository, no commit yet) both modes warn and exit 0.
+# surface it, never auto-apply the hash. Where there is nothing to ask git about (no .git at or above, or no commit yet) both modes warn and exit 0;
+# a .git that git cannot read stops both (git_state, t-3208).
 # Not seen: the content of untracked files, and anything outside the repository.
 #
 # Branches and tags are compared with their shas (a gate that resets or force-updates another branch is a change), except branches checked out in
@@ -49,6 +50,8 @@ fi
 
 file="$(ticket_path "$file")"   # t-597f: `.tickets/<id>/…` from a land worktree is the main checkout's ticket folder
 
+gs=0; git_state || gs=$?   # t-3208: broken git is not "no git": a comparison that cannot run stops the gate
+[[ "$gs" != 2 ]] || { echo "gate-snapshot: $mode stopped: git cannot be read (above), so nothing can be compared." >&2; exit 1; }
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
 if [[ -z "$root" ]] || ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
   echo "gate-snapshot: $mode skipped — no git repository or no commit yet, so there is nothing to compare."

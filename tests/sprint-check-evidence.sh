@@ -123,4 +123,13 @@ assert_contains "$out" "          hint: to cover it, stamp the missing suites: s
 assert_count 1 "REFUSE" <(printf '%s' "$out"); assert_contains "$out" "check-evidence: 1 of 1 log(s)"
 rm -rf "$ED"
 
+# t-3208: a passing manual record is not reported ok when git cannot be read
+rm -rf "$ED"
+(cd "$REPO" && bash "$ROOT/tools/sprint" manual-qa "$ID" --step "it works|pass" >/dev/null)
+ce "$ID"; assert_eq 0 "$code"; assert_contains "$out" "ok      manual-qa.md"
+for m in dubious missing; do
+  set +e; out="$(cd "$REPO" && git_broken $m "$WORK" bash "$ROOT/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e
+  [[ "$code" != 0 ]] || fail "check-evidence passed with git $m: $out"; [[ "$out" != *"ok      manual-qa.md"* ]] || fail "git $m read the record as ok: $out"
+done
+
 echo "sprint-check-evidence: ok"

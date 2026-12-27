@@ -505,6 +505,20 @@ late_docs_delta() {
   printf '%s\n' "$files" | grep . || true
 }
 
+# git_state [dir] — t-3208: 0 git answers; 1 no .git at or above <dir>, up to / (a folder without git, t-ca5c); 2 one is there and
+# git cannot read it (dubious ownership, no git on PATH), with the folder and git's first line on stderr. A check is skipped for
+# "no git" only on 1: a failed git call is never read as "no repository". A repository with no commit is 0.
+git_state() {
+  local dir="${1:-$PWD}" d err
+  err="$(git -C "$dir" rev-parse --git-dir 2>&1 >/dev/null)" && return 0
+  d="$(cd "$dir" 2>/dev/null && pwd -P)" || d="$dir"
+  while :; do
+    [[ ! -e "$d/.git" ]] || { echo "canon: git cannot read the repository at $d: ${err%%$'\n'*}" >&2; return 2; }
+    [[ "$d" != "$(dirname "$d")" ]] || return 1
+    d="$(dirname "$d")"
+  done
+}
+
 # t-b2ff: canon must not treat a system folder or a drive root as a project (t-dec4: the home folder is one; tickets_dir stops its walk there) (an Administrator PowerShell opens in
 # C:\Windows\System32; canon there would serve, then fill, a folder nobody keeps tickets in). folder_guard_reason <dir> prints why
 # <dir> is refused, or nothing. The same table is common.NotAProject in tools/canon-go/internal/common/folderguard.go (the board);

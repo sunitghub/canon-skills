@@ -266,4 +266,34 @@ sd="$(mktemp -d)"; mkdir -p "$sd/.tickets/t-s"; spj="$(make_project)"
   echo '- [x] ticked by the person' >> .tickets/t-s/plan.md
   "$TOOL" post "$ss" >/dev/null || fail "an edit of plan.md during the reviewer must stay ignored (only the spec check grades it)" ); rm -rf "$spj" "$sd"
 
+# t-3208: a .git that git cannot read is never "no git": git_state says 2 and both modes stop; only no .git at all (or no commit) skips
+brk="$(mktemp -d)"; brk="$(cd "$brk" && pwd -P)"
+( mkdir -p "$brk/repo/sub" "$brk/plain" "$brk/home/proj"; cd "$brk/repo"; git init -q; git config user.email t@example.com; git config user.name test
+  echo a > a; git add a; git commit -qm base; git worktree add -q "$brk/wt" -b wt
+  mkdir "$brk/home/.git"
+  gs() { set +e; out="$(cd "$2" && ${1:+git_broken "$1" "$brk"} bash -c 'source "$1/tools/ticket-root.sh"; git_state' _ "$ROOT" 2>&1)"; code=$?; set -e; }
+  gs "" "$brk/repo"; assert_eq 0 "$code" "a repository: $out"
+  gs "" "$brk/plain"; assert_eq 1 "$code" "a plain folder: $out"
+  gs missing "$brk/plain"; assert_eq 1 "$code" "a plain folder with no git on PATH: $out"
+  for m in dubious missing; do
+    for d in "$brk/repo" "$brk/repo/sub" "$brk/wt"; do
+      gs $m "$d"; assert_eq 2 "$code" "git_state $m in $d: $out"
+      want="$d"; [[ "$d" != "$brk/repo/sub" ]] || want="$brk/repo"
+      assert_contains "$out" "git cannot read the repository at $want"
+    done
+    set +e; out="$(cd "$brk/repo" && git_broken $m "$brk" "$TOOL" pre "$brk/snap" 2>&1)"; code=$?; set -e
+    assert_eq 1 "$code" "pre $m: $out"; [[ "$out" != *skipped* ]] || fail "pre $m skipped: $out"
+    set +e; out="$(cd "$brk/repo" && git_broken $m "$brk" "$TOOL" post "$brk/snap" 2>&1)"; code=$?; set -e
+    assert_eq 1 "$code" "post $m: $out"; [[ "$out" != *skipped* ]] || fail "post $m skipped: $out"
+  done
+  # a .git at home counts: git cannot read it, so a folder below is refused, not called "no git"
+  set +e; out="$(cd "$brk/home/proj" && HOME="$brk/home" bash -c 'source "$1/tools/ticket-root.sh"; git_state' _ "$ROOT" 2>&1)"; code=$?; set -e
+  assert_eq 2 "$code" "a .git at home: $out"
+  for mode in pre post; do
+    set +e; out="$(cd "$brk/plain" && git_broken missing "$brk" "$TOOL" $mode "$brk/snap2" 2>&1)"; code=$?; set -e
+    assert_eq 0 "$code" "$mode in a plain folder, no git: $out"; assert_contains "$out" "skipped"
+  done
+  mkdir "$brk/nocommit"; cd "$brk/nocommit"; git init -q; out="$("$TOOL" post "$brk/snap3" 2>&1)"; assert_contains "$out" "skipped" )
+rm -rf "$brk"
+
 echo "gate-snapshot: ok (clean pass, .tickets/ ignored, Windows path spellings (t-8120), commit/branch/ref/tag/untracked/deleted/edited/staged/audit-log each named, incident reproduced, sibling and linked worktrees, tracked .tickets/.claude, subdirectory project, unmerged stash, no-git warns, other tickets' audit-log rows pass and tampering stops (t-9527))"

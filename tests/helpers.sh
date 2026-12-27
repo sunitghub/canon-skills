@@ -337,6 +337,21 @@ sweep_stale_stub_processes() {
   done < <(pgrep -f "$STUB_PROC_RE" 2>/dev/null || true)
 }
 
+# git_broken <dubious|missing> <scratch dir> <command...> — t-3208: run a command with git unusable while .git stays: not the
+# owner, or no git on PATH (a folder of links to /bin and /usr/bin without it).
+git_broken() {
+  local mode="$1" d="$2/nogit-bin" b n; shift 2
+  case "$mode" in
+    dubious) env GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$@" ;;
+    missing)
+      if [[ ! -d "$d" ]]; then
+        mkdir -p "$d"
+        for b in /bin/* /usr/bin/*; do n="${b##*/}"; [[ "$n" == git* || -e "$d/$n" ]] || ln -s "$b" "$d/$n"; done
+      fi
+      env PATH="$d" "$@" ;;
+  esac
+}
+
 run_fail() {
   local output rc
   set +e

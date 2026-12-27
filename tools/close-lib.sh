@@ -271,7 +271,7 @@ _close_facts() {
 _close_next() {
   local full b f args=()
   full="$("$SCRIPT_DIR/pipeline.sh" resolve --full --project "$CLOSE_ROOT" 2>&1)" || { echo "sprint close: ${full##*$'\n'}" >&2; return 1; }
-  full="$(_no_git_pipeline "$full")"
+  full="$(_no_git_pipeline "$full" 2>&1)" || { echo "sprint close: $full" >&2; return 1; }
   CLOSE_FULL="$full"
   CLOSE_CHECKS="$(awk -F'\t' '$4 != "off" && $12 == "acceptance.wrapup-row" { print $2 }' <<< "$full")"
   b="$(board_has 'close-step <ticket dir>')" || { echo "sprint close: this install's canon-go has no close-step (run canon update)" >&2; return 1; }
