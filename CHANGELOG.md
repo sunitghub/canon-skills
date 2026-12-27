@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.150] - 2026-12-27
+
+- Restart the daemon after updating (Admin's **Restart Daemon** button): the Cockpit changed how it tells a typed prompt from a background task's notice.
+- Added: in a Claude Code Cockpit session, a `sprint` step run after canon told the agent to end its turn for a fresh session is refused until the turn ends or a new prompt arrives, and `sprint` warns once when Build or Close runs on another model than the one picked. `sprint rules` lists both; the Sprint progress card and `sprint recent` show when one fired (t-b098).
+- Fixed: a background task finishing could cancel the Cockpit's fresh-session clear, because its notice counted as a typed prompt (t-b098).
+
 ## [0.91.149] - 2026-12-26
 
 - Restart the daemon after updating (Admin's **Restart Daemon** button): `canon update` fetches the new `canon-go`, but a running daemon stays on the old version.
