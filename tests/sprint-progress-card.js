@@ -964,6 +964,8 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-b098: the close names Close', st([E(2, 'session.model_mismatch', { stage: 'close', model: 'sonnet', live: 'x' })]).status.startsWith('Close is running on x'));
     for (const later of [E(3, 'wrapup.gate_started', { gate: 'doc-audit' }), E(3, 'close.started'), E(3, 'session.fresh', { stage: 'build', outcome: 'skipped' }), E(3, 'sprint.started')])
       ok(`t-b098: ${later.kind} replaces it`, !/told to end|is running on/.test(st([ignored, later]).status + st([wrong, later]).status), st([ignored, later]));
+    ok('t-b098: an outcome before the rule fired does not hide it', st([E(1.5, 'session.fresh', { stage: 'build', outcome: 'skipped' }), wrong]).status.startsWith('Build is running on'));
+    ok('t-b098: a needs-you session keeps the rule\'s words', sprintProgress(NODES, [...base, ignored], { needsYou: true }).status.endsWith('step refused'));
     ok('t-b098: the ask itself does not', st([wrong, E(3, 'session.fresh', { stage: 'build', outcome: 'asked' })]).status.startsWith('Build is running on'));
   }
 

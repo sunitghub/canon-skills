@@ -208,3 +208,66 @@ func TestTranscriptPath(t *testing.T) {
 		}
 	}
 }
+
+// t-b098 C9: what `sprint rules` says of each rule. Protects `sprint rules [<ticket-id>]`.
+func TestListSession(t *testing.T) {
+	list := func(s *Session, notHere string) string {
+		var w strings.Builder
+		ListSession(&w, s, notHere)
+		return w.String()
+	}
+	bare := list(nil, "")
+	for _, r := range SessionRules {
+		if !strings.Contains(bare, r.ID) || !strings.Contains(bare, "checked: "+r.When) || !strings.Contains(bare, r.Does) {
+			t.Fatalf("rule %s is not listed in full:\n%s", r.ID, bare)
+		}
+	}
+	if !strings.HasPrefix(bare, "Session rules:\n") || strings.Contains(bare, "state:") {
+		t.Fatalf("a list with no ticket: %s", bare)
+	}
+	turn := []string{userLine(past, "go"), modelLine(past, "claude-sonnet-5-5", false)}
+	states := func(b *ruleBed, notHere string) []string {
+		var got []string
+		for _, l := range strings.Split(list(&b.s, notHere), "\n") {
+			if i := strings.Index(l, "state: "); i >= 0 {
+				got = append(got, l[i+len("state: "):])
+			}
+		}
+		return got
+	}
+	want := func(t *testing.T, b *ruleBed, notHere, ignored, model string) {
+		t.Helper()
+		got := states(b, notHere)
+		if len(got) != 2 || got[0] != ignored || got[1] != model {
+			t.Fatalf("states %q, want %q and %q", got, ignored, model)
+		}
+	}
+	b := newRuleBed(t)
+	b.transcript(t, turn...)
+	b.emit(t, "sprint.started")
+	want(t, b, "", "ok · last fired: never", "ok · last fired: never")
+	if !strings.HasPrefix(list(&b.s, ""), "Session rules for t-ab12:\n") {
+		t.Fatal("no ticket in the heading")
+	}
+	want(t, b, "not Claude Code", "not checked: not Claude Code · last fired: never", "not checked: not Claude Code · last fired: never")
+	b.emit(t, "plan.approved")
+	b.emit(t, "session.fresh", "stage", "build", "outcome", "asked")
+	want(t, b, "", "firing · last fired: never", "ok · last fired: never")
+	b.transcript(t, userLine(past, "go"), modelLine(past, "claude-opus-5-5", false))
+	want(t, b, "", "firing · last fired: never", "firing · last fired: never")
+	b.transcript(t, userLine(past, "go"))
+	want(t, b, "", "not checked: no readable transcript · last fired: never", "not checked: no readable transcript · last fired: never")
+	b.transcript(t, append(turn, userLine(future, "go on"))...)
+	want(t, b, "", "ok · last fired: never", "not checked: no reply since the stage began · last fired: never")
+	b.s.Plan = ""
+	b.s.Models = map[string]any{}
+	b.transcript(t, turn...)
+	want(t, b, "", "firing · last fired: never", "not checked: model unknown · last fired: never")
+	b.emit(t, "session.stop_ignored", "stage", "build", "command", "close")
+	b.emit(t, "session.model_mismatch", "stage", "build", "model", "sonnet", "live", "x", "reason", "after_prompt")
+	for _, l := range states(b, "") {
+		if !strings.Contains(l, "last fired: "+time.Now().Format("2006-01-02 ")) {
+			t.Fatalf("no firing time: %q", l)
+		}
+	}
+}

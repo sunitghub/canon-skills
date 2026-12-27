@@ -32,6 +32,29 @@ func TestParseAssistantToolNamesAndCacheSplit(t *testing.T) {
 }
 
 // Protects: sprint token-spend's step.cost user_turns (t-0abe): only what the person sent counts.
+// t-b098: only a person's message typed mid-turn counts. Protects the ignored-stop refusal's lifting.
+func TestQueuedPrompt(t *testing.T) {
+	line := func(typ, side, att, mode, origin string) []byte {
+		return []byte(`{"type":"` + typ + `","isSidechain":` + side + `,"timestamp":"T","attachment":{"type":"` + att + `","commandMode":"` + mode + `","origin":{"kind":"` + origin + `"}}}`)
+	}
+	if ts, ok := QueuedPrompt(line("attachment", "false", "queued_command", "prompt", "human")); !ok || ts != "T" {
+		t.Fatalf("a person's queued message: %q %v", ts, ok)
+	}
+	for name, l := range map[string][]byte{
+		"a user line":      line("user", "false", "queued_command", "prompt", "human"),
+		"a sidechain":      line("attachment", "true", "queued_command", "prompt", "human"),
+		"another kind":     line("attachment", "false", "file", "prompt", "human"),
+		"a notice":         line("attachment", "false", "queued_command", "task-notification", "human"),
+		"another agent":    line("attachment", "false", "queued_command", "prompt", "peer"),
+		"not JSON":         []byte(`{"queued_command"`),
+		"no queued marker": []byte(`{"type":"attachment"}`),
+	} {
+		if _, ok := QueuedPrompt(l); ok {
+			t.Errorf("%s counted as a person's message", name)
+		}
+	}
+}
+
 func TestParseUser(t *testing.T) {
 	for line, want := range map[string]bool{
 		`{"type":"user","timestamp":"T","cwd":"/p","message":{"content":"sprint continue t-1"}}`:                            true,

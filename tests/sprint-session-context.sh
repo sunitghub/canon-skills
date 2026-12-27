@@ -260,6 +260,14 @@ ask; event session.stop_ignored stage=close command=wrapup-start; event session.
 turn; spr rules "$id" >/dev/null; assert_contains "$(cat "$W/out")" "state: firing · last fired: 20"
 spr recent >/dev/null; assert_contains "$(cat "$W/out")" 'ignored "end your turn": wrapup-start refused'; assert_contains "$(cat "$W/out")" "build on claude-opus-5-5, not sonnet"
 
+# an open ask: another ticket's id as an argument is not this sprint's step, and nothing after `--` changes that
+rules_start args; turn; ask
+[[ "$(spr wrapup-start t-zzzz code-simplifier)" != 1 || "$(cat "$W/err")" != *"end your turn now"* ]] || fail "rules: another ticket's step was refused"
+[[ "$(spr evidence stamp "$id" x -- echo t-zzzz)" == 1 && "$(cat "$W/err")" == *"end your turn now"* ]] || fail "rules: an id after -- skipped the check"
+for c in "rules bad" "rules $id extra" "rules t-zzzz"; do
+  # shellcheck disable=SC2086
+  [[ "$(spr $c)" == 2 ]] || fail "sprint $c: expected exit 2: $(cat "$W/err")"
+done
 rm -rf "$W"
 # `sprint close` starts the card's rows in a child: a rule's one-time warning there still reaches the agent
 out="$(bash -c 'set -euo pipefail; . "$1"; CLOSE_ID=t-ab12; _close_prompt_path() { :; }; _close_sprint() { echo "[sprint] warned" >&2; echo noise >&2; return 1; }; _close_stop_checks code-simplifier' _ "$ROOT/tools/close-lib.sh" 2>&1)"

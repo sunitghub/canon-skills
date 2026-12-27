@@ -59,3 +59,23 @@ func TestSameModelRegistryHoldsBoth(t *testing.T) {
 		t.Error("an id the registry lacks did not match by family")
 	}
 }
+
+// t-b098: a bare family pick matches any version of that family and no other. Protects the Build and Close model warning.
+func TestSameModelBareFamily(t *testing.T) {
+	doc := map[string]any{}
+	for _, f := range []string{"opus", "sonnet", "haiku", "fable"} {
+		if !SameModel(doc, f, "claude-"+f+"-9-9") {
+			t.Errorf("%s: a version of the family did not match", f)
+		}
+		other := "sonnet"
+		if f == other {
+			other = "opus"
+		}
+		if SameModel(doc, f, "claude-"+other+"-9-9") {
+			t.Errorf("%s matched %s", f, other)
+		}
+		if SameModel(doc, "claude-"+f+"-9-9", other) {
+			t.Errorf("claude-%s matched the bare %s", f, other)
+		}
+	}
+}
