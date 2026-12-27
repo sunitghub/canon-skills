@@ -152,6 +152,7 @@ func ParseAssistant(raw []byte) (Assistant, bool) {
 type User struct {
 	TS, CWD, UUID string // UUID: the line's own id, the same in a resumed session's copy of the line
 	Prompt        bool
+	Notice        bool // a background task's <task-notification>: Claude Code sends it as a prompt, but nobody typed it (t-b098)
 }
 
 // ParseUser decodes one transcript line; ok is false for a line that is not JSON or not a user line.
@@ -163,7 +164,10 @@ func ParseUser(raw []byte) (User, bool) {
 		CWD       json.RawMessage `json:"cwd"`
 		IsMeta    bool            `json:"isMeta"`
 		Sidechain bool            `json:"isSidechain"`
-		Message   struct {
+		Origin    struct {
+			Kind string `json:"kind"`
+		} `json:"origin"`
+		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
 	}
@@ -177,8 +181,11 @@ func ParseUser(raw []byte) (User, bool) {
 	if l.IsMeta || l.Sidechain {
 		return u, true
 	}
+	u.Notice = l.Origin.Kind == "task-notification"
 	if c := bytes.TrimSpace(l.Message.Content); len(c) > 0 && c[0] == '"' {
-		u.Prompt = true
+		var text string
+		_ = json.Unmarshal(c, &text)
+		u.Prompt, u.Notice = true, u.Notice || IsTaskNotice(text)
 		return u, true
 	}
 	var blocks []struct {
@@ -195,6 +202,9 @@ func ParseUser(raw []byte) (User, bool) {
 	u.Prompt = text
 	return u, true
 }
+
+// IsTaskNotice is true for the prompt text Claude Code submits when a background task ends (t-b098).
+func IsTaskNotice(prompt string) bool { return strings.HasPrefix(prompt, "<task-notification>") }
 
 // SubagentUsage is what a Claude Code usage notice reports for one subagent run, read from the run's own transcript (t-2f0b): the last
 // usage-bearing assistant line's context plus output (the notice is the final call's figure, not a sum), the distinct tool_use ids

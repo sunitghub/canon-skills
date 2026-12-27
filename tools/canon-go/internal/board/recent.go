@@ -36,6 +36,12 @@ var recentKinds = map[string]func(d map[string]string) string{
 		s := d["role"] + " " + orDash(d["verdict"])
 		return s + paren(d["model"])
 	},
+	"session.stop_ignored": func(d map[string]string) string {
+		return "ignored \"end your turn\": " + orDash(d["command"]) + " refused"
+	},
+	"session.model_mismatch": func(d map[string]string) string {
+		return orDash(d["stage"]) + " on " + orDash(d["live"]) + ", not " + orDash(d["model"])
+	},
 	"sprint.completed":        func(map[string]string) string { return "sprint completed" },
 	"github.sent":             func(d map[string]string) string { return "sent to GitHub" + hashN(d["issue"], "issue") },
 	"github.results_imported": func(d map[string]string) string { return "cloud results imported" + hashN(d["pr"], "PR") },

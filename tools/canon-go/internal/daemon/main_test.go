@@ -1085,7 +1085,7 @@ func TestHookSettingsFile(t *testing.T) {
 		t.Fatalf("want one UserPromptSubmit hook running prompt.conf, got %+v", up)
 	}
 	pc, err := os.ReadFile(filepath.Join(dir, "prompt.conf"))
-	if err != nil || !strings.Contains(string(pc), `data = "prompt"`) || !strings.Contains(string(pc), "Bearer sess-token-abc") || !strings.Contains(string(pc), "/session/sid123/status") {
+	if err != nil || !strings.Contains(string(pc), `data-binary = "@-"`) || !strings.Contains(string(pc), "Bearer sess-token-abc") || !strings.Contains(string(pc), "/session/sid123/prompt") {
 		t.Fatalf("prompt.conf: %q (%v)", pc, err)
 	}
 	// t-e115: no greyed prompt suggestions in a Cockpit claude session (one Tab/Right + Enter would send an agent-written line)
@@ -9719,7 +9719,7 @@ func TestSwitchToBuildPromptHookIsTheTakenSignal(t *testing.T) {
 		_, se, _, base := buildSwitchSessionBin(t, "Tier: normal | Plan model: haiku | Build model: sonnet", "", pbin, pargv)
 		onModel(se, "sonnet")
 		se.setStatus("awaiting-input")
-		req, _ := http.NewRequest(http.MethodPost, base+"/session/"+se.sid+"/status", strings.NewReader("prompt"))
+		req, _ := http.NewRequest(http.MethodPost, base+"/session/"+se.sid+"/prompt", strings.NewReader(`{"prompt":"continue"}`))
 		req.Header.Set("Authorization", "Bearer "+se.statusToken)
 		r, err := http.DefaultClient.Do(req)
 		if err != nil {

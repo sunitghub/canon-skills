@@ -130,9 +130,13 @@ var kinds = map[string][]field{
 	"session.fresh": {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"stage", 8}, {"outcome", 16}, {"reason", 32}, {"tokens", 12}},
 	// t-15e9: the Cockpit put back the user's Claude Code default model after its stage `/model` saved it. outcome restored|restore_failed; reason only with
 	// restore_failed: unreadable, not_regular, too_big, not_json_object, trailing_data, duplicate_key, not_saved, changed_elsewhere, write_failed.
-	"model.default":        {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"outcome", 16}, {"reason", 32}},
-	"wrapup.gate_started":  {{"ticket", 64}, {"gate", 32}},
-	"wrapup.gate_finished": {{"ticket", 64}, {"gate", 32}, {"result", 16}},
+	// t-b098: the session rules (walk/session.go). stop_ignored: a step refused after a fresh-session ask; model_mismatch: model is the stage's
+	// pick, live what the session ran, reason same_turn | after_prompt.
+	"session.stop_ignored":   {{"ticket", 64}, {"stage", 8}, {"command", 24}},
+	"session.model_mismatch": {{"ticket", 64}, {"stage", 8}, {"model", 80}, {"live", 80}, {"reason", 16}},
+	"model.default":          {{"ticket", 64}, {"session", 32}, {"agent", 32}, {"outcome", 16}, {"reason", 32}},
+	"wrapup.gate_started":    {{"ticket", 64}, {"gate", 32}},
+	"wrapup.gate_finished":   {{"ticket", 64}, {"gate", 32}, {"result", 16}},
 	// t-57ab: the board's restricted terminal. "ticket" is the scratch id; no typed text, word or path is ever logged.
 	"terminal.su_prompted": {{"session", 64}, {"ticket", 64}},
 	"terminal.su_granted":  {{"session", 64}, {"ticket", 64}, {"minutes", 4}},

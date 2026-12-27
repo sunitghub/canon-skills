@@ -9192,6 +9192,25 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-b098: a session rule that fired is said on the card until a later stage event. Protects the Cockpit rail's Sprint progress card.
+    test('a session rule that fired is the card status, for an ignored stop and a wrong model (t-b098)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, 'b098');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`, base = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id)];
+      const line = card(page).locator('.spc-status');
+      try {
+        await openRail(page, id, { sprint: [...base, ev('session.stop_ignored', { stage: 'build', command: 'wrapup-start' }, at('06'), id)] });
+        await expect(line).toHaveText('Agent was told to end its turn and kept going: step refused');
+        await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');
+        await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: [...base, ev('session.model_mismatch', { stage: 'build', model: 'sonnet', live: 'claude-opus-5-6', reason: 'after_prompt' }, at('06'), id)] }));
+        await page.reload();
+        await page.locator('#board-search').fill(id);
+        await page.locator(`.card[data-id="${id}"] .card-start`).click();
+        await expect(line).toHaveText('Build is running on claude-opus-5-6, not sonnet: type /model sonnet');
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     test('a started stage switch clears the pending line and its pulse @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '15e9');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;

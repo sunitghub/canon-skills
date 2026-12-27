@@ -222,7 +222,7 @@ func TestTurnEndOverHTTP(t *testing.T) {
 	}
 
 	// cleared by the prompt ping, and by the human's input
-	if got := do("POST", "status", se.statusToken, "prompt"); got != http.StatusNoContent {
+	if got := do("POST", "prompt", se.statusToken, `{"prompt":"go on"}`); got != http.StatusNoContent {
 		t.Fatal(got)
 	}
 	if r, _ := sessions(); r["state"] == "done" || r["bg_tasks"] != nil || r["bg_shells"] != nil {

@@ -949,6 +949,20 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-1a63: an unanswered /clear says what to type', st.tone === 'red' && st.status === 'Close switch: Claude Code did not answer /clear; type sprint continue and the ticket id', st);
   }
 
+  // t-b098 (C8): a session rule that fired is the card's status until a later stage event or a fresh-session answer. Protects the card.
+  {
+    const E = (m, kind, data) => ({ kind, ts: new Date(Date.parse('2026-12-26T10:00:00.000Z') + m * 60e3).toISOString(), data: { ticket: 't-1', ...(data || {}) } });
+    const base = [E(0, 'sprint.started'), E(1, 'plan.approved')];
+    const ignored = E(2, 'session.stop_ignored', { stage: 'build', command: 'wrapup-start' }), wrong = E(2, 'session.model_mismatch', { stage: 'build', model: 'sonnet', live: 'claude-opus-5-6' });
+    const st = evs => sprintProgress(NODES, [...base, ...evs], {});
+    ok('t-b098: the ignored stop', st([ignored]).status === 'Agent was told to end its turn and kept going: step refused' && st([ignored]).tone === 'red' && st([ignored]).cur === 'build', st([ignored]));
+    ok('t-b098: the wrong model', st([wrong]).status === 'Build is running on claude-opus-5-6, not sonnet: type /model sonnet', st([wrong]));
+    ok('t-b098: the close names Close', st([E(2, 'session.model_mismatch', { stage: 'close', model: 'sonnet', live: 'x' })]).status.startsWith('Close is running on x'));
+    for (const later of [E(3, 'wrapup.gate_started', { gate: 'doc-audit' }), E(3, 'close.started'), E(3, 'session.fresh', { stage: 'build', outcome: 'skipped' }), E(3, 'sprint.started')])
+      ok(`t-b098: ${later.kind} replaces it`, !/told to end|is running on/.test(st([ignored, later]).status + st([wrong, later]).status), st([ignored, later]));
+    ok('t-b098: the ask itself does not', st([wrong, E(3, 'session.fresh', { stage: 'build', outcome: 'asked' })]).status.startsWith('Build is running on'));
+  }
+
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }
   console.log('sprint-progress-card: ok');
 }).catch(e => { console.error('sprint-progress-card: could not load the module:', e.message); process.exit(1); });

@@ -943,6 +943,28 @@ func TestAPIv1SprintKeepsFreshPerStage(t *testing.T) {
 	}
 }
 
+// t-b098: the sprint snapshot serves the two session rules' events, so the card can say they fired. Protects GET /api/v1/sprint/<id>.
+func TestAPIv1SprintServesTheSessionRules(t *testing.T) {
+	root := setupTestProject(t)
+	home := t.TempDir()
+	t.Setenv("CANON_HOME", home)
+	proj := resolvedOrAbs(root)
+	ev := func(n int, kind, extra string) string {
+		return fmt.Sprintf(`{"schema":1,"id":"%016d","ts":"2026-11-02T09:%02d:00.000Z","kind":"%s","source":"sprint","project":"%s","data":{"ticket":"t-aaaa"%s}}`+"\n", n, n, kind, proj, extra)
+	}
+	writeFile(t, filepath.Join(home, "events", "2026-11-02.jsonl"), ev(1, "sprint.started", "")+
+		ev(2, "session.stop_ignored", `,"stage":"build","command":"wrapup-start"`)+
+		ev(3, "session.model_mismatch", `,"stage":"build","model":"sonnet","live":"claude-opus-5-6","reason":"after_prompt"`))
+	v1SprintCache = map[string][]map[string]any{}
+	kinds := []string{}
+	for _, e := range v1Body(t, v1Get(t, "GET", "/api/v1/sprint/t-aaaa", ""))["events"].([]any) {
+		kinds = append(kinds, e.(map[string]any)["kind"].(string))
+	}
+	if got := strings.Join(kinds, " "); got != "sprint.started session.stop_ignored session.model_mismatch" {
+		t.Errorf("snapshot kept %s", got)
+	}
+}
+
 // t-fdab: the sprint snapshot keeps the close question (close.asked) and the person's no (close.declined), the Confirm close row's
 // inputs, beside close.confirmed. Protects GET /api/v1/sprint/<id> for the card and the desktop sidebar.
 func TestAPIv1SprintKeepsTheCloseAskAndDecline(t *testing.T) {

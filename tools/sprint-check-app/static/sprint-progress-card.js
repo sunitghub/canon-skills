@@ -192,7 +192,18 @@ function rowOf(e, ids, mode, nodes, plan) {
 
 // t-e371: the kinds that carry a status of their own; the card never shows an event's kind (a stray `wrapup.gate_finished` line above Start)
 const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch', 'close.started', 'gate.started', 'gate.rejected', 'manual_qa.recorded',
-  'gate.finished', 'close.confirmed', 'close.asked', 'close.declined', 'sprint.completed', 'wrapup.gate_started', 'wrapup.gate_finished']);
+  'gate.finished', 'close.confirmed', 'close.asked', 'close.declined', 'sprint.completed', 'wrapup.gate_started', 'wrapup.gate_finished',
+  'session.stop_ignored', 'session.model_mismatch']);
+
+// t-b098: a session rule that fired is said until a later stage event, a fresh-session outcome included (which carries no status of its own)
+const RULE_STATUS = {
+  'session.stop_ignored': () => 'Agent was told to end its turn and kept going: step refused',
+  'session.model_mismatch': d => `${d.stage === 'close' ? 'Close' : 'Build'} is running on ${d.live || 'another model'}, not ${d.model || 'the picked one'}: type /model ${d.model || ''}`.trim(),
+};
+const unanswered = events => {
+  const answered = (Array.isArray(events) ? events : []).filter(e => e && e.kind === 'session.fresh' && (e.data || {}).outcome !== 'asked').map(tsOf);
+  return e => !Object.hasOwn(RULE_STATUS, e.kind) || !answered.some(at => at > tsOf(e));
+};
 
 // t-5ef8: the live card's state, folded from GET /api/v1/sprint/<ticket>'s events (the latest of each lifecycle kind). The newest event
 // decides the current node; planWritten (plan.md's Approach has content: nothing emits plan.written yet), the ticket's planTier and specRuns
@@ -203,7 +214,7 @@ const STATUS_KINDS = new Set(['sprint.started', 'plan.approved', 'build.switch',
 // During the close the newest start with no end is the current row (openStarts, against now). Pure: no fetch, no DOM.
 export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, working = false, now = Date.now() } = {}) {
   const ids = (nodes || []).map(n => n.id);
-  const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).sort((a, b) => tsOf(a) - tsOf(b));
+  const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).filter(unanswered(events)).sort((a, b) => tsOf(a) - tsOf(b));
   const run = sinceStart(evs), planDone = !!(planWritten || planTier || specStateIn(run)), specPend = planDone && specPendingIn(run, specRuns);
   const plan = !planDone ? 'plan' : specPend ? 'spec-check' : 'approve-plan';
   const waiting = waitingOn(evs, { planWritten, planTier, specRuns });
@@ -268,6 +279,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     }
     case 'close.asked': r = { cur, tone: 'blue', status: 'Asked to close' }; break;   // t-fdab: waitingOn makes it red until an answer
     case 'close.declined': r = { cur, tone: 'blue', status: 'Implementing' }; break;   // t-fdab: a no: the build goes on
+    case 'session.stop_ignored': case 'session.model_mismatch': r = { cur: reached, tone: 'red', status: RULE_STATUS[latest.kind](d) }; break;   // t-b098
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
   // t-9cc4: a step that started and has not ended is what runs, unless something the person must read came after it (a refusal, a pending switch)
@@ -283,7 +295,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   }
   // t-fdab: waitingOn is the one "waiting on you" rule. A refused close (other than the unconfirmed one) and a Build switch that failed or
   // is pending keep their own status: they say what to do first.
-  const own = latest && ((latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || Object.hasOwn(SWITCH_FAIL, d.outcome))));
+  const own = latest && (Object.hasOwn(RULE_STATUS, latest.kind) || (latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || Object.hasOwn(SWITCH_FAIL, d.outcome))));
   if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
   if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
   // t-bdba: the other steps running beside the current one (break-it beside the Reviewer)

@@ -178,7 +178,7 @@ func TestHomeAndKinds(t *testing.T) {
 	if got := Home(); got != "/pinned" {
 		t.Errorf("Home() with CANON_HOME = %q", got)
 	}
-	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started complete.refused complete.started context.threshold eval.compared evidence.refused evidence.stamped evidence.started gate.cost gate.finding gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.fresh session.github session.model session.needs_you session.remote_control session.saved setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
+	want := "branch.merged budget.exceeded budget.warned build.switch close.asked close.confirmed close.declined close.started complete.refused complete.started context.threshold eval.compared evidence.refused evidence.stamped evidence.started gate.cost gate.finding gate.finished gate.rejected gate.started github.merged github.previewed github.results_imported github.sent github.synced implement.started integrity.restored log.deleted log.pruned machine.seen manual_qa.recorded model.default plan.approved plan.written rule.deviation session.exited session.fresh session.github session.model session.model_mismatch session.needs_you session.remote_control session.saved session.stop_ignored setting.changed sprint.completed sprint.cost sprint.started step.cost terminal.su_denied terminal.su_expired terminal.su_granted terminal.su_prompted terminal.tkt test.run test.suite ticket.closed ticket.created ticket.status_changed wrapup.gate_finished wrapup.gate_started"
 	if got := strings.Join(Kinds(), " "); got != want {
 		t.Errorf("kinds %q, want %q", got, want)
 	}
@@ -237,6 +237,8 @@ func TestKindFieldsAndSources(t *testing.T) {
 		"session.saved":          {"session", "ticket", "agent", "by"},
 		"session.github":         {"session", "ticket", "agent", "state"},
 		"session.remote_control": {"session", "ticket", "agent", "state"},
+		"session.stop_ignored":   {"ticket", "stage", "command"},
+		"session.model_mismatch": {"ticket", "stage", "model", "live", "reason"},
 		"session.model":          {"session", "ticket", "agent", "stage", "model", "line"}, // t-1d4a
 		// t-4c09 audit kinds
 		"plan.approved":           {"ticket", "tier"},

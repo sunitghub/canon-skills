@@ -22,8 +22,8 @@ var allowedInternalImports = map[string][]string{
 	"machine":    {},
 	"settings":   {"common"}, // common: t-a875 PinFixtureGit in the tests
 	"transcript": {},
-	"walk":       {"artifact"},
-	"door":       {"common"}, // common: t-a875 PinFixtureGit in the tests
+	"walk":       {"artifact", "common", "events", "transcript"}, // t-b098: the session rules read the log and the transcript
+	"door":       {"common"},                                     // common: t-a875 PinFixtureGit in the tests
 }
 
 const internalPrefix = "canon/internal/"

@@ -4325,6 +4325,61 @@ _decisions_start_lines() {
   return 0
 }
 
+# t-b098: the session rules (canon-go session-rules; walk/session.go owns them). Every command main() dispatches is in one of these two
+# lists (tests/sprint-session-context.sh fails otherwise). Refused: moves the sprint on, so it is stopped in the turn that was told to
+# end; none may be a command that only reads. Allowed: runs anyway, and none but start and import-issue changes what the daemon's
+# clear reads from the log.
+RULES_REFUSED=" close complete pre-gate-check ask-close gate-prompt gate-done gate-snapshot evidence fast-evidence wrapup-start wrapup-row second-eval eval-compare eval-verdict eval-report relay-report subagent-log check-evidence check-review-notes manual-qa "
+RULES_ALLOWED=" start import-issue continue current status approve repair-escapes next rules callers recent confirm-close suggest-tier door gate-model gate-usage run-id validate close-hint gate-cost token-spend rule-audit decisions skills pipeline base-ref help "
+
+# _rules_args <board> <id> — the session-rules arguments for ticket <id>, one per line.
+_rules_args() {
+  local root wt
+  root="$(cd "$(project_root)" && pwd -P)" || return 1
+  printf '%s\n' --seed "$SCRIPT_DIR/sprint-check-app/model-tiers.json" --ticket "$2" --dir "$(ticket_dir_for "$2")" --project "$root"
+  wt="$(cd "$(worktree_root 2>/dev/null || echo "$root")" && pwd -P)" || wt="$root"
+  [[ "$wt" == "$root" ]] || printf '%s\n' --project "$wt"
+}
+
+# _session_rules <command> <args...> — before a command in a Claude Code Cockpit session: exits 1 when the command is refused (the
+# message is canon-go's), else returns; a warning is canon-go's stderr line. Does nothing outside that session, for another ticket,
+# or with an older canon-go; a check that cannot run says so once and lets the command run.
+_session_rules() {
+  local cmd="$1" a b line rc=0 id="${COCKPIT_TICKET:-}"
+  shift
+  [[ -n "$id" && "$(_run_agent)" == claude && "$cmd" != rules && " help --help -h " != *" $cmd "* ]] || return 0
+  [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || return 0
+  for a in "$@"; do
+    [[ "$a" != -- ]] || break
+    if [[ "$a" =~ ^t-[a-z0-9]{4}$ && "$a" != "$id" ]]; then return 0; fi
+  done
+  b="$(board_has 'session-rules check' 2>/dev/null)" || return 0
+  local args=()
+  while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$b" "$id")
+  (( ${#args[@]} )) || return 0
+  [[ "$RULES_REFUSED" != *" $cmd "* ]] || args+=(--refusable)
+  "$b" session-rules check "${args[@]}" --command "$cmd" </dev/null >/dev/null || rc=$?
+  case "$rc" in
+    0) ;;
+    3) exit 1 ;;
+    *) echo "[sprint] Session rules could not be checked (above); the command runs." >&2 ;;
+  esac
+}
+
+# sprint rules [<ticket-id>] — the session rules; with a ticket, each one's state and last firing. Writes nothing.
+cmd_rules() {
+  local id="${1:-}" b line
+  [[ $# -le 1 && ( -z "$id" || "$id" =~ ^t-[a-z0-9]{4}$ ) ]] || { echo "usage: sprint rules [<ticket-id>]" >&2; exit 2; }
+  b="$(board_has 'session-rules check' 2>/dev/null)" || { echo "sprint rules: this canon's board program has no session rules; run: canon update" >&2; exit 1; }
+  local args=(--seed "$SCRIPT_DIR/sprint-check-app/model-tiers.json")
+  if [[ -n "$id" ]]; then
+    [[ -d "$(ticket_dir_for "$id")" ]] || { echo "sprint rules: no ticket folder for $id" >&2; exit 2; }
+    args=()
+    while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$b" "$id")
+  fi
+  "$b" session-rules list "${args[@]}" </dev/null
+}
+
 cmd_help() { canon_usage "$SCRIPT_DIR/sprint-usage.tsv"; }   # t-ffa8: the table owns the text
 
 main() {
@@ -4335,7 +4390,9 @@ main() {
 
   case "$cmd" in start|continue|approve|next|close|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _export_user_tier ;; esac   # t-90c6: the commands that read the pipeline
   case "$cmd" in next|close|complete|confirm-close|pre-gate-check|fast-evidence|gate-prompt) _use_pinned_tier "${1:-}" ;; esac   # t-525d: after approval, the tier the ticket was approved on
+  _session_rules "$cmd" "$@"   # t-b098
   case "$cmd" in
+    rules) cmd_rules "$@" ;;
     start) cmd_start "$@" ;;
     import-issue) cmd_import_issue "$@" ;;
     continue) cmd_continue "$@" ;;

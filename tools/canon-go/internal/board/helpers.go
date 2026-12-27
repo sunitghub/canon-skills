@@ -111,6 +111,8 @@ func runHelper(args []string, stdin io.Reader, stdout, stderr io.Writer) (code i
 		return gateFindingsCLI(args[1:], stdout, stderr), true
 	case "finding-classes": // t-70f2: how often each finding class repeats across tickets, with the escalation ladder; read-only
 		return findingClassesCLI(args[1:], stdout, stderr), true
+	case "session-rules": // t-b098: the session rules tools/sprint runs before a command, and `sprint rules`
+		return sessionRulesCLI(args[1:], stdout, stderr), true
 	case "stage-model": // t-3425: Admin's pick for one step and agent, as --model takes it; sprint approve names the Build model with it
 		if len(args) != 4 {
 			fmt.Fprintln(stderr, "usage: canon-go stage-model <step> <agent> <seed model-tiers.json>")

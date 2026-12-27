@@ -89,3 +89,33 @@ func SameAsPrevious(doc map[string]any, plan, stage, agent string, cheap bool, i
 	}
 	return foldModel(doc, agent, cur) == foldModel(doc, agent, was)
 }
+
+// familyOrAlias is a model's family: the word itself for a bare alias (opus), else the family of a claude-<family>-<version> id; "" for any other.
+func familyOrAlias(id string) string {
+	id = strings.ToLower(id)
+	switch id {
+	case "opus", "sonnet", "haiku", "fable":
+		return id
+	}
+	return modelFamily(id)
+}
+
+// SameModel (t-b098) is whether a session on live runs the model a stage's pick names. A bare alias pick (opus) matches any version of
+// its family; two ids match by alias or id, and by family when the registry lacks either. Anything with no known family matches: a
+// warning needs to be sure.
+func SameModel(doc map[string]any, want, live string) bool {
+	w, l := foldModel(doc, RegistryAgent, want), foldModel(doc, RegistryAgent, live)
+	wf, lf := familyOrAlias(want), familyOrAlias(live)
+	if w == l || wf == "" || lf == "" {
+		return true
+	}
+	if strings.EqualFold(want, wf) {
+		return wf == lf
+	}
+	if _, we := RegistryModel(doc, want); we != nil {
+		if _, le := RegistryModel(doc, live); le != nil {
+			return false
+		}
+	}
+	return wf == lf
+}

@@ -161,5 +161,102 @@ event wrapup.gate_started gate=code-simplifier; out="$(cont)"
 want="$(cd "$P" && "$ROOT/tools/sprint" next "$id")"
 assert_contains "$out" "Next close step: $want"; [[ "$out" != *"checklist.md step 1, after"* ]] || fail "continue: sent a later close back to step 1"
 
+# 8. t-b098: the two session rules. Protects every sprint step command in a Claude Code Cockpit session, and `sprint rules`.
+prompt() { printf '{"type":"user","timestamp":"%s","message":{"content":"%s"}}\n' "$1" "${2:-go on}"; }
+reply() { printf '{"type":"assistant","timestamp":"%s","isSidechain":%s,"message":{"id":"m","model":"%s","content":[]}}\n' "$1" "${3:-false}" "$2"; }
+OLD=2000-01-01T00:00:00.000Z OLD2=2000-01-01T00:00:01.000Z NEW=2099-01-01T00:00:00.000Z NEW2=2099-01-01T00:00:01.000Z
+turn() { session "$(prompt $OLD)" "$(reply $OLD2 claude-sonnet-5-5)" "$@"; }   # one turn before any event, plus what the case adds
+ev_count() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F "\"ticket\":\"$id\"" | grep -cF "\"kind\":\"$1\"" || true; }
+rules_start() { fresh_start "$1"; sed -i.bak 's/^Tier: normal$/Tier: normal | Plan model: sonnet | Build model: sonnet | Close model: sonnet/' "$P/.tickets/$id/plan.md"; }
+spr() { local rc=0; (cd "$P" && ck "$ROOT/tools/sprint" "$@" 2>"$W/err" >"$W/out") || rc=$?; echo "$rc"; }   # exit code; stdout and stderr in $W
+ask() { event session.fresh stage=close outcome=asked tokens=200000; }
+
+rules_start refused; turn; ask
+[[ "$(spr wrapup-start "$id" code-simplifier)" == 1 ]] || fail "rules: an ignored ask let wrapup-start run: $(cat "$W/err")"
+[[ ! -s "$W/out" ]] || fail "rules: a refusal wrote to stdout: $(cat "$W/out")"
+assert_contains "$(head -1 "$W/err")" "end your turn now"
+[[ "$(ev_count session.stop_ignored)" == 1 && "$(ev_count wrapup.gate_started)" == 0 ]] || fail "rules: the refusal's events"
+line="$(event_line session.stop_ignored "$id")"; assert_contains "$line" '"stage":"close"'; assert_contains "$line" '"command":"wrapup-start"'
+for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-review-notes $id" "evidence stamp $id x -- true" "complete $id" "manual-qa $id" "pre-gate-check $id"; do
+  # shellcheck disable=SC2086
+  [[ "$(spr $c)" == 1 && "$(head -1 "$W/err")" == *"end your turn now"* ]] || fail "rules: $c was not refused: $(cat "$W/err")"
+done
+before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
+for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id"; do
+  # shellcheck disable=SC2086
+  spr $c >/dev/null; ! grep -q "end your turn now" "$W/err" || fail "rules: $c was refused"
+done
+assert_eq "$before" "$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
+
+# every command main() dispatches is in exactly one list
+arms="$(sed -n '/^main() {/,/^}/p' "$ROOT/tools/sprint" | grep -oE '^    [a-z][a-z0-9|-]*\)' | tr -d ' )' | tr '|' '\n' | grep -v '^-' | sort -u)"
+lists="$(sed -nE 's/^RULES_(REFUSED|ALLOWED)=" (.*) "$/\2/p' "$ROOT/tools/sprint" | tr ' ' '\n' | sort)"
+[[ -n "$lists" && -z "$(uniq -d <<<"$lists")" ]] || fail "rules: a command is in both lists"
+for c in $arms; do grep -qx -- "$c" <<<"$lists" || fail "rules: sprint $c is in neither RULES_REFUSED nor RULES_ALLOWED"; done
+(( $(wc -w <<<"$arms") > 40 )) || fail "rules: only $(wc -w <<<"$arms") dispatch arms read"
+
+# what lifts or never starts the refusal
+runs() { local c; c="$(spr wrapup-start "$id" code-simplifier)"; [[ "$c" == 0 ]] || fail "rules: refused, $1: $(cat "$W/err")"; }
+rules_start lifted1; turn "$(prompt $NEW)"; ask; runs "a prompt after the ask"
+rules_start notice; turn "$(prompt $NEW '<task-notification> done')"; ask
+[[ "$(spr wrapup-start "$id" code-simplifier)" == 1 ]] || fail "rules: a task notice lifted the refusal"
+rules_start lifted2; turn; ask; event session.fresh stage=close outcome=skipped reason=prompt; runs "an outcome"
+rules_start lifted3; turn; ask; event close.asked; runs "a later close.asked"
+rules_start lifted4; turn; ask; event sprint.started; runs "a newer sprint"
+rules_start lifted5; session; ask; runs "no assistant line in the transcript"
+rules_start lifted6; rm -rf "$CFG/projects"; ask; runs "no transcript"
+rules_start lifted7; turn; ask
+(cd "$P" && COCKPIT_TICKET=t-zzzz COCKPIT_AGENT=claude "$ROOT/tools/sprint" wrapup-start "$id" code-simplifier >/dev/null 2>&1) || fail "rules: another ticket's session was refused"
+rules_start lifted8; turn; ask
+(cd "$P" && COCKPIT_TICKET="$id" COCKPIT_AGENT=copilot "$ROOT/tools/sprint" wrapup-start "$id" code-simplifier >/dev/null 2>&1) || fail "rules: a Copilot session was refused"
+# an older canon-go without the command, and no extra process with COCKPIT_TICKET unset
+rules_start older; turn; ask
+rec="$W/calls"; printf '#!/bin/sh\necho "$1" >>%s\n[ "$1" = --help ] && { "%s" --help | grep -v session-rules; exit 0; }\nexec "%s" "$@"\n' "$rec" "$real" "$real" >"$stub"
+SPRINT_CHECK_BIN="$stub" runs "a canon-go without session-rules"
+grep -qx session-rules "$rec" && fail "rules: session-rules was run on a board that does not list it"
+printf '#!/bin/sh\necho "$1" >>%s\nexec "%s" "$@"\n' "$rec" "$real" >"$stub"; : >"$rec"
+(cd "$P" && unset COCKPIT_TICKET && SPRINT_CHECK_BIN="$stub" "$ROOT/tools/sprint" wrapup-start "$id" code-simplifier >/dev/null 2>&1) || fail "rules: a terminal run was refused"
+grep -qx session-rules "$rec" && fail "rules: session-rules ran with COCKPIT_TICKET unset"
+
+# stage-model. The pick is sonnet; a warning needs the transcript to say otherwise.
+rules_start warn; turn; event plan.approved
+session "$(prompt $OLD)" "$(reply $OLD2 claude-opus-5-5)"
+[[ "$(spr status)" == 0 ]] || fail "rules: the warning changed status's exit"; cp "$W/out" "$W/warned"
+assert_contains "$(cat "$W/err")" "end your turn now"; assert_contains "$(cat "$W/err")" "/model sonnet"
+assert_contains "$(event_line session.model_mismatch "$id")" '"reason":"same_turn"'
+spr status >/dev/null; ! grep -q "model" "$W/err" || fail "rules: the same-turn warning repeated"
+assert_eq "$(cat "$W/warned")" "$(cat "$W/out")"
+session "$(prompt $OLD)" "$(reply $OLD2 claude-opus-5-5)" "$(prompt $NEW)" "$(reply $NEW2 claude-opus-5-5)"
+spr status >/dev/null; assert_contains "$(cat "$W/err")" "Build is running on claude-opus-5-5, not sonnet"; assert_contains "$(cat "$W/err")" "/model sonnet"
+assert_contains "$(event_line session.model_mismatch "$id")" '"reason":"after_prompt"'
+spr status >/dev/null; ! grep -q "model" "$W/err" || fail "rules: the after-prompt warning repeated"
+[[ "$(ev_count session.model_mismatch)" == 2 ]] || fail "rules: warnings recorded: $(ev_count session.model_mismatch)"
+quiet_model() { # <why> <records...>: no warning and no event
+  local why="$1"; shift; rules_start "q$RANDOM"; event plan.approved; session "$@"; spr status >/dev/null
+  ! grep -q "model" "$W/err" && [[ "$(ev_count session.model_mismatch)" == 0 ]] || fail "rules: a warning, $why: $(cat "$W/err")"
+}
+quiet_model "the alias's own id" "$(prompt $NEW)" "$(reply $NEW2 claude-sonnet-5-5)"
+quiet_model "a newer version of the family" "$(prompt $NEW)" "$(reply $NEW2 claude-sonnet-5-6)"
+quiet_model "no reply after the prompt" "$(prompt $OLD)" "$(reply $OLD2 claude-opus-5-5)" "$(prompt $NEW)"
+quiet_model "only a sidechain differs" "$(prompt $NEW)" "$(reply $NEW2 claude-sonnet-5-5)" "$(reply $NEW2 claude-opus-5-5 true)"
+quiet_model "no model this can name" "$(prompt $NEW)" "$(reply $NEW2 gpt-6-sol)"
+rules_start quickq; sed -i.bak 's/^status:/quick: true\nstatus:/' "$P/.tickets/$id/ticket.md"; event plan.approved; session "$(prompt $OLD)" "$(reply $OLD2 claude-opus-5-5)"
+spr status >/dev/null; ! grep -q "model" "$W/err" || fail "rules: a quick ticket got a same-turn warning"
+# C1: a refused command runs no stage-model check
+rules_start both; event plan.approved; session "$(prompt $OLD)" "$(reply $OLD2 claude-opus-5-5)"; ask
+[[ "$(spr wrapup-start "$id" code-simplifier)" == 1 && "$(ev_count session.model_mismatch)" == 0 ]] || fail "rules: a refused command also judged the model"
+
+# sprint rules and sprint recent
+rules_start listed; turn "$(reply $OLD2 claude-opus-5-5)"; event plan.approved
+out="$(cd "$P" && "$ROOT/tools/sprint" rules)"; assert_contains "$out" "stop-ignored"; assert_contains "$out" "stage-model"
+all_events() { cat "$CANON_HOME"/events/*.jsonl | wc -l; }; n="$(all_events)"
+spr rules "$id" >/dev/null; out="$(cat "$W/out")"; assert_contains "$out" "state: firing · last fired: never"; assert_contains "$out" "state: ok"
+assert_eq "$n" "$(all_events)"
+out="$(cd "$P" && "$ROOT/tools/sprint" rules "$id")"; assert_contains "$out" "state: not checked: not this ticket's Cockpit session"
+rm -rf "$CFG/projects"; spr rules "$id" >/dev/null; assert_contains "$(cat "$W/out")" "not checked: no readable transcript"
+ask; event session.stop_ignored stage=close command=wrapup-start; event session.model_mismatch stage=build model=sonnet live=claude-opus-5-5 reason=after_prompt
+turn; spr rules "$id" >/dev/null; assert_contains "$(cat "$W/out")" "state: firing · last fired: 20"
+spr recent >/dev/null; assert_contains "$(cat "$W/out")" 'ignored "end your turn": wrapup-start refused'; assert_contains "$(cat "$W/out")" "build on claude-opus-5-5, not sonnet"
+
 rm -rf "$W"
-echo "sprint-session-context: ok (a fresh session is asked for at the limit, once per stage, and only when the Cockpit allows it; start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist)"
+echo "sprint-session-context: ok (a fresh session is asked for at the limit, once per stage, and only when the Cockpit allows it; start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist; an ignored ask is refused until a typed prompt or a stage event, a wrong model is warned of once per case, and sprint rules lists both)"

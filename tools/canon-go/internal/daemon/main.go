@@ -26,6 +26,7 @@ import (
 	"canon/internal/events"
 	"canon/internal/settings"
 	"canon/internal/term"
+	"canon/internal/transcript"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -1497,6 +1498,14 @@ func (s *server) handleSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleStatus(w, r, se)
+		return
+	}
+	if action == "prompt" { // t-d2ab: the UserPromptSubmit hook, with the hook's own token
+		if !secureEqual(bearer(r), se.statusToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		s.handlePrompt(w, r, se)
 		return
 	}
 	if action == "turn-end" { // t-bdba: the Stop hook, with the hook's own token
@@ -4262,9 +4271,9 @@ func (s *server) writeHookSettings(sid, statusToken string) (string, error) {
 			}},
 		})
 	}
-	// t-d2ab: UserPromptSubmit pings `prompt` (a submitted prompt, the Build switch's "line taken" signal); it never sets a status.
+	// t-d2ab: UserPromptSubmit posts its own input (the prompt, the Build switch's "line taken" signal; t-b098: a task notice is told apart); it never sets a status.
 	promptConf := filepath.Join(dir, "prompt.conf")
-	if err := os.WriteFile(promptConf, []byte(fmt.Sprintf("url = \"http://%s/session/%s/status\"\nheader = \"Authorization: Bearer %s\"\nrequest = \"POST\"\ndata = \"prompt\"\nnoproxy = \"*\"\nsilent\nmax-time = 3\n", s.cfg.addr, sid, statusToken)), 0o600); err != nil {
+	if err := os.WriteFile(promptConf, []byte(fmt.Sprintf("url = \"http://%s/session/%s/prompt\"\nheader = \"Authorization: Bearer %s\"\nrequest = \"POST\"\ndata-binary = \"@-\"\nnoproxy = \"*\"\nsilent\nmax-time = 3\n", s.cfg.addr, sid, statusToken)), 0o600); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}
@@ -4914,14 +4923,6 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 		return
 	}
 	status := strings.TrimSpace(string(body))
-	if status == "prompt" { // t-d2ab: the UserPromptSubmit hook: a timestamp for the Build switch, never a status change
-		se.mu.Lock()
-		se.promptAt = time.Now()
-		se.clearTurnEndLocked()
-		se.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
 	if !validStatuses[status] {
 		http.Error(w, "unknown status", http.StatusBadRequest)
 		return
@@ -4930,6 +4931,28 @@ func (s *server) handleStatus(w http.ResponseWriter, r *http.Request, se *sessio
 	if status == "awaiting-input" { // t-3425: the turn ended: a plan approved in it moves the session to the Build model (t-3e06: a close begun in it, to Close)
 		go s.switchStage(se)
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handlePrompt (t-d2ab) receives Claude Code's UserPromptSubmit hook input: a new turn began. A submitted prompt is timed for the stage
+// switch; it never changes a status. t-b098: a background task's notice is submitted the same way but nobody typed it, so it must not
+// cancel a fresh-session clear or confirm a typed line. An input that cannot be read (over the cap, cut) counts as a prompt.
+func (s *server) handlePrompt(w http.ResponseWriter, r *http.Request, se *session) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxTurnEnd))
+	var in struct {
+		Prompt string `json:"prompt"`
+	}
+	notice := json.Unmarshal(body, &in) == nil && transcript.IsTaskNotice(in.Prompt)
+	se.mu.Lock()
+	if !notice {
+		se.promptAt = time.Now()
+	}
+	se.clearTurnEndLocked()
+	se.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 

@@ -675,3 +675,55 @@ func TestFreshHookReportsAClear(t *testing.T) {
 		}
 	}
 }
+
+// t-b098 (C4): a refused step writes its own event, which is no answer to the ask and no sign the sprint moved on: the clear still goes
+// ahead at the next rest. Protects the Cockpit daemon's clear at a stage change.
+func TestFreshSwitchSurvivesSessionRuleEvents(t *testing.T) {
+	b := newFreshBed(t, oneModel, true, true)
+	b.ask(t, "build")
+	b.emit(t, "session.stop_ignored", "stage", "build", "command", "wrapup-start")
+	b.emit(t, "session.model_mismatch", "stage", "build", "model", "sonnet", "live", "claude-opus-5-6", "reason", "same_turn")
+	if at, moved := b.s.freshAskIn(b.se.projectRoot, b.se.ticket, "build"); at.IsZero() || moved {
+		t.Fatalf("the ask was dropped or moved past: %v %v", at, moved)
+	}
+	b.rest()
+	b.want(t, []string{"/clear", "/model sonnet", "sprint continue t-ab12"}, []string{"build started"}, "build")
+}
+
+// t-b098: the UserPromptSubmit hook fires for a background task's notice too. The notice cancels no clear; a typed prompt and an input
+// that cannot be read still do. Protects the Cockpit's clear at a stage change (POST /session/<sid>/prompt).
+func TestPromptPingIgnoresTaskNotice(t *testing.T) {
+	post := func(b *freshBed, token, body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/session/"+b.se.sid+"/prompt", strings.NewReader(body))
+		req.Host = "127.0.0.1"
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		b.s.handleSession(w, req)
+		return w.Code
+	}
+	cleared := []string{"/clear", "/model sonnet", "sprint continue t-ab12"}
+	for _, c := range []struct {
+		name, body string
+		typed      []string
+		fresh      string
+	}{
+		{"a task notice", `{"hook_event_name":"UserPromptSubmit","prompt":"<task-notification>\n<task-id>x</task-id>"}`, cleared, "build started"},
+		{"a typed prompt", `{"prompt":"say <task-notification>"}`, nil, "build skipped prompt"},
+		{"an empty body", "", nil, "build skipped prompt"},
+		{"a cut body", `{"prompt":`, nil, "build skipped prompt"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b := newFreshBed(t, oneModel, true, true)
+			b.ask(t, "build")
+			if got := post(b, b.se.statusToken, c.body); got != http.StatusNoContent {
+				t.Fatal(got)
+			}
+			b.rest()
+			b.want(t, c.typed, []string{c.fresh}, "build")
+		})
+	}
+	b := newFreshBed(t, oneModel, true, true)
+	if got := post(b, b.se.token, `{"prompt":"go"}`); got != http.StatusUnauthorized {
+		t.Fatalf("the session token was accepted: %d", got)
+	}
+}
