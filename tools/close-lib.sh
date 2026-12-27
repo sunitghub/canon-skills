@@ -296,7 +296,8 @@ _close_stop_checks() {
     out="$(_close_prompt_path "$g")"
     echo "  $g${out:+: read $out}"
   done
-  _close_sprint wrapup-start "$CLOSE_ID" "${gates[@]}" >/dev/null 2>&1 || true   # the progress card's running rows
+  # the progress card's running rows; a session-rule warning on stderr (t-b098) is said once, so it must reach the agent
+  { _close_sprint wrapup-start "$CLOSE_ID" "${gates[@]}" 2>&1 >/dev/null || true; } | grep '^\[sprint\] ' >&2 || true
   if [[ ",$list," == *,doc-audit,* && -x "$SCRIPT_DIR/doc-check" ]]; then
     echo "tools/doc-check:"
     out="$("$SCRIPT_DIR/doc-check" --root "$CLOSE_REPO" 2>&1)" || rc=$?

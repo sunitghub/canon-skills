@@ -1,6 +1,9 @@
 package common
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 // t-d48e: SameAsPrevious is the one rule `canon-go stage-switch` (sprint approve's and the close's stop line) and the daemon's switchStage
 // share. Protects the stop line: "same" only when both stages resolve and name one model; every doubt is "switch" (today's stop).
@@ -43,5 +46,16 @@ func TestSameAsPrevious(t *testing.T) {
 		if got := SameAsPrevious(c.doc, c.plan, c.stage, c.agent, c.cheap, nil); got != c.want {
 			t.Errorf("%s: SameAsPrevious = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// t-b098: two ids the registry both holds are two models, though one family. Protects the Build and Close model warning.
+func TestSameModelRegistryHoldsBoth(t *testing.T) {
+	doc := LoadModelTiers(filepath.Join(t.TempDir(), "none.json"), filepath.Join("..", "..", "..", "sprint-check-app", "model-tiers.json"))
+	if SameModel(doc, "claude-sonnet-5-5", "claude-sonnet-5") {
+		t.Error("two registry ids of one family matched")
+	}
+	if !SameModel(doc, "claude-sonnet-5-5", "claude-sonnet-5-9") {
+		t.Error("an id the registry lacks did not match by family")
 	}
 }

@@ -4332,11 +4332,11 @@ _decisions_start_lines() {
 RULES_REFUSED=" close complete pre-gate-check ask-close gate-prompt gate-done gate-snapshot evidence fast-evidence wrapup-start wrapup-row second-eval eval-compare eval-verdict eval-report relay-report subagent-log check-evidence check-review-notes manual-qa "
 RULES_ALLOWED=" start import-issue continue current status approve repair-escapes next rules callers recent confirm-close suggest-tier door gate-model gate-usage run-id validate close-hint gate-cost token-spend rule-audit decisions skills pipeline base-ref help "
 
-# _rules_args <board> <id> — the session-rules arguments for ticket <id>, one per line.
+# _rules_args <id> — the session-rules arguments for ticket <id>, one per line.
 _rules_args() {
   local root wt
   root="$(cd "$(project_root)" && pwd -P)" || return 1
-  printf '%s\n' --seed "$SCRIPT_DIR/sprint-check-app/model-tiers.json" --ticket "$2" --dir "$(ticket_dir_for "$2")" --project "$root"
+  printf '%s\n' --seed "$SCRIPT_DIR/sprint-check-app/model-tiers.json" --ticket "$1" --dir "$(ticket_dir_for "$1")" --project "$root"
   wt="$(cd "$(worktree_root 2>/dev/null || echo "$root")" && pwd -P)" || wt="$root"
   [[ "$wt" == "$root" ]] || printf '%s\n' --project "$wt"
 }
@@ -4349,14 +4349,15 @@ _session_rules() {
   shift
   [[ -n "$id" && "$(_run_agent)" == claude && "$cmd" != rules && " help --help -h " != *" $cmd "* ]] || return 0
   [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || return 0
+  # a lone help flag, on the commands that only print usage for it; anywhere else another command may ignore it and run
+  [[ $# -ne 1 || ( "$1" != -h && "$1" != --help ) || " close manual-qa evidence " != *" $cmd "* ]] || return 0
   for a in "$@"; do
     [[ "$a" != -- ]] || break
-    [[ "$a" != --help && "$a" != -h ]] || return 0   # usage only: nothing to refuse
     if [[ "$a" =~ ^t-[a-z0-9]{4}$ && "$a" != "$id" ]]; then return 0; fi
   done
   b="$(board_has 'session-rules check' 2>/dev/null)" || return 0
   local args=()
-  while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$b" "$id")
+  while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$id")
   (( ${#args[@]} )) || return 0
   [[ "$RULES_REFUSED" != *" $cmd "* ]] || args+=(--refusable)
   "$b" session-rules check "${args[@]}" --command "$cmd" </dev/null >/dev/null || rc=$?
@@ -4376,7 +4377,7 @@ cmd_rules() {
   if [[ -n "$id" ]]; then
     [[ -d "$(ticket_dir_for "$id")" ]] || { echo "sprint rules: no ticket folder for $id" >&2; exit 2; }
     args=()
-    while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$b" "$id")
+    while IFS= read -r line; do args+=("$line"); done < <(_rules_args "$id")
   fi
   "$b" session-rules list "${args[@]}" </dev/null
 }

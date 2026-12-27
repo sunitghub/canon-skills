@@ -723,6 +723,11 @@ func TestPromptPingIgnoresTaskNotice(t *testing.T) {
 		})
 	}
 	b := newFreshBed(t, oneModel, true, true)
+	b.se.turnEndedAt = time.Now()
+	post(b, b.se.statusToken, `{"prompt":"<task-notification>\n<task-id>x</task-id>"}`)
+	if !b.se.turnEndedAt.IsZero() {
+		t.Fatal("a task notice started a turn and the turn-end state stayed")
+	}
 	if got := post(b, b.se.token, `{"prompt":"go"}`); got != http.StatusUnauthorized {
 		t.Fatalf("the session token was accepted: %d", got)
 	}

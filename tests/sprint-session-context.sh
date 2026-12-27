@@ -177,13 +177,13 @@ rules_start refused; turn; ask
 assert_contains "$(head -1 "$W/err")" "end your turn now"
 [[ "$(ev_count session.stop_ignored)" == 1 && "$(ev_count wrapup.gate_started)" == 0 ]] || fail "rules: the refusal's events"
 line="$(event_line session.stop_ignored "$id")"; assert_contains "$line" '"stage":"close"'; assert_contains "$line" '"command":"wrapup-start"'
-for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-review-notes $id" "evidence stamp $id x -- true" "complete $id" "manual-qa $id" "pre-gate-check $id"; do
+for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-review-notes $id" "evidence stamp $id x -- true" "complete $id" "manual-qa $id" "pre-gate-check $id" "complete $id --help" "close $id --answer -h" "pre-gate-check --help"; do
   # shellcheck disable=SC2086
   [[ "$(spr $c)" == 1 && "$(head -1 "$W/err")" == *"end your turn now"* ]] || fail "rules: $c was not refused: $(cat "$W/err")"
 done
 before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
 for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id" "approve $id --check" "repair-escapes $id" \
-  "door $id" "gate-model $id evaluator" run-id "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help "close --help" "manual-qa -h"; do
+  "door $id" "gate-model $id evaluator" run-id "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help "close --help" "manual-qa -h" "evidence --help"; do
   # shellcheck disable=SC2086
   spr $c >/dev/null; ! grep -q "end your turn now" "$W/err" || fail "rules: $c was refused"
 done
@@ -261,4 +261,8 @@ turn; spr rules "$id" >/dev/null; assert_contains "$(cat "$W/out")" "state: firi
 spr recent >/dev/null; assert_contains "$(cat "$W/out")" 'ignored "end your turn": wrapup-start refused'; assert_contains "$(cat "$W/out")" "build on claude-opus-5-5, not sonnet"
 
 rm -rf "$W"
+# `sprint close` starts the card's rows in a child: a rule's one-time warning there still reaches the agent
+out="$(bash -c 'set -euo pipefail; . "$1"; CLOSE_ID=t-ab12; _close_prompt_path() { :; }; _close_sprint() { echo "[sprint] warned" >&2; echo noise >&2; return 1; }; _close_stop_checks code-simplifier' _ "$ROOT/tools/close-lib.sh" 2>&1)"
+assert_contains "$out" "[sprint] warned"; [[ "$out" != *noise* ]] || fail "rules: sprint close printed wrapup-start's other output"
+
 echo "sprint-session-context: ok (a fresh session is asked for at the limit, once per stage, and only when the Cockpit allows it; start and pre-gate-check print the size and the cheaper path over 350000 from the last assistant usage record; nothing at or under it, without a usage record or transcript, or outside Claude Code; pre-gate's exit and stamped log unchanged; continue names the close checklist; an ignored ask is refused until a typed prompt or a stage event, a wrong model is warned of once per case, and sprint rules lists both)"

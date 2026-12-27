@@ -157,6 +157,43 @@ func TestStageModel(t *testing.T) {
 	})
 }
 
+// Another ticket's ask, or the same ticket id's in another project, is not this session's.
+func TestStopIgnoredReadsOwnEventsOnly(t *testing.T) {
+	for name, other := range map[string]struct{ ticket, project string }{"another ticket": {ticket: "t-zz99"}, "another project": {project: "other"}} {
+		t.Run(name, func(t *testing.T) {
+			b := newRuleBed(t)
+			b.transcript(t, userLine(past, "go"), modelLine(past, "claude-sonnet-5-5", false))
+			b.emit(t, "sprint.started")
+			ticket, project := b.s.Ticket, b.s.Projects[0]
+			if other.ticket != "" {
+				ticket = other.ticket
+			}
+			if other.project != "" {
+				project = t.TempDir()
+			}
+			if err := events.Emit(b.s.Home, "session.fresh", "sprint", project, map[string]string{"ticket": ticket, "stage": "build", "outcome": "asked"}); err != nil {
+				t.Fatal(err)
+			}
+			if r, _ := CheckSession(b.s, "wrapup-start", true); r != nil {
+				t.Fatalf("refused on %s's ask", name)
+			}
+		})
+	}
+}
+
+// close.started is the second boundary: the Close model is judged then.
+func TestStageModelAtClose(t *testing.T) {
+	b := newRuleBed(t)
+	b.s.Plan = "## Sign-off\nTier: normal | Build model: sonnet | Close model: opus\n"
+	b.transcript(t, userLine(past, "go"), modelLine(past, "claude-sonnet-5-5", false))
+	b.emit(t, "sprint.started")
+	b.emit(t, "plan.approved")
+	b.emit(t, "close.started")
+	if _, m := CheckSession(b.s, "status", false); m == nil || m.Stage != "close" || m.Want != "opus" {
+		t.Fatalf("no Close warning: %+v", m)
+	}
+}
+
 // A transcript path is built only from a plain session id.
 func TestTranscriptPath(t *testing.T) {
 	cfg := t.TempDir()
