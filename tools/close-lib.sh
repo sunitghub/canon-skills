@@ -479,7 +479,13 @@ cmd_close() {
       "run gate-done "*)
         _close_sprint gate-done "$id" "${step##* }" || {
           _close_fail "gate-done ${step##* }" $? || true   # the hint below must still print under errexit
-          echo "To dispatch the ${step##* } again instead: remove $CLOSE_TDIR/$(gate_report "${step##* }") and $CLOSE_TDIR/gate-snapshot.txt, then run sprint close $id" >&2
+          local snap="$CLOSE_TDIR/gate-snapshot.txt" rep; rep="$CLOSE_TDIR/$(gate_report "${step##* }")"
+          # t-3208: gate-done writes .checked only once the comparison passed; without it the snapshot is the recovery record
+          if [[ -f "$snap" && "$(cat "$snap.checked" 2>/dev/null)" != "$(cksum < "$snap")" ]]; then
+            echo "The snapshot comparison did not pass: show this to the person, with the recovery hash; only after they say so remove $rep and $snap, then run sprint close $id" >&2
+          else
+            echo "To dispatch the ${step##* } again instead: remove $rep and $snap, then run sprint close $id" >&2
+          fi
           return 1; }
         # advisory, so it stops once: the gate is recorded and the next run goes on
         if [[ "${step##* }" == reviewer && "$(gate_verdict reviewer "$CLOSE_TDIR/review-notes.md")" == NO ]]; then

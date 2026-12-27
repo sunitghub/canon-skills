@@ -237,9 +237,20 @@ sleep 1; cl; assert_contains "$out" "dispatch the evaluator"
 before="$(find "$t" -type f | sort | xargs cksum)"
 cl; assert_contains "$out" "has not reported a verdict"; assert_eq "$before" "$(find "$t" -type f | sort | xargs cksum)"
 cl --row code-reviewer ran late; assert_contains "$out" "no row written"
-# 8c. a report gate-done refuses (a commit after it graded) names the way to dispatch again, and that way takes a new snapshot
+# 8c. t-3208: a commit after the dispatch stops at the snapshot comparison: the person sees it first, the recovery record stays
 eval_report pass; echo late >> README.md; git commit -q -am late
-cl; assert_eq 1 "$code" "a stale graded-head: $out"; assert_contains "$out" "gate-done evaluator failed"; assert_contains "$out" "To dispatch the evaluator again instead"
+snap="$(cksum < "$t/gate-snapshot.txt")"
+cl; assert_eq 1 "$code" "a changed tree: $out"; assert_contains "$out" "gate-done evaluator failed"
+assert_contains "$out" "show this to the person, with the recovery hash; only after they say so remove $PWD/$t/eval-report.md and $PWD/$t/gate-snapshot.txt"
+[[ "$out" != *"To dispatch the evaluator again instead"* ]] || fail "a changed tree still offers to remove the snapshot at once: $out"
+assert_eq "$snap" "$(cksum < "$t/gate-snapshot.txt")"
+rm "$t/eval-report.md" "$t/gate-snapshot.txt"
+cl; assert_eq 0 "$code" "re-dispatch: $out"; assert_contains "$out" "dispatch the evaluator"
+# 8d. a report refused after the comparison passed (a stale graded-head, tree unchanged) names the way to dispatch again
+sleep 1; eval_report pass
+sed -i.bak "s/^graded-head: .*/graded-head: $(git rev-parse HEAD~1)/" "$t/eval-report.md"; rm "$t/eval-report.md.bak"
+cl; assert_eq 1 "$code" "a stale graded-head: $out"; assert_contains "$out" "To dispatch the evaluator again instead"
+[[ "$out" != *"only after they say so"* ]] || fail "a passed comparison asks for the person: $out"
 rm "$t/eval-report.md" "$t/gate-snapshot.txt"
 cl; assert_eq 0 "$code" "re-dispatch: $out"; assert_contains "$out" "dispatch the evaluator"; [[ -f "$t/gate-snapshot.txt" ]] || fail "no new snapshot"
 "$TKT" close "$id" --no-sprint >/dev/null
