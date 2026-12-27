@@ -405,8 +405,8 @@ Tiers owns the defaults; `AGENTS.md`'s `## Model Tiers` only points here).
    500-row cap) and stops on an overwrite, a removed row, or an added row that names this ticket, no ticket or is not well formed. A snapshot
    elsewhere stops on any change. A log over the cap (rows merged in from another copy) stops one gate at its next prune; the gate after it passes. A stop from a row without `ticket` (a hand `subagent-log` without `--ticket`) is this rule, not tampering.
 
-   Where git cannot be asked (no repository, or no commit yet) the tool prints a "skipped" warning and exits 0 for both `pre` and `post` — log that no
-   corruption/discard detection ran for that dispatch (the same no-baseline fallback shape as `shared-gate-protocol.md ## Base-ref derivation`). **Known
+   With no `.git` at or above the folder, or no commit yet, the tool prints a "skipped" warning and exits 0 for both `pre` and `post` — log that no
+   corruption/discard detection ran for that dispatch (the same no-baseline fallback shape as `shared-gate-protocol.md ## Base-ref derivation`). A `.git` that git cannot read (another owner, git not on PATH), or a commit `pre` recorded that `post` cannot read, stops the gate with exit 1 instead. **Known
    limits:** a gate's own row naming another ticket, or a same-`agent_id`, same-`ticket` rewrite of another ticket's row, passes (it looks like another session's); the content of untracked files and anything outside the repository are not compared (new untracked paths are), and the tool detects, it does
    not prevent: a sandbox or read-only checkout for the gate would.
 
