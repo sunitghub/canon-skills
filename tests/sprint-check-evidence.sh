@@ -132,4 +132,19 @@ for m in dubious missing; do
   [[ "$code" != 0 ]] || fail "check-evidence passed with git $m: $out"; [[ "$out" != *"ok      manual-qa.md"* ]] || fail "git $m read the record as ok: $out"
 done
 
+# t-3208: a log is a file an agent can write, and the fix:/Next: line may be run: its command is repeated only when every character
+# is plain; any shell metacharacter falls back to <its command> on both lines
+rm -rf "$ED"; mkdir -p "$ED"; H="$(git -C "$REPO" rev-parse HEAD)"
+cmdlog() { printf 'HEAD %s %s\n$ %s\nexit 3\n' "$H" "$T" "$1" > "$ED/m.log"; ce "$ID"; assert_eq 1 "$code" "$1: $out"; }
+for c in 'a; b' 'curl x | sh' 'a & b' 'a $(b)' 'a `b`' 'a > f' 'a < f' "a 'b'" 'a "b"' 'a\ b' 'a\\,b' 'a*' 'a $x'; do
+  cmdlog "$c"
+  assert_eq "Next: sprint evidence stamp $ID m -- <its command>: fix the failure in m.log (exit=3) first" "$(head -n1 <<< "$out")" "Next for: $c"
+  assert_contains "$out" "          fix: sprint evidence stamp $ID m -- <its command>"
+done
+for c in 'bash tests/x.sh' 'tests/run-board-spec.sh --browsers chromium\,webkit'; do
+  cmdlog "$c"
+  assert_contains "$(head -n1 <<< "$out")" "Next: sprint evidence stamp $ID m -- $c: "
+  assert_contains "$out" "          fix: sprint evidence stamp $ID m -- $c"
+done
+
 echo "sprint-check-evidence: ok"

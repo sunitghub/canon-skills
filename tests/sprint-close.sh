@@ -370,8 +370,8 @@ assert_eq 0 "$code" "switch: $out"; assert_contains "$out" "end your turn now; t
 cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_eq 0 "$code" "no command: $out"; assert_contains "$out" "does not know this project's full test command"
 "$SPRINT" evidence stamp "$id" test-sh --clean-copy -- true >/dev/null 2>&1
 cl; assert_eq 1 "$code" "stale hand-made log: $out"; assert_contains "$out" "fix: sprint evidence stamp $id mine -- true"
-printf 'HEAD %s 2026-11-30T00:00:00Z\n$ run --grep "C1: x"\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/other.log"
-cl; assert_contains "$out" "fix: sprint evidence stamp $id other -- run --grep \"C1: x\""; rm "$t/evidence/other.log"
+printf 'HEAD %s 2026-11-30T00:00:00Z\n$ run --grep C1: x\nexit 0\n' "$(git rev-parse HEAD~1)" > "$t/evidence/other.log"
+cl; assert_contains "$out" "fix: sprint evidence stamp $id other -- run --grep C1: x"; rm "$t/evidence/other.log"
 "$SPRINT" evidence stamp "$id" mine -- true >/dev/null 2>&1
 cl; assert_contains "$out" "dispatch the evaluator"; eval_report pass
 mkdir -p "$CANON_HOME/cockpit"; printf '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},"models":{"anthropic":[{"id":"claude-opus-5-5"}]}}' > "$CANON_HOME/cockpit/model-tiers.json"

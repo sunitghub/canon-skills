@@ -2787,7 +2787,7 @@ _ce_o() { CE_BUF+="$1"$'\n'; }
 
 # _evidence_next <id> <edir> <check line> [<hint line>] — t-f096: the `Next: <command>: <reason>` line for the first refused log:
 # the hint's own command when evidence.sh printed one, else the step that owns the log (pre-gate, fast evidence, the full suite), else a
-# stamp of the log's own command (its line 2, read like _is_heavy_log; `<its command>` when it is not a clean one-liner).
+# stamp of the log's own command (its line 2, read like _is_heavy_log; `<its command>` when it holds a character a shell could act on).
 _evidence_next() {
   local id="$1" edir="$2" line="$3" hint="${4:-}" kind name code cmd why l2 l rest f
   [[ "$line" =~ ^([a-z]+)\ ([a-z0-9][a-z0-9._-]*)\ exit=([^\ ]+) ]] || { echo "Next: re-run sprint check-evidence $id after fixing what it names"; return 0; }
@@ -2802,7 +2802,10 @@ _evidence_next() {
         cmd="sprint evidence stamp $id ${name%.log} -- <its command>"; f="$edir/$name"
         if [[ "$kind" != unstamped && -f "$f" && ! -L "$f" ]]; then
           l2="$(head -c 16384 -- "$f" | LC_ALL=C tr -d '\000' | sed -n '2p' | tr -d '\r')" || l2=""
-          if [[ "$l2" == '$ '* && ${#l2} -lt 400 && ! "$l2" =~ [[:cntrl:]] ]]; then cmd="sprint evidence stamp $id ${name%.log} -- ${l2:2}"; fi
+          # t-3208: the log is a file an agent can write and this line may be run: repeated only when every character is plain
+          # (evidence.sh's set plus space; %q writes a comma as \,). A harmful command of only those characters still passes.
+          local plain="${l2#??}" re='^[A-Za-z0-9_./=,:@%+ -]+$' LC_ALL=C; plain="${plain//\\,/,}"
+          if [[ "$l2" == '$ '* && ${#l2} -lt 400 && "$plain" =~ $re ]]; then cmd="sprint evidence stamp $id ${name%.log} -- ${l2:2}"; fi
         fi ;;
     esac
   fi
