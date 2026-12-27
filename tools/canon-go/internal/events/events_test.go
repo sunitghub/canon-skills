@@ -225,9 +225,9 @@ func TestKindFieldsAndSources(t *testing.T) {
 			"build_calls", "build_input", "build_cache_read", "build_cache_write", "build_output", "build_peak",
 			"close_calls", "close_input", "close_cache_read", "close_cache_write", "close_output", "close_peak"},
 		"gate.cost": {"ticket", "agent_id", "role", "agent_type", "model", "calls", "input", "cache_read", "cache_write", "output", "peak", // t-0829
-			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools"}, // t-0abe
+			"floor", "growth", "tool_calls", "tools", "minutes", "cost_usd", "unpriced", "denied_tools", "start", "effort", "thinking"}, // t-0abe, t-7b20
 		"step.cost": {"ticket", "step", "calls", "input", "cache_read", "cache_write", "output", "peak", "floor", "growth", "tool_calls", "tools", // t-0abe
-			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools"},
+			"user_turns", "models", "minutes", "cost_usd", "unpriced", "denied_tools", "start", "effort", "thinking"},
 		"gate.finding":           {"ticket", "role", "class", "file", "line", "listed", "head"},
 		"gate.rejected":          {"ticket", "role", "reason", "check"},
 		"budget.warned":          {"ticket", "cap", "used", "limit", "unit", "stage"}, // t-c990

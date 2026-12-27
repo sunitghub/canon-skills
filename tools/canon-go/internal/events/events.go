@@ -55,14 +55,17 @@ var kinds = map[string][]field{
 		{"close_calls", 8}, {"close_input", 12}, {"close_cache_read", 12}, {"close_cache_write", 12}, {"close_output", 12}, {"close_peak", 12}},
 	"gate.cost": {{"ticket", 64}, {"agent_id", 64}, {"role", 16}, {"agent_type", 32}, {"model", 80},
 		{"calls", 8}, {"input", 12}, {"cache_read", 12}, {"cache_write", 12}, {"output", 12}, {"peak", 12},
-		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"minutes", 8}, {"cost_usd", 12}, {"unpriced", 120}, {"denied_tools", 200}},
+		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"minutes", 8}, {"cost_usd", 12}, {"unpriced", 120}, {"denied_tools", 200},
+		{"start", 12}, {"effort", 120}, {"thinking", 12}},
 	// t-0abe: one per main-session step with calls (plan, build, wrapup, security-review, close), written by sprint complete. floor = the
 	// context of the first call of the step's session file; growth = peak - floor; tools = Name:count pairs, most used first; models =
 	// model:calls; cost_usd from the Admin model registry's prices (absent, with unpriced naming the models, when a model has none);
-	// denied_tools = permissions.deny's tool names (none when there are none, unknown when a settings file cannot be read). A field a source cannot supply is absent.
+	// denied_tools = permissions.deny's tool names (none when there are none, unknown when a settings file cannot be read). t-7b20 (gate.cost too):
+	// start = the context of the row's own first call; effort = effort:calls pairs; thinking = the thinking part of output (absent when any call
+	// with tokens has no count). A field a source cannot supply is absent.
 	"step.cost": {{"ticket", 64}, {"step", 16}, {"calls", 8}, {"input", 12}, {"cache_read", 12}, {"cache_write", 12}, {"output", 12}, {"peak", 12},
 		{"floor", 12}, {"growth", 12}, {"tool_calls", 8}, {"tools", 200}, {"user_turns", 6}, {"models", 120}, {"minutes", 8}, {"cost_usd", 12},
-		{"unpriced", 120}, {"denied_tools", 200}},
+		{"unpriced", 120}, {"denied_tools", 200}, {"start", 12}, {"effort", 120}, {"thinking", 12}},
 	// t-7f89: one per class-tagged finding of a reviewer or evaluator report (sprint gate-done). listed = line | file | common | no: did the
 	// saved callers list have that place; absent when it could not tell. Never the finding's text.
 	"gate.finding": {{"ticket", 64}, {"role", 16}, {"class", 40}, {"file", 300}, {"line", 8}, {"listed", 8}, {"head", 40}},

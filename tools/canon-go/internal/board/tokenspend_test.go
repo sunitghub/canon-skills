@@ -878,16 +878,17 @@ func TestTokenSpendStepTable(t *testing.T) {
 	f.ev("t-aaaa", "10:30:00", "plan.approved")
 	f.ev("t-aaaa", "10:50:00", "close.started")
 	f.plan("t-aaaa", "10:30:00")
-	f.main("s1", call("10:40:00", "msg_1", "nope", 1, 0, 0, 1, ""), call("10:55:00", "msg_2", "nope", 1, 0, 0, 1, ""))
+	f.main("s1", call("09:00:00", "msg_0", "nope", 2000, 0, 0, 1, ""), call("10:40:00", "msg_1", "nope", 5000, 0, 0, 1, ""),
+		call("10:41:00", "msg_1b", "nope", 9000, 0, 0, 1, ""), call("10:55:00", "msg_2", "nope", 1, 0, 0, 1, ""))
 	f.sub("rv", "canon-reviewer", "t-aaaa review", call("11:10:00", "msg_rv", "nope", 3, 0, 0, 1, ""))
 	out, _ := f.run("--ticket", "t-aaaa")
 	for _, re := range []string{
 		`(?m)^Cost per step \(main session\) and per subagent run`,
-		`(?m)^step / run +ticket +calls +tools +floor +peak +growth +est \$ +minutes$`,
+		`(?m)^step / run +ticket +calls +tools +floor +start +peak +added +est \$ +minutes$`,
 		`(?m)^security-review: from the reviewer's finish to its Wrapup Gates row`,
-		`(?m)^build +t-aaaa +1 +0 +1 +1 +0 +n/a +20\.0$`,
-		`(?m)^wrapup +t-aaaa +1 +0 +1 +1 +0 +n/a +10\.0$`,
-		`(?m)^reviewer rv +t-aaaa +1 +0 +3 +3 +0 +n/a +0\.0$`,
+		`(?m)^build +t-aaaa +2 +0 +2k +5k +9k +4k +n/a +20\.0$`,
+		`(?m)^wrapup +t-aaaa +1 +0 +2k +1 +1 +0 +n/a +10\.0$`,
+		`(?m)^reviewer rv +t-aaaa +1 +0 +3 +3 +3 +0 +n/a +0\.0$`,
 	} {
 		if !regexp.MustCompile(re).MatchString(out) {
 			t.Errorf("no match for %s in:\n%s", re, out)
@@ -960,6 +961,84 @@ func TestTokenSpendFootnoteWhenUsed(t *testing.T) {
 		se.Reset()
 		if tokenSpendCLI([]string{"--project", f.root, near}, &so, &se); strings.Contains(se.String(), "use --ticket") {
 			t.Errorf("%q is not a ticket id but got the hint: %q", near, se.String())
+		}
+	}
+}
+
+// effCall is call() plus the line's effort and the usage's thinking count, each left out when "".
+func effCall(ts, id string, in int, effort, thinking string) string {
+	l := call(ts, id, "m", in, 0, 0, 1, "")
+	if effort != "" {
+		l = strings.Replace(l, `"type":"assistant",`, `"type":"assistant","effort":`+effort+`,`, 1)
+	}
+	if thinking != "" {
+		l = strings.Replace(l, `"output_tokens":1}`, `"output_tokens":1,"output_tokens_details":{"thinking_tokens":`+thinking+`}}`, 1)
+	}
+	return l
+}
+
+// t-7b20. Protects `sprint complete`'s effort and thinking on step.cost and gate.cost: effort is value:calls, most first, ties
+// first seen, only plain ids; thinking is the sum, a real 0 written, absent when any call with tokens has none (a zero-token call
+// without one does not count).
+func TestTokenSpendEffortAndThinking(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "11:00:00", "12:00:00")
+	f.ev("t-aaaa", "10:30:00", "plan.approved")
+	f.ev("t-aaaa", "10:50:00", "close.started")
+	f.plan("t-aaaa", "10:30:00")
+	f.main("s1",
+		effCall("10:10:00", "msg_p1", 1, `"low"`, "0"), effCall("10:11:00", "msg_p2", 1, `"high"`, "0"),
+		effCall("10:40:00", "msg_b1", 1, `"low"`, "5"), effCall("10:41:00", "msg_b2", 1, `"medium"`, "7"),
+		effCall("10:42:00", "msg_b3", 1, `"medium"`, "0"), effCall("10:43:00", "msg_b4", 1, `"bad value"`, "1"),
+		strings.Replace(effCall("10:44:00", "msg_b5", 0, "", ""), `"output_tokens":1}`, `"output_tokens":0}`, 1),
+		effCall("10:55:00", "msg_w1", 1, "", "4"), effCall("10:56:00", "msg_w2", 1, "", ""))
+	f.sub("rv", "canon-reviewer", "t-aaaa review", effCall("11:10:00", "msg_rv", 3, `{"x":1}`, `"many"`))
+	f.run("--ticket", "t-aaaa", "--record")
+	s := f.steps()
+	want(t, s["plan"], "effort=low:1,high:1 thinking=0")
+	want(t, s["build"], "effort=medium:2,low:1 thinking=13 calls=5")
+	for _, k := range []string{"effort", "thinking"} {
+		if v, ok := s["wrapup"][k]; ok {
+			t.Errorf("wrapup %s = %q, want absent", k, v)
+		}
+		if v, ok := f.recorded()["gate.cost"][0][k]; ok {
+			t.Errorf("a run with a non-string effort and a non-number thinking has %s = %q", k, v)
+		}
+	}
+	want(t, f.recorded()["gate.cost"][0], "calls=1 input=3") // the odd shapes did not drop the call
+}
+
+// t-7b20. Protects `start` on step.cost and gate.cost: the context of the row's own earliest call, across two session files, while
+// floor and growth keep their meaning.
+func TestTokenSpendStartAcrossFiles(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-aaaa", "10:00:00", "11:00:00", "12:00:00")
+	f.ev("t-aaaa", "10:30:00", "plan.approved")
+	f.plan("t-aaaa", "10:30:00")
+	f.main("s1", call("09:00:00", "msg_0", "m", 100, 0, 0, 1, ""), call("10:45:00", "msg_2", "m", 1, 0, 8000, 1, ""))
+	f.main("s2", call("08:00:00", "msg_00", "m", 50, 0, 0, 1, ""), call("10:40:00", "msg_1", "m", 1, 2, 6000, 1, ""))
+	f.run("--ticket", "t-aaaa", "--record")
+	want(t, f.steps()["build"], "start=6003 floor=50 peak=8001 growth=7951")
+}
+
+// t-7b20. Protects Copilot's effort and thinking (usage_record's reasoningEffort and reasoningTokens); a record without them has
+// neither field.
+func TestTokenSpendCopilotEffort(t *testing.T) {
+	f := newTSFix(t)
+	f.events("t-cvm1", "20:00:00", "20:06:00", "20:30:00")
+	with := func(l, e string, n int) string {
+		return strings.Replace(l, `"usage":{`, fmt.Sprintf(`"usage":{"reasoningEffort":"%s","reasoningTokens":%d,`, e, n), 1)
+	}
+	f.cpSession("vm",
+		`{"type":"subagent.started","data":{"toolCallId":"tc1","agentType":"canon-reviewer"},"agentId":"ag-r","timestamp":"2026-10-01T20:06:01.000Z"}`,
+		cpUse("20:05:00", "", "session.usage_record", "", 100, 1, "m1"),
+		with(cpUse("20:06:02", "ag-r", "session.usage_record", "", 50, 2, "r1"), "high", 9),
+		with(cpUse("20:06:03", "ag-r", "session.usage_record", "", 60, 3, "r2"), "high", 0))
+	f.run("--ticket", "t-cvm1", "--record")
+	want(t, f.recorded()["gate.cost"][0], "effort=high:2 thinking=9 start=50")
+	for _, k := range []string{"effort", "thinking"} {
+		if v, ok := f.steps()["build"][k]; ok {
+			t.Errorf("build %s = %q, want absent", k, v)
 		}
 	}
 }

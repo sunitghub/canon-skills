@@ -75,6 +75,8 @@ type Assistant struct {
 	CacheWrite5m, CacheWrite1h     int64    // t-0abe: the cache write's TTL split, when the usage has one (0, 0 otherwise)
 	ToolUses                       []string // the id of each tool_use block
 	ToolNames                      []string // t-0abe: each tool_use block's name, in ToolUses' order
+	Effort                         string   // t-7b20: the effort the call ran at, "" when the line names none
+	Thinking                       *int64   // t-7b20: the output's thinking tokens; nil when the usage has none (0 is a real value)
 }
 
 // Context is the call's whole context: fresh input plus the cache tokens it wrote and read.
@@ -84,6 +86,7 @@ type assistantLine struct {
 	Type      string          `json:"type"`
 	Timestamp string          `json:"timestamp"`
 	CWD       json.RawMessage `json:"cwd"`
+	Effort    json.RawMessage `json:"effort"` // raw: another shape must not drop the whole line (as output_tokens_details below)
 	Message   struct {
 		ID      string          `json:"id"`
 		Model   string          `json:"model"`
@@ -97,8 +100,25 @@ type assistantLine struct {
 				M5 int64 `json:"ephemeral_5m_input_tokens"`
 				H1 int64 `json:"ephemeral_1h_input_tokens"`
 			} `json:"cache_creation"`
+			Details json.RawMessage `json:"output_tokens_details"`
 		} `json:"usage"`
 	} `json:"message"`
+}
+
+// Count is a token count a session file may carry: nil when the value is absent, not a whole number or negative (t-7b20).
+func Count(raw json.RawMessage) *int64 {
+	var n *int64
+	if json.Unmarshal(raw, &n) != nil || n == nil || *n < 0 {
+		return nil
+	}
+	return n
+}
+
+// Text is a string value a session file may carry, "" when the value is absent or not a string (t-7b20).
+func Text(raw json.RawMessage) string {
+	var s string
+	_ = json.Unmarshal(raw, &s)
+	return s
 }
 
 // ParseAssistant decodes one transcript line; ok is false for a line that is not JSON or not an assistant line (skipped, never fatal).
@@ -131,7 +151,13 @@ func ParseAssistant(raw []byte) (Assistant, bool) {
 	if u := l.Message.Usage; u != nil {
 		a.HasUsage, a.In, a.CacheWrite, a.CacheRead, a.Out = true, u.In, u.Create, u.Read, u.Out
 		a.CacheWrite5m, a.CacheWrite1h = u.Split.M5, u.Split.H1
+		var d struct {
+			Thinking json.RawMessage `json:"thinking_tokens"`
+		}
+		_ = json.Unmarshal(u.Details, &d) // absent or another shape: no thinking count
+		a.Thinking = Count(d.Thinking)
 	}
+	a.Effort = Text(l.Effort)
 	var blocks []struct {
 		Type string `json:"type"`
 		ID   string `json:"id"`

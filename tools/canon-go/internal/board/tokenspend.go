@@ -35,6 +35,8 @@ type tsCall struct {
 	in, cw, cr, out int64    // fresh input, cache written, cache read, output
 	cw5, cw1h       int64    // t-0abe: the cache write's 5-minute and 1-hour parts, when the usage splits it
 	tools           []string // t-0abe: the tool name of each distinct tool_use block of the call (its later lines included)
+	effort          string   // t-7b20: "" when the source names none
+	thinking        *int64   // t-7b20: nil when the source has none
 	hit             int      // the 1-based window it belongs to; 0 = overlap
 	gate            bool     // a reviewer or evaluator subagent by its meta agentType: the legacy close-gate rule
 }
@@ -676,7 +678,8 @@ func (s *tsState) readClaude(path string, sub bool) {
 		if pr := s.winpath(cw); pr != "" && (s.first[pr] == "" || ts < s.first[pr]) {
 			s.first[pr] = ts
 		}
-		c := &tsCall{src: src, model: a.Model, ts: ts, cwd: cw, in: a.In, cw: a.CacheWrite, cr: a.CacheRead, out: a.Out, cw5: a.CacheWrite5m, cw1h: a.CacheWrite1h}
+		c := &tsCall{src: src, model: a.Model, ts: ts, cwd: cw, in: a.In, cw: a.CacheWrite, cr: a.CacheRead, out: a.Out, cw5: a.CacheWrite5m, cw1h: a.CacheWrite1h,
+			effort: a.Effort, thinking: a.Thinking}
 		src.setFloor(c)
 		s.byMsg[a.ID] = c
 		s.addTools(c, a)
@@ -792,7 +795,8 @@ func (s *tsState) readCopilotFile(path string) {
 		if fresh < 0 {
 			fresh = 0
 		}
-		c := &tsCall{src: src, model: model, ts: ts, cwd: key, in: fresh, cw: u.CacheWriteTokens, cr: u.CacheReadTokens, out: u.OutputTokens}
+		c := &tsCall{src: src, model: model, ts: ts, cwd: key, in: fresh, cw: u.CacheWriteTokens, cr: u.CacheReadTokens, out: u.OutputTokens,
+			effort: transcript.Text(u.ReasoningEffort), thinking: transcript.Count(u.ReasoningTokens)}
 		src.setFloor(c)
 		s.calls = append(s.calls, c)
 	}

@@ -58,6 +58,9 @@ type copilotLine struct {
 			CacheReadTokens  int64  `json:"cacheReadTokens"`
 			CacheWriteTokens int64  `json:"cacheWriteTokens"`
 			APICallID        string `json:"apiCallId"`
+			// t-7b20: raw, so another shape never drops the whole usage record
+			ReasoningEffort json.RawMessage `json:"reasoningEffort"`
+			ReasoningTokens json.RawMessage `json:"reasoningTokens"`
 		} `json:"usage"`
 	} `json:"data"`
 }

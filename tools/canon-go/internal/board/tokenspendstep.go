@@ -20,7 +20,7 @@ import (
 // security-review (the last reviewer gate.finished -> its Wrapup Gates row) or close (the rest of the close phase); a subagent run is
 // its own row (gate.cost). Each carries the six context numbers plus tool calls by name, user turns, the floor (the context of the
 // first call of the transcript file the step's first call is in: system prompt + tool schemas + always-on files), growth, an estimated
-// $ from the Admin model registry's prices and wall minutes. Numbers, ids and tool and model names only: never transcript text.
+// $ from the Admin model registry's prices and wall minutes; t-7b20 adds the row's own start, effort and thinking tokens. Numbers, ids and tool and model names only: never transcript text.
 
 var tsSteps = []string{"plan", "build", "wrapup", "security-review", "close"}
 
@@ -33,7 +33,13 @@ type tsAgg struct {
 	models           []string         // first-seen order
 	mcalls           map[string]int64
 	floor            int64
+	start            int64 // t-7b20: the context of the row's own earliest call
 	firstTS, lastTS  string
+	efforts          []string         // first-seen order
+	ecalls           map[string]int64 // effort -> calls
+	thinking         int64
+	hasThink         bool // a call carried a thinking count
+	noThink          bool // a call with tokens carried none: thinking is then absent, never a partial sum
 	usd              float64
 	noPrice          bool     // a call with tokens had a model with no registry price: cost_usd is then absent, never a partial sum
 	unpriced         []string // those models' plain ids
@@ -43,7 +49,7 @@ type tsAgg struct {
 func (a *tsAgg) add(c *tsCall, p tsPrices) {
 	a.tsStat.add(c)
 	if a.firstTS == "" || c.ts < a.firstTS {
-		a.firstTS, a.floor = c.ts, c.src.floor
+		a.firstTS, a.floor, a.start = c.ts, c.src.floor, c.in+c.cr+c.cw
 	}
 	if c.ts > a.lastTS {
 		a.lastTS = c.ts
@@ -55,6 +61,21 @@ func (a *tsAgg) add(c *tsCall, p tsPrices) {
 		a.models = append(a.models, c.model)
 	}
 	a.mcalls[c.model]++
+	if e := tsPlainOr(c.effort); e != "" {
+		if a.ecalls == nil {
+			a.ecalls = map[string]int64{}
+		}
+		if _, ok := a.ecalls[e]; !ok {
+			a.efforts = append(a.efforts, e)
+		}
+		a.ecalls[e]++
+	}
+	if c.thinking != nil {
+		a.thinking += *c.thinking
+		a.hasThink = true
+	} else if c.in+c.cr+c.cw+c.out > 0 {
+		a.noThink = true
+	}
 	if !c.src.copilot {
 		a.claude = true
 		for _, n := range c.tools {
@@ -81,6 +102,13 @@ func (a *tsAgg) add(c *tsCall, p tsPrices) {
 		plain = 0
 	}
 	a.usd += (float64(c.in)*pr[0] + float64(c.cr)*pr[0]*pr[2] + float64(c.cw5+plain)*pr[0]*1.25 + float64(c.cw1h)*pr[0]*2 + float64(c.out)*pr[1]) / 1e6
+}
+
+// effortField is "effort:calls" pairs, most calls first, ties in first-seen order.
+func (a *tsAgg) effortField() string {
+	ks := append([]string(nil), a.efforts...)
+	sort.SliceStable(ks, func(i, j int) bool { return a.ecalls[ks[i]] > a.ecalls[ks[j]] })
+	return tsPairs(ks, a.ecalls, 120)
 }
 
 // tsPairs is "name:n" pairs joined by commas, cut at a pair (never mid-name) to fit max bytes.
@@ -134,6 +162,13 @@ func (a *tsAgg) fields(d map[string]string, denied string) {
 	tsPhaseFields(d, "", &a.tsStat)
 	d["floor"] = strconv.FormatInt(a.floor, 10)
 	d["growth"] = strconv.FormatInt(a.growth(), 10)
+	d["start"] = strconv.FormatInt(a.start, 10)
+	if e := a.effortField(); e != "" {
+		d["effort"] = e
+	}
+	if a.hasThink && !a.noThink {
+		d["thinking"] = strconv.FormatInt(a.thinking, 10)
+	}
 	if a.claude {
 		d["tool_calls"] = strconv.FormatInt(a.toolCalls, 10)
 		if t := a.toolsField(); t != "" {
@@ -356,13 +391,13 @@ func tsMinCell(m float64, ok bool) string {
 // printSteps prints each shown sprint's per-step (main session) and per-run cost.
 func (s *tsState) printSteps(out io.Writer, L []int) {
 	fmt.Fprintln(out, "Cost per step (main session) and per subagent run, the sprints above (est $ from Admin > Model tiers prices; n/a: unpriced or unknown):")
-	fmt.Fprintf(out, "%-22s %-8s %6s %6s %9s %9s %9s %8s %8s\n", "step / run", "ticket", "calls", "tools", "floor", "peak", "growth", "est $", "minutes")
+	fmt.Fprintf(out, "%-22s %-8s %6s %6s %9s %9s %9s %9s %8s %8s\n", "step / run", "ticket", "calls", "tools", "floor", "start", "peak", "added", "est $", "minutes")
 	row := func(t, name string, a *tsAgg, m float64, mok bool) {
 		tools := "n/a"
 		if a.claude {
 			tools = strconv.FormatInt(a.toolCalls, 10)
 		}
-		fmt.Fprintf(out, "%-22s %-8s %6d %6s %9s %9s %9s %8s %8s\n", name, t, a.calls, tools, tsH(a.floor), tsH(a.peak), tsH(a.growth()), tsUSD(a), tsMinCell(m, mok))
+		fmt.Fprintf(out, "%-22s %-8s %6d %6s %9s %9s %9s %9s %8s %8s\n", name, t, a.calls, tools, tsH(a.floor), tsH(a.start), tsH(a.peak), tsH(a.peak-a.start), tsUSD(a), tsMinCell(m, mok))
 	}
 	for i := len(L) - 1; i >= 0; i-- {
 		w := s.wins[L[i]-1]
