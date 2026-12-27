@@ -195,7 +195,7 @@ func stageModel(s Session, l sessionLog, t turns) (m Mismatch, why string) {
 func CheckSession(s Session, command string, refusable bool) (refused *Refusal, warn *Mismatch) {
 	l := readLog(s)
 	ask := refusable && len(l.asks) > 0
-	judge := l.stage != "" && !(l.warned[l.stage+"|after_prompt"])
+	judge := l.stage != "" && !l.warned[l.stage+"|after_prompt"]
 	if !ask && !judge {
 		return nil, nil
 	}
