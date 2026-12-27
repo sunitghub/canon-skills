@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.152] - 2026-12-27
+
+- Fixed: when a gate's snapshot comparison finds a change, `sprint close` now asks you to look before `gate-snapshot.txt` is removed; it no longer tells the agent to delete the recovery hash (t-3208).
+- Fixed: a repository git cannot read (another owner, git not on PATH) stops the gates and the close; it was treated as a folder without git, which skipped checks (t-3208).
+- Fixed: a suggested `fix:` or `Next:` command repeats an evidence log's command only when it holds no shell characters (t-3208).
+
 ## [0.91.151] - 2026-12-27
 
 - This release changes the desktop app: after `canon update`, an app that is already open keeps the old menu until you quit it and open it again. On a Mac press Cmd+Q in its window; your sessions keep running.
