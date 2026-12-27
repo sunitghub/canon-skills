@@ -279,7 +279,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     }
     case 'close.asked': r = { cur, tone: 'blue', status: 'Asked to close' }; break;   // t-fdab: waitingOn makes it red until an answer
     case 'close.declined': r = { cur, tone: 'blue', status: 'Implementing' }; break;   // t-fdab: a no: the build goes on
-    case 'session.stop_ignored': case 'session.model_mismatch': r = { cur: reached, tone: 'red', status: RULE_STATUS[latest.kind](d) }; break;   // t-b098
+    case 'session.stop_ignored': case 'session.model_mismatch': r = { cur: reached, tone: 'red', status: RULE_STATUS[latest.kind](d), line: true }; break;   // t-b098: line: said on screen, not only in the row's tooltip
     default: r = { cur: '', tone: 'idle', status: '' };   // unreachable: STATUS_KINDS lists every case above (sprint.completed returns before the switch)
   }
   // t-9cc4: a step that started and has not ended is what runs, unless something the person must read came after it (a refusal, a pending switch)
@@ -662,6 +662,6 @@ export function progressCardHtml(nodes, mode, live) {
   const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
   return `<div class="spc-live" data-tone="${esc(live.tone)}"${live.pulse ? ' data-still="1"' : ''}>${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
-    + (curShown && !live.pulse ? '' : `<div class="spc-status"${live.pulse ? ' data-pulse="1"' : ''}>${esc(live.status)}</div>`)   // t-15e9: a pending switch is the one status a current row does not carry in its tooltip alone
+    + (curShown && !live.pulse && !live.line ? '' : `<div class="spc-status"${live.pulse ? ' data-pulse="1"' : ''}>${esc(live.status)}</div>`)   // t-15e9: a pending switch is the one status a current row does not carry in its tooltip alone
     + `<ol class="spc-rail">${rows}</ol></div>`;
 }
