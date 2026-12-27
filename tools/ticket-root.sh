@@ -513,7 +513,7 @@ git_state() {
   err="$(git -C "$dir" rev-parse --git-dir 2>&1 >/dev/null)" && return 0
   d="$(cd "$dir" 2>/dev/null && pwd -P)" || d="$dir"
   while :; do
-    [[ ! -e "$d/.git" ]] || { echo "canon: git cannot read the repository at $d: ${err%%$'\n'*}" >&2; return 2; }
+    [[ ! -e "$d/.git" && ! -L "$d/.git" ]] || { echo "canon: git cannot read the repository at $d: ${err%%$'\n'*}" >&2; return 2; }
     [[ "$d" != "$(dirname "$d")" ]] || return 1
     d="$(dirname "$d")"
   done

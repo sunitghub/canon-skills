@@ -286,6 +286,15 @@ brk="$(mktemp -d)"; brk="$(cd "$brk" && pwd -P)"
     set +e; out="$(cd "$brk/repo" && git_broken $m "$brk" "$TOOL" post "$brk/snap" 2>&1)"; code=$?; set -e
     assert_eq 1 "$code" "post $m: $out"; [[ "$out" != *skipped* ]] || fail "post $m skipped: $out"
   done
+  mkdir "$brk/dangle"; ln -s "$brk/nowhere" "$brk/dangle/.git"; gs "" "$brk/dangle"; assert_eq 2 "$code" "a dangling .git link: $out"
+  # a commit pre recorded that post cannot read (an orphan branch, a removed .git) stops; it is not "no git"
+  for how in orphan removed; do
+    cp -R "$brk/repo" "$brk/$how"; cd "$brk/$how"
+    CANON_GATE_SCOPE_DIR="$brk/reg" "$TOOL" pre "$brk/$how.snap" >/dev/null 2>&1
+    if [[ "$how" == orphan ]]; then git checkout -q --orphan other; else rm -rf .git; fi
+    set +e; out="$(CANON_GATE_SCOPE_DIR="$brk/reg" "$TOOL" post "$brk/$how.snap" 2>&1)"; code=$?; set -e
+    assert_eq 1 "$code" "post after $how: $out"; assert_contains "$out" "cannot be read now"
+  done
   # a .git at home counts: git cannot read it, so a folder below is refused, not called "no git"
   set +e; out="$(cd "$brk/home/proj" && HOME="$brk/home" bash -c 'source "$1/tools/ticket-root.sh"; git_state' _ "$ROOT" 2>&1)"; code=$?; set -e
   assert_eq 2 "$code" "a .git at home: $out"

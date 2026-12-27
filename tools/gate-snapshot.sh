@@ -54,6 +54,11 @@ gs=0; git_state || gs=$?   # t-3208: broken git is not "no git": a comparison th
 [[ "$gs" != 2 ]] || { echo "gate-snapshot: $mode stopped: git cannot be read (above), so nothing can be compared." >&2; exit 1; }
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
 if [[ -z "$root" ]] || ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+  # t-3208: pre records only where a commit exists, so a post that cannot read one is a difference, never a skip
+  if [[ "$mode" == post ]] && grep -q '^head=' "$file" 2>/dev/null; then
+    echo "gate-snapshot: STOP: the repository or HEAD that pre recorded cannot be read now. Surface this to the user with the recovery hash ($(sed -n 's/^stash=//p' "$file")); never auto-apply it." >&2
+    exit 1
+  fi
   echo "gate-snapshot: $mode skipped — no git repository or no commit yet, so there is nothing to compare."
   exit 0
 fi
