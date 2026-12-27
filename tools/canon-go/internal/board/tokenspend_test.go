@@ -993,19 +993,31 @@ func TestTokenSpendEffortAndThinking(t *testing.T) {
 		strings.Replace(effCall("10:44:00", "msg_b5", 0, "", ""), `"output_tokens":1}`, `"output_tokens":0}`, 1),
 		effCall("10:55:00", "msg_w1", 1, "", "4"), effCall("10:56:00", "msg_w2", 1, "", ""))
 	f.sub("rv", "canon-reviewer", "t-aaaa review", effCall("11:10:00", "msg_rv", 3, `{"x":1}`, `"many"`))
+	f.sub("ev", "canon-evaluator", "t-aaaa grade", strings.Replace(effCall("11:20:00", "msg_ev", 0, "", ""), `"output_tokens":1}`, `"output_tokens":0}`, 1))
 	f.run("--ticket", "t-aaaa", "--record")
+	for _, g := range f.recorded()["gate.cost"] {
+		if v, ok := g["thinking"]; ok { // the zero-token run included: no count seen is absent, never 0
+			t.Errorf("%s thinking = %q, want absent", g["agent_id"], v)
+		}
+	}
 	s := f.steps()
 	want(t, s["plan"], "effort=low:1,high:1 thinking=0")
 	want(t, s["build"], "effort=medium:2,low:1 thinking=13 calls=5")
+	var odd map[string]string // the reviewer run
+	for _, g := range f.recorded()["gate.cost"] {
+		if g["agent_id"] == "rv" {
+			odd = g
+		}
+	}
 	for _, k := range []string{"effort", "thinking"} {
 		if v, ok := s["wrapup"][k]; ok {
 			t.Errorf("wrapup %s = %q, want absent", k, v)
 		}
-		if v, ok := f.recorded()["gate.cost"][0][k]; ok {
+		if v, ok := odd[k]; ok {
 			t.Errorf("a run with a non-string effort and a non-number thinking has %s = %q", k, v)
 		}
 	}
-	want(t, f.recorded()["gate.cost"][0], "calls=1 input=3") // the odd shapes did not drop the call
+	want(t, odd, "calls=1 input=3") // the odd shapes did not drop the call
 }
 
 // t-7b20. Protects `start` on step.cost and gate.cost: the context of the row's own earliest call, across two session files, while

@@ -2,7 +2,9 @@ package transcript
 
 import (
 	"bufio"
+	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -28,6 +30,25 @@ func TestParseAssistantToolNamesAndCacheSplit(t *testing.T) {
 	}
 	if a, _ := ParseAssistant([]byte(`{"type":"assistant","message":{"id":"msg_2","usage":{"cache_creation_input_tokens":7}}}`)); a.CacheWrite5m != 0 || a.CacheWrite1h != 0 || a.CacheWrite != 7 {
 		t.Fatalf("no split: %+v", a)
+	}
+}
+
+// Protects `sprint complete`'s effort and thinking (t-7b20): a count is a whole number of 0 or more, a text is a string, and any
+// other shape reads as absent.
+func TestCountAndText(t *testing.T) {
+	for raw, want := range map[string]string{"": "nil", "null": "nil", "0": "0", "12": "12", "-1": "nil", "1.5": "nil", `"3"`: "nil", "{}": "nil"} {
+		got := "nil"
+		if n := Count(json.RawMessage(raw)); n != nil {
+			got = strconv.FormatInt(*n, 10)
+		}
+		if got != want {
+			t.Errorf("Count(%q) = %s, want %s", raw, got, want)
+		}
+	}
+	for raw, want := range map[string]string{"": "", "null": "", `"high"`: "high", "3": "", `{"x":1}`: ""} {
+		if got := Text(json.RawMessage(raw)); got != want {
+			t.Errorf("Text(%q) = %q, want %q", raw, got, want)
+		}
 	}
 }
 

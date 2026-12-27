@@ -20,7 +20,8 @@ import (
 // security-review (the last reviewer gate.finished -> its Wrapup Gates row) or close (the rest of the close phase); a subagent run is
 // its own row (gate.cost). Each carries the six context numbers plus tool calls by name, user turns, the floor (the context of the
 // first call of the transcript file the step's first call is in: system prompt + tool schemas + always-on files), growth, an estimated
-// $ from the Admin model registry's prices and wall minutes; t-7b20 adds the row's own start, effort and thinking tokens. Numbers, ids and tool and model names only: never transcript text.
+// $ from the Admin model registry's prices and wall minutes; t-7b20 adds the row's own start, effort and thinking tokens.
+// Numbers, ids and tool and model names only: never transcript text.
 
 var tsSteps = []string{"plan", "build", "wrapup", "security-review", "close"}
 

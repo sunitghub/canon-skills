@@ -58,7 +58,7 @@ case "${STUB_MODE:-ok}" in
           echo '{"agent_type":"reviewer","tokens":5,"minutes":9,"ticket":"t-abcd"}' >> .claude/subagent-runs.jsonl   # no longer read (t-7b20)
           mkdir -p "$CANON_HOME/events"
           { gc t-abcd a1 reviewer 100 1000 100 2; gc t-abcd a2 other 1 1 1 1; gc t-zzzz a3 evaluator 1 1 1 1
-            gc t-abcd a1 reviewer 7 7 7 7; gc t-abcd a4 evaluator 100 500 300 3; gc t-abcd a5 speccheck 1 2 3 "4\\tforged"; } > "$CANON_HOME/events/2026-01-01.jsonl" ;;
+            gc t-abcd a1 reviewer 7 7 7 7; gc t-abcd a4 evaluator 100 500 300 3; gc t-abcd a5 speccheck 1 2 3 "4\\tforged"; gc t-abcd a6 reviewer many 1 1 1; } > "$CANON_HOME/events/2026-01-01.jsonl" ;;
   escape) { echo 'try { require("fs").writeFileSync(process.env.STUB_ESCAPE, "x"); } catch {}'
            echo 'try { require("child_process").execFileSync("/bin/sh", ["-c", "touch \"$STUB_ESCAPE.exec\""]); } catch {}'
            echo 'try { process.dlopen({ exports: {} }, "/nonexistent.node"); } catch (e) { if (e.code !== "ERR_DLOPEN_DISABLED") process.exit(7); }'   # native code allowed: the app dies, the score drops
@@ -175,7 +175,7 @@ if [[ "$SECTION" == canon ]]; then
 # canon arm: a clone of this repo as CANON_HOME, models pinned, the sprint skill added under a scratch HOME
 row="$(bench closed canon 1)"
 [[ "$(grep -m1 "^canon on PATH:" "$STUB_LOG")" == "canon on PATH: $T/w"*"/canon/tools/sprint "* ]] || fail "canon finds its scratch clone's sprint first: $(grep -m1 "^canon on PATH:" "$STUB_LOG")"
-assert_eq "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin" "$row" "canon: closed sprint, no transcripts -> n/a split, gate runs read"
+assert_eq "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin;reviewer=n/atok/1min" "$row" "canon: closed sprint, no transcripts -> n/a split, gate runs read"
 n="$(cat "$T/n")"; w="$T/w$n"
 [[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"run every check it asks for"* && "$(grep -m1 '^args: ' "$STUB_LOG")" != *"spec check"* ]] || fail "canon: the prompt asks for canon's own checks and orders no spec check (t-e590)"
 p1="$(cat "$T/host$n/proj-1.path")"
@@ -190,7 +190,7 @@ node -e 'const d=require(process.argv[1]); for (const [s,v] of Object.entries(d.
 [[ -z "$(find "$HOME" -mindepth 1 -print -quit)" ]] || fail "canon: run.sh wrote under HOME"
 assert_eq "canon	claude-sonnet-5-5	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $8 "\t" $9 }' "$T/r$n.tsv")" "the row names arm, model, entry point"
 # canon-lean (t-8882): the canon arm plus bench/vs-plain/lean-tools.txt's names as permissions.deny in the session settings, nothing else changed
-[[ "$(bench closed canon-lean 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin" ]] || fail "canon-lean: a closed sprint reads like canon's"
+[[ "$(bench closed canon-lean 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin;reviewer=n/atok/1min" ]] || fail "canon-lean: a closed sprint reads like canon's"
 n="$(cat "$T/n")"; lp="$(cat "$T/host$n/proj-1.path")"
 deny="$(node -e 'console.log(JSON.stringify({ permissions: { deny: require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(l => l.trim()) } }).slice(1, -1))' "$B/lean-tools.txt")"
 lean_args="$(norm_args "$lp" "$T/w$n")"
@@ -203,7 +203,7 @@ fi
 
 if [[ "$SECTION" == quick ]]; then
 # canon-quick (t-e6b7): the canon arm told to start with `sprint start --quick`; every row gains first_edit_turn, the assistant messages before the first Edit/Write
-[[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin" ]] || fail "canon-quick: a closed sprint reads like canon's"
+[[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min;speccheck=6tok/n/amin;reviewer=n/atok/1min" ]] || fail "canon-quick: a closed sprint reads like canon's"
 n="$(cat "$T/n")"
 [[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"sprint start"*"--quick"*"sprint approve <id>"* ]] || fail "canon-quick: the prompt names the cheap path and the approval given in advance"
 assert_eq "canon-quick	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-quick: the row names its arm and canon's entry point"
