@@ -97,7 +97,7 @@ func (l *sessionLog) add(ev events.Event) {
 		} else {
 			delete(l.asks, ev.Data["stage"])
 		}
-	case k == "close.asked", strings.HasPrefix(k, "gate."), strings.HasPrefix(k, "wrapup."):
+	case events.SprintMoved(k, ev.Data):
 		l.asks = map[string]time.Time{}
 	case k == "plan.approved" && l.stage == "": // a repeated approval does not start Build again
 		l.stage, l.since = "build", ev.TS

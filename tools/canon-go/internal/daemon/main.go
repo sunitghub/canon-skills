@@ -5438,7 +5438,7 @@ func (s *server) freshAskIn(root, ticket, stage string) (at time.Time, moved boo
 				if ev.Data["outcome"] == "asked" {
 					at = ev.TS
 				}
-			case ev.Kind == "close.asked", strings.HasPrefix(ev.Kind, "wrapup."), strings.HasPrefix(ev.Kind, "gate."):
+			case events.SprintMoved(ev.Kind, ev.Data):
 				later = true
 			}
 		})

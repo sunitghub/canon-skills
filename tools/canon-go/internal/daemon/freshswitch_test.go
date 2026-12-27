@@ -690,6 +690,15 @@ func TestFreshSwitchSurvivesSessionRuleEvents(t *testing.T) {
 	b.want(t, []string{"/clear", "/model sonnet", "sprint continue t-ab12"}, []string{"build started"}, "build")
 }
 
+// t-b098: `sprint confirm-close` on a light-check project writes skipped wrapup rows; they cancel no clear.
+func TestFreshSwitchIgnoresSkippedRows(t *testing.T) {
+	b := newFreshBed(t, oneModel, true, true)
+	b.ask(t, "build")
+	b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "skipped")
+	b.rest()
+	b.want(t, []string{"/clear", "/model sonnet", "sprint continue t-ab12"}, []string{"build started"}, "build")
+}
+
 // t-b098: the UserPromptSubmit hook fires for a background task's notice too. The notice cancels no clear; a typed prompt and an input
 // that cannot be read still do. Protects the Cockpit's clear at a stage change (POST /session/<sid>/prompt).
 func TestPromptPingIgnoresTaskNotice(t *testing.T) {

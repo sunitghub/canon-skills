@@ -285,6 +285,16 @@ func cut(s string, max int) string {
 	return string(r[:max])
 }
 
+// SprintMoved is whether an event shows the sprint past a fresh-session ask (t-b098): a gate, a wrapup row or the close question.
+// A skipped or removed wrapup row is no work (confirm-close writes the light check's in one go), so it moves nothing. The daemon's
+// clear and the ignored-stop refusal both read this.
+func SprintMoved(kind string, data map[string]string) bool {
+	if kind == "wrapup.gate_finished" && (data["result"] == "skipped" || data["result"] == "removed") {
+		return false
+	}
+	return kind == "close.asked" || strings.HasPrefix(kind, "wrapup.") || strings.HasPrefix(kind, "gate.")
+}
+
 // Emit appends one event to home/events/<UTC day>.jsonl. The caller ignores the error (observer-only); Emit itself
 // notes it in emit-errors.log.
 func Emit(home, kind, source, project string, data map[string]string) error {

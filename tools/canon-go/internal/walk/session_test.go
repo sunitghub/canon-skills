@@ -84,6 +84,15 @@ func TestStopIgnored(t *testing.T) {
 		{"no assistant line", []string{userLine(past, "go")}, nil, false},
 		{"an outcome", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "session.fresh", "stage", "build", "outcome", "started") }, false},
 		{"a gate ran", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "gate.started", "role", "reviewer") }, false},
+		{"a row skipped by the light check", turn, func(b *ruleBed, t *testing.T) {
+			b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "skipped")
+		}, true},
+		{"a node the pipeline removed", turn, func(b *ruleBed, t *testing.T) {
+			b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "removed")
+		}, true},
+		{"a wrapup row that ran", turn, func(b *ruleBed, t *testing.T) {
+			b.emit(t, "wrapup.gate_finished", "gate", "doc-audit", "result", "ran")
+		}, false},
 		{"a wrapup gate ran", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "wrapup.gate_started", "gate", "doc-audit") }, false},
 		{"the close was asked", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "close.asked") }, false},
 		{"a newer sprint", turn, func(b *ruleBed, t *testing.T) { b.emit(t, "sprint.started") }, false},
@@ -120,6 +129,8 @@ func TestStageModel(t *testing.T) {
 		{"another model answers the prompt", after("claude-opus-5-5", false), "after_prompt"},
 		{"the alias's id", after("claude-sonnet-5-5", false), ""},
 		{"a newer version of the family", after("claude-sonnet-5-6", false), ""},
+		{"a sidechain answers the prompt first", append(before, userLine(future, "continue"), modelLine(later, "claude-opus-5-5", true), modelLine(later, "claude-sonnet-5-5", false)), ""},
+		{"a sidechain is last in the same turn", []string{userLine(past, "go"), modelLine(past, "claude-sonnet-5-5", false), modelLine(past, "claude-opus-5-5", true)}, ""},
 		{"a sidechain differs", append(after("claude-sonnet-5-5", false), modelLine(later, "claude-opus-5-5", true)), ""},
 		{"no reply after the prompt", append(before, userLine(future, "continue")), ""},
 		{"an unknown family", after("gpt-6-sol", false), ""},

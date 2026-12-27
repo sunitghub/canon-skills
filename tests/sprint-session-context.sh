@@ -181,13 +181,13 @@ for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-rev
   # shellcheck disable=SC2086
   [[ "$(spr $c)" == 1 && "$(head -1 "$W/err")" == *"end your turn now"* ]] || fail "rules: $c was not refused: $(cat "$W/err")"
 done
-before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
+before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count wrapup.gate_finished)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
 for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id" "approve $id --check" "repair-escapes $id" \
   "door $id" "gate-model $id evaluator" run-id "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help "close --help" "manual-qa -h" "evidence --help"; do
   # shellcheck disable=SC2086
   spr $c >/dev/null; ! grep -q "end your turn now" "$W/err" || fail "rules: $c was refused"
 done
-assert_eq "$before" "$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
+assert_eq "$before" "$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count wrapup.gate_finished)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
 
 # every command main() dispatches is in exactly one list
 arms="$(sed -n '/^main() {/,/^}/p' "$ROOT/tools/sprint" | grep -oE '^    [a-z][a-z0-9|-]*\)' | tr -d ' )' | tr '|' '\n' | grep -v '^-' | sort -u)"
@@ -268,6 +268,17 @@ for c in "rules bad" "rules $id extra" "rules t-zzzz"; do
   # shellcheck disable=SC2086
   [[ "$(spr $c)" == 2 ]] || fail "sprint $c: expected exit 2: $(cat "$W/err")"
 done
+# the light check's confirm-close writes skipped rows: the ask stands and the next step is still refused (the real command)
+rules_start light
+git -C "$P" config user.email t@t; git -C "$P" config user.name t
+printf '.tickets/\n.claude/\n' >>"$P/.git/info/exclude"
+mkdir -p "$P/canon-config"; printf 'extends: canon-default\nlight-check: on\n' >"$P/canon-config/pipeline.yaml"
+git -C "$P" add -A; git -C "$P" commit -qm cfg; git -C "$P" update-ref "refs/remotes/origin/$(git -C "$P" branch --show-current)" HEAD
+echo x >"$P/x.txt"; git -C "$P" add x.txt; git -C "$P" commit -qm x
+turn; ask
+[[ "$(spr confirm-close "$id")" == 0 ]] || fail "rules: confirm-close failed: $(cat "$W/err")"
+assert_contains "$(cat "$W/out")" "Light check:"; [[ "$(ev_count wrapup.gate_finished)" -gt 0 ]] || fail "rules: the light check wrote no rows"
+[[ "$(spr wrapup-start "$id" code-simplifier)" == 1 && "$(cat "$W/err")" == *"end your turn now"* ]] || fail "rules: the light check's skipped rows lifted the refusal: $(cat "$W/err")"
 rm -rf "$W"
 # `sprint close` starts the card's rows in a child: a rule's one-time warning there still reaches the agent
 out="$(bash -c 'set -euo pipefail; . "$1"; CLOSE_ID=t-ab12; _close_prompt_path() { :; }; _close_sprint() { echo "[sprint] warned" >&2; echo noise >&2; return 1; }; _close_stop_checks code-simplifier' _ "$ROOT/tools/close-lib.sh" 2>&1)"
