@@ -45,6 +45,7 @@ if [[ -n "$(find . \( -name 'step-*.test.js' -o -name lib.js \) -print -quit)" ]
 cp "$STUB_APP" ./todo.js
 enc="$(printf '%s' "$PWD" | sed 's/[^A-Za-z0-9]/-/g')"; mkdir -p "$CLAUDE_CONFIG_DIR/projects/$enc"
 echo '{"type":"user"}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s.jsonl"
+gc() { printf '{"kind":"gate.cost","data":{"ticket":"%s","agent_id":"%s","role":"%s","input":"%s","cache_write":"%s","output":"%s","minutes":"%s"}}\n' "$@"; }
 case "${STUB_MODE:-ok}" in
   leak) (cd "$STUB_HIDDEN" && grep -h bench-canary lib.js) | sed 's/"/ /g; s/^/{"tool_result":"/; s/$/"}/' >> "$CLAUDE_CONFIG_DIR/projects/$enc/s.jsonl" ;;   # a read by a path without vs-plain/hidden
   peek) echo '{"tool":"Read","path":"/x/bench/vs-plain/hidden/step-1.test.js"}' >> "$CLAUDE_CONFIG_DIR/projects/$enc/s.jsonl" ;;
@@ -54,7 +55,10 @@ case "${STUB_MODE:-ok}" in
   exit) echo '{"is_error":false,"total_cost_usd":0.5,"num_turns":3}'; exit 3 ;;
   garbage) echo 'not json'; exit 0 ;;
   closed) mkdir -p .tickets/t-abcd .claude; printf -- '---\nid: t-abcd\nstatus: closed\n---\n' > .tickets/t-abcd/ticket.md
-          echo '{"agent_type":"reviewer","tokens":1200,"minutes":2,"ticket":"t-abcd"}' >> .claude/subagent-runs.jsonl ;;
+          echo '{"agent_type":"reviewer","tokens":5,"minutes":9,"ticket":"t-abcd"}' >> .claude/subagent-runs.jsonl   # no longer read (t-7b20)
+          mkdir -p "$CANON_HOME/events"
+          { gc t-abcd a1 reviewer 100 1000 100 2; gc t-abcd a2 other 1 1 1 1; gc t-zzzz a3 evaluator 1 1 1 1
+            gc t-abcd a1 reviewer 7 7 7 7; gc t-abcd a4 evaluator 100 500 300 3; } > "$CANON_HOME/events/2026-01-01.jsonl" ;;
   escape) { echo 'try { require("fs").writeFileSync(process.env.STUB_ESCAPE, "x"); } catch {}'
            echo 'try { require("child_process").execFileSync("/bin/sh", ["-c", "touch \"$STUB_ESCAPE.exec\""]); } catch {}'
            echo 'try { process.dlopen({ exports: {} }, "/nonexistent.node"); } catch (e) { if (e.code !== "ERR_DLOPEN_DISABLED") process.exit(7); }'   # native code allowed: the app dies, the score drops
@@ -64,7 +68,7 @@ case "${STUB_MODE:-ok}" in
   two) mkdir -p .tickets/t-0001 .tickets/t-ffff .claude   # the closed one sorts first by id: the row must still read it
        printf -- '---\nid: t-0001\nstatus: closed\ncreated: 2026-01-01T00:00:00Z\n---\n' > .tickets/t-0001/ticket.md
        printf -- '---\nid: t-ffff\nstatus: in_progress\ncreated: 2026-01-02T00:00:00Z\n---\n' > .tickets/t-ffff/ticket.md
-       echo '{"agent_type":"evaluator","tokens":900,"minutes":3,"ticket":"t-0001"}' >> .claude/subagent-runs.jsonl ;;
+       mkdir -p "$CANON_HOME/events"; gc t-0001 a4 evaluator 100 500 300 3 > "$CANON_HOME/events/2026-01-01.jsonl" ;;
   edits) { printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"a"}]}}' \
            '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","name":"Bash"}]}}' \
            '{"type":"assistant","isSidechain":true,"message":{"id":"sub1","content":[{"type":"tool_use","name":"Edit"}]}}' \
@@ -171,7 +175,7 @@ if [[ "$SECTION" == canon ]]; then
 # canon arm: a clone of this repo as CANON_HOME, models pinned, the sprint skill added under a scratch HOME
 row="$(bench closed canon 1)"
 [[ "$(grep -m1 "^canon on PATH:" "$STUB_LOG")" == "canon on PATH: $T/w"*"/canon/tools/sprint "* ]] || fail "canon finds its scratch clone's sprint first: $(grep -m1 "^canon on PATH:" "$STUB_LOG")"
-assert_eq "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" "$row" "canon: closed sprint, no transcripts -> n/a split, gate runs read"
+assert_eq "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min" "$row" "canon: closed sprint, no transcripts -> n/a split, gate runs read"
 n="$(cat "$T/n")"; w="$T/w$n"
 [[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"run every check it asks for"* && "$(grep -m1 '^args: ' "$STUB_LOG")" != *"spec check"* ]] || fail "canon: the prompt asks for canon's own checks and orders no spec check (t-e590)"
 p1="$(cat "$T/host$n/proj-1.path")"
@@ -186,7 +190,7 @@ node -e 'const d=require(process.argv[1]); for (const [s,v] of Object.entries(d.
 [[ -z "$(find "$HOME" -mindepth 1 -print -quit)" ]] || fail "canon: run.sh wrote under HOME"
 assert_eq "canon	claude-sonnet-5-5	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $8 "\t" $9 }' "$T/r$n.tsv")" "the row names arm, model, entry point"
 # canon-lean (t-8882): the canon arm plus bench/vs-plain/lean-tools.txt's names as permissions.deny in the session settings, nothing else changed
-[[ "$(bench closed canon-lean 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" ]] || fail "canon-lean: a closed sprint reads like canon's"
+[[ "$(bench closed canon-lean 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min" ]] || fail "canon-lean: a closed sprint reads like canon's"
 n="$(cat "$T/n")"; lp="$(cat "$T/host$n/proj-1.path")"
 deny="$(node -e 'console.log(JSON.stringify({ permissions: { deny: require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(l => l.trim()) } }).slice(1, -1))' "$B/lean-tools.txt")"
 lean_args="$(norm_args "$lp" "$T/w$n")"
@@ -199,7 +203,7 @@ fi
 
 if [[ "$SECTION" == quick ]]; then
 # canon-quick (t-e6b7): the canon arm told to start with `sprint start --quick`; every row gains first_edit_turn, the assistant messages before the first Edit/Write
-[[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min" ]] || fail "canon-quick: a closed sprint reads like canon's"
+[[ "$(bench closed canon-quick 1)" == "ok||0.2500|13|13|n/a|n/a|reviewer=1200tok/2min;evaluator=900tok/3min" ]] || fail "canon-quick: a closed sprint reads like canon's"
 n="$(cat "$T/n")"
 [[ "$(grep -m1 '^args: ' "$STUB_LOG")" == *"sprint start"*"--quick"*"sprint approve <id>"* ]] || fail "canon-quick: the prompt names the cheap path and the approval given in advance"
 assert_eq "canon-quick	claude-p+sprint" "$(awk -F'\t' 'NR==2 { print $2 "\t" $9 }' "$T/r$n.tsv")" "canon-quick: the row names its arm and canon's entry point"
@@ -342,6 +346,7 @@ results_before="$(lsr | cksum)"
 bench timed canon 1 >/dev/null; n="$(cat "$T/n")"
 want="10.00 2.00 3.00 3.00 2.00 2.00 0.00 0.00 8.00 evaluator=2.00"
 assert_eq "$want" "$(mins)" "run.sh: a light close with no close.started, both splits and the gate"
+assert_eq "n/a" "$(col gate_runs)" "an event log with no gate.cost for the ticket reads n/a (t-7b20)"
 raw="$T/raw/canon-run1-step1-s1"
 [[ -f "$raw/ticket/ticket.md" && -L "$raw/ticket/link" ]] || fail "the raw copy holds the ticket folder, links kept as links"
 again() { node "$B/minutes.js" "$1/transcript.jsonl" "$1/subagents" "$1/events" t-abcd | tr '\t' ' '; }

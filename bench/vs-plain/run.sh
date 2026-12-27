@@ -259,12 +259,21 @@ for step in $(seq 1 "$steps"); do
       ts="$(cd "$proj" && PATH="$HC/tools:$BASE_PATH" CANON_HOME="$CH" "$HC/tools/sprint" token-spend --ticket "$tid" 2>/dev/null \
         | awk -v t="$tid" '{ gsub(/ \(spec [^)]*\)/, "") } $1 == t && $3 ~ /^[0-9]/ { print $3 "\t" $4 "\t" $5; exit }' || true)"   # not its "no transcript turns" line
       [[ -z "$ts" ]] || IFS=$'\t' read -r planning impl gates <<< "$ts"
-      if [[ -f "$proj/.claude/subagent-runs.jsonl" ]]; then
+      # t-7b20: the gate runs the close recorded (gate.cost, one per agent_id; canon's gates only), tokens = input + cache_write +
+      # output, the gates column's measure. No event, or a log that cannot be read, is n/a.
+      if [[ -d "$CH/events" ]]; then
         gate_runs="$(node -e '
-          const rows = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } })
-            .filter(r => r && r.ticket === process.argv[2]);
-          console.log(rows.length ? rows.map(r => `${r.agent_type}=${r.tokens ?? "n/a"}tok/${r.minutes ?? "n/a"}min`).join(";") : "n/a");
-        ' "$proj/.claude/subagent-runs.jsonl" "$tid")"
+          const fs = require("fs"), path = require("path"), [dir, ticket] = process.argv.slice(1), runs = new Map();
+          for (const f of fs.readdirSync(dir).filter(f => f.endsWith(".jsonl")).sort())
+            for (const l of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
+              let e; try { e = JSON.parse(l); } catch { continue; }
+              const d = e && e.kind === "gate.cost" && e.data;
+              if (!d || d.ticket !== ticket || !["speccheck", "reviewer", "evaluator"].includes(d.role) || runs.has(d.agent_id)) continue;
+              const tok = Number(d.input) + Number(d.cache_write) + Number(d.output);
+              runs.set(d.agent_id, `${d.role}=${Number.isFinite(tok) ? tok : "n/a"}tok/${d.minutes ?? "n/a"}min`);
+            }
+          console.log([...runs.values()].join(";") || "n/a");
+        ' "$CH/events" "$tid")" || gate_runs=n/a
       fi
     fi
   fi
