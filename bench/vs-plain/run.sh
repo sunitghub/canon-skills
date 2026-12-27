@@ -239,7 +239,7 @@ for step in $(seq 1 "$steps"); do
       }
       console.log(out);' "$tdir/$session.jsonl" 2>/dev/null)" || first_edit=n/a
   fi
-  # Canon's split: the ticket this step created, closed or not; its token-spend phases; its gate runs from the subagent log.
+  # Canon's split: the ticket this step created, closed or not; its token-spend phases; its gate runs from the gate.cost events.
   planning=n/a; impl=n/a; gates=n/a; gate_runs=n/a; entry=claude-p; close=n/a
   if canon_like; then
     entry="claude-p+sprint"
