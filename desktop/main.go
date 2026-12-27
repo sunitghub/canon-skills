@@ -170,7 +170,7 @@ func (s *status) wantsRetry() bool {
 	return s.failed && !s.loading
 }
 
-// holder is the app's one window, which Reload canon replaces (t-c7e2). A Wails call on a closed window reaches freed memory, so
+// holder is the app's one window, which Reload window replaces (t-c7e2). A Wails call on a closed window reaches freed memory, so
 // every call goes through the lock that replaces it. Never take it on the main thread: the calls under it wait for that thread.
 type holder[W comparable] struct {
 	mu  sync.Mutex
@@ -397,7 +397,7 @@ func main() {
 		case trayOpen:
 			menu.Add("Open canon").OnClick(func(*application.Context) { open() })
 		case trayReload:
-			reloadItem = menu.Add("Reload canon")
+			reloadItem = menu.Add("Reload window").SetTooltip("Use if the window is blank or stuck. Your sessions keep running.") // macOS shows it; Wails has none on Windows
 		case trayClose:
 			closeItem = menu.Add("Close window")
 			closeItem.OnClick(func(*application.Context) { hideWindow() })

@@ -144,7 +144,7 @@ func TestEveryAppPageReloadsWhenRestored(t *testing.T) {
 	}
 }
 
-// Protects Reload canon's window swap (t-c7e2): the current window's close hides it, a replaced one's goes through, and no call
+// Protects Reload window's window swap (t-c7e2): the current window's close hides it, a replaced one's goes through, and no call
 // is still on the old window when the swap returns.
 func TestWindowHolder(t *testing.T) {
 	h := &holder[int]{cur: 1}

@@ -19,7 +19,7 @@ const notRunningPage = `<!doctype html><meta charset="utf-8"><title>canon</title
 <p>Choose <b>Start canon</b> from the menu-bar or tray icon, or run <code>canon</code> in a terminal. This window returns to canon by itself when it answers.</p></div></body>`
 
 // trayOrder is the tray menu's lines top to bottom; main builds the menu from it, so a test can pin the order.
-var trayOrder = []string{trayVersion, traySeparator, trayOpen, trayReload, trayClose, traySeparator, trayStop}
+var trayOrder = []string{trayVersion, traySeparator, trayOpen, trayClose, traySeparator, trayReload, traySeparator, trayStop}
 
 const (
 	trayVersion   = "version"
@@ -128,7 +128,7 @@ func (w *coreWatcher) start() {
 	w.load()
 }
 
-// reload is the tray's Reload canon (t-c7e2): a new window, then the same start-and-attach as launch. It stops nothing.
+// reload is the tray's Reload window (t-c7e2): a new window, then the same start-and-attach as launch. It stops nothing.
 func (w *coreWatcher) reload() {
 	if w.stopping() {
 		return

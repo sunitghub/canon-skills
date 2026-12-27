@@ -118,13 +118,13 @@ func TestStartCanon(t *testing.T) {
 	}
 }
 
-// Protects the tray's Reload canon (t-c7e2): a new window, shown, then the launch load, and nothing while the app stops canon.
+// Protects the tray's Reload window (t-c7e2): a new window, shown, then the launch load, and nothing while the app stops canon.
 func TestReloadCanon(t *testing.T) {
 	f := &fakes{up: true}
 	w := f.watcher()
 	w.reload()
 	if f.got() != "fresh-window,show-window,load" {
-		t.Errorf("Reload canon: %q", f.got())
+		t.Errorf("Reload window: %q", f.got())
 	}
 	f.calls, f.stopping = nil, true
 	w.reload()
@@ -151,9 +151,9 @@ func TestNotRunningPage(t *testing.T) {
 	}
 }
 
-// The tray's order: Reload canon and Close window follow Open canon (t-d280, t-c7e2), and the core item is last: there is no Quit.
+// The tray's order: Close window follows Open canon (t-d280), Reload window has its own section (t-c7e2), and the core item is last: there is no Quit.
 func TestTrayOrder(t *testing.T) {
-	want := "version,-,open,reload,close,-,stop"
+	want := "version,-,open,close,-,reload,-,stop"
 	if got := strings.Join(trayOrder, ","); got != want {
 		t.Errorf("tray order %q, want %q", got, want)
 	}
