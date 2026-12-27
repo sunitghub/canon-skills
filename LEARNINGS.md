@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-27-2026 14:40
+learnings-sweep last run: 12-27-2026 11:07
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-27 | [t-c7e2](.tickets/t-c7e2/learnings.md) | A manual check of a desktop window bug was planned around a right-click Back that the app does not offer: confirm the trigger exists in the running app before writing it into a [manual] criterion. | UNPROMOTED |
 | 2026-12-27 | [t-b098](.tickets/t-b098/learnings.md) | A log written as history became control flow: events matched by name prefix (`wrapup.*`, `gate.*`) counted as progress, so record-only ones (skipped rows, a late `gate.cost`) cancelled a guard, twice failing the evaluator | UNPROMOTED |
 | 2026-12-26 | [t-ca5c](.tickets/t-ca5c/learnings.md) | A test named for a behavior is not proof it runs: a grep for a message that is printed with a prefix never matched, and a fixture that never wrote the stale log passed while the fix could not work; print the real producer's output in the test and revert the fix. | UNPROMOTED |
 | 2026-12-26 | [t-9588](.tickets/t-9588/learnings.md) | A rule used in two places (which ticket owns a commit) was read two ways; fixing only the named failure after each evaluator run left the next consumer for the next run, and used up the retry budget: list every consumer of a rule before the first re-run. | UNPROMOTED |
