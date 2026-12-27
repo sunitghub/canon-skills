@@ -4351,6 +4351,7 @@ _session_rules() {
   [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || return 0
   for a in "$@"; do
     [[ "$a" != -- ]] || break
+    [[ "$a" != --help && "$a" != -h ]] || return 0   # usage only: nothing to refuse
     if [[ "$a" =~ ^t-[a-z0-9]{4}$ && "$a" != "$id" ]]; then return 0; fi
   done
   b="$(board_has 'session-rules check' 2>/dev/null)" || return 0

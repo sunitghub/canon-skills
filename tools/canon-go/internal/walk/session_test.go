@@ -77,6 +77,7 @@ func TestStopIgnored(t *testing.T) {
 			userLine(future, "<task-notification> x"), `{"type":"user","timestamp":"`+future+`","origin":{"kind":"task-notification"},"message":{"content":"y"}}`), nil, true},
 		{"a typed prompt", append(turn, userLine(future, "go on")), nil, false},
 		{"a message typed mid-turn", append(turn, queued("prompt", "human")), nil, false},
+		{"a compaction summary", append(turn, `{"type":"user","timestamp":"`+future+`","isCompactSummary":true,"message":{"content":"This session is being continued"}}`), nil, true},
 		{"a task notice queued mid-turn", append(turn, queued("task-notification", "task-notification")), nil, true},
 		{"another agent's queued message", append(turn, queued("prompt", "peer")), nil, true},
 		{"a task notice that starts a turn", append(turn, `{"type":"user","timestamp":"`+future+`","origin":{"kind":"task-notification","producer":"session-task"},"promptSource":"system","message":{"content":"<task-notification>\n<task-id>x</task-id>"}}`), nil, true},

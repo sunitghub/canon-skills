@@ -148,7 +148,8 @@ func ParseAssistant(raw []byte) (Assistant, bool) {
 }
 
 // User is the part of one Claude Code user line that token accounting needs (t-0abe): Prompt is true for something the person
-// sent (string content, or a text block and no tool_result); a tool result, a meta line or a sidechain line is not a prompt.
+// sent (string content, or a text block and no tool_result); a tool result, a meta line, a sidechain line or a compaction
+// summary is not a prompt.
 type User struct {
 	TS, CWD, UUID string // UUID: the line's own id, the same in a resumed session's copy of the line
 	Prompt        bool
@@ -164,6 +165,7 @@ func ParseUser(raw []byte) (User, bool) {
 		CWD       json.RawMessage `json:"cwd"`
 		IsMeta    bool            `json:"isMeta"`
 		Sidechain bool            `json:"isSidechain"`
+		Summary   bool            `json:"isCompactSummary"`
 		Origin    struct {
 			Kind string `json:"kind"`
 		} `json:"origin"`
@@ -178,7 +180,7 @@ func ParseUser(raw []byte) (User, bool) {
 	if c := l.CWD; len(c) >= 2 && c[0] == '"' && c[len(c)-1] == '"' {
 		u.CWD = string(c[1 : len(c)-1])
 	}
-	if l.IsMeta || l.Sidechain {
+	if l.IsMeta || l.Sidechain || l.Summary {
 		return u, true
 	}
 	u.Notice = l.Origin.Kind == "task-notification"
