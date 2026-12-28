@@ -643,7 +643,7 @@ func TestTicketDocSwapAfterCheckRefused(t *testing.T) {
 		run   func() bool // true when the I/O succeeded
 	}{
 		{"doc write", 1, func() bool { return writeDoc("t-swap/plan.md", "pwned", "") }},
-		{"doc read", 2, func() bool { c, _, ok := readDocWithEtag("t-swap/plan.md", ""); return ok && c == "canary" }},
+		{"doc read", 3, func() bool { c, _, ok := readDocWithEtag("t-swap/plan.md", ""); return ok && c == "canary" }},
 		{"visual write", 2, func() bool {
 			r := writeVisual("t-swap", "a.png", base64.StdEncoding.EncodeToString([]byte("pwned")), "")
 			return r["ok"] == true
@@ -2910,5 +2910,97 @@ func TestDocOrderSpecReviewAfterPlan(t *testing.T) {
 	}
 	if docRank("t-x/summary.md") != len(docOrder) {
 		t.Errorf("an unlisted doc must rank after the listed ones")
+	}
+}
+
+// Protects GET /api/doc (t-26cc), the Cockpit rail's 5 s poll: a ticket main owns is answered from that one ticket, with no
+// git call; every other ticket still loads them all to find its worktree.
+func TestDocReadLoadsOneTicketWhenMainOwnsIt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the git shim is a shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git absent")
+	}
+	root := setupTestProject(t)
+	t.Setenv("SPRINT_CHECK_DIVERGENCE_TTL", "0")
+	git := func(args ...string) {
+		if out, err := exec.Command(realGit, append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	git("commit", "-q", "--allow-empty", "-m", "init")
+	wt := filepath.Join(t.TempDir(), "wt")
+	git("worktree", "add", "-q", "-b", "side", wt)
+
+	ids := []string{"t-aaa1", "t-aaa2", "t-aaa3"}
+	dir := filepath.Join(ticketsDir, "t-aaa1")
+	ticketText := func(id, status string) string { return "---\nid: " + id + "\nstatus: " + status + "\n---\n# T\n" }
+	for _, id := range ids {
+		writeFile(t, filepath.Join(ticketsDir, id, "ticket.md"), ticketText(id, "open"))
+		writeFile(t, filepath.Join(ticketsDir, id, "plan.md"), "main plan\n")
+	}
+	writeFile(t, filepath.Join(wt, ".tickets", "t-aaa1", "ticket.md"), ticketText("t-aaa1", "in_progress"))
+	writeFile(t, filepath.Join(wt, ".tickets", "t-aaa1", "plan.md"), "worktree plan\n")
+
+	shim := t.TempDir()
+	calls := filepath.Join(shim, "calls")
+	writeFile(t, filepath.Join(shim, "git"), "#!/bin/sh\necho \"$*\" >> '"+calls+"'\nexec '"+realGit+"' \"$@\"\n")
+	if err := os.Chmod(filepath.Join(shim, "git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	read := func(name, id, status, lock string, wantLoaded int, wantGit bool, wantText string) {
+		t.Helper()
+		writeFile(t, filepath.Join(dir, "ticket.md"), ticketText(id, status))
+		bumpMtime(t, filepath.Join(dir, "ticket.md"), time.Duration(len(name))*time.Second)
+		os.Remove(filepath.Join(dir, ".cockpit-cwd"))
+		if lock != "" {
+			writeFile(t, filepath.Join(dir, ".cockpit-cwd"), lock+"\n")
+		}
+		os.Remove(calls)
+		ticketCache.Range(func(k, _ any) bool { ticketCache.Delete(k); return true })
+		text, etag, ok := readDocWithEtag("t-aaa1/plan.md", "")
+		if !ok || text != wantText || etag != docEtag([]byte(wantText)) {
+			t.Fatalf("%s: read = (%q, %q, %v), want %q", name, text, etag, ok, wantText)
+		}
+		loaded := 0
+		ticketCache.Range(func(_, _ any) bool { loaded++; return true })
+		if loaded != wantLoaded {
+			t.Errorf("%s: %d tickets loaded, want %d", name, loaded, wantLoaded)
+		}
+		got, _ := os.ReadFile(calls)
+		if (len(got) > 0) != wantGit {
+			t.Errorf("%s: git calls = %q, want any: %v", name, got, wantGit)
+		}
+	}
+	read("lock names main", "t-aaa1", "open", root, 1, false, "main plan\n")
+	for _, st := range []string{"closed", "cancelled", "archived"} {
+		read(st, "t-aaa1", st, wt, 1, false, "main plan\n")
+	}
+	read("no lock", "t-aaa1", "open", "", 3, true, "main plan\n")
+	read("lock names a worktree", "t-aaa1", "open", wt, 3, true, "worktree plan\n")
+	read("lock names an unregistered folder", "t-aaa1", "open", t.TempDir(), 3, true, "main plan\n")
+	read("id differs from the folder", "t-zzz9", "closed", root, 3, true, "main plan\n")
+
+	// A linked ticket folder is not listed by the loader, so the shortcut must not read through it either.
+	writeFile(t, filepath.Join(dir, "ticket.md"), ticketText("t-aaa1", "closed")) // main-owned but for the link
+	real := filepath.Join(t.TempDir(), "t-aaa1")
+	if err := os.Rename(dir, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, dir); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(calls)
+	ticketCache.Range(func(k, _ any) bool { ticketCache.Delete(k); return true })
+	liveForDocFull("t-aaa1/plan.md", "")
+	listed := 0
+	ticketCache.Range(func(_, _ any) bool { listed++; return true })
+	if mainOwnedDoc("t-aaa1/plan.md", root) || listed != 2 {
+		t.Errorf("linked folder: shortcut taken or loader listed %d, want 2", listed)
 	}
 }

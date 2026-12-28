@@ -1528,7 +1528,7 @@ func parseTicket(path string) (ticket, error) {
 	return t, nil
 }
 
-// t-1699: /api/tickets (and every /api/doc, through liveForDocFull) re-read and re-parsed every ticket on each
+// t-1699: /api/tickets (and every /api/doc then, through liveForDocFull) re-read and re-parsed every ticket on each
 // poll, so board CPU grew with the number of tickets (1124 tickets: ~77 % mean under a spec run). A parse is reused
 // while the mtime and size of everything parseTicket reads are unchanged: ticket.md, acceptance.md, plan.md, and the
 // folder, whose mtime moves when a doc is added, removed or renamed (the docs list). A write that keeps both mtime
@@ -2527,7 +2527,11 @@ func findTicketPath(id string, root string) string {
 // WORKTREE file (sha256 of its bytes, or "absent"), even when the text shown falls back to main's copy, so saving
 // an edit of a doc the worktree does not have yet works; "" means the doc is not writable from the board.
 func readDocWithEtag(docFile string, root string) (string, string, bool) {
-	dir, _, wtPath, live := liveForDocFull(docFile, root)
+	var dir, wtPath string
+	var live bool
+	if !mainOwnedDoc(docFile, root) {
+		dir, _, wtPath, live = liveForDocFull(docFile, root)
+	}
 	if live && !liveSafe(strings.SplitN(filepath.ToSlash(docFile), "/", 2)[0], dir, wtPath) {
 		live = false // t-8be2: never read through a linked ticket folder; a write to it is refused on its own
 	}
@@ -3177,6 +3181,40 @@ func registeredWorktrees(root string) []map[string]any {
 	return out
 }
 
+// mainOwnsTicket answers, from the ticket and its lock alone (no git, no other ticket), that no worktree can own it; cwd is
+// the lock's folder, "" for none. A rule here binds the card, the doc reads and the doc writes alike.
+func mainOwnsTicket(t ticket, root string) (cwd string, owns bool) {
+	switch t["status"] {
+	case "closed", "cancelled", "archived":
+		// t-1aa7: main's terminal status is the record; a worktree copy is stale (branch_divergence still shows it).
+		return "", true
+	}
+	if raw, err := readTicketDoc(ticketsDirForRoot(root), fmt.Sprint(t["id"])+"/.cockpit-cwd"); err == nil {
+		cwd = strings.TrimSpace(string(raw))
+	}
+	return cwd, cwd != "" && common.SamePath(cwd, root) // t-1aa7: bound to the main checkout: no divergence guess
+}
+
+// mainOwnedDoc (t-26cc) is liveForDocFull's "not live" for the common case, reading one ticket: the rail polls docs every 5 s.
+// false means "not known from one ticket", never "live". Reads only: a write always takes liveForDocFull.
+func mainOwnedDoc(docFile, root string) bool {
+	root = rootOr(root)
+	id, _, _ := strings.Cut(filepath.ToSlash(filepath.Clean(filepath.FromSlash(docFile))), "/")
+	if id == "" || id == "." || id == ".." {
+		return false
+	}
+	dir := filepath.Join(ticketsDirForRoot(root), id)
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() { // the loader does not list a linked folder
+		return false
+	}
+	t, err := parseTicketCached(filepath.Join(dir, "ticket.md"))
+	if err != nil || t["id"] != id {
+		return false
+	}
+	_, owns := mainOwnsTicket(t, root)
+	return owns
+}
+
 // boundWorktree is the registered worktree a ticket works in (its .cockpit-cwd, else its branch in progress there), whether or not that worktree
 // has a copy of the ticket; nil for none.
 func boundWorktree(t ticket, root string, wts []map[string]any) map[string]any {
@@ -3184,23 +3222,16 @@ func boundWorktree(t ticket, root string, wts []map[string]any) map[string]any {
 	if t["layout"] != "folder" || tid == "" || tid == "." || tid == ".." || strings.ContainsAny(tid, "/\\") {
 		return nil
 	}
-	switch t["status"] {
-	case "closed", "cancelled", "archived":
-		// t-1aa7: main's terminal status is the record; a worktree copy is stale (branch_divergence still shows it). Here, not in
-		// one caller, so the card, the doc reads and the doc writes all treat the ticket as main's.
+	cwd, mainOwns := mainOwnsTicket(t, root)
+	if mainOwns {
 		return nil
 	}
 	var cand map[string]any
-	if raw, err := readTicketDoc(ticketsDirForRoot(root), tid+"/.cockpit-cwd"); err == nil {
-		if cwd := strings.TrimSpace(string(raw)); cwd != "" {
-			if common.SamePath(cwd, root) {
-				return nil // t-1aa7: bound to the main checkout: no worktree, and no divergence guess
-			}
-			for _, e := range wts {
-				if common.SamePath(fmt.Sprint(e["path"]), cwd) {
-					cand = e
-					break
-				}
+	if cwd != "" {
+		for _, e := range wts {
+			if common.SamePath(fmt.Sprint(e["path"]), cwd) {
+				cand = e
+				break
 			}
 		}
 	}
@@ -3641,6 +3672,7 @@ func anyLiveCandidate(tickets []ticket, root string) bool {
 
 // liveForDocFull computes a doc's ticket binding exactly like /api/tickets (full
 // load + divergence, so the TTL-cached scan is never seeded with a partial set).
+// Doc writes always come here; a doc read skips it when mainOwnedDoc answers.
 func liveForDocFull(docFile, root string) (string, string, string, bool) {
 	root = rootOr(root)
 	parts := strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(docFile))), "/")
