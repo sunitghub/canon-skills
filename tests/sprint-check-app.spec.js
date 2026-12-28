@@ -15616,14 +15616,15 @@ test.describe('Canon Cockpit Projects card and Skill Eval view (t-7d8d, t-0e8b)'
   // t-ff88: two overlapping refreshes of several cards re-read every card forever (each finished read refreshed them all).
   test('two overlapping card refreshes read each project twice and then stop, ending on the newer value (t-ff88)', async ({ page }) => {
     const four = ['a', 'b', 'c', 'd'].map(k => ({ ...PROJECTS[0], id: 'proj-' + k, name: 'proj-' + k, path: '/tmp/proj-' + k }));
-    let count = 1, reads = 0;
+    let count = 1, reads = 0, hold = null;   // hold: the replies wait until the second refresh has been asked for
     const json = (route, body) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     await page.route('**/api/projects', route => json(route, four));
     await page.route('**/api/track-changes*', route => json(route, { ok: false }));
     await page.route('**/api/project-stats*', async route => {
       reads++;
       const served = count, k = 'abcd'.indexOf(route.request().url().slice(-1));
-      await new Promise(r => setTimeout(r, 200 + 10 * k));
+      await hold;
+      await new Promise(r => setTimeout(r, 20 + 10 * k));
       await json(route, { updated: '2026-12-27', ticket_count: served, skills: ['sprint'] }).catch(() => {});
     });
     await page.goto(BASE + '/cockpit');
@@ -15631,10 +15632,14 @@ test.describe('Canon Cockpit Projects card and Skill Eval view (t-7d8d, t-0e8b)'
     await expect(totals).toHaveText(['1', '1', '1', '1']);
     await page.waitForLoadState('networkidle');   // every load-time read has ended
     reads = 0;
+    let release;
+    hold = new Promise(r => { release = r; });
     await page.evaluate(async () => { (await import('/static/cockpit-projects.js')).refreshStats(); });
     await expect.poll(() => reads).toBe(4);   // all four are mid-read
     count = 2;
     await page.evaluate(async () => { (await import('/static/cockpit-projects.js')).refreshStats(); });
+    hold = null;
+    release();
     await expect(totals).toHaveText(['2', '2', '2', '2']);
     await page.waitForTimeout(2000);
     expect(reads).toBe(8);
