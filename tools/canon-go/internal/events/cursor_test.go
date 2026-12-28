@@ -482,6 +482,7 @@ func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
 		{"same day, the newer of two starts", "5,6,7", RunServed, 500, isStart("4", "5")},
 		{"an older gzipped day", "1,2,3,4,5,6,7", RunServed, 500, isStart("1")},
 		{"exactly the limit, the start kept", "5,6,7", RunServed, 3, isStart("5")},
+		{"the start is the day's last event", "7", RunServed, 500, isStart("7")},
 		{"the limit drops the start", "6,7", RunCut, 2, isStart("5")},
 		{"the limit is met before an older start", "4,5,6,7", RunCut, 4, isStart("1")},
 		{"no start anywhere", "1,2,3,4,5,6,7", RunNone, 500, isStart()},
@@ -509,6 +510,17 @@ func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
 	}
 	if d := OldestDay(home); d != "2026-11-08" { // listed, not opened
 		t.Errorf("oldest listed day: %q", d)
+	}
+	// the walk ends at the unreadable day: a start older than it is never reached
+	if err := os.WriteFile(filepath.Join(dir, "2026-11-07.jsonl"), []byte(evLine(8, "/p")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, start, err := NewestRun(home, 500, all, isStart("8")); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" {
+		t.Errorf("start behind the unreadable day: %s %q %v", ids(got), start, err)
+	}
+	// a limit met by the newer days stops the walk before the unreadable one
+	if got, _, start, err := NewestRun(home, 7, all, isStart("8")); err != nil || start != RunCut || ids(got) != "1,2,3,4,5,6,7" {
+		t.Errorf("limit met before the unreadable day: %s %q %v", ids(got), start, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)

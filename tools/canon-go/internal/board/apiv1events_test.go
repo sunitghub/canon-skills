@@ -713,6 +713,16 @@ func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
 			t.Errorf("%s: %d %.80s", q, w.Code, w.Body)
 		}
 	}
+	// a query that cannot be read and names no ticket is answered as before
+	if err := os.Remove(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz")); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := get("?x=%zz"); c != 200 || b["run_start"] != "" {
+		t.Errorf("an unreadable query without ticket: %d %v", c, b["run_start"])
+	}
+	if err := os.WriteFile(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	rng := rand.New(rand.NewSource(1))
 	for range 300 {
 		raw := make([]byte, rng.Intn(12))

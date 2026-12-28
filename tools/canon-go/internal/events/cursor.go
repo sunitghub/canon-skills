@@ -165,8 +165,8 @@ func ReadSince(home string, from Cursor, limit int) ([]Positioned, Cursor, error
 	return out, cur, nil
 }
 
-// walkNewest is the one newest-first walk of the days (t-eeb1): visit gets each day's events that pass keep, oldest first (none with a read
-// error), and says whether to stop. It returns the cursor at the end of the stream as it is now, the zero Cursor when the newest day failed.
+// walkNewest is the one newest-first walk of the days (t-eeb1): visit gets each day's events that pass keep, oldest first, with its read error,
+// and says whether to stop. It returns the cursor at the end of the stream as it is now, the zero Cursor when the newest day failed.
 func walkNewest(days []dayFile, keep func(Event) bool, visit func(day []Positioned, newest bool, err error) (stop bool)) (end Cursor) {
 	for i := len(days) - 1; i >= 0; i-- {
 		d := days[i]
@@ -178,9 +178,7 @@ func walkNewest(days []dayFile, keep func(Event) bool, visit func(day []Position
 			return true
 		})
 		newest := i == len(days)-1
-		if err != nil {
-			day = nil
-		} else if newest {
+		if err == nil && newest {
 			end = endCursor(d, dayEnd)
 		}
 		if visit(day, newest, err) {
