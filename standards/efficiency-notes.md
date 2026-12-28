@@ -108,6 +108,7 @@ The always-on rules are "same fact in several files → one owner" and "a third 
 - A tool that runs git in a copy unsets `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and kin after reading the caller's repo, and its test runs with them exported (t-0fd8; class: exported-git-env-redirects-copy; id: P-191).
 - An "exactly once" or "one emitter" check counts occurrences (`grep -c`, `== 1`), never lists files with `grep -l`: a second copy in the same file passes. Revert-prove it with a duplicate planted in a scratch copy (t-e371; class: guard-lists-files-not-occurrences; id: P-193).
 - Isolation by one env pin is trusted only with a post-run check: read the real log (the caller's and `$HOME/.canon/events`) for events naming the run folder and fail on any. Revert-prove it on a second platform path (the Mac `/var` vs `/private/var` form) (t-e042; class: single-pin-isolation-unchecked; id: P-196).
+- A Test Plan line is ticked only after every test it names exists and has run: a line naming two layers is two tests (t-b259; class: ticked-with-a-test-missing).
 
 ## Security checks and gates
 
