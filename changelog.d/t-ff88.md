@@ -1,1 +1,0 @@
-- Fixed: the board no longer stays at about 140% CPU when two refreshes of the Projects cards overlap. Each card is now re-read once, instead of every card again and again (t-ff88).

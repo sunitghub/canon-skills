@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.154] - 2026-12-28
+
+- Fixed: the board no longer stays at about 140% CPU when two refreshes of the Projects cards overlap. Each card is now re-read once, instead of every card again and again (t-ff88). After updating, reload an open Cockpit or desktop window (Cmd+R or F5).
+
 ## [0.91.153] - 2026-12-28
 
 - Added: `step.cost` and `gate.cost` record the effort each call ran at, the thinking tokens and the context the step or run started with (`effort`, `thinking`, `start`), so what a step added can be told from what the session already held; a step that crosses a fresh session or a compaction still reads low. The `sprint token-spend` table shows `start` and `added` in place of `growth` (t-7b20).
