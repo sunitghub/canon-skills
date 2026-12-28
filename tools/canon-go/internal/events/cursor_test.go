@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // evLine is one valid v1 line: id n, in project proj.
@@ -657,5 +659,70 @@ func TestANameThatIsNotACalendarDateIsNoDay(t *testing.T) {
 	}
 	if _, err := ParseCursor(end.String()); err != nil {
 		t.Errorf("the end cursor is refused: %v", err)
+	}
+}
+
+// Prod path: every events route's read of the folder (t-b259): each reader passes on a folder it cannot list, and no home is no log,
+// never a folder looked up under the working directory.
+func TestEveryReaderPassesOnAFolderError(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "events"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	all := func(Event) bool { return true }
+	ctx := context.Background()
+	if runtime.GOOS != "windows" { // a file in place of the folder reads as missing there
+		if _, _, err := Newest(ctx, home, 10, all); err == nil {
+			t.Error("Newest")
+		}
+		if _, _, _, err := NewestRun(ctx, home, 10, all, all); err == nil {
+			t.Error("NewestRun")
+		}
+		for _, from := range []Cursor{{}, {"2026-11-10", 0}} {
+			if _, _, err := ReadSince(home, from, 10); err == nil {
+				t.Errorf("ReadSince from %v", from)
+			}
+		}
+		if _, err := End(home); err == nil {
+			t.Error("End")
+		}
+		if _, err := OldestDay(home); err == nil {
+			t.Error("OldestDay")
+		}
+		if err := CheckCursor(home, Cursor{"2026-11-10", 0}); err == nil || errors.Is(err, ErrBadCursor) {
+			t.Errorf("CheckCursor: %v", err)
+		}
+	}
+	cwd, _ := logWith(t, map[string]string{"2026-11-10.jsonl": evLine(1, "/p")})
+	t.Chdir(cwd)
+	if days, err := Days(""); days != nil || err != nil {
+		t.Errorf("no home: %v %v", days, err)
+	}
+	done, cancel := context.WithCancel(ctx)
+	cancel()
+	if n, err := (ctxReader{done, strings.NewReader("x")}).Read(make([]byte, 1)); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Errorf("a done ctx reads nothing: %d %v", n, err)
+	}
+}
+
+// Prod path: retention pruning (the log's maintain run): only a day file older than retention goes; a look-alike name, the seal file and a
+// folder named like a day stay.
+func TestPruneRemovesOnlyOldDayFiles(t *testing.T) {
+	now := time.Now().UTC()
+	recent := now.AddDate(0, 0, -1).Format("2006-01-02") + ".jsonl" // by today: the pruned event's own write prunes by the clock
+	home, dir := logWith(t, map[string]string{"2001-01-01.jsonl": "x\n", "2001-13-45.jsonl": "x\n", "notes.txt": "x", recent: "x\n"})
+	if err := os.Mkdir(filepath.Join(dir, "2001-01-02.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := prune(home, dir, now, "tkt"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"2001-13-45.jsonl", "notes.txt", recent, "2001-01-02.jsonl", "seals.jsonl"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s was removed", name)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "2001-01-01.jsonl")); err == nil {
+		t.Error("the old day was kept")
 	}
 }
