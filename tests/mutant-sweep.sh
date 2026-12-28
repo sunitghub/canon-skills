@@ -390,8 +390,8 @@ assert_contains "$out" 'unproven: g.sh:5 dup() {'
 for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: tests/' 'unproven: .tickets/'; do
   [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
 done
-assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
 [[ "$out" != *'unproven: notes.md'* ]] || fail "reverts: a non-code file was listed: $out"
+assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
 
 rows '{"guard":"a\u001b[31mb"}'
 reverts
