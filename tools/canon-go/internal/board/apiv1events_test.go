@@ -708,21 +708,11 @@ func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
 			t.Errorf("ticket=%.20q: %d %.80s", bad, w.Code, w.Body)
 		}
 	}
-	// break-it: a name Query() drops with its bad value is still a ticket given, however the name is spelled
-	for _, q := range []string{"?ticket=%zz", "?ticket=t-aaaa;x", "?%74icket=%zz", "?%74icket=t-aaaa;", "?limit=1&tick%65t=t-aaaa;x", "?a;ticket=t-aaaa"} {
+	// break-it, t-b259: a query Go cannot parse is refused, however a ticket name in it is spelled and also when it names none
+	for _, q := range []string{"?ticket=%zz", "?ticket=t-aaaa;x", "?%74icket=%zz", "?%74icket=t-aaaa;", "?limit=1&tick%65t=t-aaaa;x", "?a;ticket=t-aaaa", "?x=%zz"} {
 		if w := v1Get(t, "GET", "/api/v1/events"+q, ""); w.Code != 400 || v1Body(t, w)["error"] != "bad query" {
 			t.Errorf("%s: %d %.80s", q, w.Code, w.Body)
 		}
-	}
-	// t-b259: and so is one that names no ticket
-	if err := os.Remove(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz")); err != nil {
-		t.Fatal(err)
-	}
-	if c, b := get("?x=%zz"); c != 400 || b["error"] != "bad query" {
-		t.Errorf("an unreadable query without ticket: %d %v", c, b)
-	}
-	if err := os.WriteFile(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 	rng := rand.New(rand.NewSource(1))
 	for range 300 {
