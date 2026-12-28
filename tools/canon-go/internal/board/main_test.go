@@ -2988,11 +2988,11 @@ func TestDocReadLoadsOneTicketWhenMainOwnsIt(t *testing.T) {
 
 	// A linked ticket folder is not listed by the loader, so the shortcut must not read through it either.
 	writeFile(t, filepath.Join(dir, "ticket.md"), ticketText("t-aaa1", "closed")) // main-owned but for the link
-	real := filepath.Join(t.TempDir(), "t-aaa1")
-	if err := os.Rename(dir, real); err != nil {
+	moved := filepath.Join(t.TempDir(), "t-aaa1")
+	if err := os.Rename(dir, moved); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(real, dir); err != nil {
+	if err := os.Symlink(moved, dir); err != nil {
 		t.Fatal(err)
 	}
 	os.Remove(calls)

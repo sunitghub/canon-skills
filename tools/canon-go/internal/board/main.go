@@ -3200,9 +3200,6 @@ func mainOwnsTicket(t ticket, root string) (cwd string, owns bool) {
 func mainOwnedDoc(docFile, root string) bool {
 	root = rootOr(root)
 	id, _, _ := strings.Cut(filepath.ToSlash(filepath.Clean(filepath.FromSlash(docFile))), "/")
-	if id == "" || id == "." || id == ".." {
-		return false
-	}
 	dir := filepath.Join(ticketsDirForRoot(root), id)
 	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() { // the loader does not list a linked folder
 		return false
