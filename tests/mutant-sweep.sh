@@ -360,7 +360,7 @@ echo "ok: started"
 EOF
 put .tickets/t-0000/evidence/p.sh '#!/usr/bin/env bash
 q() { [[ $1 == q ]]; }'
-printf '[[ a == b ]]\n' > notes.md
+printf 'run it with !force\n' > notes.md   # `!` reads as a guard if a non-code file is scanned
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
