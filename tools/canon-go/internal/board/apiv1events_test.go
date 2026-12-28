@@ -707,6 +707,12 @@ func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
 			t.Errorf("ticket=%.20q: %d %.80s", bad, w.Code, w.Body)
 		}
 	}
+	// break-it: a name Query() drops with its bad value is still a ticket given, however the name is spelled
+	for _, q := range []string{"?%74icket=%zz", "?%74icket=t-aaaa;", "?limit=1&tick%65t=t-aaaa;x", "?a;ticket=t-aaaa"} {
+		if w := v1Get(t, "GET", "/api/v1/events"+q, ""); w.Code != 400 || v1Body(t, w)["error"] != "bad ticket id" {
+			t.Errorf("%s: %d %.80s", q, w.Code, w.Body)
+		}
+	}
 	rng := rand.New(rand.NewSource(1))
 	for range 300 {
 		raw := make([]byte, rng.Intn(12))
