@@ -454,3 +454,70 @@ func TestEachInReportsAnOverCapGzippedDay(t *testing.T) {
 		t.Errorf("under cap: %v", err)
 	}
 }
+
+// Prod path: GET /api/v1/events?ticket= (t-eeb1), the Sprint progress card's read: from the newest kept start on, the limit after that,
+// no older day read, and why a start is missing. Hand count: day one holds start 1 and events 2,3; day two holds 4, start 5 and 6,7.
+func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
+	all := func(Event) bool { return true }
+	isStart := func(ids ...string) func(Event) bool {
+		return func(e Event) bool {
+			for _, id := range ids {
+				if strings.TrimLeft(e.ID, "0") == id {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	one := evLine(1, "/p") + evLine(2, "/p") + evLine(3, "/p")
+	two := evLine(4, "/p") + evLine(5, "/p") + evLine(6, "/p") + evLine(7, "/p")
+	home, dir := logWith(t, map[string]string{"2026-11-10.jsonl": two})
+	writeGz(t, filepath.Join(dir, "2026-11-09.jsonl.gz"), one)
+	_, end, _ := Newest(home, 1, all)
+	for _, c := range []struct {
+		name, ids, start string
+		limit            int
+		first            func(Event) bool
+	}{
+		{"same day, the newer of two starts", "5,6,7", RunServed, 500, isStart("4", "5")},
+		{"an older gzipped day", "1,2,3,4,5,6,7", RunServed, 500, isStart("1")},
+		{"exactly the limit, the start kept", "5,6,7", RunServed, 3, isStart("5")},
+		{"the limit drops the start", "6,7", RunCut, 2, isStart("5")},
+		{"the limit is met before an older start", "4,5,6,7", RunCut, 4, isStart("1")},
+		{"no start anywhere", "1,2,3,4,5,6,7", RunNone, 500, isStart()},
+		{"no start and the limit met: cut wins", "1,2,3,4,5,6,7", RunCut, 7, isStart()},
+	} {
+		got, cur, start, err := NewestRun(home, c.limit, all, c.first)
+		if err != nil || ids(got) != c.ids || start != c.start || cur != end {
+			t.Errorf("%s: ids %s start %q cursor %v (want %v) err %v", c.name, ids(got), start, cur, end, err)
+		}
+	}
+	if d := OldestDay(home); d != "2026-11-09" {
+		t.Errorf("oldest day: %q", d)
+	}
+	bad := filepath.Join(dir, "2026-11-08.jsonl.gz")
+	if err := os.WriteFile(bad, []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// the unreadable day is older than the start: never read
+	if got, _, start, err := NewestRun(home, 500, all, isStart("1")); err != nil || start != RunServed || ids(got) != "1,2,3,4,5,6,7" {
+		t.Errorf("unreadable day behind the start: %s %q %v", ids(got), start, err)
+	}
+	// with no start before it, the newer events are still served
+	if got, cur, start, err := NewestRun(home, 500, all, isStart()); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" || cur != end {
+		t.Errorf("unreadable older day: %s %q %v", ids(got), start, err)
+	}
+	if d := OldestDay(home); d != "2026-11-08" { // listed, not opened
+		t.Errorf("oldest listed day: %q", d)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := NewestRun(home, 500, all, isStart("1")); err == nil {
+		t.Error("an unreadable newest day is an error")
+	}
+	empty := t.TempDir()
+	if got, cur, start, err := NewestRun(empty, 5, all, isStart()); err != nil || len(got) != 0 || start != RunNone || cur != (Cursor{}) || OldestDay(empty) != "" {
+		t.Errorf("no log: %d %v %q %v", len(got), cur, start, err)
+	}
+}

@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -355,7 +357,7 @@ func TestAPIv1EventsStreamKeepAliveAndLifetime(t *testing.T) {
 // Prod path: the events routes follow slice 1's published schema (t-8d45): `canon-go api schema` lists the snapshot's keys and the stream's frame.
 func TestAPIv1SchemaListsTheEventsRoutes(t *testing.T) {
 	s := apiSchema()
-	if r := s["responses"].(map[string][]string)["/api/v1/events"]; len(r) != 3 {
+	if r := s["responses"].(map[string][]string)["/api/v1/events"]; len(r) != 5 {
 		t.Errorf("responses: %v", r)
 	}
 	st := s["streams"].(map[string]map[string]any)["/api/v1/events/stream"]
@@ -635,5 +637,89 @@ func TestAPIv1EventsLifetimeEndsAStreamReadingAnOutOfScopeBacklog(t *testing.T) 
 	io.ReadAll(resp.Body)
 	if took := time.Since(start); took > 1500*time.Millisecond {
 		t.Errorf("the stream outlived its 100 ms lifetime by reading the backlog: %v", took)
+	}
+}
+
+// Prod path: GET /api/v1/events?ticket= (t-eeb1), the Sprint progress card's events: only that ticket's run, without test.*, however many
+// later events the project has; another project's start neither shows nor ends the search; a bad id is refused before any day is opened.
+func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
+	f := newEvFix(t)
+	ev := func(n int, kind, proj, ticket, extra string) string {
+		return fmt.Sprintf(`{"schema":1,"id":"%016x","ts":"2026-11-10T09:00:00.000Z","kind":"%s","source":"sprint","project":"%s","data":{"ticket":"%s"%s}}`+"\n", n, kind, proj, ticket, extra)
+	}
+	get := func(query string) (int, map[string]any) {
+		w := v1Get(t, "GET", "/api/v1/events"+query, "")
+		return w.Code, v1Body(t, w)
+	}
+	idsOf := func(b map[string]any) string {
+		var out []string
+		for _, e := range b["events"].([]any) {
+			out = append(out, strings.TrimLeft(e.(map[string]any)["id"].(string), "0"))
+		}
+		return strings.Join(out, ",")
+	}
+	if c, b := get("?ticket=t-aaaa"); c != 200 || b["run_start"] != "none" || b["log_from"] != "" || idsOf(b) != "" {
+		t.Fatalf("no log: %d %v", c, b)
+	}
+	role := `,"role":"evaluator"`
+	f.append("2026-11-08", ev(1, "sprint.started", f.proj, "t-aaaa", "")) // an earlier sprint run, on an earlier day
+	f.append("2026-11-09", ev(2, "gate.started", f.proj, "t-aaaa", role)) // the first run's gate: before the newest start
+	f.append("2026-11-09", ev(3, "sprint.started", f.proj, "t-aaaa", "")+ev(4, "gate.started", f.proj, "t-aaaa", role))
+	later := ev(5, "test.run", f.proj, "t-aaaa", "") + ev(6, "sprint.started", "/elsewhere", "t-aaaa", "") + ev(7, "gate.started", f.proj, "t-bbbb", role)
+	for i := range 600 { // more than the limit, all another ticket's
+		later += ev(1000+i, "ticket.closed", f.proj, "t-cccc", "")
+	}
+	f.append("2026-11-10", later+ev(8, "gate.started", f.proj, "t-aaaa", role))
+
+	c, b := get("?ticket=t-aaaa&limit=500")
+	if c != 200 || idsOf(b) != "3,4,8" || b["run_start"] != "served" || b["log_from"] != "2026-11-08" {
+		t.Fatalf("the run: %d %s %v %v", c, idsOf(b), b["run_start"], b["log_from"])
+	}
+	_, plain := get("?limit=500")
+	if b["cursor"] != plain["cursor"] || plain["cursor"] == "" || plain["run_start"] != "" || plain["log_from"] != "2026-11-08" {
+		t.Errorf("cursor %v vs %v, run_start %q, log_from %v", b["cursor"], plain["cursor"], plain["run_start"], plain["log_from"])
+	}
+	if _, one := get("?ticket=t-aaaa&limit=1"); idsOf(one) != "8" || one["run_start"] != "cut" {
+		t.Errorf("limit 1: %s %v", idsOf(one), one["run_start"])
+	}
+	if c, none := get("?ticket=t-zzzz"); c != 200 || idsOf(none) != "" || none["run_start"] != "none" {
+		t.Errorf("unknown id: %d %v", c, none)
+	}
+
+	if err := os.WriteFile(filepath.Join(f.home, "events", "2026-11-07.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := get("?ticket=t-zzzz"); c != 200 || b["run_start"] != "unreadable" || b["log_from"] != "2026-11-07" {
+		t.Errorf("unreadable older day: %d %v", c, b)
+	}
+	if err := os.WriteFile(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"?ticket=t-aaaa", ""} {
+		if c, _ := get(q); c != 500 {
+			t.Errorf("unreadable newest day, %q: %d", q, c)
+		}
+	}
+	// the newest day cannot be read, so a 400 here proves the id is refused before any day is opened
+	for _, bad := range []string{"", "t-", "T-AAAA", "t-aaaaa", "t-aaa", "..%2F..%2Fx", "%00", "t-aaaa%0A", "t-%C2%A0aa", "%zz", strings.Repeat("a", 5000), "t-aaaa;x"} {
+		w := v1Get(t, "GET", "/api/v1/events?ticket="+bad, "")
+		if w.Code != 400 || v1Body(t, w)["error"] != "bad ticket id" {
+			t.Errorf("ticket=%.20q: %d %.80s", bad, w.Code, w.Body)
+		}
+	}
+	rng := rand.New(rand.NewSource(1))
+	for range 300 {
+		raw := make([]byte, rng.Intn(12))
+		rng.Read(raw)
+		id := string(raw)
+		if rng.Intn(2) == 0 {
+			id = "t-" + id
+		}
+		if v1TicketIDRe.MatchString(id) {
+			continue
+		}
+		if w := v1Get(t, "GET", "/api/v1/events?ticket="+url.QueryEscape(id), ""); w.Code != 400 {
+			t.Errorf("ticket=%q: %d", id, w.Code)
+		}
 	}
 }

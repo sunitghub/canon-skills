@@ -669,10 +669,10 @@ export async function renderCockpitProgress(t) {
   const needsYou = sessionNeedsYou();
   const key = JSON.stringify(snap) + '|' + needsYou;
   if (key !== p.key || Date.now() - (p.eventsAt || 0) >= PROGRESS_EVENTS_MS) {
-    const all = await v1List(`/api/v1/events?limit=${PROGRESS_EVENTS_LIMIT}`, 'events');
+    const all = await v1List(`/api/v1/events?ticket=${encodeURIComponent(t.id)}&limit=${PROGRESS_EVENTS_LIMIT}`, 'events');   // t-eeb1: the ticket's run
     if (cs !== cockpitState) return;
     if (!all) { p.key = ''; unavailable(); return; }
-    p.events = all.filter(e => e && e.data && e.data.ticket === t.id);   // t-985c: all of the ticket's, for each step's start time
+    p.events = all.filter(e => e && e.data && e.data.ticket === t.id);   // t-985c: for each step's start time; a board older than ticket= sends others' too
     // t-e371: each gate's report (the worktree's copy first, as plan.md): a relayed verdict counts though no event was logged
     const reports = {};
     for (const [role, slug] of PROGRESS_REPORTS) {

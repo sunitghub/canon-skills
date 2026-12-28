@@ -9,6 +9,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 command -v curl >/dev/null 2>&1 || fail "api-v1: curl is required"
 command -v python3 >/dev/null 2>&1 || fail "api-v1: python3 is required (test-only JSON parsing)"
+command -v node >/dev/null 2>&1 || fail "api-v1: node is required (the card's own rowStates folds the reply, t-eeb1)"
 
 T="$(mktemp -d)"; BOARD_DIR="$(mktemp -d)"; GO_PID=""
 cleanup() { [[ -n "$GO_PID" ]] && kill "$GO_PID" 2>/dev/null || true; rm -rf "$T" "$BOARD_DIR"; }
@@ -160,5 +161,21 @@ printf '{"schema":1,"id":"00000000000000e1","ts":"2026-11-02T10:00:00.000Z","kin
 stamps="$(curl -s "$B/events?limit=500")"
 assert_contains "$stamps" '"id":"00000000000000e1"'
 [[ "$stamps" != *00000000000000e2* ]] || fail "api-v1: an evidence.stamped naming another folder was served for this project"
+
+# t-eeb1: the Sprint progress card asks for one ticket's run: three evaluator starts followed by 600 later events of the same
+# project (another ticket's, plus test.run of this one) still fold to Run 3 in the card's own rowStates.
+{ ev 00000000000000a0 2026-11-02T11:00:00.000Z sprint.started ''
+  for n in 1 2 3; do ev "00000000000000a$n" "2026-11-02T11:0$n:00.000Z" gate.started ',"role":"evaluator","attempt":"'"$n"'"'; done
+  for ((i = 4096; i < 4696; i++)); do printf '{"schema":1,"id":"%016x","ts":"2026-11-02T12:00:00.000Z","kind":"ticket.closed","source":"tkt","project":"%s","data":{"ticket":"t-cccc"}}\n' "$i" "$PROJECT"; done
+  ev 00000000000000b1 2026-11-02T12:01:00.000Z test.run ',"name":"test-sh"'; } >> "$T/home/events/2026-11-02.jsonl"
+curl -s "$B/events?ticket=t-aaaa&limit=500" > "$T/run.json"
+assert_eq "served" "$(jget run_start < "$T/run.json")"
+assert_eq "3" "$(node -e '
+const { pathToFileURL } = require("url");
+const [card, file] = process.argv.slice(1);
+import(pathToFileURL(card).href).then(({ rowStates }) => {
+  const { events } = JSON.parse(require("fs").readFileSync(file, "utf8"));
+  console.log(rowStates([{ id: "eval" }], events).eval.runs);
+});' "$ROOT/tools/sprint-check-app/static/sprint-progress-card.js" "$T/run.json")"
 
 echo "PASS: api-v1"

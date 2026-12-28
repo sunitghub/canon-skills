@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"canon/internal/events"
@@ -47,7 +49,9 @@ var v1Streams = map[string]map[string]any{
 	},
 }
 
-// v1EventsSnapshot is GET /api/v1/events[?limit=N]: the newest limit events of the project, oldest first, and the cursor to subscribe from.
+// v1EventsSnapshot is GET /api/v1/events[?limit=N][&ticket=<id>]: the newest limit events of the project, oldest first, and the cursor to
+// subscribe from. With ticket (t-eeb1) they are that ticket's run, from its newest sprint.started and without test.*, so other tickets and
+// test runs never push its events out; run_start says whether the start is in the reply and log_from how far back the log goes.
 func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 	root, ok := v1ScopeRoot(w, r)
 	if !ok {
@@ -62,6 +66,13 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	// a query url.ParseQuery cannot read is dropped by Query(): a ticket in it is refused, never answered as if none was given
+	q, queryErr := url.ParseQuery(r.URL.RawQuery)
+	ticket, byTicket := q.Get("ticket"), q.Has("ticket")
+	if (byTicket && !v1TicketIDRe.MatchString(ticket)) || (queryErr != nil && strings.Contains(r.URL.RawQuery, "ticket")) {
+		v1Error(w, http.StatusBadRequest, "bad ticket id")
+		return
+	}
 	if !v1ScanGate.acquire() {
 		w.Header().Set("Retry-After", "1")
 		v1Error(w, http.StatusServiceUnavailable, "busy: try again")
@@ -69,7 +80,20 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	defer v1ScanGate.release()
 	inScope := v1Scope(v1Resolve(root)) // events carry the resolved path (emitEvent)
-	got, end, err := events.Newest(events.Home(), limit, func(ev events.Event) bool { return inScope(ev.Project) })
+	home := events.Home()
+	var got []events.Positioned
+	var end events.Cursor
+	var err error
+	runStart := ""
+	if byTicket {
+		got, end, runStart, err = events.NewestRun(home, limit,
+			func(ev events.Event) bool {
+				return inScope(ev.Project) && ev.Data["ticket"] == ticket && !strings.HasPrefix(ev.Kind, "test.")
+			},
+			func(ev events.Event) bool { return ev.Kind == "sprint.started" })
+	} else {
+		got, end, err = events.Newest(home, limit, func(ev events.Event) bool { return inScope(ev.Project) })
+	}
 	if err != nil {
 		v1Error(w, http.StatusInternalServerError, "cannot read the event log")
 		return
@@ -82,7 +106,7 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 	if end != (events.Cursor{}) {
 		cursor = end.String()
 	}
-	v1Send(w, map[string]any{"events": list, "cursor": cursor})
+	v1Send(w, map[string]any{"events": list, "cursor": cursor, "run_start": runStart, "log_from": events.OldestDay(home)})
 }
 
 // v1StartCursor is where a stream begins: the cursor the client sent (Last-Event-ID first, then ?cursor=), checked against the readable day

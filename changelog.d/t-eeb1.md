@@ -1,0 +1,1 @@
+- Fixed: the Sprint progress card no longer loses a long close's earlier steps, such as reading Run 2 for a third evaluator run, when test runs fill the log (t-eeb1). Restart the board after updating.

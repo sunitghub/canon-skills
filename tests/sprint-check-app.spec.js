@@ -10079,6 +10079,25 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     }
 
+    test('the rail asks for this ticket\'s run and counts three evaluator starts as Run 3, never another ticket\'s (t-eeb1)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '5ef8');
+      const at = m => `2026-11-19T10:${m}:00.000Z`;
+      const start = (m, ticket) => ev('gate.started', { role: 'evaluator' }, at(m), ticket);
+      const sprint = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('01'), id), ev('close.started', {}, at('02'), id), start('05', id)];
+      const events = [...sprint.slice(0, 3), start('03', id), start('04', id), start('05', id), start('06', 't-zzzz')];
+      const asked = [];
+      page.on('request', r => { if (r.url().includes('/api/v1/events?')) asked.push(new URL(r.url()).searchParams); });
+      try {
+        await openRail(page, id, { sprint, events });
+        await expect(card(page).locator('[data-spc-row="eval"]')).toContainText('Run 3');
+        await expect(card(page).locator('[data-spc-row="eval"]')).not.toContainText('Run 4');
+        expect(asked.length).toBeGreaterThan(0);
+        expect(asked.map(q => [q.get('ticket'), q.get('limit')])).toEqual(asked.map(() => [id, '500']));
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     test('requests: the pipeline once per tab, the events only when the snapshot changes; never HANDOFF or worktrees from the rail', async ({ page }) => {
       test.setTimeout(60000);   // t-e7f6: it waits out five 5 s rail ticks; at the 30 s default it timed out on the base too (28.9 s)
       const id = newTicketId(PROJECT_ROOT, '5ef8');

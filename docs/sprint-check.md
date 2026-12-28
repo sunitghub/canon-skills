@@ -464,6 +464,13 @@ project, so a ticket from another project shows the agent it really ran on.
   own `/api/ticket-evidence`, and the first line's names from `/api/admin/model-tiers/options` and `/api/pipeline`, left out when either
   cannot be read), and when one of them cannot be read it says
   *Sprint progress unavailable*. It replaced the rail's STATUS box (the HANDOFF.md text): that text is in **Logbook › Handoff**.
+- **The activity log over HTTP:** `GET /api/v1/events?limit=N` (1 to 500, default 100) gives the project's newest events, oldest
+  first, and a `cursor` to subscribe from. With `ticket=<id>` it gives that ticket's current sprint run instead, from its newest
+  `sprint.started` on and without `test.*`, so other tickets and test runs never push its events out; `limit` then keeps the newest N
+  of those. `run_start` says what was found: `served` (the start is in the reply), `cut` (the limit was reached without it), `none`
+  (every readable day was read and there is no start), `unreadable` (an older day could not be read; the newer events are still
+  served), `""` when no `ticket` was given. `log_from` is the date of the oldest day in the log (`""` with no log), so a run older
+  than that is not recorded. A malformed `ticket` is 400 `bad ticket id`.
 - **Several sessions, several agents:** one project can run more than one session at a time, and each session picks its
   own agent (Claude Code, Pi or Copilot CLI) — for example Claude Code on one ticket while Pi takes another. The Agents
   rail groups them by project and shows each one's state and agent. Give each ticket its own worktree (next bullet)

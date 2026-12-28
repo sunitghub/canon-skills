@@ -210,6 +210,54 @@ func Newest(home string, limit int, keep func(Event) bool) ([]Positioned, Cursor
 	return tail, end, nil
 }
 
+// What NewestRun found of the run's first event.
+const (
+	RunServed     = "served"     // the reply starts with it
+	RunCut        = "cut"        // the limit was reached without it
+	RunNone       = "none"       // every readable day was read and it is in none
+	RunUnreadable = "unreadable" // an older day could not be read before it was found
+)
+
+// NewestRun is Newest for one run (t-eeb1): it stops at the newest kept event for which first is true and drops what came before it, so no
+// older day is read, then keeps the newest limit. The newest day failing to read is an error; an older one ends the walk with what is newer.
+func NewestRun(home string, limit int, keep, first func(Event) bool) (run []Positioned, end Cursor, start string, err error) {
+	start = RunNone
+	end = walkNewest(daysAscending(home), keep, func(day []Positioned, newest bool, scanErr error) bool {
+		if scanErr != nil {
+			if newest {
+				err = scanErr
+			} else {
+				start = RunUnreadable
+			}
+			return true
+		}
+		for i := len(day) - 1; i >= 0; i-- {
+			if first(day[i].Event) {
+				day, start = day[i:], RunServed
+				break
+			}
+		}
+		run = append(day, run...)
+		return start == RunServed || len(run) >= limit
+	})
+	if err != nil {
+		return nil, Cursor{}, "", err
+	}
+	if len(run) > limit || (start == RunNone && len(run) == limit) {
+		start = RunCut
+		run = run[len(run)-limit:]
+	}
+	return run, end, start, nil
+}
+
+// OldestDay is the date of the oldest day file listed within retention, "" with no log. It opens nothing.
+func OldestDay(home string) string {
+	if days := daysAscending(home); len(days) > 0 {
+		return days[0].Day
+	}
+	return ""
+}
+
 // End is the cursor at the end of the stream as it is now: after the last complete line of the newest day. It is the zero Cursor when there
 // is no day file yet (ReadSince reads from the first day that appears). Only the newest day is scanned.
 func End(home string) (Cursor, error) {

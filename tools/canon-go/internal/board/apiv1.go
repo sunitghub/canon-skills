@@ -96,7 +96,7 @@ var v1Responses = map[string][]string{
 	"/api/v1/tickets":             {"schema", "tickets"},
 	"/api/v1/tickets/{id}":        {"schema", "ticket"},
 	"/api/v1/sprint/{ticket}":     {"schema", "ticket", "events"},
-	"/api/v1/events":              {"schema", "events", "cursor"},
+	"/api/v1/events":              {"schema", "events", "cursor", "run_start", "log_from"},
 	"/api/v1/pipeline":            {"schema", "nodes"},
 	"/api/v1/hello":               {"schema", "version", "commit", "protocol", "daemon_key", "pid", "port", "proof"}, // t-84b7
 	"/api/v1/week":                {"schema", "days", "closed", "evaluated", "first_pass", "project"},                // t-ac13
