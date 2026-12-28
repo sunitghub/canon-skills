@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.158] - 2026-12-28
+
+- Fixed: the read API no longer answers normally when it could not read the request or the activity log. A query it cannot parse is refused (400 `bad query`) instead of answered for the board's own project. A log folder it cannot list is an error on the events, sprint and week routes, and a `.gz` day over 256 MiB is unreadable to the events routes, instead of an empty or shortened log. A file not named for a real date is no longer read as a day, and an events scan stops when its client leaves (t-b259). After updating, restart the board, and the daemon with Admin's **Restart Daemon** button.
+
 ## [0.91.157] - 2026-12-28
 
 - Fixed: the Sprint progress card no longer loses a long close's earlier steps, such as reading Run 2 for a third evaluator run, when test runs fill the log (t-eeb1). Restart the board after updating.
