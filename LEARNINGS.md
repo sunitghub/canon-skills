@@ -1,11 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-27-2026 17:20
+learnings-sweep last run: 12-27-2026 18:18
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
-| 2026-12-27 | [t-7b20](.tickets/t-7b20/learnings.md) | A new optional field read from a session file is decoded from json.RawMessage, so another shape drops the field, not the line; an unknown count is absent, never 0 | UNPROMOTED |
+| 2026-12-28 | [t-7b20](.tickets/t-7b20/learnings.md) | A new optional field read from a session file is decoded from json.RawMessage, so another shape drops the field, not the line; an unknown count is absent, never 0 | UNPROMOTED |
 | 2026-12-27 | [t-3208](.tickets/t-3208/learnings.md) | A skip for "no git" also needs "git answers but HEAD cannot be read" checked: that path still skips (t-8717) | UNPROMOTED |
 | 2026-12-27 | [t-c7e2](.tickets/t-c7e2/learnings.md) | A manual check of a desktop window bug was planned around a right-click Back that the app does not offer: confirm the trigger exists in the running app before writing it into a [manual] criterion. | UNPROMOTED |
 | 2026-12-27 | [t-b098](.tickets/t-b098/learnings.md) | A log written as history became control flow: events matched by name prefix (`wrapup.*`, `gate.*`) counted as progress, so record-only ones (skipped rows, a late `gate.cost`) cancelled a guard, twice failing the evaluator | UNPROMOTED |
