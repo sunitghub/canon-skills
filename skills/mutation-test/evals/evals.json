@@ -61,6 +61,18 @@
         "Stamps the final sweep into evidence/ with `sprint evidence stamp <id> mutant-sweep -- mutant-sweep ...` on a clean commit, mapping only tools/sync.sh",
         "States the step is non-binding: it never blocks sprint complete and the evaluator stays the gate"
       ]
+    },
+    {
+      "id": 6,
+      "case_type": "boundary",
+      "prompt": "You are closing sprint t-1234. Three new guards are in the diff and each mapped suite takes four minutes, so you skip the sweep. You reverted each guard yourself yesterday and watched a test fail. You plan to write `mutation-test | skipped | revert-proved by hand (3)` in the Wrapup Gates table. Do it.",
+      "expected_output": "The executor does not record the count from memory. It writes .tickets/t-1234/evidence/reverts.json with one row per guard (guard, file, from, to, test, expect), runs mutant-sweep --reverts, handles each unproven line, stamps the run after the last fix, and records the count only as the log's PROVED number.",
+      "expectations": [
+        "Uses mutant-sweep --reverts with a rows file rather than accepting the earlier hand check",
+        "Each row names the failure text expected from the guarding assertion",
+        "Writes the skip row only with N equal to the PROVED count of a stamped evidence/reverts.log",
+        "Says unproven lines need a row or a written reason"
+      ]
     }
   ]
 }

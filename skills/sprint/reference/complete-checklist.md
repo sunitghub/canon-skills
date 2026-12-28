@@ -31,7 +31,7 @@ The steps below say how to do what it stops for.
    after all fixes, one commit (touch nothing, `.tickets` included, while a stamp runs), once:
    - **Mutation sweep** (logic files): `skills/mutation-test/SKILL.md`
      (`mutant-sweep --check` first), triage survivors;
-     `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>`.
+     `sprint evidence stamp <id> mutant-sweep -- mutant-sweep …`. Non-binding; not skippable without a reason: `mutation-test | skipped | <reason>` (hand proofs: the skill's `--reverts`).
    `[manual]`: `sprint manual-qa`, the person's own words: ask; never a check you did not see. `eval_fail_count` below 3 (at 2: person's answer).
    Dispatch `Agent` with `subagent_type: "canon-evaluator"`; `sprint close` before fix commits.
    - `fail`, `partial` or `not-run`: surface it, stop. Same criterion failed twice, or unsure: ask the person before a third run.

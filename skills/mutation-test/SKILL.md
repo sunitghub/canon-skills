@@ -15,10 +15,10 @@ suite. If nothing fails, the test was decoration. A surviving mutant is a **test
 At sprint close this is a **pre-evaluator step for shell, JS, Python or Go logic changes** (t-087c): run it, kill or
 triage every survivor, record the result in `evidence/`, then the evaluator is dispatched. It is **non-binding, not a
 gate**: it reports surviving mutants and never blocks `sprint complete`. But it is not skippable without a reason: the
-Wrapup Gates row reads `ran | …` or `mutation-test | skipped | <reason>`. When every new guard in the diff already has a hand revert-proof (a revert in a scratch copy that made a named test
-fail), recorded one row per guard in `.tickets/<id>/evidence/revert-proofs.md`, the row may read
-`mutation-test | skipped | revert-proved by hand (N)` (N = the guards); the evaluator checks that file against the diff (t-2ce8: t-eeb5
-started a 530-mutant sweep twice after 17 such proofs). A stale sweep log is not re-stamped (`complete.md` step 3, close-speed rules).
+Wrapup Gates row reads `ran | …` or `mutation-test | skipped | <reason>`. When every new guard in the diff has a proved revert
+row (see "Hand revert proofs"), the row may read `mutation-test | skipped | revert-proved by hand (N)`, N being the `PROVED`
+count in a stamped `evidence/reverts.log`. A count typed without that log is not a reason. A stale sweep log is not re-stamped
+(`complete.md` step 3, close-speed rules).
 It **complements, does not replace, the fresh-context evaluator**: the evaluator checks acceptance
 criteria against the code; mutation-test checks whether the tests protecting that code have teeth.
 
@@ -69,6 +69,30 @@ without one), `KILLED(timeout)`, `SURVIVED`, `INVALID`. The tool exits 0 after a
 mutant wrote there carries it). Clean: `canary: real ~/.canon untouched`. A hit prints
 `mutant-sweep: LEAK <file>` and exits 4 (after the report): a mutant escaped its pins. Remove the
 leaked lines from that file before closing, and note it in the report.
+
+## Hand revert proofs (`--reverts`)
+
+For a sprint whose guards are few, or whose suites are too slow to sweep, prove each guard by running its revert:
+
+```bash
+mutant-sweep --reverts .tickets/<id>/evidence/reverts.json
+```
+
+`reverts.json` is a list of rows, one per guard: `guard` (a name), `file`, `from` (text found exactly once in the committed file),
+`to` (empty deletes it), `test` (a command) and `expect` (the failure text of the assertion that guards it). Each row runs in its
+own clone of `HEAD`, so commit first. Only `PROVED` counts. `SURVIVED`: no test fails. `ELSEWHERE`: something else failed first, so
+the guard is masked. `BAD-EXPECT`: the unchanged run already prints `expect`. It then lists `unproven:` changed guard lines no proved
+row touches: give each a row, or a reason in `.tickets/<id>/evidence/reverts-triage.md`. The list knows comparison, boolean,
+negation and dropped-operand operators only, so also give a row to any guard it cannot see (a `-L` or `-ef` test, a guard inside a
+test file).
+
+Run it unstamped before the reviewer. After the last reviewer or security-review fix is committed, stamp it once:
+
+```bash
+sprint evidence stamp <id> reverts -- mutant-sweep --reverts .tickets/<id>/evidence/reverts.json
+```
+
+No working Python 3: record `mutation-test | skipped | no python3`.
 
 ## Triage every survivor
 

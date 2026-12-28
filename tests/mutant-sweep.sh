@@ -358,6 +358,8 @@ echo "ok: started"
 [[ "$(pos 0)" == no ]] || { echo "FAIL: pos accepted 0"; exit 1; }
 [[ "${1:-}" != small || "$(small 99)" == big ]] || { echo "FAIL: small accepted 99"; exit 1; }
 EOF
+put .tickets/t-0000/evidence/p.sh '#!/usr/bin/env bash
+q() { [[ $1 == q ]]; }'
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
@@ -384,7 +386,7 @@ assert_contains "$out" "PROVED g.sh small"
 assert_contains "$out" "PROVED 2  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0"
 # C4: the two proved lines are covered, the uncovered one is named, comments and test files are not
 assert_contains "$out" 'unproven: g.sh:5 dup() {'
-for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: tests/'; do
+for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: tests/' 'unproven: .tickets/'; do
   [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
 done
 assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
@@ -410,7 +412,7 @@ rm -f "$MARK"
 refuse() {   # refuse <expected text> <row overrides>
   rows "{\"test\":\"touch '$MARK'\"}" "$(python3 -I -c 'import json,sys; r=json.loads(sys.argv[1]); r.setdefault("test","touch "+sys.argv[2]); print(json.dumps(r))' "$2" "$MARK")"
   reverts
-  assert_eq 2 "$code"; assert_contains "$out" "$1"
+  [[ "$code" == 2 && "$out" == *"$1"* ]] || fail "reverts: not refused: $1 (exit $code): $out"
   [[ ! -e "$MARK" ]] || fail "reverts: a refused file ran a test ($1)"
 }
 refuse "row 2 (pos): field 'expect' is missing" '{"expect":null}'
@@ -426,6 +428,9 @@ refuse "row 2 (pos): file must be inside the project" '{"file":"../outside/o.sh"
 refuse "row 2 (pos): file must be inside the project" '{"file":"outdir/o.sh","from":"pos"}'
 refuse "row 2 (pos): file is not committed" '{"file":"gone.sh"}'
 refuse "row 2 (pos): file is a symlink" '{"file":"link.sh","from":"g.sh"}'
+refuse "row 2 (pos): file is not a file" '{"file":"tests"}'
+refuse "row 2 (pos): field 'expect' holds a NUL" '{"expect":"a\u0000b"}'
+refuse "row 2 (pos): field 'expect' is not valid text" '{"expect":"a\ud800b"}'
 for text in 'not json' '[]' '{}' '[1]'; do
   printf '%s\n' "$text" > "$WORK/rows.json"; reverts
   assert_eq 2 "$code"; assert_contains "$out" "rows.json"
@@ -436,15 +441,25 @@ echo '# dirt' >> g.sh; reverts
 assert_eq 2 "$code"; assert_contains "$out" "uncommitted tracked changes: g.sh"
 [[ ! -e "$MARK" ]] || fail "reverts: a dirty tree ran a test"
 git checkout -q g.sh
+echo '# log' >> .tickets/t-0000/evidence/p.sh; cp "$WORK/rows.json" tests/rel.json   # a tracked .tickets file may be dirty (evidence is written there)
+cd tests; bounded "$TOOL" --reverts rel.json --base "$B2"; cd ..   # a relative path is read from where it was typed
+[[ "$code" != 2 ]] || fail "reverts: a dirty .tickets file or a relative rows path was refused: $out"
+rm -f tests/rel.json "$MARK"; git checkout -q .tickets
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B2" --map g.sh=true; assert_eq 2 "$code"; assert_contains "$out" "--reverts takes no --map"
+
+rows "{\"test\":\"pwd >> '$HOME/.canon/events.jsonl'; bash tests/t-g.sh\"}"
+reverts
+assert_eq 4 "$code"; assert_contains "$out" "mutant-sweep: LEAK $HOME/.canon/events.jsonl"
+[[ "$out" != *"canary: real ~/.canon untouched"* ]] || fail "reverts: a leak also read untouched: $out"
+rm -f "$HOME/.canon/events.jsonl"
 
 # C6: a test that pushes reaches nothing; an exported GIT_DIR does not redirect the clone; the caller's tickets dir is not handed on
 rows '{"test":"git push -q origin HEAD:refs/heads/pushed; bash tests/t-g.sh"}'
 reverts
 assert_eq 0 "$code"
 assert_eq "$REFS_BEFORE" "$(git for-each-ref)"
-rows '{"test":"[[ -z \"${CANON_TICKETS_DIR:-}\" ]] || { echo FAIL: tickets dir; exit 1; }; bash tests/t-g.sh"}'
-bounded env GIT_DIR="$R2/.git" GIT_WORK_TREE="$R2" CANON_TICKETS_DIR="$R2/.tickets" "$TOOL" --reverts "$WORK/rows.json" --base "$B2"
+rows '{"test":"[[ -z \"${CANON_TICKETS_DIR:-}${COCKPIT_TICKET:-}\" ]] || { echo FAIL: tickets dir or cockpit; exit 1; }; bash tests/t-g.sh"}'
+bounded env GIT_DIR="$R2/.git" GIT_WORK_TREE="$R2" CANON_TICKETS_DIR="$R2/.tickets" COCKPIT_TICKET=t-0000 "$TOOL" --reverts "$WORK/rows.json" --base "$B2"
 [[ "$code" == 0 ]] || fail "reverts: exported git or tickets variables changed the run: $code: $out"
 assert_eq "$REFS_BEFORE" "$(git for-each-ref)"
 assert_eq "" "$(git status --porcelain)"

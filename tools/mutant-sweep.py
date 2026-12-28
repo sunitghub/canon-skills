@@ -503,7 +503,9 @@ def run_reverts(a, base, top, real_home):
     head = git('rev-parse', 'HEAD').stdout.strip()
     env = dict(os.environ, **home_caches())
     # an exported GIT_DIR and kin would point the clone's git at this repo (t-0fd8); CANON_TICKETS_DIR would hand a test the real tickets
-    for k in git('rev-parse', '--local-env-vars').stdout.split() + ['CANON_TICKETS_DIR']:
+    # COCKPIT_* (set in a board session) changes what canon's own commands print, so scripts/test.sh drops it too
+    drop = [k for k in env if k.startswith('COCKPIT_')]
+    for k in git('rev-parse', '--local-env-vars').stdout.split() + ['CANON_TICKETS_DIR'] + drop:
         env.pop(k, None)
     root = tempfile.mkdtemp(prefix='mutant-sweep.')
     sweep = Sweep(root, top, [], env, a.timeout)
