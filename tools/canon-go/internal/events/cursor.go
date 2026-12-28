@@ -165,13 +165,9 @@ func ReadSince(home string, from Cursor, limit int) ([]Positioned, Cursor, error
 	return out, cur, nil
 }
 
-// Newest returns the newest limit valid events for which keep is true, oldest first, and the cursor at the end of the stream as it is
-// now (the place a subscriber starts from, so the snapshot and the stream meet with no gap). Days are scanned newest first and the scan stops
-// once the limit is met.
-func Newest(home string, limit int, keep func(Event) bool) ([]Positioned, Cursor, error) {
-	days := daysAscending(home)
-	var tail []Positioned // newest day first, each day's events oldest first
-	var end Cursor
+// walkNewest is the one newest-first walk of the days (t-eeb1): visit gets each day's events that pass keep, oldest first (none with a read
+// error), and says whether to stop. It returns the cursor at the end of the stream as it is now, the zero Cursor when the newest day failed.
+func walkNewest(days []dayFile, keep func(Event) bool, visit func(day []Positioned, newest bool, err error) (stop bool)) (end Cursor) {
 	for i := len(days) - 1; i >= 0; i-- {
 		d := days[i]
 		var day []Positioned
@@ -181,16 +177,32 @@ func Newest(home string, limit int, keep func(Event) bool) ([]Positioned, Cursor
 			}
 			return true
 		})
+		newest := i == len(days)-1
 		if err != nil {
-			return nil, Cursor{}, err
-		}
-		if i == len(days)-1 {
+			day = nil
+		} else if newest {
 			end = endCursor(d, dayEnd)
 		}
-		tail = append(day, tail...)
-		if len(tail) >= limit {
+		if visit(day, newest, err) {
 			break
 		}
+	}
+	return end
+}
+
+// Newest returns the newest limit valid events for which keep is true, oldest first, and the cursor at the end of the stream as it is
+// now (the place a subscriber starts from, so the snapshot and the stream meet with no gap). Days are scanned newest first and the scan stops
+// once the limit is met.
+func Newest(home string, limit int, keep func(Event) bool) ([]Positioned, Cursor, error) {
+	var tail []Positioned // newest day first, each day's events oldest first
+	var failed error
+	end := walkNewest(daysAscending(home), keep, func(day []Positioned, _ bool, err error) bool {
+		failed = err
+		tail = append(day, tail...)
+		return err != nil || len(tail) >= limit
+	})
+	if failed != nil {
+		return nil, Cursor{}, failed
 	}
 	if len(tail) > limit {
 		tail = tail[len(tail)-limit:]
