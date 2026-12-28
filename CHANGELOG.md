@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.157] - 2026-12-28
+
+- Fixed: the Sprint progress card no longer loses a long close's earlier steps, such as reading Run 2 for a third evaluator run, when test runs fill the log (t-eeb1). Restart the board after updating.
+
 ## [0.91.156] - 2026-12-28
 
 - Fixed: the Sprint progress card no longer shows Off on a Spec check, Reviewer or other step that is running or ran (t-59b7).
