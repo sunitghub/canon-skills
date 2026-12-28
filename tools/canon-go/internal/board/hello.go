@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -131,12 +130,7 @@ func helloProof(key []byte, challenge string, port int) string {
 // proof must not get a reply that looks like one without it.
 func v1Hello(w http.ResponseWriter, r *http.Request) {
 	challenge := ""
-	// URL.Query drops a pair it cannot decode, which would turn a broken challenge into "no challenge": refuse the query instead.
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		v1Error(w, http.StatusBadRequest, "bad query")
-		return
-	}
+	q := r.URL.Query() // handleAPIv1 has refused a query that does not parse, so no challenge is dropped
 	if vals, ok := q["challenge"]; ok {
 		if len(vals) != 1 || !helloChallengeRe.MatchString(vals[0]) {
 			v1Error(w, http.StatusBadRequest, "challenge: 32 to 128 lowercase hex characters")

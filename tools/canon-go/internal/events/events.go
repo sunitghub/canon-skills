@@ -13,6 +13,7 @@ package events
 
 import (
 	"bufio"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -405,21 +406,24 @@ func Latest(home, kind, project string, valid func(Event) bool) (Event, bool) {
 	return Event{}, false
 }
 
-// DayFiles lists the day files a reader may read, newest first, within the retention setting: regular files named like a
-// day file only (no symlinks). A day with both a plain file and a .gz twin (a crashed gzip) lists the .gz first, which
-// holds the same lines. Nil when there is no home or no events folder.
-func DayFiles(home string) []string {
+// Days lists the day files a reader may read, newest first, within the retention setting: regular files named for a calendar
+// day only (no symlinks). A day with both a plain file and a .gz twin (a crashed gzip) lists the .gz first, which holds the
+// same lines. A missing folder or no home is nil with no error; a folder that cannot be listed is an error.
+func Days(home string) ([]string, error) {
 	if home == "" {
-		return nil
+		return nil, nil
 	}
 	dir := filepath.Join(home, "events")
 	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var days []string
 	for _, e := range entries {
-		if m := dayAnyRe.FindStringSubmatch(e.Name()); m != nil && e.Type().IsRegular() {
+		if _, ok := calendarDay(e.Name()); ok && e.Type().IsRegular() {
 			days = append(days, e.Name())
 		}
 	}
@@ -430,6 +434,12 @@ func DayFiles(home string) []string {
 	for i, name := range days {
 		days[i] = filepath.Join(dir, name)
 	}
+	return days, nil
+}
+
+// DayFiles is Days for a reader to which a folder it cannot list is an empty log.
+func DayFiles(home string) []string {
+	days, _ := Days(home)
 	return days
 }
 
@@ -453,15 +463,31 @@ func EachIn(path string, fn func(Event)) error {
 // scanDay is the one line reader of a day file (t-8d45): it reads from byte offset from of the uncompressed stream and calls fn for every
 // valid line with the offset just after it and whether the line ended in a newline (a writer may be mid-append: a caller that must not
 // skip it ignores an unterminated line). fn returning false stops the scan. It returns the offset after the last newline-terminated line
-// it read, which also moves past lines that failed the schema or were too long.
-func scanDay(path string, from int64, fn func(ev Event, end int64, terminated bool) bool) (end int64, err error) {
+// it read, which also moves past lines that failed the schema or were too long. A .gz day read past dayMaxBytes, and a done ctx, are errors.
+func scanDay(ctx context.Context, path string, from int64, fn func(ev Event, end int64, terminated bool) bool) (end int64, err error) {
 	f, err := openDayAt(path, from)
 	if err != nil {
 		return from, err
 	}
 	defer f.Close()
-	end, _, err = scanReader(f, from, fn)
+	end, pos, err := scanReader(ctxReader{ctx, f}, from, fn)
+	if err == nil && pos > dayMaxBytes { // openDay's reader stops one byte past the cap: a cut day is an error, not its end
+		err = errTooBig
+	}
 	return end, err
+}
+
+// ctxReader ends a read once ctx is done, so a scan stops inside a day, at most one buffered read later.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // scanReader is scanDay's loop over an open day stream positioned at from; pos is the raw byte offset it stopped at.

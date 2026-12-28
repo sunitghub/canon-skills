@@ -13,11 +13,14 @@ const weekDays = 7
 // sprint.completed; evaluated = tickets with an evaluator verdict; first_pass = those whose first verdict was pass. The verdict
 // rule is gateInsights's (pass, fail, partial or not-run count; the first one decides), keyed by project and ticket. inScope, when
 // not nil, keeps one project's events (v1Scope: its root, its worktrees); nil counts every project.
-func weekSummary(home string, days int, now time.Time, inScope func(project string) bool) map[string]any {
+func weekSummary(home string, days int, now time.Time, inScope func(project string) bool) (map[string]any, error) {
 	cutoff := now.UTC().Add(-time.Duration(days) * 24 * time.Hour)
 	closed := map[[2]string]bool{}
 	first := map[[2]string]string{}
-	files := events.DayFiles(home)
+	files, err := events.Days(home)
+	if err != nil {
+		return nil, err
+	}
 	// Open only the window's days, not the whole retention; a day early, as a file's day and its events' UTC stamps can differ.
 	oldest := cutoff.Add(-24 * time.Hour).Format("2006-01-02")
 	for i := len(files) - 1; i >= 0; i-- { // oldest day first, so a ticket's first verdict is the first one read
@@ -54,5 +57,5 @@ func weekSummary(home string, days int, now time.Time, inScope func(project stri
 			pass++
 		}
 	}
-	return map[string]any{"days": days, "closed": len(closed), "evaluated": len(first), "first_pass": pass}
+	return map[string]any{"days": days, "closed": len(closed), "evaluated": len(first), "first_pass": pass}, nil
 }

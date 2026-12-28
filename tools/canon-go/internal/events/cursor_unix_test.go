@@ -3,6 +3,7 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ func TestAnUnreadableDayIsAnError(t *testing.T) {
 	if _, _, err := ReadSince(home, Cursor{"2026-11-10", 0}, 10); err == nil {
 		t.Error("ReadSince")
 	}
-	if _, _, err := Newest(home, 10, func(Event) bool { return true }); err == nil {
+	if _, _, err := Newest(context.Background(), home, 10, func(Event) bool { return true }); err == nil {
 		t.Error("Newest")
 	}
 	if _, err := End(home); err == nil {

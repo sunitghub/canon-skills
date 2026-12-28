@@ -2,6 +2,7 @@ package events
 
 import (
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -161,7 +162,7 @@ func TestNewestKeepsTheLastMatchingAndReturnsTheEnd(t *testing.T) {
 		"2026-11-10.jsonl": evLine(5, "/other") + evLine(6, "/p") + "not json\n",
 	})
 	keep := func(ev Event) bool { return ev.Project == "/p" }
-	got, end, err := Newest(home, 3, keep)
+	got, end, err := Newest(context.Background(), home, 3, keep)
 	if err != nil || ids(got) != "3,4,6" {
 		t.Fatalf("newest 3: %s err %v", ids(got), err)
 	}
@@ -169,11 +170,11 @@ func TestNewestKeepsTheLastMatchingAndReturnsTheEnd(t *testing.T) {
 	if end != (Cursor{"2026-11-10", info.Size()}) {
 		t.Errorf("end = %v, want the end of the newest day (%d)", end, info.Size())
 	}
-	got, _, _ = Newest(home, 100, keep)
+	got, _, _ = Newest(context.Background(), home, 100, keep)
 	if ids(got) != "1,3,4,6" {
 		t.Errorf("more than there is: %s", ids(got))
 	}
-	got, _, _ = Newest(home, 1, keep)
+	got, _, _ = Newest(context.Background(), home, 1, keep)
 	if ids(got) != "6" {
 		t.Errorf("newest 1: %s", ids(got))
 	}
@@ -199,7 +200,7 @@ func TestEndOnAnArchivedNewestDayIsTheStartOfTheNextDay(t *testing.T) {
 	if err := CheckCursor(home, end); err != nil {
 		t.Errorf("the stream refuses the cursor End handed out: %v", err)
 	}
-	if _, snapEnd, _ := Newest(home, 10, func(Event) bool { return true }); snapEnd != end {
+	if _, snapEnd, _ := Newest(context.Background(), home, 10, func(Event) bool { return true }); snapEnd != end {
 		t.Errorf("the snapshot's cursor %v differs from End %v", snapEnd, end)
 	}
 	if evs, next, err := ReadSince(home, end, 10); err != nil || len(evs) != 0 || next != end {
@@ -269,7 +270,7 @@ func TestPositionedCursorsCarryTheExactOffset(t *testing.T) {
 	if end != (Cursor{"2026-11-10", n}) {
 		t.Errorf("the cursor to ask next: %v", end)
 	}
-	if got, _, _ := Newest(home, 4, func(Event) bool { return true }); got[0].Next != (Cursor{"2026-11-09", n}) || got[3].Next != (Cursor{"2026-11-10", n}) {
+	if got, _, _ := Newest(context.Background(), home, 4, func(Event) bool { return true }); got[0].Next != (Cursor{"2026-11-09", n}) || got[3].Next != (Cursor{"2026-11-10", n}) {
 		t.Errorf("Newest carries the same cursors: %v %v", got[0].Next, got[3].Next)
 	}
 }
@@ -289,7 +290,7 @@ func TestEveryCursorRefusalIsNamedBadCursor(t *testing.T) {
 func TestADayWithAGzipTwinIsReadOnce(t *testing.T) {
 	home, dir := logWith(t, map[string]string{"2026-11-10.jsonl": evLine(1, "/p") + evLine(2, "/p")})
 	writeGz(t, filepath.Join(dir, "2026-11-10.jsonl.gz"), evLine(1, "/p")+evLine(2, "/p"))
-	if d := daysAscending(home); len(d) != 1 || filepath.Base(d[0].Path) != "2026-11-10.jsonl" {
+	if d, _ := daysAscending(home); len(d) != 1 || filepath.Base(d[0].Path) != "2026-11-10.jsonl" {
 		t.Fatalf("days: %v", d)
 	}
 	got, _, err := ReadSince(home, Cursor{}, 10)
@@ -376,7 +377,7 @@ func TestNewestAndReadSinceHonourTheLimitAndEnd(t *testing.T) {
 	if got, _, err := ReadSince(home, Cursor{"2026-11-10", 0}, 0); err != nil || len(got) != 0 {
 		t.Errorf("limit 0: %s %v", ids(got), err)
 	}
-	if got, _, _ := Newest(home, 2, func(Event) bool { return true }); ids(got) != "2,3" {
+	if got, _, _ := Newest(context.Background(), home, 2, func(Event) bool { return true }); ids(got) != "2,3" {
 		t.Errorf("a day longer than the limit is trimmed to its last events: %s", ids(got))
 	}
 	n := int64(len(evLine(1, "/p")))
@@ -385,10 +386,10 @@ func TestNewestAndReadSinceHonourTheLimitAndEnd(t *testing.T) {
 	}
 	// an older day that cannot be read is never opened when the newest day already fills the page
 	os.WriteFile(filepath.Join(dir, "2026-11-09.jsonl.gz"), []byte("not gzip"), 0o600)
-	if got, _, err := Newest(home, 3, func(Event) bool { return true }); err != nil || ids(got) != "1,2,3" {
+	if got, _, err := Newest(context.Background(), home, 3, func(Event) bool { return true }); err != nil || ids(got) != "1,2,3" {
 		t.Errorf("an exact page must not read the older day: %s %v", ids(got), err)
 	}
-	if _, _, err := Newest(home, 4, func(Event) bool { return true }); err == nil {
+	if _, _, err := Newest(context.Background(), home, 4, func(Event) bool { return true }); err == nil {
 		t.Error("a page that needs the corrupt older day must say so, not hand out a short page")
 	}
 }
@@ -408,7 +409,7 @@ func TestACorruptDayIsAnErrorNotAShortLog(t *testing.T) {
 	if _, _, err := ReadSince(home, Cursor{}, 1000); err == nil {
 		t.Error("ReadSince through a truncated day gave no error")
 	}
-	if _, err := scanDay(filepath.Join(dir, "2026-11-09.jsonl.gz"), 40, func(Event, int64, bool) bool { return true }); err == nil {
+	if _, err := scanDay(context.Background(), filepath.Join(dir, "2026-11-09.jsonl.gz"), 40, func(Event, int64, bool) bool { return true }); err == nil {
 		t.Error("an offset inside a truncated gz gave no error")
 	}
 }
@@ -423,7 +424,7 @@ func TestOpenDayAt(t *testing.T) {
 	}
 	gz := filepath.Join(dir, "d.jsonl.gz")
 	writeGz(t, gz, evLine(1, "/p"))
-	end, err := scanDay(gz, 100000, func(Event, int64, bool) bool { return true })
+	end, err := scanDay(context.Background(), gz, 100000, func(Event, int64, bool) bool { return true })
 	if err != nil || end != 100000 {
 		t.Errorf("an offset past the end of a gzipped day: end %d err %v", end, err)
 	}
@@ -431,7 +432,7 @@ func TestOpenDayAt(t *testing.T) {
 
 // Prod path: the board's machine view, gate insights and /api/v1 events read a day through EachIn (t-f172): a .gz day over
 // dayMaxBytes uncompressed is reported "too large", not read short in silence; raw bytes count, so a junk tail past the cap
-// counts too. ReadSince over the same day keeps its old result.
+// counts too. Latest still reads up to the cap; the cursor readers report it (TestAnOverCapDayIsAnErrorToTheCursorReaders).
 func TestEachInReportsAnOverCapGzippedDay(t *testing.T) {
 	_, dir := logWith(t, map[string]string{})
 	gz := filepath.Join(dir, "2026-11-01.jsonl.gz")
@@ -473,7 +474,7 @@ func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
 	two := evLine(4, "/p") + evLine(5, "/p") + evLine(6, "/p") + evLine(7, "/p")
 	home, dir := logWith(t, map[string]string{"2026-11-10.jsonl": two})
 	writeGz(t, filepath.Join(dir, "2026-11-09.jsonl.gz"), one)
-	_, end, _ := Newest(home, 1, all)
+	_, end, _ := Newest(context.Background(), home, 1, all)
 	for _, c := range []struct {
 		name, ids, start string
 		limit            int
@@ -488,12 +489,12 @@ func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
 		{"no start anywhere", "1,2,3,4,5,6,7", RunNone, 500, isStart()},
 		{"no start and the limit met: cut wins", "1,2,3,4,5,6,7", RunCut, 7, isStart()},
 	} {
-		got, cur, start, err := NewestRun(home, c.limit, all, c.first)
+		got, cur, start, err := NewestRun(context.Background(), home, c.limit, all, c.first)
 		if err != nil || ids(got) != c.ids || start != c.start || cur != end {
 			t.Errorf("%s: ids %s start %q cursor %v (want %v) err %v", c.name, ids(got), start, cur, end, err)
 		}
 	}
-	if d := OldestDay(home); d != "2026-11-09" {
+	if d, err := OldestDay(home); err != nil || d != "2026-11-09" {
 		t.Errorf("oldest day: %q", d)
 	}
 	bad := filepath.Join(dir, "2026-11-08.jsonl.gz")
@@ -501,35 +502,160 @@ func TestNewestRunStopsAtTheNewestStartAndSaysWhatItFound(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the unreadable day is older than the start: never read
-	if got, _, start, err := NewestRun(home, 500, all, isStart("1")); err != nil || start != RunServed || ids(got) != "1,2,3,4,5,6,7" {
+	if got, _, start, err := NewestRun(context.Background(), home, 500, all, isStart("1")); err != nil || start != RunServed || ids(got) != "1,2,3,4,5,6,7" {
 		t.Errorf("unreadable day behind the start: %s %q %v", ids(got), start, err)
 	}
 	// with no start before it, the newer events are still served
-	if got, cur, start, err := NewestRun(home, 500, all, isStart()); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" || cur != end {
+	if got, cur, start, err := NewestRun(context.Background(), home, 500, all, isStart()); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" || cur != end {
 		t.Errorf("unreadable older day: %s %q %v", ids(got), start, err)
 	}
-	if d := OldestDay(home); d != "2026-11-08" { // listed, not opened
+	if d, err := OldestDay(home); err != nil || d != "2026-11-08" { // listed, not opened
 		t.Errorf("oldest listed day: %q", d)
 	}
 	// the walk ends at the unreadable day: a start older than it is never reached
 	if err := os.WriteFile(filepath.Join(dir, "2026-11-07.jsonl"), []byte(evLine(8, "/p")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, start, err := NewestRun(home, 500, all, isStart("8")); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" {
+	if got, _, start, err := NewestRun(context.Background(), home, 500, all, isStart("8")); err != nil || start != RunUnreadable || ids(got) != "1,2,3,4,5,6,7" {
 		t.Errorf("start behind the unreadable day: %s %q %v", ids(got), start, err)
 	}
 	// a limit met by the newer days stops the walk before the unreadable one
-	if got, _, start, err := NewestRun(home, 7, all, isStart("8")); err != nil || start != RunCut || ids(got) != "1,2,3,4,5,6,7" {
+	if got, _, start, err := NewestRun(context.Background(), home, 7, all, isStart("8")); err != nil || start != RunCut || ids(got) != "1,2,3,4,5,6,7" {
 		t.Errorf("limit met before the unreadable day: %s %q %v", ids(got), start, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := NewestRun(home, 500, all, isStart("1")); err == nil {
+	if _, _, _, err := NewestRun(context.Background(), home, 500, all, isStart("1")); err == nil {
 		t.Error("an unreadable newest day is an error")
 	}
 	empty := t.TempDir()
-	if got, cur, start, err := NewestRun(empty, 5, all, isStart()); err != nil || len(got) != 0 || start != RunNone || cur != (Cursor{}) || OldestDay(empty) != "" {
+	if got, cur, start, err := NewestRun(context.Background(), empty, 5, all, isStart()); err != nil || len(got) != 0 || start != RunNone || cur != (Cursor{}) || oldestDay(t, empty) != "" {
 		t.Errorf("no log: %d %v %q %v", len(got), cur, start, err)
+	}
+}
+
+func oldestDay(t *testing.T, home string) string {
+	t.Helper()
+	d, err := OldestDay(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// Prod path: GET /api/v1/events and its stream (t-b259): a .gz day over dayMaxBytes is an error to every reader that reports a day, never a
+// shorter one. Hand count: the old day holds 1,1,1,5 and the cap falls after two lines; the newest holds 9.
+func TestAnOverCapDayIsAnErrorToTheCursorReaders(t *testing.T) {
+	home, dir := logWith(t, map[string]string{"2026-11-10.jsonl": evLine(9, "/p")})
+	old := dayMaxBytes
+	t.Cleanup(func() { dayMaxBytes = old })
+	body := strings.Repeat(evLine(1, "/p"), 3) + evLine(5, "/p")
+	writeGz(t, filepath.Join(dir, "2026-11-09.jsonl.gz"), body)
+	dayMaxBytes = int64(len(evLine(1, "/p")))*2 + 8
+	ctx := context.Background()
+	all := func(Event) bool { return true }
+	never := func(Event) bool { return false }
+
+	if got, _, err := Newest(ctx, home, 100, all); !errors.Is(err, errTooBig) || got != nil {
+		t.Errorf("Newest: %s %v", ids(got), err)
+	}
+	if got, _, start, err := NewestRun(ctx, home, 100, all, never); err != nil || start != RunUnreadable || ids(got) != "9" {
+		t.Errorf("NewestRun, older day: %s %q %v", ids(got), start, err)
+	}
+	if _, _, err := ReadSince(home, Cursor{}, 100); !errors.Is(err, errTooBig) {
+		t.Errorf("ReadSince: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "2026-11-10.jsonl")); err != nil { // the over-cap day is now the newest
+		t.Fatal(err)
+	}
+	if got, _, _, err := NewestRun(ctx, home, 100, all, never); !errors.Is(err, errTooBig) || got != nil {
+		t.Errorf("NewestRun, newest day: %s %v", ids(got), err)
+	}
+	if _, err := End(home); !errors.Is(err, errTooBig) {
+		t.Errorf("End: %v", err)
+	}
+	if ev, ok := Latest(home, "ticket.closed", "/p", nil); !ok || strings.TrimLeft(ev.ID, "0") != "1" {
+		t.Errorf("Latest still reads up to the cap: %v %v", ev.ID, ok)
+	}
+	dayMaxBytes = int64(len(body)) // exactly the day's size: not over
+	if got, _, err := Newest(ctx, home, 100, all); err != nil || ids(got) != "1,1,1,5" {
+		t.Errorf("Newest at the cap: %s %v", ids(got), err)
+	}
+	if _, err := End(home); err != nil {
+		t.Errorf("End at the cap: %v", err)
+	}
+}
+
+// Prod path: GET /api/v1/events (t-b259): a client that leaves stops the scan inside the day it is reading, on the newest day and on an older
+// .gz one, and the answer is the ctx's error: never a partial list, never `unreadable`.
+func TestACancelledScanStopsInsideItsDay(t *testing.T) {
+	const lines = 600
+	line := evLine(1, "/p")
+	long := strings.Repeat(line, lines)
+	bound := 8<<10/len(line) + 1
+	newest, _ := logWith(t, map[string]string{"2026-11-10.jsonl": long})
+	older, dir := logWith(t, map[string]string{"2026-11-10.jsonl": evLine(9, "/p")})
+	writeGz(t, filepath.Join(dir, "2026-11-09.jsonl.gz"), long)
+	for name, home := range map[string]string{"plain newest day": newest, "gz older day": older} {
+		for _, run := range []bool{false, true} {
+			ctx, cancel := context.WithCancel(context.Background())
+			after := -1
+			keep := func(ev Event) bool {
+				if after >= 0 {
+					after++
+				} else if strings.TrimLeft(ev.ID, "0") == "1" {
+					after = 0
+					cancel()
+				}
+				return true
+			}
+			var got []Positioned
+			var start string
+			var err error
+			if run {
+				got, _, start, err = NewestRun(ctx, home, 10000, keep, func(Event) bool { return false })
+			} else {
+				got, _, err = Newest(ctx, home, 10000, keep)
+			}
+			cancel()
+			if !errors.Is(err, context.Canceled) || got != nil || start != "" {
+				t.Errorf("%s run=%v: %d events, start %q, err %v", name, run, len(got), start, err)
+			}
+			if after < 0 || after > bound {
+				t.Errorf("%s run=%v: %d events after the cancel, at most %d", name, run, after, bound)
+			}
+		}
+	}
+}
+
+// Prod path: the cursor every /api/v1/events subscriber starts from (t-b259): a name that is not a calendar date is no day, so it is never the
+// newest or oldest one and takes no retention place.
+func TestANameThatIsNotACalendarDateIsNoDay(t *testing.T) {
+	files := map[string]string{}
+	for _, d := range []string{"9999-99-99", "2026-02-30", "2026-13-45", "0000-00-00"} {
+		files[d+".jsonl"] = evLine(7, "/p")
+		files[d+".jsonl.gz"] = "junk"
+	}
+	for d := 1; d <= 8; d++ { // retention 7 keeps 8 files
+		files[fmt.Sprintf("2026-11-%02d.jsonl", d)] = evLine(d, "/p")
+	}
+	home, _ := logWith(t, files)
+	if err := os.WriteFile(filepath.Join(home, "settings.json"), []byte(`{"log":{"retention_days":7}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	days := DayFiles(home)
+	if len(days) != 8 || filepath.Base(days[0]) != "2026-11-08.jsonl" || filepath.Base(days[7]) != "2026-11-01.jsonl" {
+		t.Errorf("DayFiles: %v", days)
+	}
+	if d := oldestDay(t, home); d != "2026-11-01" {
+		t.Errorf("oldest day: %q", d)
+	}
+	end, err := End(home)
+	if err != nil || end.Day != "2026-11-08" {
+		t.Errorf("end: %v %v", end, err)
+	}
+	if _, err := ParseCursor(end.String()); err != nil {
+		t.Errorf("the end cursor is refused: %v", err)
 	}
 }

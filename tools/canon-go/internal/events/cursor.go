@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -52,8 +53,11 @@ type dayFile struct{ Day, Path string }
 
 // daysAscending lists the readable days, oldest first, one file per day: the plain file when a day has both it and a .gz twin, because a
 // cursor's offset is into the plain stream and today's file is still growing.
-func daysAscending(home string) []dayFile {
-	files := DayFiles(home) // newest first, within retention, regular files only
+func daysAscending(home string) ([]dayFile, error) {
+	files, err := Days(home) // newest first, within retention, regular files only
+	if err != nil {
+		return nil, err
+	}
 	var out []dayFile
 	seen := map[string]bool{}
 	for i := len(files) - 1; i >= 0; i-- {
@@ -63,7 +67,7 @@ func daysAscending(home string) []dayFile {
 			out = append(out, dayFile{day, files[i]})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // resolve finds the cursor's day among the readable days and checks the offset against that file's size, before anything is opened for
@@ -126,7 +130,11 @@ func startAt(days []dayFile, c Cursor) (int, error) {
 
 // CheckCursor reports whether c names a place in a readable day file (ErrBadCursor with a fixed reason when not). It opens nothing.
 func CheckCursor(home string, c Cursor) error {
-	_, err := resolve(daysAscending(home), c)
+	days, err := daysAscending(home)
+	if err != nil {
+		return err
+	}
+	_, err = resolve(days, c)
 	return err
 }
 
@@ -135,10 +143,12 @@ func CheckCursor(home string, c Cursor) error {
 // only complete lines, so an event a writer is still appending is neither skipped nor served early, and it moves on to later days. A line that
 // fails the schema is skipped but the cursor still moves past it.
 func ReadSince(home string, from Cursor, limit int) ([]Positioned, Cursor, error) {
-	days := daysAscending(home)
+	days, err := daysAscending(home)
+	if err != nil {
+		return nil, from, err
+	}
 	i := 0
 	if from != (Cursor{}) { // the zero cursor is internal ("the start of the first day that appears"): ParseCursor never returns it
-		var err error
 		if i, err = startAt(days, from); err != nil {
 			return nil, from, err
 		}
@@ -151,7 +161,7 @@ func ReadSince(home string, from Cursor, limit int) ([]Positioned, Cursor, error
 		if d.Day == from.Day { // only the cursor's own day starts part way in
 			off = from.Offset
 		}
-		end, err := scanDay(d.Path, off, func(ev Event, e int64, terminated bool) bool {
+		end, err := scanDay(context.Background(), d.Path, off, func(ev Event, e int64, terminated bool) bool {
 			if terminated {
 				out = append(out, Positioned{ev, Cursor{d.Day, e}})
 			}
@@ -167,11 +177,11 @@ func ReadSince(home string, from Cursor, limit int) ([]Positioned, Cursor, error
 
 // walkNewest is the one newest-first walk of the days (t-eeb1): visit gets each day's events that pass keep, oldest first, with its read error,
 // and says whether to stop. It returns the cursor at the end of the stream as it is now, the zero Cursor when the newest day failed.
-func walkNewest(days []dayFile, keep func(Event) bool, visit func(day []Positioned, newest bool, err error) (stop bool)) (end Cursor) {
+func walkNewest(ctx context.Context, days []dayFile, keep func(Event) bool, visit func(day []Positioned, newest bool, err error) (stop bool)) (end Cursor) {
 	for i := len(days) - 1; i >= 0; i-- {
 		d := days[i]
 		var day []Positioned
-		dayEnd, err := scanDay(d.Path, 0, func(ev Event, e int64, terminated bool) bool {
+		dayEnd, err := scanDay(ctx, d.Path, 0, func(ev Event, e int64, terminated bool) bool {
 			if terminated && keep(ev) {
 				day = append(day, Positioned{ev, Cursor{d.Day, e}})
 			}
@@ -190,11 +200,14 @@ func walkNewest(days []dayFile, keep func(Event) bool, visit func(day []Position
 
 // Newest returns the newest limit valid events for which keep is true, oldest first, and the cursor at the end of the stream as it is
 // now (the place a subscriber starts from, so the snapshot and the stream meet with no gap). Days are scanned newest first and the scan stops
-// once the limit is met.
-func Newest(home string, limit int, keep func(Event) bool) ([]Positioned, Cursor, error) {
+// once the limit is met. A done ctx ends it with ctx's error.
+func Newest(ctx context.Context, home string, limit int, keep func(Event) bool) ([]Positioned, Cursor, error) {
 	var tail []Positioned // newest day first, each day's events oldest first
-	var failed error
-	end := walkNewest(daysAscending(home), keep, func(day []Positioned, _ bool, err error) bool {
+	days, failed := daysAscending(home)
+	if failed != nil {
+		return nil, Cursor{}, failed
+	}
+	end := walkNewest(ctx, days, keep, func(day []Positioned, _ bool, err error) bool {
 		failed = err
 		tail = append(day, tail...)
 		return err != nil || len(tail) >= limit
@@ -218,11 +231,16 @@ const (
 
 // NewestRun is Newest for one run (t-eeb1): it stops at the newest kept event for which first is true and drops what came before it, so no
 // older day is read, then keeps the newest limit. The newest day failing to read is an error; an older one ends the walk with what is newer.
-func NewestRun(home string, limit int, keep, first func(Event) bool) (run []Positioned, end Cursor, start string, err error) {
+// A done ctx is an error on any day: never a partial run.
+func NewestRun(ctx context.Context, home string, limit int, keep, first func(Event) bool) (run []Positioned, end Cursor, start string, err error) {
+	days, err := daysAscending(home)
+	if err != nil {
+		return nil, Cursor{}, "", err
+	}
 	start = RunNone
-	end = walkNewest(daysAscending(home), keep, func(day []Positioned, newest bool, scanErr error) bool {
+	end = walkNewest(ctx, days, keep, func(day []Positioned, newest bool, scanErr error) bool {
 		if scanErr != nil {
-			if newest {
+			if newest || ctx.Err() != nil {
 				err = scanErr
 			} else {
 				start = RunUnreadable
@@ -249,21 +267,22 @@ func NewestRun(home string, limit int, keep, first func(Event) bool) (run []Posi
 }
 
 // OldestDay is the date of the oldest day file listed within retention, "" with no log. It opens nothing.
-func OldestDay(home string) string {
-	if days := daysAscending(home); len(days) > 0 {
-		return days[0].Day
+func OldestDay(home string) (string, error) {
+	days, err := daysAscending(home)
+	if err != nil || len(days) == 0 {
+		return "", err
 	}
-	return ""
+	return days[0].Day, nil
 }
 
 // End is the cursor at the end of the stream as it is now: after the last complete line of the newest day. It is the zero Cursor when there
 // is no day file yet (ReadSince reads from the first day that appears). Only the newest day is scanned.
 func End(home string) (Cursor, error) {
-	days := daysAscending(home)
-	if len(days) == 0 {
-		return Cursor{}, nil
+	days, err := daysAscending(home)
+	if err != nil || len(days) == 0 {
+		return Cursor{}, err
 	}
 	d := days[len(days)-1]
-	end, err := scanDay(d.Path, 0, func(Event, int64, bool) bool { return true })
+	end, err := scanDay(context.Background(), d.Path, 0, func(Event, int64, bool) bool { return true })
 	return endCursor(d, end), err
 }

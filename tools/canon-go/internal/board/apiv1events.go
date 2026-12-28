@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -66,9 +65,9 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	q, queryErr := url.ParseQuery(r.URL.RawQuery)
+	q := r.URL.Query()
 	ticket, byTicket := q.Get("ticket"), q.Has("ticket")
-	if (byTicket && !v1TicketIDRe.MatchString(ticket)) || (queryErr != nil && namesTicket(r.URL.RawQuery)) {
+	if byTicket && !v1TicketIDRe.MatchString(ticket) {
 		v1Error(w, http.StatusBadRequest, "bad ticket id")
 		return
 	}
@@ -85,13 +84,17 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 	var err error
 	runStart := ""
 	if byTicket {
-		got, end, runStart, err = events.NewestRun(home, limit,
+		got, end, runStart, err = events.NewestRun(r.Context(), home, limit,
 			func(ev events.Event) bool {
 				return inScope(ev.Project) && ev.Data["ticket"] == ticket && !strings.HasPrefix(ev.Kind, "test.")
 			},
 			func(ev events.Event) bool { return ev.Kind == "sprint.started" })
 	} else {
-		got, end, err = events.Newest(home, limit, func(ev events.Event) bool { return inScope(ev.Project) })
+		got, end, err = events.Newest(r.Context(), home, limit, func(ev events.Event) bool { return inScope(ev.Project) })
+	}
+	logFrom := ""
+	if err == nil {
+		logFrom, err = events.OldestDay(home)
 	}
 	if err != nil {
 		v1Error(w, http.StatusInternalServerError, "cannot read the event log")
@@ -105,19 +108,7 @@ func v1EventsSnapshot(w http.ResponseWriter, r *http.Request) {
 	if end != (events.Cursor{}) {
 		cursor = end.String()
 	}
-	v1Send(w, map[string]any{"events": list, "cursor": cursor, "run_start": runStart, "log_from": events.OldestDay(home)})
-}
-
-// namesTicket says whether any part of a query names ticket, however the name is escaped: url.ParseQuery drops a part it cannot read, and a
-// ticket in a dropped part is refused, never answered as if none was given.
-func namesTicket(raw string) bool {
-	for _, part := range strings.FieldsFunc(raw, func(r rune) bool { return r == '&' || r == ';' }) {
-		name, _, _ := strings.Cut(part, "=")
-		if name, err := url.QueryUnescape(name); err == nil && name == "ticket" {
-			return true
-		}
-	}
-	return false
+	v1Send(w, map[string]any{"events": list, "cursor": cursor, "run_start": runStart, "log_from": logFrom})
 }
 
 // v1StartCursor is where a stream begins: the cursor the client sent (Last-Event-ID first, then ?cursor=), checked against the readable day

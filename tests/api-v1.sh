@@ -153,6 +153,9 @@ assert_eq "307" "$(code --path-as-is "$B/sprint/..")"   # the mux cleans a dot-d
 assert_eq "400" "$(code "$B/sprint/t-AAAA")"
 assert_eq "307" "$(code --path-as-is "$B/tickets/../../x")"
 assert_eq "404" "$(code "$B/nope")"
+# t-b259: a query Go cannot parse is refused, never answered for the board's own project as if root= was not given
+assert_eq "400" "$(code "$B/events?root=%zz")"
+assert_contains "$(curl -s "$B/events?root=%zz")" '"error":"bad query"'
 
 # t-e1c5: the rail's test-stamp row ends on evidence.stamped, read from /api/v1/events, which keeps only this project's events: a clean-clone
 # stamp names the project (evidence.sh) and is served; one naming the clone's own folder is not (the Windows VM's grey row, t-sho6)

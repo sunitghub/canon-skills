@@ -470,7 +470,11 @@ project, so a ticket from another project shows the agent it really ran on.
   of those. `run_start` says what was found: `served` (the start is in the reply), `cut` (the limit was reached without it), `none`
   (every readable day was read and there is no start), `unreadable` (an older day could not be read; the newer events are still
   served), `""` when no `ticket` was given. `log_from` is the date of the oldest day in the log (`""` with no log), so a run older
-  than that is not recorded. A malformed `ticket` is 400 `bad ticket id`.
+  than that is not recorded. A malformed `ticket` is 400 `bad ticket id`. On every `/api/v1` route a query that cannot be parsed
+  (a bad `%` escape, a `;`) is 400 `bad query`, never answered as if that part was not given. When the log folder exists but cannot
+  be listed, the events, sprint and week routes answer 500 `cannot read the event log`. A `.gz` day over 256 MiB counts as unreadable
+  to the events routes: `/events` is 500 when it reaches one (with `ticket`, an older one gives `unreadable`) and a stream ends
+  there. `/api/v1/sprint` and `/api/v1/week` still count what they read of an over-cap or corrupt day.
 - **Several sessions, several agents:** one project can run more than one session at a time, and each session picks its
   own agent (Claude Code, Pi or Copilot CLI) — for example Claude Code on one ticket while Pi takes another. The Agents
   rail groups them by project and shows each one's state and agent. Give each ticket its own worktree (next bullet)

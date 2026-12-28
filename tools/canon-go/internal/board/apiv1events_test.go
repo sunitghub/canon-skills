@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -701,24 +702,24 @@ func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
 		}
 	}
 	// the newest day cannot be read, so a 400 here proves the id is refused before any day is opened
-	for _, bad := range []string{"", "t-", "T-AAAA", "t-aaaaa", "t-aaa", "..%2F..%2Fx", "%00", "t-aaaa%0A", "t-%C2%A0aa", "%zz", strings.Repeat("a", 5000), "t-aaaa;x"} {
+	for _, bad := range []string{"", "t-", "T-AAAA", "t-aaaaa", "t-aaa", "..%2F..%2Fx", "%00", "t-aaaa%0A", "t-%C2%A0aa", strings.Repeat("a", 5000)} {
 		w := v1Get(t, "GET", "/api/v1/events?ticket="+bad, "")
 		if w.Code != 400 || v1Body(t, w)["error"] != "bad ticket id" {
 			t.Errorf("ticket=%.20q: %d %.80s", bad, w.Code, w.Body)
 		}
 	}
 	// break-it: a name Query() drops with its bad value is still a ticket given, however the name is spelled
-	for _, q := range []string{"?%74icket=%zz", "?%74icket=t-aaaa;", "?limit=1&tick%65t=t-aaaa;x", "?a;ticket=t-aaaa"} {
-		if w := v1Get(t, "GET", "/api/v1/events"+q, ""); w.Code != 400 || v1Body(t, w)["error"] != "bad ticket id" {
+	for _, q := range []string{"?ticket=%zz", "?ticket=t-aaaa;x", "?%74icket=%zz", "?%74icket=t-aaaa;", "?limit=1&tick%65t=t-aaaa;x", "?a;ticket=t-aaaa"} {
+		if w := v1Get(t, "GET", "/api/v1/events"+q, ""); w.Code != 400 || v1Body(t, w)["error"] != "bad query" {
 			t.Errorf("%s: %d %.80s", q, w.Code, w.Body)
 		}
 	}
-	// a query that cannot be read and names no ticket is answered as before
+	// t-b259: and so is one that names no ticket
 	if err := os.Remove(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz")); err != nil {
 		t.Fatal(err)
 	}
-	if c, b := get("?x=%zz"); c != 200 || b["run_start"] != "" {
-		t.Errorf("an unreadable query without ticket: %d %v", c, b["run_start"])
+	if c, b := get("?x=%zz"); c != 400 || b["error"] != "bad query" {
+		t.Errorf("an unreadable query without ticket: %d %v", c, b)
 	}
 	if err := os.WriteFile(filepath.Join(f.home, "events", "2026-11-11.jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
 		t.Fatal(err)
@@ -736,6 +737,141 @@ func TestAPIv1EventsTicketServesTheRun(t *testing.T) {
 		}
 		if w := v1Get(t, "GET", "/api/v1/events?ticket="+url.QueryEscape(id), ""); w.Code != 400 {
 			t.Errorf("ticket=%q: %d", id, w.Code)
+		}
+	}
+}
+
+// Prod path: every /api/v1 route (t-b259): a query url.ParseQuery rejects is 400 `bad query`, never answered as if the dropped part was not
+// given. A query that parses keeps its own refusal.
+func TestAPIv1RefusesAQueryItCannotParse(t *testing.T) {
+	f := newEvFix(t)
+	f.append("2026-11-10", f.line(1, f.proj))
+	routes := []string{"sessions", "sessions/x", "sessions/x/state", "tickets", "tickets/t-aaaa", "events", "events/stream", "sprint/t-aaaa", "pipeline", "hello", "week", "nope"}
+	for _, route := range routes {
+		for _, q := range []string{"root=%zz", "project=a;b", "x=%zz", "ro%6ft=%zz"} {
+			target := "/api/v1/" + route + "?" + q
+			if w := v1Get(t, "GET", target, ""); w.Code != 400 || v1Body(t, w)["error"] != "bad query" {
+				t.Errorf("%s: %d %.80s", target, w.Code, w.Body)
+			}
+			if w := v1Get(t, "POST", target, ""); w.Code != 405 {
+				t.Errorf("POST %s: %d", target, w.Code)
+			}
+			if w := v1Get(t, "OPTIONS", target, ""); w.Code != 204 {
+				t.Errorf("OPTIONS %s: %d", target, w.Code)
+			}
+		}
+	}
+	for q, msg := range map[string]string{"ticket=T-AAAA": "bad ticket id", "limit=0": "bad limit", "root=rel": "bad root"} {
+		if w := v1Get(t, "GET", "/api/v1/events?"+q, ""); w.Code != 400 || v1Body(t, w)["error"] != msg {
+			t.Errorf("%s: %d %.80s", q, w.Code, w.Body)
+		}
+	}
+	rng := rand.New(rand.NewSource(2))
+	alphabet := []byte("abr=t&;%z0F+ /?#\x00\xff")
+	for range 300 {
+		raw := make([]byte, rng.Intn(14))
+		for i := range raw {
+			raw[i] = alphabet[rng.Intn(len(alphabet))]
+		}
+		req := httptest.NewRequest("GET", "/api/v1/events", nil)
+		req.Host = "127.0.0.1:8423"
+		req.URL.RawQuery = string(raw)
+		w := httptest.NewRecorder()
+		handle(w, req)
+		_, parseErr := url.ParseQuery(string(raw))
+		badQuery := w.Code == 400 && v1Body(t, w)["error"] == "bad query"
+		if badQuery != (parseErr != nil) || w.Code >= 500 {
+			t.Errorf("%q: %d %.80s (parse error %v)", raw, w.Code, w.Body, parseErr)
+		}
+	}
+}
+
+// Prod path: a day the reader refuses (a corrupt .gz takes the same error path as an over-cap one, t-b259) on the routes: /events is 500
+// when its scan reaches it, a ticket's run behind it says `unreadable`, and a stream does not pass it.
+func TestAPIv1EventsRoutesAndADayTheReaderRefuses(t *testing.T) {
+	f := newEvFix(t)
+	f.append("2026-11-10", f.line(1, f.proj))
+	gz := func(day string) {
+		if err := os.WriteFile(filepath.Join(f.home, "events", day+".jsonl.gz"), []byte("not gzip"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gz("2026-11-09")
+	if w := v1Get(t, "GET", "/api/v1/events", ""); w.Code != 500 || v1Body(t, w)["error"] != "cannot read the event log" {
+		t.Errorf("older day: %d %s", w.Code, w.Body)
+	}
+	if w := v1Get(t, "GET", "/api/v1/events?ticket=t-zzzz", ""); w.Code != 200 || v1Body(t, w)["run_start"] != "unreadable" {
+		t.Errorf("run behind it: %d %s", w.Code, w.Body)
+	}
+	gz("2026-11-11")
+	if resp := f.get("/api/v1/events/stream", nil); resp.StatusCode != 500 {
+		t.Errorf("stream, newest day: %d", resp.StatusCode)
+	}
+	resp := f.get("/api/v1/events/stream?cursor=2026-11-10:0", nil)
+	body, err := io.ReadAll(resp.Body)
+	if resp.StatusCode != 200 || err != nil || strings.Contains(string(body), "data:") {
+		t.Errorf("stream reaching it: %d %v %s", resp.StatusCode, err, body)
+	}
+}
+
+// Prod path: the events, sprint and week routes over a log folder that cannot be listed (t-b259): the Sprint progress card and the status
+// bar get a 500, never an empty log. No folder is still an empty log.
+func TestAPIv1AnUnlistableLogFolderIsAFiveHundred(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file in place of a folder reads as missing on Windows")
+	}
+	f := newEvFix(t)
+	routes := []string{"/api/v1/events", "/api/v1/events?ticket=t-aaaa", "/api/v1/events/stream", "/api/v1/events/stream?cursor=2026-11-10:0", "/api/v1/sprint/t-aaaa", "/api/v1/week"}
+	check := func(what string) {
+		t.Helper()
+		for _, route := range routes {
+			resp := f.get(route, nil)
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != 500 || oneJSON(t, body)["error"] != "cannot read the event log" || strings.Contains(string(body), f.home) {
+				t.Errorf("%s, %s: %d %s", what, route, resp.StatusCode, body)
+			}
+		}
+	}
+	if w := v1Get(t, "GET", "/api/v1/events", ""); w.Code != 200 || v1Body(t, w)["log_from"] != "" || len(v1Body(t, w)["events"].([]any)) != 0 {
+		t.Errorf("no folder: %d %s", w.Code, w.Body)
+	}
+	for _, route := range []string{"/api/v1/sprint/t-aaaa", "/api/v1/week"} {
+		if w := v1Get(t, "GET", route, ""); w.Code != 200 {
+			t.Errorf("no folder, %s: %d %s", route, w.Code, w.Body)
+		}
+	}
+	dir := filepath.Join(f.home, "events")
+	if err := os.WriteFile(dir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("a file")
+	if os.Geteuid() == 0 {
+		return // root lists anything
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	f.append("2026-11-10", f.line(1, f.proj))
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	check("mode 000")
+}
+
+// Prod path: GET /api/v1/events for a client that has left (t-b259): the scan ends with no event list and its slot is free.
+func TestAPIv1EventsScanOfAGoneClientReleasesItsSlot(t *testing.T) {
+	f := newEvFix(t)
+	f.append("2026-11-10", f.line(1, f.proj))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, target := range []string{"/api/v1/events", "/api/v1/events?ticket=t-aaaa"} {
+		req := httptest.NewRequest("GET", target, nil).WithContext(ctx)
+		req.Host = "127.0.0.1:8423"
+		w := httptest.NewRecorder()
+		handle(w, req)
+		if _, listed := v1Body(t, w)["events"]; listed || len(v1ScanGate) != 0 {
+			t.Errorf("%s: %d %s, %d slots held", target, w.Code, w.Body, len(v1ScanGate))
 		}
 	}
 }

@@ -66,11 +66,11 @@ func TestAPIv1WeekCountsClosedAndFirstTryVerdicts(t *testing.T) {
 	// A day file older than the window is not opened (the route reads the week, not the whole retention): its in-window line,
 	// which only a read would count, stays out.
 	gcWrite(t, filepath.Join(home, "events", day(now.Add(-10*24*time.Hour))+".jsonl"), done(d1, "/p/one", "t-skip"))
-	one := weekSummary(home, weekDays, now, v1Scope("/p/one")) // one project: /p/two's t-aaaa is not counted
+	one, _ := weekSummary(home, weekDays, now, v1Scope("/p/one")) // one project: /p/two's t-aaaa is not counted
 	if one["closed"] != 2 || one["evaluated"] != 3 || one["first_pass"] != 1 {
 		t.Errorf("week for /p/one = %v, want closed 2, evaluated 3, first_pass 1", one)
 	}
-	got := weekSummary(home, weekDays, now, nil)
+	got, _ := weekSummary(home, weekDays, now, nil)
 	want := map[string]any{"days": 7, "closed": 3, "evaluated": 4, "first_pass": 2}
 	for k, v := range want {
 		if got[k] != v {

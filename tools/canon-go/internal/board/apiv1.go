@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -134,6 +135,11 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 		v1Error(w, http.StatusMethodNotAllowed, "read only: GET")
 		return
 	}
+	// r.URL.Query() drops a part it cannot read, which would answer as if it was not given: refuse the query instead.
+	if _, err := url.ParseQuery(r.URL.RawQuery); err != nil {
+		v1Error(w, http.StatusBadRequest, "bad query")
+		return
+	}
 	seg := strings.Split(strings.Trim(strings.TrimPrefix(strings.TrimRight(r.URL.Path, "/"), "/api/v1"), "/"), "/")
 	switch {
 	case len(seg) == 1 && seg[0] == "sessions":
@@ -206,7 +212,11 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 			v1Error(w, http.StatusBadRequest, "bad ticket id")
 			return
 		}
-		evs, ok := v1Sprint(events.Home(), root, seg[1])
+		evs, ok, err := v1Sprint(events.Home(), root, seg[1])
+		if err != nil {
+			v1Error(w, http.StatusInternalServerError, "cannot read the event log")
+			return
+		}
 		if !ok {
 			w.Header().Set("Retry-After", "1")
 			v1Error(w, http.StatusServiceUnavailable, "busy: try again")
@@ -244,7 +254,11 @@ func handleAPIv1(w http.ResponseWriter, r *http.Request) {
 			}
 			inScope, pid = v1Scope(v1Resolve(root)), r.URL.Query().Get("project")
 		}
-		week := weekSummary(events.Home(), weekDays, time.Now(), inScope)
+		week, err := weekSummary(events.Home(), weekDays, time.Now(), inScope)
+		if err != nil {
+			v1Error(w, http.StatusInternalServerError, "cannot read the event log")
+			return
+		}
 		week["project"] = pid
 		v1Send(w, week)
 	default:
@@ -309,19 +323,22 @@ func v1Signature(files []string) string {
 }
 
 // v1Sprint is the latest valid event of each lifecycle kind (per gate role and wrapup gate, t-bcc1) for one ticket of one project, in log order, back to the day of its newest sprint.started. Lines that fail the events
-// schema are skipped by the reader; the values are text from the log, served as data. ok is false when two scans are already running.
-func v1Sprint(home, root, ticketID string) (out []map[string]any, ok bool) {
+// schema are skipped by the reader; the values are text from the log, served as data. ok is false when two scans are already running; err is a log folder that cannot be listed.
+func v1Sprint(home, root, ticketID string) (out []map[string]any, ok bool, err error) {
 	root = v1Resolve(root) // events carry the resolved path (emitEvent)
-	files := events.DayFiles(home)
+	files, err := events.Days(home)
+	if err != nil {
+		return nil, false, err
+	}
 	key := root + "|" + ticketID + "|" + v1Signature(files)
 	v1SprintMu.Lock()
 	cached, hit := v1SprintCache[key]
 	v1SprintMu.Unlock()
 	if hit {
-		return cached, true
+		return cached, true, nil
 	}
 	if !v1ScanGate.acquire() {
-		return nil, false
+		return nil, false, nil
 	}
 	defer v1ScanGate.release()
 	out = v1SprintScan(files, root, ticketID)
@@ -331,7 +348,7 @@ func v1Sprint(home, root, ticketID string) (out []map[string]any, ok bool) {
 	}
 	v1SprintCache[key] = out
 	v1SprintMu.Unlock()
-	return out, true
+	return out, true, nil
 }
 
 // v1RootRe is a root the read API accepts (t-9f86): absolute, either `/…` or a drive form `X:/…` / `X:\…`, on every OS (a Windows
