@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.153] - 2026-12-28
+
+- Added: `step.cost` and `gate.cost` record the effort each call ran at, the thinking tokens and the context the step or run started with (`effort`, `thinking`, `start`), so what a step added can be told from what the session already held; a step that crosses a fresh session or a compaction still reads low. The `sprint token-spend` table shows `start` and `added` in place of `growth` (t-7b20).
+
+The daemon changed: after updating, restart it (Admin > **Restart Daemon**).
+
 ## [0.91.152] - 2026-12-27
 
 - Fixed: when a gate's snapshot comparison finds a change, `sprint close` now asks you to look before `gate-snapshot.txt` is removed; it no longer tells the agent to delete the recovery hash (t-3208).
