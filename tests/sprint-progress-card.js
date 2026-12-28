@@ -412,6 +412,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-59b7 C3: a started row is not Off', !off(simp([['sprint.started'], ['wrapup.gate_started', { gate: 'code-simplifier' }]])));
     ok('t-59b7 C3: a `ran` row is not Off', !off(simp([['sprint.started'], ['wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }]])));
     ok('t-59b7 C3: the newest record `skipped` stays Off', off(simp([['sprint.started'], ['wrapup.gate_started', { gate: 'code-simplifier' }], ['wrapup.gate_finished', { gate: 'code-simplifier', result: 'skipped' }]])));
+    ok('t-59b7 C3: a `removed` record (sprint complete, for a node the project removed) stays Off', off(simp([['sprint.started'], ['sprint.completed'], ['wrapup.gate_finished', { gate: 'code-simplifier', result: 'removed' }]])));
     ok('t-59b7 C3: a `ran` Wrapup Gates row counts', !off(simp([['sprint.started']], { art: { wrapup: { 'code-simplifier': 'ran' } } })));
     ok('t-59b7 C3: a `skipped` Wrapup Gates row stays Off', off(simp([['sprint.started']], { art: { wrapup: { 'code-simplifier': 'skipped' } } })));
     ok('t-59b7 C3: an earlier run\'s record does not count', off(simp([['wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }], ['sprint.started']])));

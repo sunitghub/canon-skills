@@ -63,7 +63,7 @@ function recordOf(id, run, { reports = {}, wrapup = {} }) {
   for (let i = run.length - 1; i >= 0; i--) {
     const e = run[i], d = e.data || {};
     if (/^gate\.(started|finished)$/.test(e.kind) && ROLE_NODE[String(d.role || '')] === id) return 'ran';
-    if (e.kind.startsWith('wrapup.gate_') && String(d.gate || '') === id) return d.result === 'skipped' ? 'skipped' : 'ran';
+    if (e.kind.startsWith('wrapup.gate_') && String(d.gate || '') === id) return e.kind === 'wrapup.gate_started' || d.result === 'ran' ? 'ran' : 'skipped';   // `removed` never ran
   }
   const role = { 'spec-check': 'speccheck', reviewer: 'reviewer' }[id];
   return wrapup[id] || (role && (reports[role] || {}).verdict ? 'ran' : '');

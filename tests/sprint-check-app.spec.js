@@ -9133,6 +9133,9 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(row('code-simplifier')).toHaveClass(/\bcur\b/);
         await push('wrapup.gate_finished', { gate: 'code-simplifier', result: 'skipped' }, T('21'));
         await expect(note).toHaveText('Off', { timeout: 8000 });
+        await push('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, T('22'));
+        await expect(note).toHaveCount(0, { timeout: 8000 });
+        await expect(row('code-simplifier')).toHaveClass(/\bdone\b/);
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
