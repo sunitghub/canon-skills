@@ -781,6 +781,9 @@ func TestAPIv1PipelineServesTheReadersNodes(t *testing.T) {
 			wv, ok := wn[k]
 			if !ok {
 				wv = "" // /api/pipeline omits an empty group, skip_on or only
+				if k == "tier_gated" {
+					wv = false // and a false tier_gated
+				}
 			}
 			if fmt.Sprint(gn[k]) != fmt.Sprint(wv) {
 				t.Errorf("node %d %s: %v, /api/pipeline %v", i, k, gn[k], wv)
@@ -797,7 +800,7 @@ func TestAPIv1PipelineServesTheReadersNodes(t *testing.T) {
 			t.Errorf("schema key %q missing from the response", k)
 		}
 	}
-	if fmt.Sprint(apiSchema()["pipeline_node"]) != fmt.Sprint([]string{"id", "kind", "order", "on", "skip_on", "only", "group"}) {
+	if fmt.Sprint(apiSchema()["pipeline_node"]) != fmt.Sprint([]string{"id", "kind", "order", "on", "skip_on", "only", "group", "tier_gated"}) {
 		t.Errorf("schema pipeline_node %v", apiSchema()["pipeline_node"])
 	}
 	bad := v1Get(t, "GET", "/api/v1/pipeline?project=ffffffffffff", "")

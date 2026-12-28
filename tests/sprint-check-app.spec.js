@@ -9105,6 +9105,55 @@ test.describe('cockpit in board (t-ddc8)', () => {
 
     // t-bdba (user: "this also something that needs to be displayed in the SPRINT PROGRESS card"): a stamped test run during Build. Good, then bad,
     // then good in one card, so a mark left behind fails. Protects the rail's card, from the ticket's evidence.* events.
+    // t-59b7: with the route's real shape (a tier-gated node is on: false, tier_gated: true) a step this ticket runs is never Off; one card,
+    // Off then not Off then Off again. Protects the Cockpit rail's card.
+    test('a tier-gated or off step the ticket runs is never drawn Off (t-59b7)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '59b7'), T = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const sprint = [ev('sprint.started', {}, T('00'), id)], events = [...sprint];
+      const push = async (...a) => { const e = ev(...a, id); sprint.push(e); events.push(e); await page.evaluate(async t => { await (await import('/static/board-cockpit-rail.js')).renderCockpitProgress((await import('/static/board-render.js')).findTicketById(t)); }, id); };   // the rail's own refresh, without its 5 s wait
+      const row = n => card(page).locator(`.spc-row[data-spc-row="${n}"]`);
+      try {
+        await page.route('**/api/v1/pipeline**', json({ schema: 1, nodes: SPC_NODES.map(n => (n.id === 'code-simplifier' ? { ...n, on: false } : n)) }));
+        await openRail(page, id, { now: T('40'), sprint, events, opts: { plan: PLAN_WRITTEN }, served: { plan_tier: 'high-risk', spec_check: 'on' } });
+        for (const [gate, name, mm] of [['speccheck', 'spec-check', '01'], ['reviewer', 'reviewer', '10']]) {
+          await expect(row(name)).not.toHaveClass(/\bgone\b/);
+          await push('gate.started', { role: gate }, T(mm));
+          await expect(row(name)).toHaveClass(/\bcur\b/, { timeout: 8000 });
+          await expect(row(name)).toHaveAttribute('title', /: Running/);
+          await expect(row(name)).not.toHaveClass(/\bgone\b/);
+          await expect(card(page).locator('.spc-live')).toHaveAttribute('data-tone', 'amber');
+          await push('gate.finished', { role: gate, verdict: 'READY' }, T(String(Number(mm) + 1).padStart(2, '0')));
+          await expect(row(name)).toHaveClass(/\bdone\b/, { timeout: 8000 });
+          if (gate === 'speccheck') await push('plan.approved', {}, T('05'));
+        }
+        const note = row('code-simplifier').locator('.spc-note.off');
+        await expect(note).toHaveText('Off');
+        await push('wrapup.gate_started', { gate: 'code-simplifier' }, T('20'));
+        await expect(note).toHaveCount(0, { timeout: 8000 });
+        await expect(row('code-simplifier')).toHaveClass(/\bcur\b/);
+        await push('wrapup.gate_finished', { gate: 'code-simplifier', result: 'skipped' }, T('21'));
+        await expect(note).toHaveText('Off', { timeout: 8000 });
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    // t-59b7: a tier-gated step on a ticket that is not high-risk: Off with its reason, and "high-risk only" while the plan has no Tier.
+    test('a tier-gated step reads Off on a normal ticket and "high-risk only" with no tier (t-59b7)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '59b7'), none = newTicketId(PROJECT_ROOT, '59b8'), T = '2026-11-19T10:00:00.000Z';
+      const row = n => card(page).locator(`.spc-row[data-spc-row="${n}"]`);
+      try {
+        await openRail(page, id, { sprint: [ev('sprint.started', {}, T, id)], served: { plan_tier: 'normal', spec_check: 'off' } });
+        await expect(row('reviewer').locator('.spc-note.off')).toHaveAttribute('title', 'High-risk sprints only');
+        await openRail(page, none, { sprint: [ev('sprint.started', {}, T, none)] });
+        await expect(row('reviewer').locator('.spc-note.hr')).toHaveText('high-risk only');
+        await expect(row('reviewer')).not.toHaveClass(/\bgone\b/);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+        removeTestTicket(PROJECT_ROOT, none);
+      }
+    });
+
     test('a stamped test run during Build shows under Build: running, passed, failed, not finished (t-bdba) @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'bdba'), T = mm => `2026-11-19T10:${mm}:00.000Z`, B = { name: 'board-spec', heavy: 'board' };
       const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id)], events = [...sprint];
@@ -9235,7 +9284,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const id = newTicketId(PROJECT_ROOT, 'bcc1');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
-        await openRail(page, id, { now: at('46'), sprint: [
+        await openRail(page, id, { now: at('46'), served: { plan_tier: 'high-risk' }, sprint: [
           ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.started', {}, at('20'), id),
           ev('wrapup.gate_finished', { gate: 'doc-audit', result: 'skipped' }, at('21'), id), ev('wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }, at('22'), id),
           ev('gate.finished', { role: 'evaluator', verdict: 'pass' }, at('40'), id), ev('gate.started', { role: 'reviewer', attempt: '1' }, at('45'), id),

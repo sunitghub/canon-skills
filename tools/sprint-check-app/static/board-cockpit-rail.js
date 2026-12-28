@@ -5,7 +5,7 @@ import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
-import { buildStamps, lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, wrapupRows } from './sprint-progress-card.js';
+import { buildStamps, lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, ticketNodes, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, sessionWorking, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
 import { cockpitPathKey, maybeMountCockpitTerminal, renderCockpitWorktree, syncGithubPanel } from './board-worktree.js';
 
@@ -642,9 +642,9 @@ export async function renderCockpitProgress(t) {
   const unavailable = () => { if (cs === cockpitState) { box.innerHTML = '<div class="spc-ev-empty">Sprint progress unavailable</div>'; p.html = ''; } };
   // one read of the nodes per tab: a render that overlaps another waits on the same request; a failed read is retried next tick
   if (!p.nodes) p.nodes = v1List('/api/v1/pipeline', 'nodes').then(n => { if (!n) p.nodes = null; return n; });
-  const nodes = await p.nodes;
+  const served = await p.nodes;
   if (cs !== cockpitState) return;
-  if (!nodes) { unavailable(); return; }
+  if (!served) { unavailable(); return; }
   const snap = await v1List(`/api/v1/sprint/${encodeURIComponent(t.id)}`, 'events');
   if (cs !== cockpitState) return;
   if (!snap) { unavailable(); return; }
@@ -673,12 +673,14 @@ export async function renderCockpitProgress(t) {
   if (cs !== cockpitState) return;
   const planWritten = ckDocHasSubstance('plan', (cs.docSeen || {}).plan);
   const mode = lightFromEvents(ticketMode(t), [...snap, ...(p.events || [])]);   // t-323f: the close's own record, not a stale ticket
+  const planTier = String(t.plan_tier || ''), artifacts = { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) };
+  const nodes = ticketNodes(served, [...snap, ...(p.events || [])], artifacts, { planTier, mode });   // t-59b7: every card call below reads these
   // t-985c: start times from the ticket's events, the snapshot's (one per kind) filling what the events window no longer holds
   const times = { ...stepStartTimes(nodes, snap, mode), ...stepStartTimes(nodes, p.events || [], mode) };
   // t-fdab: the board's plan_tier and spec_check (walk.PlanTier / walk.Active, the rules sprint approve reads) for the plan stretch
   // a missing spec_check (a failed read, an older board) counts as runs, as a missing Tier does for walk.Active: never a false red
-  const plan = { planWritten, planTier: String(t.plan_tier || ''), specRuns: t.spec_check !== 'off' };
-  const rows = rowStates(nodes, [...snap, ...(p.events || [])], { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) }, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
+  const plan = { planWritten, planTier, specRuns: t.spec_check !== 'off' };
+  const rows = rowStates(nodes, [...snap, ...(p.events || [])], artifacts, plan);   // t-bcc1; t-e371: + reports, Wrapup Gates
   const setup = setupLine(snap.find(e => e && e.kind === 'sprint.started'), src.presets, src.pipe);
   const stamps = buildStamps([...snap, ...(p.events || [])]);   // t-bdba
   const live = { ...sprintProgress(nodes, snap, { ...plan, needsYou, mode, working: sessionWorking() }), times, rows, stamps, setup };

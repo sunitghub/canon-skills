@@ -4,6 +4,7 @@
   "kind": "step",
   "order": 10,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -13,6 +14,7 @@
   "kind": "step",
   "order": 20,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -21,7 +23,8 @@
   "id": "spec-check",
   "kind": "agent",
   "order": 25,
-  "on": true,
+  "on": false,
+  "tier_gated": true,
   "skip_on": "normal",
   "only": "",
   "group": ""
@@ -31,6 +34,7 @@
   "kind": "you",
   "order": 30,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -40,6 +44,7 @@
   "kind": "step",
   "order": 40,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -49,6 +54,7 @@
   "kind": "you",
   "order": 45,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "manual",
   "group": ""
@@ -58,6 +64,7 @@
   "kind": "gate",
   "order": 50,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light",
   "only": "",
   "group": "wrapup"
@@ -67,6 +74,7 @@
   "kind": "gate",
   "order": 52,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light",
   "only": "",
   "group": "wrapup"
@@ -76,6 +84,7 @@
   "kind": "gate",
   "order": 54,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light",
   "only": "",
   "group": "wrapup"
@@ -85,6 +94,7 @@
   "kind": "gate",
   "order": 60,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light",
   "only": "",
   "group": ""
@@ -94,6 +104,7 @@
   "kind": "agent",
   "order": 62,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light",
   "only": "",
   "group": ""
@@ -102,7 +113,8 @@
   "id": "reviewer",
   "kind": "agent",
   "order": 70,
-  "on": true,
+  "on": false,
+  "tier_gated": true,
   "skip_on": "light,manual,normal",
   "only": "",
   "group": ""
@@ -112,6 +124,7 @@
   "kind": "gate",
   "order": 80,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -121,6 +134,7 @@
   "kind": "gate",
   "order": 90,
   "on": true,
+  "tier_gated": false,
   "skip_on": "light,manual",
   "only": "",
   "group": ""
@@ -130,6 +144,7 @@
   "kind": "step",
   "order": 95,
   "on": true,
+  "tier_gated": false,
   "skip_on": "manual",
   "only": "",
   "group": ""
@@ -139,6 +154,7 @@
   "kind": "agent",
   "order": 100,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""
@@ -148,6 +164,7 @@
   "kind": "step",
   "order": 105,
   "on": true,
+  "tier_gated": false,
   "skip_on": "manual",
   "only": "",
   "group": ""
@@ -157,6 +174,7 @@
   "kind": "step",
   "order": 110,
   "on": true,
+  "tier_gated": false,
   "skip_on": "",
   "only": "",
   "group": ""

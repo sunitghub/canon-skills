@@ -21,9 +21,9 @@ export function skippedBy(n, mode) {
 
 // each row: what the ticket of this kind does at the node. A node only Manual tickets have is left out of the others.
 function note(n, mode) {
-  if (n.tier_gated && n.on === false) return ['hr', 'high-risk only'];   // t-1a01: the plan's Tier decides it; the card has no Tier, so it does not claim a skip or a run
+  if (n.tier_gated && n.on === false) return ['hr', 'high-risk only'];   // t-1a01: no plan Tier (the preview, or none written yet): no claim of a skip or a run
   // t-d282: an Off or Skipped row's note is one word; its reason is the tooltip (the third value), also its accessible name
-  if (n.on === false) return ['off', 'Off', n.off_by ? `Off in the ${n.off_by} tier` : 'Off in this project'];   // t-84b1: the Pipeline preview names the tier that turned it off
+  if (n.on === false) return ['off', 'Off', n.off_why || (n.off_by ? `Off in the ${n.off_by} tier` : 'Off in this project')];   // t-84b1: the Pipeline preview names the tier that turned it off
   const sb = skippedBy(n, mode);
   if (sb) return ['skip', 'Skipped', 'Skipped by ' + sb.replace('light check', 'the light check').replace(' + ', ' and ')];
   if (n.id === 'your-test') return ['wait', 'waiting for your test'];
@@ -56,6 +56,32 @@ const SWITCH_FAIL = { // t-985c: a Build switch that did not start the build (t-
   not_at_rest: d => `Build switch: the session was not ready (${d.reason || 'unknown'})`,
   write_error: () => 'Build switch: could not type into the session',
 };
+
+// t-59b7: the newest thing this ticket recorded for a node: 'ran' (a start, a finish, a report or a `ran` row), 'skipped' or ''.
+// This run's events first; with none, the Wrapup Gates table and the gate reports, whatever run wrote them.
+function recordOf(id, run, { reports = {}, wrapup = {} }) {
+  for (let i = run.length - 1; i >= 0; i--) {
+    const e = run[i], d = e.data || {};
+    if (/^gate\.(started|finished)$/.test(e.kind) && ROLE_NODE[String(d.role || '')] === id) return 'ran';
+    if (e.kind.startsWith('wrapup.gate_') && String(d.gate || '') === id) return d.result === 'skipped' ? 'skipped' : 'ran';
+  }
+  const role = { 'spec-check': 'speccheck', reviewer: 'reviewer' }[id];
+  return wrapup[id] || (role && (reports[role] || {}).verdict ? 'ran' : '');
+}
+
+// t-59b7: the nodes as THIS ticket meets them, for the live card only: a node is Off when the ticket will not run it and has not. A
+// tier-gated node (served on: false) runs on a high-risk plan Tier, is Off on any other, and says "high-risk only" while there is no Tier
+// (with no Tier, a Manual or light-check skip wins: that the ticket will not run it is already known).
+export function ticketNodes(nodes, events, artifacts = {}, { planTier = '', mode = 'normal' } = {}) {
+  const run = sinceStart(sortedEvents(events));
+  return (nodes || []).map(n => {
+    if (n.on !== false) return n;
+    if ((INLINE_GATES.includes(n.id) || n.id === 'spec-check' || n.id === 'reviewer') && recordOf(n.id, run, artifacts) === 'ran') return { ...n, on: true };
+    if (!n.tier_gated) return n;
+    if (!planTier) return skippedBy(n, mode) ? { ...n, on: true } : n;
+    return planTier === 'high-risk' ? { ...n, on: true } : { ...n, tier_gated: false, off_why: 'High-risk sprints only' };
+  });
+}
 
 // t-985c: the first step of the close that runs for a ticket of this kind: the first node after Build that is not Your test and not
 // skipped or off (the light check skips the inline wrapup gates, so its first is security-review).
@@ -589,7 +615,7 @@ export function progressCardHtml(nodes, mode, live) {
     const cur = !!live && n.id === live.cur;
     const rs = (live && live.rows && live.rows[n.id]) || { state: '', runs: 0 };
     const runs = !!live && !gone && !cur && (live.also || []).includes(n.id);
-    const done = !!live && !gone && !cur && !runs && (live.closed || rs.state === 'done');
+    const done = !!live && !gone && cls !== 'hr' && !cur && !runs && (live.closed || rs.state === 'done');
     return { cls, text, why, gone, cur, runs, rs, done };
   };
   // t-bdba: the test runs under Build. One pulse at a time: a running one takes it from Build's own dot, never from "needs you" or a pending switch
@@ -631,7 +657,7 @@ export function progressCardHtml(nodes, mode, live) {
   // t-fdab: the Closing parent holds groups: its state reads every row under it, and it carries no count or time (its groups do)
   const group = g => {
     const parent = g.kids.some(k => k.kids);
-    const fs = g.kids.flatMap(k => (k.kids ? k.kids : [k])).map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone);
+    const fs = g.kids.flatMap(k => (k.kids ? k.kids : [k])).map(n => ({ n, ...facts(n) })), counted = fs.filter(f => !f.gone && f.cls !== 'hr');
     const through = counted.filter(f => f.done || (!!live && !f.cur && f.rs.state === 'skipped' && !f.runs));
     const failed = counted.some(f => f.rs.state === 'failed'), cur = counted.some(f => f.cur || f.runs);   // failed outranks current
     const all = counted.length > 0 && through.length === counted.length;

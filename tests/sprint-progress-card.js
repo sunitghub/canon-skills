@@ -9,14 +9,15 @@ const { pathToFileURL } = require('url');
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
 // t-9cc4: a start with no end is running only for some hours: now is just after the fixtures
 Date.now = () => Date.parse('2026-11-19T11:00:00.000Z');
-import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine }) => {
+import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine, ticketNodes }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
     else { fails++; console.log('  FAIL ' + name + (detail != null ? '  => ' + JSON.stringify(detail) : '')); }
   }
   // pipeline nodes as GET /api/v1/pipeline serves them (shared with the board spec's rail stubs)
-  const NODES = require('./fixtures/sprint-progress-nodes.json');
+  const SERVED = require('./fixtures/sprint-progress-nodes.json');
+  const NODES = ticketNodes(SERVED, [], {}, { planTier: 'high-risk' });   // t-59b7: the cases below are a ticket whose tier-gated gates run
   const IDS = NODES.filter(n => n.only !== 'manual').map(n => n.id);   // a Normal ticket's rows: a Manual-only node (your-test) is not drawn
   const DRAWN = IDS.flatMap(id => (id === 'build' ? [id, 'confirm-close'] : [id]));   // t-fdab: the card draws Confirm close first under Close
   const events = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:0${i}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
@@ -372,6 +373,51 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('the Pipeline preview keeps its head and draws no live state', prev.startsWith('<div class="spc-head">Sprint progress &middot; a Normal ticket</div>') && !/ (done|cur)\b|spc-live|spc-status|spc-t"|title=/.test(prev));
   }
 
+  // t-59b7: the rows of the served shape (tier-gated: on false, tier_gated true), as the rail draws them through ticketNodes. Protects the card
+  // the board loads: Off only for a step this ticket will not run and has not.
+  {
+    const sv = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:${String(i).padStart(2, '0')}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
+    const draw = (evs, { planTier = '', art = {}, mode = 'normal', nodes = SERVED } = {}) => {
+      const all = sv(evs), n = ticketNodes(nodes, all, art, { planTier, mode });
+      return progressCardHtml(n, mode, { ...sprintProgress(n, all, { planTier, mode }), rows: rowStates(n, all, art, { planTier }) });
+    };
+    const li = (html, id) => (new RegExp(`<li class="spc-row[^"]*" data-spc-row="${id}"[^]*?</li>`).exec(html) || [''])[0];
+    const off = h => / gone\b/.test(h.slice(0, h.indexOf('>'))) || />Off</.test(h);
+    const count = html => (/data-spc-grp="close">[^]*?<span class="spc-note spc-count">([^<]*)</.exec(html) || [])[1] || '';
+    for (const [id, role] of [['spec-check', 'speccheck'], ['reviewer', 'reviewer']]) {
+      const running = li(draw([['sprint.started'], ['plan.approved'], ['gate.started', { role }]], { planTier: 'high-risk' }), id);
+      ok(`t-59b7 C2: high-risk ${id} running is current and titled, not Off`, /spc-row cur/.test(running) && /title="[^"]*: Running/.test(running) && !off(running), running);
+      ok(`t-59b7 C2: high-risk ${id} not yet run is not Off`, !off(li(draw([['sprint.started']], { planTier: 'high-risk' }), id)));
+    }
+    ok('t-59b7 C2: the light check still skips a high-risk Reviewer', /Skipped/.test(li(draw([['sprint.started']], { planTier: 'high-risk', mode: 'normal+light' }), 'reviewer')));
+    ok('t-59b7: with no tier a light-check ticket reads Skipped, not "high-risk only"', /Skipped/.test(li(draw([['sprint.started']], { mode: 'normal+light' }), 'reviewer')));
+    for (const tier of ['normal', 'bugfix', 'trivial']) {
+      const h = li(draw([['sprint.started']], { planTier: tier }), 'reviewer');
+      ok(`t-59b7 C4: ${tier} draws Off "High-risk sprints only"`, off(h) && h.includes('title="High-risk sprints only"'), h);
+    }
+    const none = li(draw([['sprint.started']]), 'reviewer');
+    ok('t-59b7 C4: no tier yet says "high-risk only", not struck', none.includes('high-risk only') && !/ gone\b/.test(none), none);
+    const closed = draw([['sprint.started'], ['sprint.completed']]);
+    ok('t-59b7 C4: a closed card never draws an untiered gate done, nor counts it', !/ done\b/.test(li(closed, 'reviewer').slice(0, 60)) && count(closed) === count(draw([['sprint.started'], ['sprint.completed']], { planTier: 'normal' })), [li(closed, 'reviewer'), count(closed)]);
+    ok('t-59b7 C4: neither state counts in the group', count(draw([['sprint.started']])) === count(draw([['sprint.started']], { planTier: 'normal' })) && count(draw([['sprint.started']], { planTier: 'normal' })) === `0 of ${Number((count(draw([['sprint.started']], { planTier: 'high-risk' })).split(' of ')[1])) - 1}`, [count(draw([['sprint.started']])), count(draw([['sprint.started']], { planTier: 'high-risk' }))]);
+    const all = SERVED.map(n => (n.id === 'reviewer' ? { ...n, on: true } : n));
+    ok('t-59b7 C4: a tier-gated row served on: true draws as any row', !off(li(draw([['sprint.started']], { planTier: 'normal', nodes: all }), 'reviewer')));
+    // C3: an off row (Economy's code-simplifier) is not Off once the ticket recorded it; a newer `skipped` leaves it Off
+    const eco = SERVED.map(n => (n.id === 'code-simplifier' ? { ...n, on: false } : n));
+    const simp = (evs, o = {}) => li(draw(evs, { nodes: eco, ...o }), 'code-simplifier');
+    ok('t-59b7 C3: no record leaves it Off', off(simp([['sprint.started']])));
+    ok('t-59b7 C3: a started row is not Off', !off(simp([['sprint.started'], ['wrapup.gate_started', { gate: 'code-simplifier' }]])));
+    ok('t-59b7 C3: a `ran` row is not Off', !off(simp([['sprint.started'], ['wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }]])));
+    ok('t-59b7 C3: the newest record `skipped` stays Off', off(simp([['sprint.started'], ['wrapup.gate_started', { gate: 'code-simplifier' }], ['wrapup.gate_finished', { gate: 'code-simplifier', result: 'skipped' }]])));
+    ok('t-59b7 C3: a `ran` Wrapup Gates row counts', !off(simp([['sprint.started']], { art: { wrapup: { 'code-simplifier': 'ran' } } })));
+    ok('t-59b7 C3: a `skipped` Wrapup Gates row stays Off', off(simp([['sprint.started']], { art: { wrapup: { 'code-simplifier': 'skipped' } } })));
+    ok('t-59b7 C3: an earlier run\'s record does not count', off(simp([['wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }], ['sprint.started']])));
+    ok('t-59b7 C3: a reviewer report verdict counts on a normal ticket', !off(li(draw([['sprint.started']], { planTier: 'normal', art: { reports: { reviewer: { verdict: 'yes' } } } }), 'reviewer')));
+    // C5: the Pipeline tab's preview never goes through ticketNodes
+    const prev = li(progressCardHtml(SERVED, 'normal'), 'reviewer');
+    ok('t-59b7 C5: the preview says "high-risk only", not struck', prev.includes('high-risk only') && !/ gone\b/.test(prev), prev);
+  }
+
   // a ticket's mode from its manual / light fields (strings or booleans); a leftover demo: true is read and ignored (t-f38f)
   ok('ticketMode', ticketMode({ demo: 'true' }) === 'normal' && ticketMode({ manual: true }) === 'manual' && ticketMode({ demo: true, manual: 'true' }) === 'manual' && ticketMode({ light: 'true' }) === 'normal+light' && ticketMode({ manual: 'false' }) === 'normal' && ticketMode(null) === 'normal');
 
@@ -383,8 +429,12 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     if (out === null) console.log('  skip the fixture matches tools/pipeline.sh (bash or the reader unavailable)');
     else {
       const dash = v => (v === '-' ? '' : v);
-      const real = out.trim().split('\n').map(l => l.split('\t')).map(f => ({ id: f[1], kind: f[2], order: Number(f[0]), on: f[3] === 'on', skip_on: dash(f[9]), only: dash(f[10]), group: dash(f[5]) }));
-      ok('the node fixture equals canon\'s pipeline as tools/pipeline.sh resolves it', JSON.stringify(real) === JSON.stringify(NODES), real.map(n => n.id));
+      // as the board's pipelineGate serves it: a tier-gated node (skip_on lists normal) is on only when the project runs it on every tier
+      const real = out.trim().split('\n').map(l => l.split('\t')).map(f => {
+        const gated = dash(f[9]).split(',').includes('normal');
+        return { id: f[1], kind: f[2], order: Number(f[0]), on: gated ? f[3] === 'all' : f[3] === 'on' || f[3] === 'all', tier_gated: gated, skip_on: dash(f[9]), only: dash(f[10]), group: dash(f[5]) };
+      });
+      ok('the node fixture equals canon\'s pipeline as tools/pipeline.sh resolves it', JSON.stringify(real) === JSON.stringify(SERVED), real.map(n => n.id));
     }
   }
 

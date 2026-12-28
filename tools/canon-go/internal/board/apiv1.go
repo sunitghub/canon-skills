@@ -56,7 +56,7 @@ var v1EventKeys = []string{"schema", "id", "ts", "kind", "source", "project", "a
 
 // v1PipelineNode is a pipeline node's served keys (t-5ef8): the run order and what a ticket option skips, enough to draw a ticket's Sprint
 // progress card. The prompt, reason and model a node also has stay on the board's own /api/pipeline.
-var v1PipelineNode = []string{"id", "kind", "order", "on", "skip_on", "only", "group"}
+var v1PipelineNode = []string{"id", "kind", "order", "on", "skip_on", "only", "group", "tier_gated"}
 
 // v1SprintKinds are the lifecycle kinds the sprint snapshot keeps the latest of. Folding them into steps is t-5ef8's.
 var v1SprintKinds = []string{"sprint.started", "plan.approved", "build.switch", "close.started", "gate.started", "gate.finished", "gate.rejected", "manual_qa.recorded", "wrapup.gate_started", "wrapup.gate_finished", "close.confirmed", "close.asked", "close.declined", "sprint.completed", "implement.started", "step.cost", "session.model", "evidence.started", "evidence.stamped", "evidence.refused", "complete.started", "complete.refused", "session.fresh", "session.stop_ignored", "session.model_mismatch"} // t-1a63: + session.fresh; t-9cc4: + evidence.*, complete.*; t-985c: + build.switch, close.started, manual_qa.recorded; t-bcc1: + wrapup.*; t-1d4a: + the three kinds the card names a row's model from; t-fdab: + close.asked, close.declined
@@ -454,7 +454,7 @@ func v1SprintScan(files []string, root, ticketID string) []map[string]any {
 func v1PipelineOf(nodes []pipelineNode) []map[string]any {
 	out := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, map[string]any{"id": n.ID, "kind": n.Kind, "order": n.Order, "on": n.On, "skip_on": n.SkipOn, "only": n.Only, "group": n.Group})
+		out = append(out, map[string]any{"id": n.ID, "kind": n.Kind, "order": n.Order, "on": n.On, "skip_on": n.SkipOn, "only": n.Only, "group": n.Group, "tier_gated": n.Tier})
 	}
 	return out
 }
