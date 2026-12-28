@@ -360,6 +360,7 @@ echo "ok: started"
 EOF
 put .tickets/t-0000/evidence/p.sh '#!/usr/bin/env bash
 q() { [[ $1 == q ]]; }'
+printf '[[ a == b ]]\n' > notes.md
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
@@ -390,6 +391,13 @@ for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: 
   [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
 done
 assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
+[[ "$out" != *'unproven: notes.md'* ]] || fail "reverts: a non-code file was listed: $out"
+
+rows '{"guard":"a\u001b[31mb"}'
+reverts
+assert_contains "$out" 'PROVED g.sh a?[31mb'
+[[ "$out" != *$'\033'* ]] || fail "reverts: a control character reached the terminal"
+bounded "$TOOL" --base "$B2"; [[ "$code" == 2 && "$out" == *"at least one --map"* ]] || fail "reverts: no --map and no --reverts was not refused ($code): $out"
 
 rows '{}' '{"guard":"small","from":"-lt 10","to":"-lt 1000","expect":"FAIL: small"}' '{"guard":"elsewhere","expect":"FAIL: another check"}' \
   '{"guard":"early","expect":"ok: started"}' '{"guard":"loop","from":"echo no; return 1;","to":"sleep 30;"}'
