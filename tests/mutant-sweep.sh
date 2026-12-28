@@ -338,4 +338,138 @@ rm -f "$HOME/.canon/events.jsonl"
 # --- the real tree is untouched --------------------------------------------------------------------------------------------------
 assert_eq "$TREE_BEFORE" "$(git status --porcelain; find . -path ./.git -prune -o -type f -print0 | sort -z | xargs -0 shasum)"
 
+# --- t-713e: --reverts, hand-picked revert proofs run in clones of HEAD --------------------------------------------------------
+R2="$WORK/reverts"; mkdir -p "$R2/tests" && cd "$R2"
+git init -q -b main . && git config user.name t && git config user.email t@t
+put g.sh '#!/usr/bin/env bash'
+put tests/t-g.sh '#!/usr/bin/env bash'
+git add -A && git commit -q -m base
+B2="$(git rev-parse HEAD)"
+cat >> g.sh <<'EOF'
+pos() { [[ $1 -gt 0 ]] || { echo no; return 1; }; echo yes; }
+small() { [[ $1 -lt 10 ]] || { echo big; return 1; }; echo ok; }
+# a comment: [[ a == b ]]
+dup() { [[ $1 == x && $1 == x ]]; }
+EOF
+cat >> tests/t-g.sh <<'EOF'
+source ./g.sh
+git rev-parse -q --verify HEAD >/dev/null || { echo "FAIL: not a git checkout"; exit 1; }
+echo "ok: started"
+[[ "$(pos 0)" == no ]] || { echo "FAIL: pos accepted 0"; exit 1; }
+[[ "${1:-}" != small || "$(small 99)" == big ]] || { echo "FAIL: small accepted 99"; exit 1; }
+EOF
+ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
+git add -A && git commit -q -m change
+REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
+
+# rows <json object of overrides>...: each argument is one row, a good default with these fields replaced (null drops the field)
+rows() {
+  python3 -I - "$@" > "$WORK/rows.json" <<'PY'
+import json, sys
+out = []
+for a in sys.argv[1:]:
+    r = {'guard': 'pos', 'file': 'g.sh', 'from': '[[ $1 -gt 0 ]]', 'to': 'true', 'test': 'bash tests/t-g.sh', 'expect': 'FAIL: pos accepted 0'}
+    r.update(json.loads(a))
+    out.append({k: v for k, v in r.items() if v is not None})
+print(json.dumps(out))
+PY
+}
+reverts() { bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B2" --jobs 4 "$@"; }
+
+rows '{}' '{"guard":"small","from":"small() { [[ $1 -lt 10 ]] || { echo big; return 1; }; echo ok; }\n","to":"","test":"bash tests/t-g.sh small","expect":"FAIL: small"}'
+reverts
+[[ "$code" == 0 ]] || fail "reverts: two good rows exited $code: $out"
+assert_contains "$out" "PROVED g.sh pos"
+assert_contains "$out" "PROVED g.sh small"
+assert_contains "$out" "PROVED 2  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0"
+# C4: the two proved lines are covered, the uncovered one is named, comments and test files are not
+assert_contains "$out" 'unproven: g.sh:5 dup() {'
+for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: tests/'; do
+  [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
+done
+assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
+
+rows '{}' '{"guard":"small","from":"-lt 10","to":"-lt 1000","expect":"FAIL: small"}' '{"guard":"elsewhere","expect":"FAIL: another check"}' \
+  '{"guard":"early","expect":"ok: started"}' '{"guard":"loop","from":"echo no; return 1;","to":"sleep 30;"}'
+reverts --timeout 4
+assert_eq 1 "$code"
+for want in 'PROVED g.sh pos' 'SURVIVED g.sh small' 'ELSEWHERE g.sh elsewhere' 'BAD-EXPECT g.sh early' 'TIMEOUT g.sh loop' \
+  'PROVED 1  SURVIVED 1  ELSEWHERE 1  TIMEOUT 1  BAD-EXPECT 1'; do
+  assert_contains "$out" "$want"
+done
+assert_contains "$out" 'unproven: g.sh:3 small()'   # a row that is not PROVED covers nothing
+
+MARK="$WORK/reverts-ran"
+rows '{"test":"touch '"$MARK"'; exit 3"}'
+reverts
+assert_eq 1 "$code"; assert_contains "$out" "baseline fails: touch"
+assert_eq "" "$(grep -E '^(PROVED|SURVIVED|ELSEWHERE) ' "$WORK/out" || true)"
+rm -f "$MARK"
+
+# C3: every bad row or file refuses with exit 2 before any test runs, a good row in front of it included
+refuse() {   # refuse <expected text> <row overrides>
+  rows "{\"test\":\"touch '$MARK'\"}" "$(python3 -I -c 'import json,sys; r=json.loads(sys.argv[1]); r.setdefault("test","touch "+sys.argv[2]); print(json.dumps(r))' "$2" "$MARK")"
+  reverts
+  assert_eq 2 "$code"; assert_contains "$out" "$1"
+  [[ ! -e "$MARK" ]] || fail "reverts: a refused file ran a test ($1)"
+}
+refuse "row 2 (pos): field 'expect' is missing" '{"expect":null}'
+refuse "row 2 (pos): field 'to' is missing" '{"to":null}'
+refuse "row 2 (pos): field 'from' is not a string" '{"from":1}'
+refuse "row 2: field 'guard' is empty" '{"guard":""}'
+refuse "row 2 (pos): field 'test' is empty" '{"test":""}'
+refuse "row 2 (pos): 'from' and 'to' are the same" '{"to":"[[ $1 -gt 0 ]]"}'
+refuse "row 2 (pos): 'from' is not in g.sh" '{"from":"nowhere"}'
+refuse "row 2 (pos): 'from' is in g.sh more than once" '{"from":"$1 == x"}'
+refuse "row 2 (pos): file must be inside the project" '{"file":"/etc/hosts"}'
+refuse "row 2 (pos): file must be inside the project" '{"file":"../outside/o.sh"}'
+refuse "row 2 (pos): file must be inside the project" '{"file":"outdir/o.sh","from":"pos"}'
+refuse "row 2 (pos): file is not committed" '{"file":"gone.sh"}'
+refuse "row 2 (pos): file is a symlink" '{"file":"link.sh","from":"g.sh"}'
+for text in 'not json' '[]' '{}' '[1]'; do
+  printf '%s\n' "$text" > "$WORK/rows.json"; reverts
+  assert_eq 2 "$code"; assert_contains "$out" "rows.json"
+done
+bounded "$TOOL" --reverts "$WORK/absent.json" --base "$B2"; assert_eq 2 "$code"; assert_contains "$out" "absent.json"
+rows "{\"test\":\"touch '$MARK'\"}"
+echo '# dirt' >> g.sh; reverts
+assert_eq 2 "$code"; assert_contains "$out" "uncommitted tracked changes: g.sh"
+[[ ! -e "$MARK" ]] || fail "reverts: a dirty tree ran a test"
+git checkout -q g.sh
+bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B2" --map g.sh=true; assert_eq 2 "$code"; assert_contains "$out" "--reverts takes no --map"
+
+# C6: a test that pushes reaches nothing; an exported GIT_DIR does not redirect the clone; the caller's tickets dir is not handed on
+rows '{"test":"git push -q origin HEAD:refs/heads/pushed; bash tests/t-g.sh"}'
+reverts
+assert_eq 0 "$code"
+assert_eq "$REFS_BEFORE" "$(git for-each-ref)"
+rows '{"test":"[[ -z \"${CANON_TICKETS_DIR:-}\" ]] || { echo FAIL: tickets dir; exit 1; }; bash tests/t-g.sh"}'
+bounded env GIT_DIR="$R2/.git" GIT_WORK_TREE="$R2" CANON_TICKETS_DIR="$R2/.tickets" "$TOOL" --reverts "$WORK/rows.json" --base "$B2"
+[[ "$code" == 0 ]] || fail "reverts: exported git or tickets variables changed the run: $code: $out"
+assert_eq "$REFS_BEFORE" "$(git for-each-ref)"
+assert_eq "" "$(git status --porcelain)"
+assert_eq "$CANON_BEFORE" "$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
+leftover="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mutant-sweep.*')"
+[[ -z "$leftover" ]] || fail "reverts: temp root left behind: $leftover"
+
+: > "$PIDS"
+rows "{\"test\":\"sleep 120 & echo \$! >> '$PIDS'; wait\"}"
+"$TOOL" --reverts "$WORK/rows.json" --base "$B2" --timeout 60 > "$WORK/term.out" 2>&1 &
+SWEEP=$!
+for _ in $(seq 100); do [[ "$(wc -l < "$PIDS")" -ge 1 ]] && break; sleep 0.1; done
+[[ "$(wc -l < "$PIDS")" -ge 1 ]] || { kill "$SWEEP"; fail "reverts: TERM case never started a test"; }
+kill -TERM "$SWEEP"
+n=0
+while kill -0 "$SWEEP" 2>/dev/null; do
+  if (( ++n > 100 )); then kill -KILL "$SWEEP"; fail "reverts: still running 10 s after TERM"; fi
+  sleep 0.1
+done
+set +e; wait "$SWEEP"; code=$?; set -e
+assert_eq 130 "$code"
+while read -r pid; do
+  ! pid_alive "$pid" || { kill "$pid"; fail "reverts: test child $pid outlived a TERM'd run"; }
+done < "$PIDS"
+leftover="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mutant-sweep.*')"
+[[ -z "$leftover" ]] || fail "reverts: temp root left behind after TERM: $leftover"
+
 echo "PASS: mutant-sweep"

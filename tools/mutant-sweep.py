@@ -2,6 +2,7 @@
 """mutant-sweep — generated mutants over a sprint's changed lines (t-1fac).
 
 Usage: mutant-sweep [--base <ref>] [--jobs N] [--timeout S] [--report <md>] --map <file>=<test cmd> ...
+       mutant-sweep --reverts <file.json> [--base <ref>] [--jobs N] [--timeout S]
 
 Applies every operator in OPS at every occurrence on the lines added or changed since <base>
 (default: `sprint base-ref`, the merge-base with origin/<default branch>) in each mapped file, then runs that file's test command
@@ -10,10 +11,18 @@ sweep, 1 when a test fails unmutated (baseline), 2 on a usage or base-ref error,
 leak. The real tree is never written: copies, their HOME/TMPDIR/CANON_HOME/XDG_CONFIG_HOME and every
 test's process group live under one temp root that is removed on exit, timeout or interrupt. Caches that
 default under HOME (GOMODCACHE, GOPATH, GOCACHE, PLAYWRIGHT_BROWSERS_PATH) are resolved from the real
-environment and passed through. Canary (t-eb40): after the sweep, the real ~/.canon is scanned for the
+environment and passed through.
+
+--reverts (t-713e) runs hand-picked revert proofs: each row of the JSON list {guard, file, from, to, test, expect} replaces `from`
+with `to` in its own clone of HEAD (push disabled), commits it and runs `test`, which must fail and print `expect`. Verdicts:
+PROVED, SURVIVED, ELSEWHERE (failed without `expect`), TIMEOUT, BAD-EXPECT (`expect` prints on the unchanged clone). It then lists
+every changed guard line no PROVED row touches. Exit 0 only when every row is PROVED, 1 otherwise, 2 on a bad row or a dirty tree.
+
+Canary (t-eb40): after the sweep, the real ~/.canon is scanned for the
 temp root's path; a hit is printed as `mutant-sweep: LEAK <file>` and exits 4, after the report.
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -53,6 +62,10 @@ OPS = [
 SYM = set('=!<>&|')
 WORD = re.compile(r'\w')
 BLOCK = {'{', '}', 'fi', 'done', 'esac', 'then', 'else', 'do', ';;', '};', '});', ')', '])', '];'}
+# the operator families whose match marks a line as a guard (--reverts lists those no proved row covers)
+GUARD_FAMILIES = ('cmp', 'bool', 'negation', 'drop-conjunct', 'nil', 'err', 'identity', 'membership')
+REVERT_FIELDS = ('guard', 'file', 'from', 'to', 'test', 'expect')
+REVERT_VERDICTS = ['PROVED', 'SURVIVED', 'ELSEWHERE', 'TIMEOUT', 'BAD-EXPECT']
 FAIL_LINE = re.compile(r'^\s*(FAILED\b|FAIL\b|not ok\b|✗|✘)')   # FAILED: pytest's summary line (t-1816)
 
 
@@ -383,6 +396,185 @@ def is_test_path(p):
     return any(x in ('tests', 'test', '__tests__', 'spec') for x in parts[:-1]) or re.search(r'\.(test|spec)\.\w+$|_test\.(go|py)$|^test_\w+\.py$', parts[-1])
 
 
+def first_fail(text):
+    fl = [x.strip() for x in text.splitlines() if FAIL_LINE.match(x)]
+    return fl[0][:120] if fl else ''
+
+
+def shown(text):
+    """Row and source text comes from files; keep control bytes off the terminal."""
+    return ''.join(c if c.isprintable() else '?' for c in text)
+
+
+def candidate_lines(text, lang, want):
+    """(0-based index, line) for each code line of `want` (1-based numbers; None: every line), comments and docstrings left out."""
+    src = text.split('\n')
+    blind = blind_lines(src, lang)
+    for i, line in enumerate(src):
+        if (want is not None and i + 1 not in want) or i in blind:
+            continue
+        if line.strip() and not is_comment(line.strip(), lang):
+            yield i, line
+
+
+def load_rows(path, top):
+    """The --reverts rows, each checked against HEAD before any test runs. Raises SystemExit(2 text) naming the row or file."""
+    def bad(msg):
+        print(f'mutant-sweep: {shown(msg)}', file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        with open(path, encoding='utf-8') as fh:
+            rows = json.load(fh)
+    except (OSError, ValueError, RecursionError) as e:
+        bad(f'{path}: {e}')
+    if not isinstance(rows, list) or not rows:
+        bad(f'{path}: not a non-empty JSON list of rows')
+    real_top = os.path.realpath(top)
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            bad(f'{path}: row {n} is not an object')
+        name = f' ({row["guard"]})' if isinstance(row.get('guard'), str) and row['guard'] else ''
+        for k in REVERT_FIELDS:
+            if k not in row:
+                bad(f"row {n}{name}: field '{k}' is missing")
+            if not isinstance(row[k], str):
+                bad(f"row {n}{name}: field '{k}' is not a string")
+            if not row[k] and k != 'to':
+                bad(f"row {n}{name}: field '{k}' is empty")
+            try:
+                row[k].encode('utf-8')
+            except UnicodeError:
+                bad(f"row {n}{name}: field '{k}' is not valid text")
+            if '\0' in row[k]:
+                bad(f"row {n}{name}: field '{k}' holds a NUL")
+        if row['from'] == row['to']:
+            bad(f"row {n}{name}: 'from' and 'to' are the same")
+        f = os.path.normpath(row['file'])
+        if os.path.isabs(f) or f == '..' or f.startswith('..' + os.sep) or not os.path.realpath(os.path.dirname(os.path.join(real_top, f)) or real_top).startswith(real_top):
+            bad(f'row {n}{name}: file must be inside the project: {row["file"]}')
+        f = f.replace(os.sep, '/')
+        entry = git('--literal-pathspecs', 'ls-tree', 'HEAD', '--', f).stdout
+        if not entry:
+            bad(f'row {n}{name}: file is not committed: {row["file"]}')
+        if entry.startswith('120000'):
+            bad(f'row {n}{name}: file is a symlink: {row["file"]}')
+        if not entry.split()[1] == 'blob':
+            bad(f'row {n}{name}: file is not a file: {row["file"]}')
+        with open(f, encoding='utf-8', errors='surrogateescape', newline='') as fh:
+            text = fh.read()
+        at = text.find(row['from'])
+        if at < 0:
+            bad(f"row {n}{name}: 'from' is not in {row['file']}")
+        if text.find(row['from'], at + 1) >= 0:
+            bad(f"row {n}{name}: 'from' is in {row['file']} more than once")
+        row.update(file=f, text=text[:at] + row['to'] + text[at + len(row['from']):],
+                   lines=range(text.count('\n', 0, at), text.count('\n', 0, at + len(row['from']) - 1) + 1))
+    return rows
+
+
+def unproven(base, proved):
+    """`file:line source` for each changed guard line of a non-test logic file that no proved row touches."""
+    covered = {(r['file'], i) for r in proved for i in r['lines']}
+    r = git('diff', '-z', '--name-only', '--no-renames', base, 'HEAD')
+    if r.returncode:
+        raise SystemExit(f'mutant-sweep: git diff failed: {r.stderr.strip()}')
+    out = []
+    for path in sorted(x for x in r.stdout.split('\0') if x):
+        if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
+            continue
+        with open(path, errors='replace') as fh:
+            text = fh.read()
+        lang = lang_of(path, text)
+        if lang is None:
+            continue
+        for i, line in candidate_lines(text, lang, changed_lines(base, path, set())):
+            if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES for name, _ in mutants_for_line(line, lang)):
+                out.append(f'{path}:{i + 1} {line.strip()[:120]}')
+    return out
+
+
+def run_reverts(a, base, top, real_home):
+    rows = load_rows(a.reverts_path, top)
+    r = git('status', '--porcelain', '-z', '--untracked-files=no', '--', '.', ':(exclude).tickets')   # .tickets: where evidence is written
+    if r.returncode or r.stdout:
+        what = r.stdout.split('\0')[0][3:] if r.stdout else r.stderr.strip()
+        print(f'mutant-sweep: uncommitted tracked changes: {shown(what)}', file=sys.stderr)
+        return 2
+    head = git('rev-parse', 'HEAD').stdout.strip()
+    env = dict(os.environ, **home_caches())
+    # an exported GIT_DIR and kin would point the clone's git at this repo (t-0fd8); CANON_TICKETS_DIR would hand a test the real tickets
+    for k in git('rev-parse', '--local-env-vars').stdout.split() + ['CANON_TICKETS_DIR']:
+        env.pop(k, None)
+    root = tempfile.mkdtemp(prefix='mutant-sweep.')
+    sweep = Sweep(root, top, [], env, a.timeout)
+
+    def on_signal(sig, _frm):
+        sweep.stop()
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+
+    ex = ThreadPoolExecutor(a.jobs)
+
+    def collect(futs):   # the main thread only waits, so a signal never lands between starting a test and recording its group
+        pending = set(futs)
+        while pending:
+            _, pending = wait(pending, timeout=0.5)
+        return {key: f.result() for f, key in futs.items()}
+
+    try:
+        print(f'mutant-sweep: reverts, base {base[:12]}, {len(rows)} rows', flush=True)
+        bases = collect({ex.submit(sweep.run_clone, cmd, head): cmd for cmd in sorted({row['test'] for row in rows})})
+        for cmd, (rc, text) in bases.items():
+            if rc != 0:
+                why = f'no exit in {a.timeout}s' if rc is None else first_fail(text) or f'exit {rc}'
+                print(f'baseline fails: {shown(cmd)} ({shown(why)})', file=sys.stderr)
+                return 1
+        bad_expect = {n for n, row in enumerate(rows) if row['expect'] in bases[row['test']][1]}
+        done = collect({ex.submit(sweep.run_clone, row['test'], head, row): n for n, row in enumerate(rows) if n not in bad_expect})
+    except KeyboardInterrupt:
+        sweep.stop()
+        ex.shutdown(wait=True, cancel_futures=True)
+        print('mutant-sweep: interrupted; every test stopped and temp files removed', file=sys.stderr)
+        return 130
+    finally:
+        sweep.stop()
+        ex.shutdown(wait=True, cancel_futures=True)
+        shutil.rmtree(root, ignore_errors=True)
+
+    proved, counts = [], dict.fromkeys(REVERT_VERDICTS, 0)
+    for n, row in enumerate(rows):
+        detail = ''
+        if n in bad_expect:
+            st, detail = 'BAD-EXPECT', "'expect' is already printed by the unchanged run"
+        else:
+            rc, text = done[n]
+            if rc is None:
+                st, detail = 'TIMEOUT', f'no exit in {a.timeout}s'
+            elif rc == 0:
+                st = 'SURVIVED'
+            elif row['expect'] in text:
+                st = 'PROVED'
+                proved.append(row)
+            else:
+                st, detail = 'ELSEWHERE', f"exit {rc} without 'expect': {first_fail(text)}"
+        counts[st] += 1
+        print(shown(f"{st} {row['file']} {row['guard']}" + (f' | {detail}' if detail else '')))
+    print('  '.join(f'{k} {v}' for k, v in counts.items()))
+    leaks = canary(real_home, root)
+    for f in leaks:
+        print(f'mutant-sweep: LEAK {f} names the sweep root {root}', file=sys.stderr)
+    if not leaks:
+        print('canary: real ~/.canon untouched')
+    missing = unproven(base, proved)
+    for m in missing:
+        print(f'unproven: {shown(m)}')
+    print(f'unproven total: {len(missing)}')
+    if leaks:
+        return 4
+    return 0 if counts['PROVED'] == len(rows) else 1
+
+
 class Sweep:
     def __init__(self, root, top, files, env_base, timeout):
         self.root, self.top, self.files, self.timeout = root, top, files, timeout
@@ -402,17 +594,50 @@ class Sweep:
             elif os.path.isfile(src):
                 shutil.copy2(src, dst)
 
-    def run(self, cmd, path=None, new_text=None, lang=None):
-        """Returns (status, detail). One fresh copy, removed before returning."""
+    def fresh(self):
+        """A new numbered folder with the pinned HOME, TMPDIR, CANON_HOME and XDG_CONFIG_HOME inside; None once stopping."""
         with self.lock:
             if self.stopping:
-                return ('STOPPED', '')
+                return None
             self.n += 1
             d = os.path.join(self.root, f'm{self.n}')
+        for sub in ('home', 'tmp', 'canon-home', 'xdg'):
+            os.makedirs(os.path.join(d, sub))
+        return d
+
+    def pinned(self, d):
+        return dict(self.env_base, HOME=os.path.join(d, 'home'), TMPDIR=os.path.join(d, 'tmp'), CANON_HOME=os.path.join(d, 'canon-home'),
+                    XDG_CONFIG_HOME=os.path.join(d, 'xdg'))
+
+    def execute(self, cmd, d, work):
+        """Runs cmd in work, in its own process group. Returns (exit code, or None on timeout; output)."""
+        log = os.path.join(d, 'out.log')
+        with open(log, 'wb') as out:
+            p = subprocess.Popen(['bash', '-c', cmd], cwd=work, env=self.pinned(d), stdout=out, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, start_new_session=True)
+        with self.lock:
+            self.groups.add(p.pid)
+            if self.stopping:
+                self._kill(p.pid)
+        try:
+            rc = p.wait(timeout=self.timeout)
+        except subprocess.TimeoutExpired:
+            rc = None
+        # the test's own background children die with its group, finished or not
+        self._kill(p.pid)
+        p.wait()
+        with self.lock:
+            self.groups.discard(p.pid)
+        with open(log, errors='replace') as fh:
+            return rc, fh.read()
+
+    def run(self, cmd, path=None, new_text=None, lang=None):
+        """Returns (status, detail). One fresh copy, removed before returning."""
+        d = self.fresh()
+        if d is None:
+            return ('STOPPED', '')
         try:
             work = os.path.join(d, 'r')
-            for sub in ('home', 'tmp', 'canon-home', 'xdg'):
-                os.makedirs(os.path.join(d, sub))
             self.copy(work)
             if path is not None:
                 f = os.path.join(work, path)
@@ -422,38 +647,42 @@ class Sweep:
                          'go': ['gofmt', '-e', f]}[lang]
                 if subprocess.run(check, capture_output=True).returncode:
                     return ('INVALID', '')
-            env = dict(self.env_base, HOME=os.path.join(d, 'home'), TMPDIR=os.path.join(d, 'tmp'), CANON_HOME=os.path.join(d, 'canon-home'),
-                       XDG_CONFIG_HOME=os.path.join(d, 'xdg'))
-            log = os.path.join(d, 'out.log')
-            with open(log, 'wb') as out:
-                p = subprocess.Popen(['bash', '-c', cmd], cwd=work, env=env, stdout=out, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, start_new_session=True)
-            with self.lock:
-                self.groups.add(p.pid)
-                if self.stopping:
-                    self._kill(p.pid)
-            timed_out = False
-            try:
-                rc = p.wait(timeout=self.timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                rc = None
-            # the test's own background children die with its group, finished or not
-            self._kill(p.pid)
-            p.wait()
-            with self.lock:
-                self.groups.discard(p.pid)
-            with open(log, errors='replace') as fh:
-                text = fh.read()
-            if timed_out:
+            rc, text = self.execute(cmd, d, work)
+            if rc is None:
                 return ('KILLED(timeout)', f'no exit in {self.timeout}s')
             if rc == 0:
                 return ('SURVIVED', '')
-            fl = [x.strip() for x in text.splitlines() if FAIL_LINE.match(x)]
+            fl = first_fail(text)
             if fl:
-                return ('KILLED', fl[0][:120])
+                return ('KILLED', fl)
             tail = [x for x in text.splitlines() if x.strip()]
             return ('KILLED(crash)', f'exit {rc}: ' + (tail[-1][:100] if tail else ''))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def run_clone(self, cmd, head, row=None):
+        """One clone of HEAD, with the row's replacement committed. Returns (exit code or None on timeout, output); None once stopping."""
+        d = self.fresh()
+        if d is None:
+            return None
+        try:
+            work = os.path.join(d, 'r')
+            env = self.pinned(d)
+
+            def g(*args, cwd=work):
+                r = subprocess.run(['git', *args], cwd=cwd, env=env, capture_output=True, text=True, errors='replace')
+                if r.returncode:
+                    raise SystemExit(f'mutant-sweep: git {args[0]} failed in the clone: {r.stderr.strip()}')
+
+            g('clone', '-q', '--shared', '--no-checkout', self.top, work, cwd=d)
+            g('remote', 'set-url', '--push', 'origin', os.path.join(d, 'no-push'))
+            g('checkout', '-q', '--detach', head)
+            if row is not None:
+                with open(os.path.join(work, row['file']), 'w', encoding='utf-8', errors='surrogateescape', newline='') as fh:
+                    fh.write(row['text'])
+                g('-c', 'user.name=mutant-sweep', '-c', 'user.email=mutant-sweep@localhost', '-c', 'commit.gpgsign=false',
+                  '-c', 'core.hooksPath=' + os.path.join(d, 'no-hooks'), 'commit', '-q', '--no-verify', '-am', 'revert')
+            return self.execute(cmd, d, work)
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
@@ -554,9 +783,12 @@ def main():
     ap.add_argument('--jobs', type=int, default=min(os.cpu_count() or 1, 8))
     ap.add_argument('--timeout', type=int, default=300)
     ap.add_argument('--report')
+    ap.add_argument('--reverts', metavar='FILE.json')
     ap.add_argument('--map', action='append', default=[], metavar='FILE=CMD')
     a = ap.parse_args()
-    if not a.map:
+    if a.reverts and (a.map or a.report):
+        ap.error('--reverts takes no --map and no --report')
+    if not a.reverts and not a.map:
         ap.error('at least one --map <file>=<test cmd> is required')
     if a.jobs < 1 or a.timeout < 1:
         ap.error('--jobs and --timeout must be at least 1')
@@ -565,6 +797,7 @@ def main():
         print('mutant-sweep: not inside a git work tree', file=sys.stderr)
         return 2
     top = r.stdout.strip()
+    a.reverts_path = os.path.abspath(a.reverts) if a.reverts else None   # relative to where it was typed, not the top
     os.chdir(top)
     if a.base:
         r = git('rev-parse', '--verify', '--quiet', a.base + '^{commit}')
@@ -575,6 +808,8 @@ def main():
         print(f'mutant-sweep: {what}', file=sys.stderr)
         return 2
     base = r.stdout.strip()
+    if a.reverts:
+        return run_reverts(a, base, top, real_home)
 
     maps = {}
     for m in a.map:
@@ -615,12 +850,7 @@ def main():
             continue
         want = changed_lines(base, path, untracked) if path in changed else set()
         src = text.split('\n')
-        blind = blind_lines(src, lang)
-        for i, line in enumerate(src):
-            if (want is not None and i + 1 not in want) or i in blind:
-                continue
-            if not line.strip() or is_comment(line.strip(), lang):
-                continue
+        for i, line in candidate_lines(text, lang, want):
             for name, new in mutants_for_line(line, lang):
                 if new == line:
                     continue
