@@ -869,3 +869,25 @@ func TestAPIv1EventsScanOfAGoneClientReleasesItsSlot(t *testing.T) {
 		}
 	}
 }
+
+// Prod path: GET /api/v1/events and the cursor a subscriber takes from it (t-b259): a file named for no calendar date is no day of the reply,
+// so the cursor is one the stream accepts.
+func TestAPIv1EventsAJunkDayNameIsNoDay(t *testing.T) {
+	f := newEvFix(t)
+	f.append("2026-11-10", f.line(1, f.proj))
+	for _, d := range []string{"9999-99-99", "2026-02-30", "2026-13-45", "0000-00-00"} {
+		f.append(d, f.line(7, f.proj))
+		if err := os.WriteFile(filepath.Join(f.home, "events", d+".jsonl.gz"), []byte("junk"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := v1Get(t, "GET", "/api/v1/events", "")
+	b := v1Body(t, w)
+	cursor, _ := b["cursor"].(string)
+	if w.Code != 200 || b["log_from"] != "2026-11-10" || !strings.HasPrefix(cursor, "2026-11-10:") || len(b["events"].([]any)) != 1 {
+		t.Fatalf("snapshot: %d %s", w.Code, w.Body)
+	}
+	if resp := f.get("/api/v1/events/stream?cursor="+cursor, nil); resp.StatusCode != 200 {
+		t.Errorf("the reply's cursor is refused: %d", resp.StatusCode)
+	}
+}
