@@ -9,7 +9,7 @@ const { pathToFileURL } = require('url');
 const CARD = path.join(__dirname, '..', 'tools', 'sprint-check-app', 'static', 'sprint-progress-card.js');
 // t-9cc4: a start with no end is running only for some hours: now is just after the fixtures
 Date.now = () => Date.parse('2026-11-19T11:00:00.000Z');
-import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine, ticketNodes }) => {
+import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WAIT_LABEL, closeParent, lightFromEvents, sprintProgress, progressCardHtml, ticketMode, MODES, stepStartTimes, firstClosing, rowStates, topModel, ROW_END, INLINE_GATES, reportFacts, wrapupRows, shortModel, when, fullWhen, groupRows, setupLine, ticketNodes, needsStampCheck }) => {
   let fails = 0;
   function ok(name, cond, detail) {
     if (cond) console.log('  ok   ' + name);
@@ -18,6 +18,9 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
   // pipeline nodes as GET /api/v1/pipeline serves them (shared with the board spec's rail stubs)
   const SERVED = require('./fixtures/sprint-progress-nodes.json');
   const NODES = ticketNodes(SERVED, [], {}, { planTier: 'high-risk' });   // t-59b7: the cases below are a ticket whose tier-gated gates run
+  const fresh = (exit = '0') => ({ kind: 'fresh', exit });
+  const OK = { verdicts: { 'test-sh': fresh(), 'test-sh-fast': fresh() } };   // t-59b7: the check accepts both logs
+  const said = data => ({ verdicts: { [data.name]: fresh(data.exit) } });   // t-59b7: the check agrees with the stamp's own exit
   const IDS = NODES.filter(n => n.only !== 'manual').map(n => n.id);   // a Normal ticket's rows: a Manual-only node (your-test) is not drawn
   const DRAWN = IDS.flatMap(id => (id === 'build' ? [id, 'confirm-close'] : [id]));   // t-fdab: the card draws Confirm close first under Close
   const events = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:0${i}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
@@ -256,10 +259,10 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     const before = rowStates(NODES, evts([['sprint.started']]));
     ok('before any close event: nothing past Start is done, Spec check not yet "not run"', Object.entries(before).every(([id, v]) => v.state === (id === 'start' ? 'done' : '')), before);
     // t-a4e8: the full-suite stamp row ends on its own evidence.stamped (name test-sh): exit 0 done, else failed; another log never
-    const ts = (data) => rowStates(NODES, evts([['evidence.stamped', data]]))['test-stamp'].state;
+    const ts = (data) => rowStates(NODES, evts([['evidence.stamped', data]]), said(data))['test-stamp'].state;
     ok('test-stamp: done on a test-sh stamp with exit 0, failed on exit 1, nothing on another log', ts({ name: 'test-sh', exit: '0' }) === 'done' && ts({ name: 'test-sh', exit: '1' }) === 'failed' && ts({ name: 'pre-gate', exit: '0' }) === '');
     // t-749b: the fast-evidence row ends on the fast log or a full suite (which serves it); test-stamp never on the fast log
-    const fe = (data) => rowStates(NODES, evts([['evidence.stamped', data]]))['fast-evidence'].state;
+    const fe = (data) => rowStates(NODES, evts([['evidence.stamped', data]]), said(data))['fast-evidence'].state;
     ok('fast-evidence: done on test-sh-fast or test-sh exit 0, failed on exit 1, nothing on another log; test-stamp not on test-sh-fast',
       fe({ name: 'test-sh-fast', exit: '0' }) === 'done' && fe({ name: 'test-sh', exit: '0' }) === 'done' && fe({ name: 'test-sh-fast', exit: '1' }) === 'failed'
       && fe({ name: 'test-sh-only', exit: '0' }) === '' && ts({ name: 'test-sh-fast', exit: '0' }) === '');
@@ -418,6 +421,51 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-59b7 C5: the preview says "high-risk only", not struck', prev.includes('high-risk only') && !/ gone\b/.test(prev), prev);
   }
 
+  // t-59b7: the two stamp rows read `evidence.sh check`'s verdict on an open sprint. Protects the card the board loads: done only on a log the
+  // close would accept now.
+  {
+    const E = (mm, kind, data = {}) => ({ kind, ts: `2026-11-19T10:${String(mm).padStart(2, '0')}:00.000Z`, data: { ticket: 't-1', ...data } });
+    const fast = E(20, 'evidence.stamped', { name: 'test-sh-fast', exit: '0' }), full = (mm, more = {}) => E(mm, 'evidence.stamped', { name: 'test-sh', exit: '0', ...more });
+    const base = [E(0, 'sprint.started'), E(5, 'plan.approved'), E(10, 'close.started')];
+    const pass = E(30, 'gate.finished', { role: 'evaluator', verdict: 'pass' });
+    const st = (evs, verdicts) => { const r = rowStates(NODES, evs, { verdicts }); return { fe: r['fast-evidence'], ts: r['test-stamp'] }; };
+    const show = r => [r.state, r.tip || '', r.served || ''].join('|');
+    const STALE = 'Not current: stamped before the last change, or not a run this step accepts', NONE = 'Stamp not checked';
+    const is = (name, got, want) => ok('t-59b7 ' + name, got === want, got);
+    const one = [...base, full(25)];
+    is('C6: accepted fresh exit 0 is done', st(one, { 'test-sh': fresh() }).ts.state, 'done');
+    is('C6: covered is done', st(one, { 'test-sh': { kind: 'covered', exit: '1' } }).ts.state, 'done');
+    is('C6: fresh with another exit is failed', st(one, { 'test-sh': fresh('1') }).ts.state, 'failed');
+    is('C7: stale is empty with its tooltip', show(st(one, { 'test-sh': { kind: 'stale', exit: '0' } }).ts), `|${STALE}|`);
+    for (const [why, v] of [['unstamped', { 'test-sh': { kind: 'unstamped', exit: '?' } }], ['no verdict for the log', {}], ['no answer', null]])
+      is(`C8: ${why} is empty, not checked`, show(st(one, v).ts), `|${NONE}|`);
+    is('C8: a row with no stamp is as before', show(st(base, null).ts), '||');
+    const closed = [...base, full(25), E(40, 'sprint.completed')];
+    is('C8: a closed card draws as its stamp said', show(st(closed, null).ts), 'done||');
+    const both = [...base, fast, full(40)];
+    is('C6: an accepted fast log wins for fast-evidence, no served line', show(st(both, { 'test-sh-fast': fresh(), 'test-sh': fresh() }).fe), 'done||');
+    is('C6: else an accepted full log beats a stale fast one', st(both, { 'test-sh-fast': { kind: 'stale', exit: '0' }, 'test-sh': fresh() }).fe.state, 'done');
+    is('C6: failed beats not checked', st(both, { 'test-sh-fast': fresh('1') }).fe.state, 'failed');
+    is('C6: not checked beats stale', show(st(both, { 'test-sh-fast': { kind: 'stale', exit: '0' } }).fe), `|${NONE}|`);
+    is('C9: a full run before the Evaluator passed serves test-stamp from fast evidence', st([...base, full(25), pass], { 'test-sh': fresh() }).ts.served, 'served by fast evidence');
+    is('C9: ...and the row it ran for says nothing', st([...base, full(25), pass], { 'test-sh': fresh() }).fe.served, '');
+    is('C9: a full run after the Evaluator passed serves fast evidence from the test stamp', st([...base, pass, full(35)], { 'test-sh': fresh() }).fe.served, 'served by test stamp');
+    is('C9: ...and test-stamp says nothing', st([...base, pass, full(35)], { 'test-sh': fresh() }).ts.served, '');
+    for (const [why, evs] of [['reused', [...base, pass, full(35, { reused: '1' })]], ['stamped before the close', [E(0, 'sprint.started'), E(5, 'plan.approved'), full(8), E(10, 'close.started'), pass]]]) {
+      const r = st(evs, { 'test-sh': fresh() });
+      is(`C9: ${why}: both rows say an earlier stamp`, [r.fe.served, r.ts.served].join(), 'served by an earlier stamp,served by an earlier stamp');
+    }
+    is('C9: a reused stamp before the Evaluator says an earlier stamp, not fast evidence', st([...base, full(25, { reused: '1' }), pass], { 'test-sh': fresh() }).ts.served, 'served by an earlier stamp');
+    ok('t-59b7 C6: a running stamp is neither done nor tipped', show(st([...base, pass, full(35), E(40, 'evidence.started', { name: 'test-sh' })], { 'test-sh': fresh() }).ts) === '||');
+    ok('t-59b7 C10: the check is wanted only for an open sprint with a test-sh stamp', needsStampCheck(one) && needsStampCheck([...base, fast])
+      && !needsStampCheck(base) && !needsStampCheck(closed) && !needsStampCheck([...base, E(20, 'evidence.stamped', { name: 'pre-gate', exit: '0' })]) && !needsStampCheck([full(8), E(9, 'sprint.started')]));
+    const evs = [...base, full(25), pass];
+    const html = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows: rowStates(NODES, evs, { verdicts: { 'test-sh': fresh() } }) });
+    ok('t-59b7 C9: the served line is the row\'s second line', /data-spc-row="test-stamp"(?:(?!<\/li>)[^])*<span class="spc-sub">served by fast evidence<\/span>/.test(html), html);
+    const stale = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows: rowStates(NODES, evs, { verdicts: { 'test-sh': { kind: 'stale', exit: '0' } } }) });
+    ok('t-59b7 C7: the stale row carries the tooltip', stale.includes(`data-spc-row="test-stamp" title="${STALE}"`), stale);
+  }
+
   // a ticket's mode from its manual / light fields (strings or booleans); a leftover demo: true is read and ignored (t-f38f)
   ok('ticketMode', ticketMode({ demo: 'true' }) === 'normal' && ticketMode({ manual: true }) === 'manual' && ticketMode({ demo: true, manual: 'true' }) === 'manual' && ticketMode({ light: 'true' }) === 'normal+light' && ticketMode({ manual: 'false' }) === 'normal' && ticketMode(null) === 'normal');
 
@@ -476,7 +524,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     const T = m => Date.parse(`2026-11-19T10:${String(m).padStart(2, '0')}:00.000Z`);
     const ev = (kind, m, data) => ({ kind, ts: new Date(T(m)).toISOString(), data: { ticket: 't-1', ...data } });
     const grp = (html, g) => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}">[^]*?(?=<ol)`).exec(html) || ['', ''])
-    const draw = (evs, extra = {}) => { const rows = rowStates(NODES, evs, extra.art || {}); return progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows, times: stepStartTimes(NODES, evs), now: T(59), ...extra }); };
+    const draw = (evs, extra = {}) => { const rows = rowStates(NODES, evs, { ...OK, ...extra.art }); return progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, evs), rows, times: stepStartTimes(NODES, evs), now: T(59), ...extra }); };
     const wrap = ['code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it'];
     let evs = [ev('plan.approved', 1), ev('close.started', 10), ev('wrapup.gate_finished', 12, { gate: 'code-simplifier', result: 'ran' }), ev('wrapup.gate_finished', 14, { gate: 'code-reviewer', result: 'skipped' })];
     let [g, cls] = grp(draw(evs), 'wrapup');
@@ -722,7 +770,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     const E = (m, kind, data) => ({ kind, ts: T(m), data: { ticket: 't-1', ...(data || {}) } });
     const draw = (evs, now, o = {}) => {
       const opts = { working: true, now: Date.parse(T(now)), planWritten: true, ...o };
-      const st = sprintProgress(NODES, evs, opts), own = rowStates(NODES, evs, {}, opts);
+      const st = sprintProgress(NODES, evs, opts), own = rowStates(NODES, evs, OK, opts);
       const html = progressCardHtml(NODES, 'normal', { ...st, rows: own, times: stepStartTimes(NODES, evs), now: opts.now });
       const still = html.includes('data-still="1"'), cur = rows(html).filter(r => / cur\b/.test(r.cls)).map(r => r.id);
       const grp = g => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(html) || [])[1] || '';

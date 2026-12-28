@@ -342,6 +342,31 @@ const GATE_ROLE = { 'spec-check': 'speccheck', reviewer: 'reviewer', eval: 'eval
 // t-749b: the log names that end each stamp row: the evaluator's fast evidence (or a full suite, which serves it), the full suite after it
 const STAMP_LOGS = { 'fast-evidence': ['test-sh-fast', 'test-sh'], 'test-stamp': ['test-sh'] };
 
+// t-59b7: what `evidence.sh check`'s verdict says of one log: accepted, failed, stale or unchecked (no verdict, or `unstamped`), best first
+const STAMP_CLASSES = ['accepted', 'failed', 'unchecked', 'stale'];
+const STAMP_TIPS = { stale: 'Not current: stamped before the last change, or not a run this step accepts', unchecked: 'Stamp not checked' };
+function stampClass(v) {
+  if (v && v.kind === 'covered') return 'accepted';
+  if (v && v.kind === 'fresh') return String(v.exit) === '0' ? 'accepted' : 'failed';
+  return v && v.kind === 'stale' ? 'stale' : 'unchecked';
+}
+// t-59b7: an open sprint's stamp row, from its logs' verdicts: null with no stamp event, else { state, tip, served }. A row is done only on a
+// log the close would accept now. served: who a full run that serves this row was made for, when not this row.
+function stampVerdict(id, run, verdicts, from) {
+  const logs = STAMP_LOGS[id].map(name => ({ name, e: run.filter(x => x.kind === 'evidence.stamped' && String((x.data || {}).name || '') === name).pop() }))
+    .filter(l => l.e).map(l => ({ ...l, cls: stampClass((verdicts || {})[l.name]) }));
+  if (!logs.length) return null;
+  const own = logs.find(l => l.name === 'test-sh-fast' && l.cls === 'accepted');
+  const best = own || logs.sort((a, b) => STAMP_CLASSES.indexOf(a.cls) - STAMP_CLASSES.indexOf(b.cls))[0];
+  const out = { state: best.cls === 'accepted' ? 'done' : best.cls === 'failed' ? 'failed' : '', tip: STAMP_TIPS[best.cls] || '', served: '' };
+  if (out.state === 'done' && best.name === 'test-sh') {
+    const owner = stampRow(best.e, run);
+    if (String((best.e.data || {}).reused || '') === '1' || from === null || tsOf(best.e) < from) out.served = 'served by an earlier stamp';
+    else if (owner !== id) out.served = `served by ${owner === 'fast-evidence' ? 'fast evidence' : 'test stamp'}`;
+  }
+  return out;
+}
+
 // t-1d4a: step.cost's `models` ("model:calls,model:calls") -> the model with the most calls, the first listed on a tie; '' for none. Pure.
 export function topModel(models) {
   let best = '', most = 0;
@@ -404,7 +429,7 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
   };
   for (const n of (nodes || [])) {
     const id = n.id;
-    let state = '';
+    let state = '', stamp = null;
     if (id === 'start') state = last('sprint.started') ? 'done' : '';
     else if (id === 'plan') state = last('plan.approved') || planWritten || planTier ? 'done' : '';
     else if (id === 'approve-plan') state = last('plan.approved') ? 'done' : '';
@@ -418,14 +443,23 @@ export function rowStates(nodes, events, artifacts = {}, { planWritten = false, 
       state = !v && !e ? '' : v === 'pass' ? 'done' : 'failed';
     }
     else if (id === 'close') state = last('sprint.completed') ? 'done' : '';
-    else if (STAMP_LOGS[id]) { const e = last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || ''))); state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed'; const s = stampOf(id); if (s && s.kind !== 'evidence.stamped') state = s.kind === 'evidence.refused' ? 'failed' : ''; }   // t-a4e8, t-749b, t-9cc4
+    else if (STAMP_LOGS[id]) {   // t-a4e8, t-749b, t-9cc4; t-59b7: an open sprint's row reads the check's verdict, a closed one its stamp
+      const e = last('evidence.stamped', x => STAMP_LOGS[id].includes(String(x.name || '')));
+      state = !e ? '' : String(d(e).exit) === '0' ? 'done' : 'failed';
+      if (!run.some(x => x.kind === 'sprint.completed')) {
+        const v = stampVerdict(id, run, artifacts && artifacts.verdicts, from);
+        if (v) { state = v.state; stamp = v; }
+      }
+      const s = stampOf(id);
+      if (s && s.kind !== 'evidence.stamped') { state = s.kind === 'evidence.refused' ? 'failed' : ''; stamp = null; }
+    }
     else if (INLINE_GATES.includes(id)) {
       const e = last('wrapup.gate_finished', x => String(x.gate || '') === id);
       const r = e ? String(d(e).result || '') : String(wrap[id] || '');   // t-e371: else the Wrapup Gates row in acceptance.md
       state = r === 'ran' ? 'done' : r === 'skipped' ? 'skipped' : '';
     }
     // t-beed: the door (sprint.completed's, t-7932) is not shown: it decides the light check before the close, and a closed card offers nothing to act on
-    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id) };
+    out[id] = { state, runs: GATE_ROLE[id] ? count('gate.started', role(GATE_ROLE[id])) : 0, model: modelOf(id), end: endOf(id), ...(stamp && { tip: stamp.tip, served: stamp.served }) };
   }
   // t-9cc4: the Board spec row exists only once a full board spec was stamped in this close
   const bs = stampOf(BOARD_ROW.id);
@@ -591,6 +625,13 @@ export function setupLine(started, presets, pipe) {
   return [a, b].filter(Boolean).join(' \u00b7 ');
 }
 
+// t-59b7: the newest run holds a test-sh or test-sh-fast stamp and is not closed: the only case the rail asks for the check.
+export function needsStampCheck(events) {
+  const run = sinceStart(sortedEvents(events));
+  return !run.some(e => e.kind === 'sprint.completed')
+    && run.some(e => e.kind === 'evidence.stamped' && STAMP_LOGS['fast-evidence'].includes(String((e.data || {}).name || '')));
+}
+
 // live (t-5ef8, the rail's card): { cur, also (rows running beside cur, t-bdba), reached, tone, status, closed, times (node id → epoch ms, t-985c), rows (rowStates, t-bcc1), stamps (buildStamps, t-bdba), setup (setupLine, t-e7f6), now (epoch ms for the date rule; tests) }. Without it the card is the
 // Pipeline tab's preview, unchanged.
 export function progressCardHtml(nodes, mode, live) {
@@ -637,11 +678,12 @@ export function progressCardHtml(nodes, mode, live) {
     const t = live && !gone && rs.state !== 'skipped' ? times[n.id] : undefined, hm = at(t);   // t-323f: a skipped row ran at no time
     // t-985c: the current step's status is its tooltip and accessible name, not a line under it (user: pulse only, no box)
     const say = cur || runs ? esc(`${label(n.id)}: ${runs ? 'Running' : live.status}${hm ? ' · started ' + hm : ''}`) : '';
-    const tip = say ? ` title="${say}" aria-label="${say}"` : '';
+    const tip = say ? ` title="${say}" aria-label="${say}"`
+      : !gone && rs.tip ? ` title="${esc(rs.tip)}" aria-label="${esc(`${label(n.id)}: ${rs.tip}`)}"` : '';   // t-59b7: why a stamp row is not done
     // t-3df9 (user 11-23): line 2, muted and indented under the name: the model the row ran on, and the run count from run 2 (never a guess);
     // t-e7f6: Close's model is the session's, said so it never reads as the Evaluator's
     const m = shortModel(rs.model);
-    const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : ''].filter(Boolean);
+    const sub = !live || gone ? [] : [m && n.id === 'close' ? 'Session: ' + m : m, rs.runs > 1 ? `Run ${rs.runs}` : '', done && rs.served].filter(Boolean);
     return `<li class="spc-row${gone ? ' gone' : ''}${done ? ' done' : ''}${cur ? ' cur' : ''}${runs ? ' runs' : ''}" data-spc-row="${esc(n.id)}"${tip}><span class="spc-dot" aria-hidden="true"></span>`
       + `<span class="spc-n">${esc(label(n.id))}</span><span class="spc-k ${n.kind === 'you' ? 'you' : n.kind === 'agent' ? 'agent' : ''}">${esc(TAG[n.kind] || n.kind)}</span>`
       + (ntext ? `<span class="spc-note ${ncls}"${why && gone ? ` tabindex="0" title="${esc(why)}" aria-label="${esc(why)}"` : ''}>${esc(ntext)}</span>` : '')

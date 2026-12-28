@@ -9154,6 +9154,136 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
+    // t-59b7: the check is stubbed (the spec's go-run board has no evidence.sh): `answer` is what GET /api/ticket-evidence?check=1 says next
+    const STALE = 'Not current: stamped before the last change, or not a run this step accepts';
+    const evidence = async page => {
+      const stub = { asked: 0, hold: null, answer: { ok: true, verdicts: [] } };
+      await page.route(/\/api\/ticket-evidence\?/, async r => {
+        stub.asked++;
+        if (stub.hold) await stub.hold;
+        await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stub.answer) });
+      });
+      stub.say = (kind, exit = '0') => { stub.answer = { ok: true, verdicts: ['test-sh.log', 'test-sh-fast.log'].filter(n => n === 'test-sh.log').map(name => ({ name, kind, exit })) }; };
+      return stub;
+    };
+
+    test('stamp rows follow the evidence check: served by, stale, failed (t-59b7)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '59b9'), T = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id), ev('close.started', {}, T('10'), id), ev('evidence.stamped', { name: 'test-sh', exit: '0' }, T('25'), id)], events = [...sprint];
+      const push = async (...a) => { const e = ev(...a, id); sprint.push(e); events.push(e); await page.evaluate(async t => { await (await import('/static/board-cockpit-rail.js')).renderCockpitProgress((await import('/static/board-render.js')).findTicketById(t)); }, id); };   // the rail's own refresh, without its 5 s wait
+      const row = n => card(page).locator(`.spc-row[data-spc-row="${n}"]`);
+      const sub = n => row(n).locator('.spc-sub');
+      try {
+        const stub = await evidence(page);
+        stub.say('fresh');
+        await openRail(page, id, { now: T('50'), sprint, events });
+        await expect(row('test-stamp')).toHaveClass(/\bdone\b/);
+        await expect(sub('test-stamp')).toHaveText('served by fast evidence');
+        await expect(row('fast-evidence')).toHaveClass(/\bdone\b/);
+        await expect(sub('fast-evidence')).toHaveCount(0);
+        stub.say('stale');
+        await push('gate.finished', { role: 'evaluator', verdict: 'pass' }, T('30'));
+        for (const n of ['fast-evidence', 'test-stamp']) {
+          await expect(row(n)).toHaveAttribute('title', STALE, { timeout: 8000 });
+          await expect(row(n)).not.toHaveClass(/\bdone\b/);
+          await expect(sub(n)).toHaveCount(0);
+        }
+        stub.say('fresh', '1');
+        await push('wrapup.gate_finished', { gate: 'security-review', result: 'ran' }, T('31'));
+        await expect(row('test-stamp').locator('.spc-note.fail')).toHaveText('failed', { timeout: 8000 });
+        stub.say('fresh');
+        await push('evidence.stamped', { name: 'test-sh', exit: '0' }, T('35'));
+        await expect(sub('fast-evidence')).toHaveText('served by test stamp', { timeout: 8000 });
+        await expect(sub('test-stamp')).toHaveCount(0);
+        await push('evidence.stamped', { name: 'test-sh', exit: '0', reused: '1' }, T('36'));
+        for (const n of ['fast-evidence', 'test-stamp']) await expect(sub(n)).toHaveText('served by an earlier stamp', { timeout: 8000 });
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    test('the evidence check is asked only for an open sprint with a stamp, one at a time, and again after a minute (t-59b7)', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '59ba'), bare = newTicketId(PROJECT_ROOT, '59bb'), shut = newTicketId(PROJECT_ROOT, '59bc'), T = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const head = t => [ev('sprint.started', {}, T('00'), t), ev('plan.approved', {}, T('05'), t), ev('close.started', {}, T('10'), t)];
+      const sprint = [...head(id), ev('evidence.stamped', { name: 'test-sh', exit: '0' }, T('25'), id)], events = [...sprint];
+      const push = async (...a) => { const e = ev(...a, id); sprint.push(e); events.push(e); await page.evaluate(async t => { await (await import('/static/board-cockpit-rail.js')).renderCockpitProgress((await import('/static/board-render.js')).findTicketById(t)); }, id); };   // the rail's own refresh, without its 5 s wait
+      const row = n => card(page).locator(`.spc-row[data-spc-row="${n}"]`);
+      try {
+        const stub = await evidence(page);
+        stub.say('fresh');
+        await openRail(page, bare, { now: T('50'), sprint: head(bare) });
+        await expect(row('build')).toHaveClass(/\bdone\b/);
+        await openRail(page, shut, { now: T('50'), sprint: [...head(shut), ev('evidence.stamped', { name: 'test-sh', exit: '0' }, T('25'), shut), ev('sprint.completed', {}, T('40'), shut)] });
+        await expect(row('test-stamp')).toHaveClass(/\bdone\b/);
+        await page.waitForTimeout(6000);   // past a poll: neither card asks
+        expect(stub.asked).toBe(0);
+        await openRail(page, id, { now: T('50'), sprint, events });
+        await expect(row('test-stamp')).toHaveClass(/\bdone\b/);
+        await page.waitForTimeout(6000);   // past a poll with nothing new
+        expect(stub.asked).toBe(1);
+        // a minute after the last answer, with no new event, it asks again, and a stale answer empties the row
+        stub.say('stale');
+        await page.clock.setFixedTime(new Date(Date.parse(T('50')) + 61000));
+        await expect(row('test-stamp')).toHaveAttribute('title', STALE, { timeout: 8000 });
+        expect(stub.asked).toBe(2);
+        // an answer held open: the card still draws the new events, and no second question is put
+        let release;
+        stub.hold = new Promise(r => { release = r; });
+        stub.say('fresh');
+        await push('gate.started', { role: 'evaluator' }, T('30'));
+        await expect(row('eval')).toHaveClass(/\bcur\b/, { timeout: 8000 });
+        await push('wrapup.gate_started', { gate: 'doc-audit' }, T('31'));
+        await expect(row('doc-audit')).toHaveClass(/\bcur\b|\bruns\b/, { timeout: 8000 });
+        expect(stub.asked).toBe(3);
+        stub.hold = null;
+        release();
+        await expect(row('test-stamp')).toHaveClass(/\bdone\b/, { timeout: 8000 });
+        // a check that fails after a good one empties the row
+        stub.answer = { ok: false, error: 'boom' };
+        await push('gate.finished', { role: 'evaluator', verdict: 'pass' }, T('32'));
+        await expect(row('test-stamp')).toHaveAttribute('title', 'Stamp not checked', { timeout: 8000 });
+        await expect(row('test-stamp')).not.toHaveClass(/\bdone\b/);
+      } finally {
+        for (const t of [id, bare, shut]) removeTestTicket(PROJECT_ROOT, t);
+      }
+    });
+
+    test('running, stale and served rows render in both themes (t-59b7) @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '59bd'), T = mm => `2026-11-19T10:${mm}:00.000Z`;
+      const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id), ev('close.started', {}, T('10'), id), ev('gate.started', { role: 'reviewer' }, T('20'), id), ev('evidence.stamped', { name: 'test-sh', exit: '0' }, T('15'), id)];
+      const row = n => card(page).locator(`.spc-row[data-spc-row="${n}"]`);
+      const dot = n => row(n).locator('> .spc-dot').evaluate(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopColor, c.borderTopWidth, c.borderTopStyle].join(' '); });
+      try {
+        const stub = await evidence(page);
+        stub.say('stale');
+        await openRail(page, id, { now: T('25'), sprint, events: sprint, served: { plan_tier: 'high-risk' } });
+        await expect(row('fast-evidence')).toHaveAttribute('title', STALE);
+        for (const scheme of ['light', 'dark']) {
+          await page.evaluate(m => document.documentElement.setAttribute('data-theme', m), scheme);
+          await page.waitForTimeout(400);
+          await expect(row('reviewer')).toHaveClass(/\bcur\b/);
+          expect(await row('reviewer').locator('.spc-n').evaluate(e => getComputedStyle(e).textDecorationLine)).toBe('none');
+          expect(await dot('reviewer')).not.toBe(await dot('mutation-test'));
+          expect(await card(page).locator('.spc-live').getAttribute('data-tone')).toBe('amber');
+          expect(await dot('test-stamp')).toBe(await dot('mutation-test'));
+          if (process.env.T_59B7_SHOTS) await page.locator('#ck-progress-section').screenshot({ path: path.join(process.env.T_59B7_SHOTS, `card-stale-${scheme}.png`) });
+        }
+        stub.say('fresh');
+        await page.clock.setFixedTime(new Date(Date.parse(T('25')) + 61000));
+        await expect(row('test-stamp')).toHaveClass(/\bdone\b/, { timeout: 8000 });
+        for (const scheme of ['light', 'dark']) {
+          await page.evaluate(m => document.documentElement.setAttribute('data-theme', m), scheme);
+          await page.waitForTimeout(400);
+          expect(await dot('test-stamp')).toBe(await dot('build'));
+          const inside = await row('test-stamp').locator('.spc-sub').evaluate(e => { const b = e.getBoundingClientRect(), c = document.getElementById('ck-progress').getBoundingClientRect(); return b.width > 0 && b.left >= c.left && b.right <= c.right + 0.5 && e.scrollWidth <= e.clientWidth; });
+          expect(inside).toBe(true);
+          if (process.env.T_59B7_SHOTS) await page.locator('#ck-progress-section').screenshot({ path: path.join(process.env.T_59B7_SHOTS, `card-served-${scheme}.png`) });
+        }
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
     test('a stamped test run during Build shows under Build: running, passed, failed, not finished (t-bdba) @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, 'bdba'), T = mm => `2026-11-19T10:${mm}:00.000Z`, B = { name: 'board-spec', heavy: 'board' };
       const sprint = [ev('sprint.started', {}, T('00'), id), ev('plan.approved', {}, T('05'), id)], events = [...sprint];

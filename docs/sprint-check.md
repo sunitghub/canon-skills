@@ -453,9 +453,16 @@ project, so a ticket from another project shows the agent it really ran on.
   ticket strikes through the steps its option skips. The card moves to the close when `sprint pre-gate-check` first runs.
   A closing gate reads running from `sprint wrapup-start <id> <gate>`; two at once both do (t-bdba).
   A step is ticked only by its own finishing event (t-bcc1; inline gates by `sprint wrapup-row`); it may read *skipped*, *not run*
-  or *run N*. The card is read-only: its steps come only from the public API (`/api/v1/pipeline`,
-  `/api/v1/sprint/<id>`, `/api/v1/events`), so another tool can draw the same card (the first line's names come from the board's
-  own `/api/admin/model-tiers/options` and `/api/pipeline`, and are left out when either cannot be read), and when one of them cannot be read it says
+  or *run N*. A step the plan's Tier decides (Spec check, Reviewer) reads *Off* on a sprint that is not high-risk, and *high-risk only*
+  before the plan has a Tier; a step the pipeline has switched off but the ticket ran anyway is not drawn Off. While the sprint is open,
+  **fast-evidence** and **test-stamp** are green only when `tools/evidence.sh check` accepts their log now. A log that is not current
+  (stamped before the last change, or not a run that step accepts) leaves the row empty, and a check that gave
+  no answer does too; hover the row for which. A full-suite run made for another step says so under the row: *served by fast
+  evidence*, *served by test stamp* or *served by an earlier stamp*. The card asks for the check when the ticket's events change and
+  about once a minute, so an edit that logs nothing shows within a minute. The card is read-only: its steps come only from the public API (`/api/v1/pipeline`,
+  `/api/v1/sprint/<id>`, `/api/v1/events`), so another tool can draw the same card (the stamp rows' verdicts come from the board's
+  own `/api/ticket-evidence`, and the first line's names from `/api/admin/model-tiers/options` and `/api/pipeline`, left out when either
+  cannot be read), and when one of them cannot be read it says
   *Sprint progress unavailable*. It replaced the rail's STATUS box (the HANDOFF.md text): that text is in **Logbook › Handoff**.
 - **Several sessions, several agents:** one project can run more than one session at a time, and each session picks its
   own agent (Claude Code, Pi or Copilot CLI) — for example Claude Code on one ticket while Pi takes another. The Agents

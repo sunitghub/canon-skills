@@ -5,7 +5,7 @@ import { activateDoc, modalState, openModal } from './board-modal.js';
 import { fetchSessions } from './sessions-api.js';
 import { hasFilledCheckbox, hasUsefulSectionText, sectionContent } from './board-docs.js';
 import { applyPane, initPane } from './board-pane.js';
-import { buildStamps, lightFromEvents, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, ticketNodes, wrapupRows } from './sprint-progress-card.js';
+import { buildStamps, lightFromEvents, needsStampCheck, progressCardHtml, reportFacts, rowStates, setupLine, sprintProgress, stepStartTimes, ticketMode, ticketNodes, wrapupRows } from './sprint-progress-card.js';
 import { activeTabId, announceActiveSession, closeTab, cockpitState, cockpitTabs, newCockpitTabState, openLeaveConfirm, openTerminalCloseConfirm, refreshSessionStateChip, renderSessionStateChip, sessionIsLive, sessionNeedsYou, sessionWorking, setActiveTab, teardownCockpit, unmountTab } from './board-cockpit.js';
 import { cockpitPathKey, maybeMountCockpitTerminal, renderCockpitWorktree, syncGithubPanel } from './board-worktree.js';
 
@@ -634,6 +634,24 @@ async function jsonOrNull(url) {
   try { const r = await fetch(url); return r.ok ? await r.json() : null; } catch { return null; }
 }
 
+// t-59b7: each stamped log's verdict (tools/evidence.sh's own) by log name, or null when the check gave no answer: never a stale one
+async function stampVerdicts(id) {
+  const a = await jsonOrNull(`/api/ticket-evidence?ticket=${encodeURIComponent(id)}&check=1`);
+  return a && a.ok && Array.isArray(a.verdicts)
+    ? Object.fromEntries(a.verdicts.map(v => [String(v.name || '').replace(/\.log$/, ''), { kind: v.kind, exit: v.exit }])) : null;
+}
+// The check runs git per log (about a second), so it never holds the card up: asked when the ticket's events change and again 60 s after the
+// last answer (an edit logs no event), one at a time; its answer redraws the card.
+const STAMP_CHECK_MS = 60000;
+function refreshStampCheck(t, cs, p, key) {
+  if (p.checking || (key === p.checkedKey && Date.now() - p.checkedAt < STAMP_CHECK_MS)) return;
+  p.checking = true;
+  stampVerdicts(t.id).then(v => {
+    Object.assign(p, { verdicts: v, checking: false, checkedKey: key, checkedAt: Date.now() });
+    if (cs === cockpitState) renderCockpitProgress(t);
+  });
+}
+
 export async function renderCockpitProgress(t) {
   const cs = cockpitState, box = document.getElementById('ck-progress');
   if (!cs || !box) return;
@@ -673,7 +691,8 @@ export async function renderCockpitProgress(t) {
   if (cs !== cockpitState) return;
   const planWritten = ckDocHasSubstance('plan', (cs.docSeen || {}).plan);
   const mode = lightFromEvents(ticketMode(t), [...snap, ...(p.events || [])]);   // t-323f: the close's own record, not a stale ticket
-  const planTier = String(t.plan_tier || ''), artifacts = { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance) };
+  if (needsStampCheck([...snap, ...(p.events || [])])) refreshStampCheck(t, cs, p, JSON.stringify(snap));
+  const planTier = String(t.plan_tier || ''), artifacts = { reports: p.reports || {}, wrapup: wrapupRows((cs.docSeen || {}).acceptance), verdicts: p.verdicts };
   const nodes = ticketNodes(served, [...snap, ...(p.events || [])], artifacts, { planTier, mode });   // t-59b7: every card call below reads these
   // t-985c: start times from the ticket's events, the snapshot's (one per kind) filling what the events window no longer holds
   const times = { ...stepStartTimes(nodes, snap, mode), ...stepStartTimes(nodes, p.events || [], mode) };
