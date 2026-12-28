@@ -826,8 +826,12 @@ func TestAPIv1AnUnlistableLogFolderIsAFiveHundred(t *testing.T) {
 		t.Helper()
 		for _, route := range routes {
 			resp := f.get(route, nil)
+			if resp.StatusCode != 500 { // not read: a stream that wrongly opened would not end
+				t.Errorf("%s, %s: %d", what, route, resp.StatusCode)
+				continue
+			}
 			body, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != 500 || oneJSON(t, body)["error"] != "cannot read the event log" || strings.Contains(string(body), f.home) {
+			if oneJSON(t, body)["error"] != "cannot read the event log" || strings.Contains(string(body), f.home) {
 				t.Errorf("%s, %s: %d %s", what, route, resp.StatusCode, body)
 			}
 		}
