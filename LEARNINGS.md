@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-27-2026 22:35
+learnings-sweep last run: 12-28-2026 09:55
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-28 | [t-59b7](.tickets/t-59b7/learnings.md) | A fixture for a served route must have the served shape: a key the route dropped (`tier_gated`) let the card tests pass while the live card drew Off. | UNPROMOTED |
 | 2026-12-27 | [t-26cc](.tickets/t-26cc/learnings.md) | A before/after benchmark binary built from `git archive` carries no vcs stamp, so the log alone cannot tie the "before" figure to a commit: name the commit in the stamped command. | UNPROMOTED |
 | 2026-12-28 | [t-ff88](.tickets/t-ff88/learnings.md) | Each finished card read that was marked "read again" refreshed every card, so overlapping refreshes never ended (about 140% CPU): a re-run mark kept per item must re-run only that item. | UNPROMOTED |
 | 2026-12-28 | [t-7b20](.tickets/t-7b20/learnings.md) | A new optional field read from a session file is decoded from json.RawMessage, so another shape drops the field, not the line; an unknown count is absent, never 0 | UNPROMOTED |
