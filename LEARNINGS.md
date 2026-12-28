@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-27-2026 20:23
+learnings-sweep last run: 12-27-2026 22:35
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-27 | [t-26cc](.tickets/t-26cc/learnings.md) | A before/after benchmark binary built from `git archive` carries no vcs stamp, so the log alone cannot tie the "before" figure to a commit: name the commit in the stamped command. | UNPROMOTED |
 | 2026-12-28 | [t-ff88](.tickets/t-ff88/learnings.md) | Each finished card read that was marked "read again" refreshed every card, so overlapping refreshes never ended (about 140% CPU): a re-run mark kept per item must re-run only that item. | UNPROMOTED |
 | 2026-12-28 | [t-7b20](.tickets/t-7b20/learnings.md) | A new optional field read from a session file is decoded from json.RawMessage, so another shape drops the field, not the line; an unknown count is absent, never 0 | UNPROMOTED |
 | 2026-12-27 | [t-3208](.tickets/t-3208/learnings.md) | A skip for "no git" also needs "git answers but HEAD cannot be read" checked: that path still skips (t-8717) | UNPROMOTED |
