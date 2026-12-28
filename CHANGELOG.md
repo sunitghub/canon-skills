@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.156] - 2026-12-28
+
+- Fixed: the Sprint progress card no longer shows Off on a Spec check, Reviewer or other step that is running or ran (t-59b7).
+- Fixed: the card's fast-evidence and test-stamp rows are green only on a test log the close would accept now, and say when another run served them (t-59b7).
+- Restart the board after updating.
+
 ## [0.91.155] - 2026-12-28
 
 - Fixed: the board uses much less CPU while a session runs in the main checkout: reading its plan or acceptance doc no longer loads every ticket (about 62 ms to under 1 ms of CPU per read, on a project with about 2,200 tickets). A ticket bound to a worktree, or with no session folder recorded, costs what it did before (t-26cc).
