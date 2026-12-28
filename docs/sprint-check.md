@@ -465,8 +465,8 @@ project, so a ticket from another project shows the agent it really ran on.
   cannot be read), and when one of them cannot be read it says
   *Sprint progress unavailable*. It replaced the rail's STATUS box (the HANDOFF.md text): that text is in **Logbook › Handoff**.
 - **The activity log over HTTP:** `GET /api/v1/events?limit=N` (1 to 500, default 100) gives the project's newest events, oldest
-  first, and a `cursor` to subscribe from. With `ticket=<id>` it gives that ticket's current sprint run instead, from its newest
-  `sprint.started` on and without `test.*`, so other tickets and test runs never push its events out; `limit` then keeps the newest N
+  first, and a `cursor` to subscribe from. With `ticket=<id>` it gives that ticket's newest sprint run instead, from its newest
+  `sprint.started` on (all its events when no start is found) and without `test.*`, so other tickets and test runs never push its events out; `limit` then keeps the newest N
   of those. `run_start` says what was found: `served` (the start is in the reply), `cut` (the limit was reached without it), `none`
   (every readable day was read and there is no start), `unreadable` (an older day could not be read; the newer events are still
   served), `""` when no `ticket` was given. `log_from` is the date of the oldest day in the log (`""` with no log), so a run older
