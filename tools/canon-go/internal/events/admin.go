@@ -41,11 +41,7 @@ func dayEntries(dir string) ([]os.DirEntry, error) {
 	}
 	var out []os.DirEntry
 	for _, e := range entries {
-		m := dayAnyRe.FindStringSubmatch(e.Name())
-		if m == nil || e.IsDir() {
-			continue
-		}
-		if _, err := time.Parse("2006-01-02", m[1]); err != nil {
+		if _, ok := calendarDay(e.Name()); !ok || e.IsDir() {
 			continue
 		}
 		out = append(out, e)
@@ -328,13 +324,7 @@ func Clear(home string) (Cleared, error) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		m := dayAnyRe.FindStringSubmatch(name)
-		isDay := m != nil
-		if isDay {
-			if _, err := time.Parse("2006-01-02", m[1]); err != nil {
-				isDay = false
-			}
-		}
+		day, isDay := calendarDay(name)
 		if !(isDay || name == sealsName || name == "emit-errors.log" || tmpGzRe.MatchString(name)) || e.IsDir() {
 			continue
 		}
@@ -344,11 +334,11 @@ func Clear(home string) (Cleared, error) {
 		}
 		c.Files++
 		if isDay {
-			if c.From == "" || m[1] < c.From {
-				c.From = m[1]
+			if c.From == "" || day < c.From {
+				c.From = day
 			}
-			if m[1] > c.To {
-				c.To = m[1]
+			if day > c.To {
+				c.To = day
 			}
 		}
 	}

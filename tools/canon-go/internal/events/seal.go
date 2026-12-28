@@ -243,6 +243,18 @@ func parseRecord(b []byte, n int) record {
 	return rec
 }
 
+// calendarDay is the day a day-file name holds, and whether name is one: the day pattern with a real calendar date.
+func calendarDay(name string) (string, bool) {
+	m := dayAnyRe.FindStringSubmatch(name)
+	if m == nil {
+		return "", false
+	}
+	if _, err := time.Parse("2006-01-02", m[1]); err != nil {
+		return "", false
+	}
+	return m[1], true
+}
+
 // dayFiles maps each day to the file that holds it (the plain file when both exist), refusing nothing: a non-regular name is
 // still listed, so Verify reports it instead of overlooking it.
 func dayFiles(dir string) (map[string]string, error) {
@@ -252,17 +264,14 @@ func dayFiles(dir string) (map[string]string, error) {
 	}
 	out := map[string]string{}
 	for _, e := range entries {
-		m := dayAnyRe.FindStringSubmatch(e.Name())
-		if m == nil {
+		day, ok := calendarDay(e.Name())
+		if !ok {
 			continue
 		}
-		if _, err := time.Parse("2006-01-02", m[1]); err != nil {
+		if cur, ok := out[day]; ok && !strings.HasSuffix(cur, ".gz") {
 			continue
 		}
-		if cur, ok := out[m[1]]; ok && !strings.HasSuffix(cur, ".gz") {
-			continue
-		}
-		out[m[1]] = filepath.Join(dir, e.Name())
+		out[day] = filepath.Join(dir, e.Name())
 	}
 	return out, nil
 }
@@ -656,19 +665,16 @@ func prune(home, dir string, at time.Time, source string) error {
 	var doomed []string
 	from, to := "", ""
 	for _, e := range entries {
-		m := dayAnyRe.FindStringSubmatch(e.Name())
-		if m == nil || e.IsDir() {
-			continue
-		}
-		if _, err := time.Parse("2006-01-02", m[1]); err != nil || m[1] >= oldest {
+		day, ok := calendarDay(e.Name())
+		if !ok || e.IsDir() || day >= oldest {
 			continue
 		}
 		doomed = append(doomed, e.Name())
-		if from == "" || m[1] < from {
-			from = m[1]
+		if from == "" || day < from {
+			from = day
 		}
-		if m[1] > to {
-			to = m[1]
+		if day > to {
+			to = day
 		}
 	}
 	if len(doomed) == 0 {
