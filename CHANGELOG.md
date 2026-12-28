@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.155] - 2026-12-28
+
+- Fixed: the board uses much less CPU while a session runs in the main checkout: reading its plan or acceptance doc no longer loads every ticket (about 62 ms to under 1 ms of CPU per read, on a project with about 2,200 tickets). A ticket bound to a worktree, or with no session folder recorded, costs what it did before (t-26cc).
+
+The board changed: after updating, restart it (`canon stop`, then `canon`; `canon stop` asks you to end running sessions first). The daemon did not change.
+
 ## [0.91.154] - 2026-12-28
 
 - Fixed: the board no longer stays at about 140% CPU when two refreshes of the Projects cards overlap. Each card is now re-read once, instead of every card again and again (t-ff88). After updating, reload an open Cockpit or desktop window (Cmd+R or F5).

@@ -1,1 +1,0 @@
-- Fixed: the board uses much less CPU while a session runs in the main checkout: reading its plan or acceptance doc no longer loads every ticket (about 62 ms to under 1 ms of CPU per read, on a project with about 2,200 tickets). A ticket bound to a worktree, or with no session folder recorded, costs what it did before (t-26cc).
