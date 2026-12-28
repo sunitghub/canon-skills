@@ -202,7 +202,7 @@ func walkNewest(ctx context.Context, days []dayFile, keep func(Event) bool, visi
 // now (the place a subscriber starts from, so the snapshot and the stream meet with no gap). Days are scanned newest first and the scan stops
 // once the limit is met. A done ctx ends it with ctx's error.
 func Newest(ctx context.Context, home string, limit int, keep func(Event) bool) ([]Positioned, Cursor, error) {
-	var tail []Positioned // newest day first, each day's events oldest first
+	var tail []Positioned               // newest day first, each day's events oldest first
 	days, failed := daysAscending(home) // no days on a failure, so the walk visits none and failed stands
 	end := walkNewest(ctx, days, keep, func(day []Positioned, _ bool, err error) bool {
 		failed = err
