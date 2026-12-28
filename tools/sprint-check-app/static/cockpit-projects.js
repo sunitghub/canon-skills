@@ -117,16 +117,18 @@ async function fillCardLearnings(id,el,refresh){
 // t-5738: the cards were filled once at load, so tickets made while the Cockpit stayed open never showed (Total Tickets 0 until a restart).
 // refreshStats re-reads every card (tickets, updated, skills, learnings, git icon; not Factory) when the Projects page is shown again and
 // every 30 s while it is on screen. A card has one read at a time: a request that arrives mid-read is remembered and re-read once, so
-// the newer state is never dropped. A failed refresh keeps the value already shown.
+// the newer state is never dropped; only that card is re-read (re-reading every card marks the others mid-read again, and it never
+// ends: t-ff88). A failed refresh keeps the value already shown.
 const statsBusy=new Set(), statsAgain=new Set();
-export function refreshStats(){
+export function refreshStats(only){
   registeredProjects.forEach(p=>{
+    if(only && p.id!==only) return;
     if(statsBusy.has(p.id)){ statsAgain.add(p.id); return; }
     statsBusy.add(p.id);
     if(!p.missing) fillCardIssues(p);   // t-6a0f: inside its TTL this is the cached answer
     fillCardStats(p.id,true).finally(()=>{
       statsBusy.delete(p.id);
-      if(statsAgain.delete(p.id)) refreshStats();
+      if(statsAgain.delete(p.id)) refreshStats(p.id);
     });
   });
 }
