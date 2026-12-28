@@ -384,6 +384,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
       const all = sv(evs), n = ticketNodes(nodes, all, art, { planTier, mode });
       return progressCardHtml(n, mode, { ...sprintProgress(n, all, { planTier, mode }), rows: rowStates(n, all, art, { planTier }) });
     };
+    const is3 = (name, got, want) => ok('t-59b7 C3: ' + name, got === want, got);
     const li = (html, id) => (new RegExp(`<li class="spc-row[^"]*" data-spc-row="${id}"[^]*?</li>`).exec(html) || [''])[0];
     const off = h => / gone\b/.test(h.slice(0, h.indexOf('>'))) || />Off</.test(h);
     const count = html => (/data-spc-grp="close">[^]*?<span class="spc-note spc-count">([^<]*)</.exec(html) || [])[1] || '';
@@ -417,6 +418,21 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-59b7 C3: a `skipped` Wrapup Gates row stays Off', off(simp([['sprint.started']], { art: { wrapup: { 'code-simplifier': 'skipped' } } })));
     ok('t-59b7 C3: an earlier run\'s record does not count', off(simp([['wrapup.gate_finished', { gate: 'code-simplifier', result: 'ran' }], ['sprint.started']])));
     ok('t-59b7 C3: a reviewer report verdict counts on a normal ticket', !off(li(draw([['sprint.started']], { planTier: 'normal', art: { reports: { reviewer: { verdict: 'yes' } } } }), 'reviewer')));
+    // what counts as a record of THIS node, and which nodes a record or a Tier can turn on
+    const onOf = (id, evs, o = {}, nodes = SERVED) => ticketNodes(nodes, sv([['sprint.started'], ...evs]), o.art || {}, { planTier: o.planTier || 'normal' }).find(n => n.id === id).on;
+    for (const [id, role] of [['spec-check', 'speccheck'], ['reviewer', 'reviewer']]) {
+      for (const kind of ['gate.started', 'gate.finished']) is3(`a ${kind} of ${role} turns ${id} on`, onOf(id, [[kind, { role }]]), true);
+      is3(`a ${role} report verdict turns ${id} on`, onOf(id, [], { art: { reports: { [role]: { verdict: 'yes' } } } }), true);
+      is3(`${id}: another role's gate does not`, onOf(id, [['gate.started', { role: 'evaluator' }]]), false);
+      is3(`${id}: a rejected gate is not a record`, onOf(id, [['gate.rejected', { role }]]), false);
+    }
+    is3("another gate's wrapup row is not this row's record", onOf('code-simplifier', [['wrapup.gate_started', { gate: 'doc-audit' }]], {}, eco), false);
+    is3('a non-wrapup event naming the gate is not a record', onOf('code-simplifier', [['evidence.started', { gate: 'code-simplifier' }]], {}, eco), false);
+    const offEval = SERVED.map(n => (n.id === 'eval' ? { ...n, on: false } : n));
+    is3('a switched-off node no record can turn on stays off', onOf('eval', [['gate.finished', { role: 'evaluator' }]], { art: { wrapup: { eval: 'ran' } } }, offEval), false);
+    is3('a switched-off node the Tier does not decide stays off on high-risk', onOf('eval', [], { planTier: 'high-risk' }, offEval), false);
+    ok('t-59b7 C4: a closed card with no tier never draws a high-risk only row done', !/ done\b/.test((/class="spc-row[^"]*" data-spc-row="reviewer"/.exec(closed) || [' done'])[0]), li(closed, 'reviewer'));
+
     // C5: the Pipeline tab's preview never goes through ticketNodes
     const prev = li(progressCardHtml(SERVED, 'normal'), 'reviewer');
     ok('t-59b7 C5: the preview says "high-risk only", not struck', prev.includes('high-risk only') && !/ gone\b/.test(prev), prev);
@@ -448,6 +464,11 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     is('C6: else an accepted full log beats a stale fast one', st(both, { 'test-sh-fast': { kind: 'stale', exit: '0' }, 'test-sh': fresh() }).fe.state, 'done');
     is('C6: failed beats not checked', st(both, { 'test-sh-fast': fresh('1') }).fe.state, 'failed');
     is('C6: not checked beats stale', show(st(both, { 'test-sh-fast': { kind: 'stale', exit: '0' } }).fe), `|${NONE}|`);
+    is('C6: an accepted full log beats a failed fast one', st(both, { 'test-sh-fast': fresh('1'), 'test-sh': fresh() }).fe.state, 'done');
+    is('C8: a closed card with a failed stamp stays failed', st([...base, full(25, { exit: '1' }), E(40, 'sprint.completed')], null).ts.state, 'failed');
+    is('C6: another stamp name does not fill a row', show(st([...base, E(20, 'evidence.stamped', { name: 'pre-gate', exit: '0' })], { 'pre-gate': fresh() }).fe), '||');
+    is('C9: a reused fast log gets no served line', st([...base, E(20, 'evidence.stamped', { name: 'test-sh-fast', exit: '0', reused: '1' })], { 'test-sh-fast': fresh() }).fe.served, '');
+    is('C9: a full run with no close begun is an earlier stamp', st([E(0, 'sprint.started'), full(8)], { 'test-sh': fresh() }).ts.served, 'served by an earlier stamp');
     is('C9: a full run before the Evaluator passed serves test-stamp from fast evidence', st([...base, full(25), pass], { 'test-sh': fresh() }).ts.served, 'served by fast evidence');
     is('C9: ...and the row it ran for says nothing', st([...base, full(25), pass], { 'test-sh': fresh() }).fe.served, '');
     is('C9: a full run after the Evaluator passed serves fast evidence from the test stamp', st([...base, pass, full(35)], { 'test-sh': fresh() }).fe.served, 'served by test stamp');

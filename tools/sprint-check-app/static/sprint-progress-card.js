@@ -356,8 +356,7 @@ function stampVerdict(id, run, verdicts, from) {
   const logs = STAMP_LOGS[id].map(name => ({ name, e: run.filter(x => x.kind === 'evidence.stamped' && String((x.data || {}).name || '') === name).pop() }))
     .filter(l => l.e).map(l => ({ ...l, cls: stampClass((verdicts || {})[l.name]) }));
   if (!logs.length) return null;
-  const own = logs.find(l => l.name === 'test-sh-fast' && l.cls === 'accepted');
-  const best = own || logs.sort((a, b) => STAMP_CLASSES.indexOf(a.cls) - STAMP_CLASSES.indexOf(b.cls))[0];
+  const best = logs.sort((a, b) => STAMP_CLASSES.indexOf(a.cls) - STAMP_CLASSES.indexOf(b.cls))[0];   // a tie keeps STAMP_LOGS' order: the fast log
   const out = { state: best.cls === 'accepted' ? 'done' : best.cls === 'failed' ? 'failed' : '', tip: STAMP_TIPS[best.cls] || '', served: '' };
   if (out.state === 'done' && best.name === 'test-sh') {
     const owner = stampRow(best.e, run);
