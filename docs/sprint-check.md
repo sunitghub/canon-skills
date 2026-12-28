@@ -453,8 +453,8 @@ project, so a ticket from another project shows the agent it really ran on.
   ticket strikes through the steps its option skips. The card moves to the close when `sprint pre-gate-check` first runs.
   A closing gate reads running from `sprint wrapup-start <id> <gate>`; two at once both do (t-bdba).
   A step is ticked only by its own finishing event (t-bcc1; inline gates by `sprint wrapup-row`); it may read *skipped*, *not run*
-  or *run N*. A step the plan's Tier decides (Spec check, Reviewer) reads *Off* on a sprint that is not high-risk, and *high-risk only*
-  before the plan has a Tier; a step the pipeline has switched off but the ticket ran anyway is not drawn Off. While the sprint is open,
+  or *run N*. A step the plan's Tier decides (Spec check, Reviewer) reads *Off* on a sprint that is not high-risk, unless the project runs it
+  on every sprint, and *high-risk only* before the plan has a Tier (*Skipped* when the ticket's own option already skips it); a step the pipeline has switched off but the ticket ran anyway is not drawn Off. While the sprint is open,
   **fast-evidence** and **test-stamp** are green only when `tools/evidence.sh check` accepts their log now. A log that is not current
   (stamped before the last change, or not a run that step accepts) leaves the row empty, and a check that gave
   no answer does too; hover the row for which. A full-suite run made for another step says so under the row: *served by fast
