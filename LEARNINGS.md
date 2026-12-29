@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-28-2026 13:23
+learnings-sweep last run: 12-28-2026 22:45
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-28 | [t-713e](.tickets/t-713e/learnings.md) | Per-line coverage hides a guard: a proof of one condition marked the whole `if` covered, so the unproven list missed checks the evaluator then removed with the suite still green. Count proofs per condition. | UNPROMOTED |
 | 2026-12-28 | [t-b259](.tickets/t-b259/learnings.md) | A Test Plan line naming a test at two layers was ticked with only one written; the evaluator failed it. Tick a line only after every test it names exists and ran. | UNPROMOTED |
 | 2026-12-28 | [t-eeb1](.tickets/t-eeb1/learnings.md) | A guard that reads a parsed query misses what the parser dropped: `url.Query()` discards a part it cannot read, so `?%74icket=%zz` passed a raw-text check and was answered unfiltered (found by break-it, not by 300 random ids). | UNPROMOTED |
 | 2026-12-28 | [t-59b7](.tickets/t-59b7/learnings.md) | A fixture for a served route must have the served shape: a key the route dropped (`tier_gated`) let the card tests pass while the live card drew Off. | UNPROMOTED |
