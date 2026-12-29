@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-29-2026 08:46
+learnings-sweep last run: 12-29-2026 14:40
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-29 | [t-5814](.tickets/t-5814/learnings.md) | A read that fails inside a here-string leaves the parsed rows empty, so a check over agent-written text passes as if there were nothing to check (unreadable file or awk failure) | UNPROMOTED |
 | 2026-12-29 | [t-69d8](.tickets/t-69d8/learnings.md) | No test fails if the desktop vulnerability scan inherits the canon-go scan's GOOS/CGO/toolchain override: a parameter added to a shared helper needs an assertion for the caller that passes nothing. | UNPROMOTED |
 | 2026-12-29 | [t-8717](.tickets/t-8717/learnings.md) | Replacing a tolerated git failure (a fallback to empty) with a hard stop refused a normal layout; test every real layout through the command that changed, not only through the helper. | UNPROMOTED |
 | 2026-12-28 | [t-713e](.tickets/t-713e/learnings.md) | Per-line coverage hides a guard: a proof of one condition marked the whole `if` covered, so the unproven list missed checks the evaluator then removed with the suite still green. Count proofs per condition. | UNPROMOTED |
