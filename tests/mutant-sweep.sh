@@ -342,6 +342,7 @@ assert_eq "$TREE_BEFORE" "$(git status --porcelain; find . -path ./.git -prune -
 R2="$WORK/reverts"; mkdir -p "$R2/tests" && cd "$R2"
 git init -q -b main . && git config user.name t && git config user.email t@t
 put g.sh '#!/usr/bin/env bash'
+put .a x   # sorts first at the root, so a row naming `.` cannot lean on the first entry being a folder
 put tests/t-g.sh '#!/usr/bin/env bash'
 git add -A && git commit -q -m base
 B2="$(git rev-parse HEAD)"
