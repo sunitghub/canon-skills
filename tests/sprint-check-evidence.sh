@@ -150,6 +150,7 @@ done
 # t-5814: a `revert-proved by hand (N)` row must match the summary line of evidence/reverts.log (t-8717: the row said 22, the log 49,
 # and it cost the last evaluator run). Protects `sprint check-evidence`, so gate-prompt evaluator, sprint close and sprint complete.
 _ch0_set="${CANON_HOME+x}"; _ch0="${CANON_HOME-}"; export CANON_HOME="$WORK/canon-home-rv"
+rc() { [[ "$code" == "$1" ]] || fail "$2 (exit $code, wanted $1)"; }
 lastreason() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep '"kind":"gate.rejected"' | tail -1 | grep -o '"reason":"[a-z_]*"' || true; }
 git -C "$REPO" checkout -q -- . ; rm -rf "$ED"; mkdir -p "$ED"; ACC="$REPO/.tickets/$ID/acceptance.md"; H="$(git -C "$REPO" rev-parse HEAD)"
 row() { printf '# Acceptance\n\n## Criteria\n- [x] c\n\n## Wrapup Gates\n| Gate | Status | Notes |\n|---|---|---|\n%b\n' "$1" > "$ACC"; }
@@ -162,44 +163,44 @@ S_CMD="sprint evidence stamp $ID reverts -- mutant-sweep --reverts .tickets/$ID/
 
 # mismatch: both numbers, the fix on line 1, its own event reason; the per-guard PROVED lines are never the count
 rv '(22)'; rlog "PROVED g.sh one\nPROVED 22 g.sh\n$(sum 49)"; ce "$ID"; quiet
-assert_eq 1 "$code" "mismatch: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (22) but reverts.log says PROVED 49"
+rc 1 "mismatch: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (22) but reverts.log says PROVED 49"
 assert_eq "Next: $W_CMD: the count must match reverts.log" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_count"' "$(lastreason)"
-ce "$ID" --close; assert_eq 1 "$code" "mismatch --close: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+ce "$ID" --close; rc 1 "mismatch --close: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
 # equal counts, text after the bracket, leading zeros, CRLF, a NUL on another line: no refusal
-for r in '(49)' '(49): every guard' '(049)'; do rv "$r"; rlog "$(sum 49)"; ce "$ID"; quiet; assert_eq 0 "$code" "equal $r: $out"; done
+for r in '(49)' '(49): every guard' '(049)'; do rv "$r"; rlog "$(sum 49)"; ce "$ID"; quiet; rc 0 "equal $r: $out"; done
 printf '# Acceptance\r\n\r\n## Wrapup Gates\r\n| Gate | Status | Notes |\r\n|---|---|---|\r\n| mutation-test | skipped | revert-proved by hand (49) |\r\n' > "$ACC"
-printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 49)" > "$ED/reverts.log"; ce "$ID"; quiet; assert_eq 0 "$code" "CRLF: $out"
-printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 22)" > "$ED/reverts.log"; ce "$ID"; assert_eq 1 "$code" "CRLF mismatch: $out"
-rv '(49)'; rlog "a\0b\n$(sum 49)"; ce "$ID"; quiet; assert_eq 0 "$code" "NUL: $out"
-rv '(123456789012345678901234567890)'; rlog "$(sum 49)"; ce "$ID"; quiet; assert_eq 1 "$code" "30 digits: $out"
+printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 49)" > "$ED/reverts.log"; ce "$ID"; quiet; rc 0 "CRLF: $out"
+printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 22)" > "$ED/reverts.log"; ce "$ID"; rc 1 "CRLF mismatch: $out"
+rv '(49)'; rlog "a\0b\n$(sum 49)"; ce "$ID"; quiet; rc 0 "NUL: $out"
+rv '(123456789012345678901234567890)'; rlog "$(sum 49)"; ce "$ID"; quiet; rc 1 "30 digits: $out"
 # rows that are not read: ran, another reason, a bracket that holds more than digits
 for r in '| mutation-test | ran | revert-proved by hand (22) |' '| mutation-test | skipped | no logic file (22) |' \
   '| mutation-test | skipped | revert-proved by hand (16 rules, evidence/x.md) |' '| mutation-test | skipped | revert-proved by hand (.tickets/x) |' \
   '| mutation-test | skipped | revert-proved by hand |'; do
-  row "$r"; rm -f "$ED/reverts.log"; ce "$ID"; assert_eq 0 "$code" "not read: $r: $out"
+  row "$r"; rm -f "$ED/reverts.log"; ce "$ID"; rc 0 "not read: $r: $out"
 done
 # the row with no usable log: missing (with an empty evidence/ and with none), symlink, unreadable, no summary, two summaries
-unusable() { ce "$ID"; quiet; assert_eq 1 "$code" "$1: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (49) but reverts.log $1"; assert_contains "$out" "Next: "; }
+unusable() { ce "$ID"; quiet; rc 1 "$1: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (49) but reverts.log $1"; assert_contains "$out" "Next: "; }
 rv '(49)'; rm -f "$ED/reverts.log"; unusable "is missing"; assert_eq "Next: $S_CMD: reverts.log is missing" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_count"' "$(lastreason)"
 rm -rf "$ED"; unusable "is missing"; mkdir -p "$ED"
 rlog "$(sum 49)"; mv "$ED/reverts.log" "$WORK/real.log"; ln -s "$WORK/real.log" "$ED/reverts.log"; unusable "is a symlink"; rm "$ED/reverts.log"
 rlog "$(sum 49)"; chmod 000 "$ED/reverts.log"
-if [[ ! -r "$ED/reverts.log" ]]; then ce "$ID"; assert_eq 1 "$code" "unreadable: $out"; assert_contains "$out" "reverts.log cannot be read"; fi
+if [[ ! -r "$ED/reverts.log" ]]; then ce "$ID"; rc 1 "unreadable: $out"; assert_contains "$out" "reverts.log cannot be read"; fi
 chmod 644 "$ED/reverts.log"
 rlog "PROVED g.sh one"; unusable "has 0 summary lines"; assert_eq "Next: $S_CMD: reverts.log has 0 summary lines" "$(head -n1 <<< "$out")"
 rlog "$(sum 49)\n$(sum 49)"; unusable "has 2 summary lines"
 # an earlier refusal keeps Next: and today's reason; the row's refusal is still listed
-rv '(22)'; rlog "$(sum 49)"; printf 'HEAD %s %s\nexit 3\n' "$H" "$T" > "$ED/c.log"; ce "$ID"; assert_eq 1 "$code"
+rv '(22)'; rlog "$(sum 49)"; printf 'HEAD %s %s\nexit 3\n' "$H" "$T" > "$ED/c.log"; ce "$ID"; rc 1 "t-5814: $out"
 assert_contains "$(head -n1 <<< "$out")" "c.log (exit=3)"; assert_contains "$out" "but reverts.log says PROVED 49"; assert_eq '"reason":"stale_evidence"' "$(lastreason)"
 rm "$ED/c.log"
 # a Manual ticket is refused too (every other red log there is only a note)
 cp "$REPO/.tickets/$ID/ticket.md" "$WORK/ticket.saved"
 printf -- '---\nid: %s\nmanual: true\n---\n# t\n' "$ID" > "$REPO/.tickets/$ID/ticket.md"
 (cd "$REPO" && bash "$ROOT/tools/sprint" manual-qa "$ID" --step "it works|pass" >/dev/null)
-ce "$ID"; assert_eq 1 "$code" "manual: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+ce "$ID"; rc 1 "manual: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
 cp "$WORK/ticket.saved" "$REPO/.tickets/$ID/ticket.md"; rm -f "$ED/manual-qa.md"
 # a stale log with equal counts stays a note, as today
-rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; assert_eq 0 "$code" "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
+rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
 rm -rf "$ED" "$ACC"
 if [[ -n "$_ch0_set" ]]; then export CANON_HOME="$_ch0"; else unset CANON_HOME; fi
 
