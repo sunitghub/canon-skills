@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.160] - 2026-12-29
+
+- Security: `scripts/release-daemon.sh` refuses to build or publish `canon-go` when govulncheck finds a vulnerability reachable from it on macOS, Linux or Windows, or could not check it (`CANON_RELEASE_SKIP_GO_CHECK=<reason>` goes on without the check). A new test fails if `npx canon-skills` would install another npm package or run an npm script on a user's machine (t-69d8).
+- Fixed: `sprint complete`, `sprint close` and the gate snapshot no longer pass unchecked when git can only partly read a repository (an orphan branch, a damaged HEAD, index or ref, `core.bare`): they refuse and say why. A new repository and a folder without git still close (t-8717).
+
 ## [0.91.159] - 2026-12-29
 
 - Added: `mutant-sweep --reverts` runs hand revert proofs, each in its own clone, requires the named failure text, and lists changed guard lines no proof touches. A close may skip the mutation sweep on hand proofs only with its stamped log, not a typed count, and the evaluator fails the close when a new check has neither a proof nor a written reason. The proofs need Python 3 and a committed tree. No restart is needed (t-713e).
