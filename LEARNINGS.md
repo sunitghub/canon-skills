@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-29-2026 10:30
+learnings-sweep last run: 12-29-2026 08:25
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-29 | [t-69d8](.tickets/t-69d8/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
 | 2026-12-29 | [t-8717](.tickets/t-8717/learnings.md) | Replacing a tolerated git failure (`x || y=""`) with a hard stop refused a normal layout; test every real layout through the command that changed, not only through the helper. | UNPROMOTED |
 | 2026-12-28 | [t-713e](.tickets/t-713e/learnings.md) | Per-line coverage hides a guard: a proof of one condition marked the whole `if` covered, so the unproven list missed checks the evaluator then removed with the suite still green. Count proofs per condition. | UNPROMOTED |
 | 2026-12-28 | [t-b259](.tickets/t-b259/learnings.md) | A Test Plan line naming a test at two layers was ticked with only one written; the evaluator failed it. Tick a line only after every test it names exists and ran. | UNPROMOTED |
