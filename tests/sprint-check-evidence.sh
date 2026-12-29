@@ -206,6 +206,12 @@ rlog "$(sum 49)"
 for r in '| doc-audit | ran | caf\xe9 |\n| mutation-test | skipped | revert-proved by hand (22) |' '| mutation-test | skipped | revert-proved by hand (22) caf\xe9 |'; do
   row "$r"; LC_ALL=en_US.UTF-8 ce "$ID"; rc 1 "bad byte: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
 done
+# every matching row is checked, not only the first; a zero count matches zero and nothing else
+row '| mutation-test | skipped | revert-proved by hand (49) |\n| mutation-test | skipped | revert-proved by hand (22) |'
+ce "$ID"; rc 1 "second row: $out"; assert_contains "$out" "by hand (22) but reverts.log says PROVED 49"
+rv '(0)'; rlog "$(sum 0)"; ce "$ID"; quiet; rc 0 "zero: $out"
+rv '(1)'; ce "$ID"; rc 1 "one against zero: $out"; assert_contains "$out" "says PROVED 0"
+rlog "$(sum 49)"
 # a stale log with equal counts stays a note, as today
 rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
 rm -rf "$ED" "$ACC"
