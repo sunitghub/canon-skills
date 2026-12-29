@@ -2852,6 +2852,45 @@ _lead_next() {
   done <<< "$out"
 }
 
+# _reverts_row_check <id> <edir> — t-5814: a `mutation-test | skipped | revert-proved by hand (N)` row must match the one summary line of
+# evidence/reverts.log (t-8717: row 22, log 49, found only by the evaluator). Sets RV_MSG (empty: nothing to refuse, or no such row) and
+# RV_NEXT, the `Next:` line. Only a bracket of digits alone is read, and only its digits are ever repeated: the row is agent-written.
+_reverts_row_check() {
+  local id="$1" log="$2/reverts.log" acc n m sum count why="" stamp
+  RV_MSG=""; RV_NEXT=""
+  acc="$(_mqa_dir "$id")/acceptance.md"
+  [[ -f "$acc" ]] || return 0
+  local re='^\|[[:space:]]*mutation-test[[:space:]]*\|[[:space:]]*skipped[[:space:]]*\|[[:space:]]*revert-proved by hand \(([0-9]+)\)' line rows=""
+  while IFS= read -r line; do
+    [[ ! "$line" =~ $re ]] || rows+="${BASH_REMATCH[1]} "
+  done <<< "$(_acceptance_section "Wrapup Gates" "$acc" | tr -d '\r')"
+  [[ -n "$rows" ]] || return 0
+  if [[ -L "$log" ]]; then why="is a symlink"
+  elif [[ ! -f "$log" ]]; then why="is missing"
+  elif [[ ! -r "$log" ]]; then why="cannot be read"
+  else
+    sum="$(LC_ALL=C tr -d '\000\r' < "$log" | LC_ALL=C awk '/^PROVED [0-9]+  SURVIVED [0-9]+  ELSEWHERE [0-9]+  TIMEOUT [0-9]+  BAD-EXPECT [0-9]+$/ { c++; m = $2 } END { print c + 0, m }')" || sum=""
+    count="${sum%% *}"; m="${sum#* }"
+    [[ "$count" == 1 ]] || why="has ${count:-no readable} summary lines"
+  fi
+  read -r n _ <<< "$rows"
+  if [[ -n "$why" ]]; then
+    stamp="sprint evidence stamp $id reverts -- mutant-sweep --reverts .tickets/$id/evidence/reverts.json"
+    RV_MSG="mutation-test row says revert-proved by hand ($n) but reverts.log $why"
+    RV_NEXT="Next: $stamp: reverts.log $why"
+    return 0
+  fi
+  m="${m#"${m%%[!0]*}"}"; m="${m:-0}"
+  for n in $rows; do
+    local bare="${n#"${n%%[!0]*}"}"
+    [[ "${bare:-0}" != "$m" ]] || continue
+    RV_MSG="mutation-test row says revert-proved by hand ($n) but reverts.log says PROVED $m"
+    RV_NEXT="Next: sprint wrapup-row $id mutation-test skipped \"revert-proved by hand ($m)\": the count must match reverts.log"
+    return 0
+  done
+  return 0
+}
+
 # cmd_check_evidence <id> — t-a3d7: the pre-flight complete.md step 3 runs before dispatching the evaluator. Reads `evidence.sh check`
 # (the one owner of what fresh/covered mean) at HEAD and refuses unless every top-level evidence log is `fresh` with exit 0 or
 # `covered`; logs kept for history or produced off-tree belong in a subfolder of evidence/, which check never scans. Read-only.
@@ -2911,7 +2950,9 @@ cmd_check_evidence() {
         done <<< "$mcrit"
       fi ;;
   esac
-  if [[ -z "$out" ]] && (( ! bad )) && (( ! mq )); then
+  local RV_MSG="" RV_NEXT="" rv=0
+  _reverts_row_check "$id" "$edir"   # t-5814: before the no-logs exit, so a row with no log at all is still refused
+  if [[ -z "$out" ]] && (( ! bad )) && (( ! mq )) && [[ -z "$RV_MSG" ]]; then
     echo "check-evidence: no stamped logs in .tickets/$id/evidence/ (nothing to reuse: the evaluator runs every check itself)"
     exit 0
   fi
@@ -2959,6 +3000,9 @@ cmd_check_evidence() {
   _ce_fix
   fi
   unset -f _ce_fix
+  if [[ -n "$RV_MSG" ]]; then   # t-5814: added after the logs, so an earlier refusal keeps the Next: line
+    bad=$((bad + 1)); n=$((n + 1)); rv=1; _ce_o "  REFUSE  $RV_MSG"; [[ -n "$nx" ]] || nx="$RV_NEXT"
+  fi
   if (( bad )); then
     if (( close )); then _ce_o "check-evidence: $bad of $n log(s) are not fresh with exit 0 at the graded commit; the close refuses them."
     else _ce_o "check-evidence: $bad of $n log(s) would fail or mislead the evaluator; do not dispatch it yet."; fi
@@ -2980,6 +3024,7 @@ cmd_check_evidence() {
     printf '%s\n' "$nx"; printf '%s' "$CE_BUF"
     if [[ -n "$red" ]]; then _gate_reject "$id" "$(dirname "$edir")" "$role" check_red "$red"
     elif (( mbad )); then _gate_reject "$id" "$(dirname "$edir")" "$role" manual_qa
+    elif (( rv && bad == 1 )); then _gate_reject "$id" "$(dirname "$edir")" "$role" revert_count
     else _gate_reject "$id" "$(dirname "$edir")" "$role" stale_evidence "$first_name" "$first_kind"; fi
     exit 1
   fi

@@ -188,6 +188,19 @@ assert_contains "$err" "gate-prompt: sprint check-evidence $id refuses"
 assert_contains "$err" "REFUSE  fresh c.log exit=3"
 rm -f "$t/evidence/c.log"
 
+# 5a. t-5814: a revert-proof count that does not match evidence/reverts.log gives no prompt, opens no gate and spends no retry
+cp "$t/acceptance.md" "$W/acc.5a"
+grep -v '^| mutation-test |' "$W/acc.5a" | awk '{ print } /^\|---/ && seen { print "| mutation-test | skipped | revert-proved by hand (22) |"; seen = 0 } /^## Wrapup Gates/ { seen = 1 }' > "$t/acceptance.md"
+grep -q '^| mutation-test | skipped | revert-proved by hand (22) |' "$t/acceptance.md" || fail "t-5814: the fixture row was not written"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ mutant-sweep --reverts x\nPROVED 49  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0\nexit 0\n' "$(git rev-parse HEAD)" > "$t/evidence/reverts.log"
+rm -f "$t/gate-snapshot.txt"
+started() { cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"gate.started"' || true; }
+fails() { grep '^eval_fail_count:' "$t/ticket.md" || true; }
+s0="$(started)"; f0="$(fails)"; gp evaluator
+assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "revert-proved by hand (22) but reverts.log says PROVED 49"
+assert_eq "$s0" "$(started)"; assert_eq "$f0" "$(fails)"; [[ ! -e "$t/gate-snapshot.txt" ]] || fail "t-5814: a refused evaluator left a snapshot"
+rm -f "$t/evidence/reverts.log"; cp "$W/acc.5a" "$t/acceptance.md"
+
 # 6. Manual mode (complete.md): the evaluator is told it is read-only; the reviewer is not
 awk 'NR == 1 || !done && /^---$/ && NR > 1 { if (NR > 1) { print "manual: true"; done = 1 } } { print }' "$t/ticket.md" > "$W/tk" && mv "$W/tk" "$t/ticket.md"
 "$SPRINT" manual-qa "$id" --by tester --step "open the app|pass" >/dev/null

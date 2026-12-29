@@ -17,7 +17,8 @@ triage every survivor, record the result in `evidence/`, then the evaluator is d
 gate**: it reports surviving mutants and never blocks `sprint complete`. But it is not skippable without a reason: the
 Wrapup Gates row reads `ran | …` or `mutation-test | skipped | <reason>`. When every new guard in the diff has a proved revert
 row (see "Hand revert proofs"), the row may read `mutation-test | skipped | revert-proved by hand (N)`, N being the `PROVED`
-count in a stamped `evidence/reverts.log`. A count typed without that log is not a reason. A stale sweep log is not re-stamped
+count in a stamped `evidence/reverts.log`. A count typed without that log is not a reason: `sprint check-evidence` refuses the row when the
+numbers differ or the log is missing or unusable. A stale sweep log is not re-stamped
 (`complete.md` step 3, close-speed rules).
 It **complements, does not replace, the fresh-context evaluator**: the evaluator checks acceptance
 criteria against the code; mutation-test checks whether the tests protecting that code have teeth.

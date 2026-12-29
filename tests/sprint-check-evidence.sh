@@ -147,4 +147,60 @@ for c in 'bash tests/x.sh' 'tests/run-board-spec.sh --browsers chromium\,webkit'
   assert_contains "$out" "          fix: sprint evidence stamp $ID m -- $c"
 done
 
+# t-5814: a `revert-proved by hand (N)` row must match the summary line of evidence/reverts.log (t-8717: the row said 22, the log 49,
+# and it cost the last evaluator run). Protects `sprint check-evidence`, so gate-prompt evaluator, sprint close and sprint complete.
+_ch0_set="${CANON_HOME+x}"; _ch0="${CANON_HOME-}"; export CANON_HOME="$WORK/canon-home-rv"
+lastreason() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep '"kind":"gate.rejected"' | tail -1 | grep -o '"reason":"[a-z_]*"' || true; }
+git -C "$REPO" checkout -q -- . ; rm -rf "$ED"; mkdir -p "$ED"; ACC="$REPO/.tickets/$ID/acceptance.md"; H="$(git -C "$REPO" rev-parse HEAD)"
+row() { printf '# Acceptance\n\n## Criteria\n- [x] c\n\n## Wrapup Gates\n| Gate | Status | Notes |\n|---|---|---|\n%b\n' "$1" > "$ACC"; }
+rv() { row "| mutation-test | skipped | revert-proved by hand $1 |"; }
+sum() { printf 'PROVED %s  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0' "$1"; }
+rlog() { local body="$1" head="${2:-$H}"; printf 'HEAD %s %s\n$ mutant-sweep --reverts .tickets/%s/evidence/reverts.json\n%b\nexit 0\n' "$head" "$T" "$ID" "$body" > "$ED/reverts.log"; }
+quiet() { [[ "$out" != *"line "*": "* && "$out" != *"syntax error"* && "$out" != *"No such file"* && "$out" != *"Permission denied"* ]] || fail "t-5814: shell error text: $out"; }
+W_CMD="sprint wrapup-row $ID mutation-test skipped \"revert-proved by hand (49)\""
+S_CMD="sprint evidence stamp $ID reverts -- mutant-sweep --reverts .tickets/$ID/evidence/reverts.json"
+
+# mismatch: both numbers, the fix on line 1, its own event reason; the per-guard PROVED lines are never the count
+rv '(22)'; rlog "PROVED g.sh one\nPROVED 22 g.sh\n$(sum 49)"; ce "$ID"; quiet
+assert_eq 1 "$code" "mismatch: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (22) but reverts.log says PROVED 49"
+assert_eq "Next: $W_CMD: the count must match reverts.log" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_count"' "$(lastreason)"
+ce "$ID" --close; assert_eq 1 "$code" "mismatch --close: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+# equal counts, text after the bracket, leading zeros, CRLF, a NUL on another line: no refusal
+for r in '(49)' '(49): every guard' '(049)'; do rv "$r"; rlog "$(sum 49)"; ce "$ID"; quiet; assert_eq 0 "$code" "equal $r: $out"; done
+printf '# Acceptance\r\n\r\n## Wrapup Gates\r\n| Gate | Status | Notes |\r\n|---|---|---|\r\n| mutation-test | skipped | revert-proved by hand (49) |\r\n' > "$ACC"
+printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 49)" > "$ED/reverts.log"; ce "$ID"; quiet; assert_eq 0 "$code" "CRLF: $out"
+printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 22)" > "$ED/reverts.log"; ce "$ID"; assert_eq 1 "$code" "CRLF mismatch: $out"
+rv '(49)'; rlog "a\0b\n$(sum 49)"; ce "$ID"; quiet; assert_eq 0 "$code" "NUL: $out"
+rv '(123456789012345678901234567890)'; rlog "$(sum 49)"; ce "$ID"; quiet; assert_eq 1 "$code" "30 digits: $out"
+# rows that are not read: ran, another reason, a bracket that holds more than digits
+for r in '| mutation-test | ran | revert-proved by hand (22) |' '| mutation-test | skipped | no logic file (22) |' \
+  '| mutation-test | skipped | revert-proved by hand (16 rules, evidence/x.md) |' '| mutation-test | skipped | revert-proved by hand (.tickets/x) |' \
+  '| mutation-test | skipped | revert-proved by hand |'; do
+  row "$r"; rm -f "$ED/reverts.log"; ce "$ID"; assert_eq 0 "$code" "not read: $r: $out"
+done
+# the row with no usable log: missing (with an empty evidence/ and with none), symlink, unreadable, no summary, two summaries
+unusable() { ce "$ID"; quiet; assert_eq 1 "$code" "$1: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand (49) but reverts.log $1"; assert_contains "$out" "Next: "; }
+rv '(49)'; rm -f "$ED/reverts.log"; unusable "is missing"; assert_eq "Next: $S_CMD: reverts.log is missing" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_count"' "$(lastreason)"
+rm -rf "$ED"; unusable "is missing"; mkdir -p "$ED"
+rlog "$(sum 49)"; mv "$ED/reverts.log" "$WORK/real.log"; ln -s "$WORK/real.log" "$ED/reverts.log"; unusable "is a symlink"; rm "$ED/reverts.log"
+rlog "$(sum 49)"; chmod 000 "$ED/reverts.log"
+if [[ ! -r "$ED/reverts.log" ]]; then ce "$ID"; assert_eq 1 "$code" "unreadable: $out"; assert_contains "$out" "reverts.log cannot be read"; fi
+chmod 644 "$ED/reverts.log"
+rlog "PROVED g.sh one"; unusable "has 0 summary lines"; assert_eq "Next: $S_CMD: reverts.log has 0 summary lines" "$(head -n1 <<< "$out")"
+rlog "$(sum 49)\n$(sum 49)"; unusable "has 2 summary lines"
+# an earlier refusal keeps Next: and today's reason; the row's refusal is still listed
+rv '(22)'; rlog "$(sum 49)"; printf 'HEAD %s %s\nexit 3\n' "$H" "$T" > "$ED/c.log"; ce "$ID"; assert_eq 1 "$code"
+assert_contains "$(head -n1 <<< "$out")" "c.log (exit=3)"; assert_contains "$out" "but reverts.log says PROVED 49"; assert_eq '"reason":"stale_evidence"' "$(lastreason)"
+rm "$ED/c.log"
+# a Manual ticket is refused too (every other red log there is only a note)
+cp "$REPO/.tickets/$ID/ticket.md" "$WORK/ticket.saved"
+printf -- '---\nid: %s\nmanual: true\n---\n# t\n' "$ID" > "$REPO/.tickets/$ID/ticket.md"
+(cd "$REPO" && bash "$ROOT/tools/sprint" manual-qa "$ID" --step "it works|pass" >/dev/null)
+ce "$ID"; assert_eq 1 "$code" "manual: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+cp "$WORK/ticket.saved" "$REPO/.tickets/$ID/ticket.md"; rm -f "$ED/manual-qa.md"
+# a stale log with equal counts stays a note, as today
+rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; assert_eq 0 "$code" "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
+rm -rf "$ED" "$ACC"
+if [[ -n "$_ch0_set" ]]; then export CANON_HOME="$_ch0"; else unset CANON_HOME; fi
+
 echo "sprint-check-evidence: ok"
