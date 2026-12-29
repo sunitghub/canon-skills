@@ -328,7 +328,7 @@ TMPDIR="$WORK/gvtmp" rdry; [[ "$rc" == 0 ]] || fail "a release that installs gov
 assert_eq 4 "$(grep -c '^vuln ' "$STUB_GOLOG")"; assert_eq 1 "$(grep -cx 'go install' "$STUB_GOLOG")"
 assert_eq "" "$(ls -A "$WORK/gvtmp")"   # no leftovers
 TMPDIR="$WORK/gvtmp" STUB_VULN_DIR=canon-go STUB_VULN_RC=3 rdry; refused "a finding by the installed govulncheck"; assert_eq "" "$(ls -A "$WORK/gvtmp")"
-STUB_INSTALL_FAIL=1 rdry; refused "a govulncheck that cannot be installed"; assert_contains "$out" "could not install govulncheck v1.9.0 to check tools/canon-go"
+STUB_INSTALL_FAIL=1 rdry; refused "a govulncheck that cannot be installed"; assert_contains "$out" "could not install govulncheck v1.9.0 to check tools/canon-go"; assert_eq 1 "$(grep -c '^release-daemon:' <<<"$out")"   # it stops there, not at a scan with no program
 STUB_INSTALL_FAIL=1 CANON_RELEASE_SKIP_GO_CHECK=x rdry; refused "the same for desktop"; assert_contains "$out" "could not install govulncheck v1.9.0 to check desktop/; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason>"
 assert_eq 1 "$(grep -c 'cmd/govulncheck@' "$ROOT/scripts/release-daemon.sh")"   # one install, not a copy per module
 CANON_GOVULNCHECK="$gvc"
