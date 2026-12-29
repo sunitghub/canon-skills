@@ -79,7 +79,7 @@
 .spc-stamp.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
 .spc-stamp:is(.failed,.stopped) > .spc-dot{background:var(--th-bad-ink, var(--col-discarded));border-color:var(--th-bad-ink, var(--col-discarded))}
 @media (prefers-reduced-motion: no-preference){
-.spc-live:not([data-still]) .spc-stamp.pulse > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
+.spc-live .spc-stamp.pulse > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
 .spc-live .spc-row.cur:has(.spc-stamp.pulse) > .spc-dot{animation:none !important}
 }
 .spc-count{font-variant-numeric:tabular-nums}

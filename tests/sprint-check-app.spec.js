@@ -9361,8 +9361,11 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await page.route('**/api/admin/model-tiers/options', json({ presets: [{ id: 'economy', name: 'Economy' }] }));
         await openRail(page, id, { sprint: [
           ev('sprint.started', { run_preset: 'economy' }, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('evidence.started', { name: 'test-sh-fast', heavy: 'suite' }, '2026-11-19T10:05:30.000Z', id),   // a running test run: its dot gives up its pulse
           ev('build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }, at('06'), id),
-        ] });
+        ], now: at('07') });
+        await expect(card(page).locator('.spc-stamp')).toHaveCount(1);
+        await expect(card(page).locator('.spc-stamp.pulse')).toHaveCount(0);
         const text = card(page).locator('.spc-setup > .spc-setup-t'), tag = card(page).locator('.spc-setup > .spc-switch');
         await expect(text).toHaveText('Economy');
         await expect(tag).toHaveText('\u2192 Sonnet');
