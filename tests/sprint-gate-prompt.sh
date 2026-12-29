@@ -443,6 +443,7 @@ gp speccheck; assert_eq 0 "$code"   # the spec check grades the plan: a red chec
   set +x   # the stub's own trace would land in the stderr it reads under bash -x
   eval "$(sed -n '/^_evidence_ok()/,/^}/p; /^_gate_checks_red()/,/^}/p' "$SPRINT")"
   _gate_reject() { echo "reject $*" >&2; }
+  source "$ROOT/tools/ticket-root.sh"   # git_head_state (t-8717)
   SCRIPT_DIR="$W/stub"; mkdir -p "$SCRIPT_DIR"
   printf '#!/usr/bin/env bash\necho "fresh pre-gate.log exit=0 (HEAD abc)"\necho "covered test-sh.log exit=1 (HEAD abc)"\n' > "$SCRIPT_DIR/evidence.sh"; chmod +x "$SCRIPT_DIR/evidence.sh"
   _gate_checks_red "$id" "$PWD/$t" 2>"$W/cr" || fail "t-0517: a covered red suite log refused the reviewer: $(cat "$W/cr")"
@@ -456,6 +457,10 @@ gp speccheck; assert_eq 0 "$code"   # the spec check grades the plan: a red chec
   GIT_CEILING_DIRECTORIES="$W" _gate_checks_red "$id" "$project/$t" 2>"$W/cr" || fail "t-0517: a folder without git refused the reviewer: $(cat "$W/cr")"
   assert_contains "$(cat "$W/cr")" "no commit here, so no check can be stamped"
   git init -q; GIT_CEILING_DIRECTORIES="$W" _gate_checks_red "$id" "$project/$t" 2>"$W/cr" || fail "t-0517: a repository with no commit refused the reviewer"
+  # t-8717: an orphan branch is not "no commit": the reviewer is refused (the walk refuses first, so only this reaches the rule)
+  git init -q "$W/orphaned"; cd "$W/orphaned"; git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base; damage_repo orphan
+  ! GIT_CEILING_DIRECTORIES="$W" _gate_checks_red "$id" "$project/$t" 2>"$W/cr" || fail "t-8717: an orphan branch let the reviewer run"
+  assert_contains "$(cat "$W/cr")" "git cannot be read here"
 )
 "$SPRINT" evidence stamp "$id" pre-gate -- true >/dev/null 2>&1; "$SPRINT" evidence stamp "$id" test-sh -- true >/dev/null 2>&1   # section 11 starts ready
 

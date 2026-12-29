@@ -94,4 +94,14 @@ lrows 80; git add LEARNINGS.md; git commit -qm learnings; git push -q origin HEA
 check
 assert_eq 0 "$rc"; assert_contains "$out" "LEARNINGS.md: 81 of 80 lines, over by 1: learnings-sweep keeps pending rows, so this never blocks a close"
 
+# 10. t-8717: git cannot list the branch's changes: an over-cap file counts as changed; one within its cap does not refuse
+cd "$(project 85)"
+id="$("$SPRINT" start "Unlisted" | awk '/Sprint started:/ { print $3 }')"
+rc=0; out="$(git_failing --others "$work" "$SPRINT" check-evidence "$id" 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "HANDOFF.md: 85 of 80 lines, over by 5: git could not list this branch's changes"
+cd "$(project 60)"
+id="$("$SPRINT" start "Unlisted roomy" | awk '/Sprint started:/ { print $3 }')"
+rc=0; out="$(git_failing --others "$work" "$SPRINT" check-evidence "$id" 2>&1)" || rc=$?
+assert_eq 0 "$rc"; [[ "$out" != *HANDOFF* ]] || fail "a file within its cap was reported: $out"
+
 echo "sprint-caps-close: ok (refused when the branch changed the file, committed, uncommitted or untracked; warned when it did not or with no baseline; silent within; older board skipped; unmeasurable reported; a worktree measured itself; LEARNINGS.md never refuses)"

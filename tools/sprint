@@ -1814,7 +1814,7 @@ _gate_eval_report_consistency() {
 # eval.md step 8), and no tracked file outside the late-doc/artifact paths below may differ from it. Without this a code change made
 # after the binding verdict closes on stale evidence. The evaluator attests the commit (it is what that fresh run read), so this guards
 # a forgotten re-grade, not a lying evaluator (same stance as _gate_eval_report_consistency). Fails closed on a missing, ambiguous or
-# non-commit value; skipped with no .git or no commit yet; refused where git cannot read a .git (git_state). eval_override does not bypass it: the override
+# non-commit value; skipped with no .git or no commit yet; refused where git cannot read the repository (git_head_state). eval_override does not bypass it: the override
 # covers a failing verdict, not stale evidence. Untracked files are ignored: a tree always has some, and sprint files are committed
 # before grading (complete.md step 1). The paths below are written after grading by design (complete.md steps 6-8), or are dist/ from
 # older checkouts (the post-commit hook commits nothing now, t-9383); anything else an agent touches after grading is stale.
@@ -1828,9 +1828,9 @@ _gate_eval_report_fresh() {
   # The caller's OWN worktree, not project_root (which maps a linked worktree back to the main checkout): the graded commit and the
   # sprint's changes live in the worktree the sprint ran in. project_root only locates the project subtree inside its repository.
   wroot="$(worktree_root)"
-  local grc=0; git_state "$wroot" || grc=$?
+  local grc=0; git_head_state "$wroot" || grc=$?
   (( grc != 2 )) || { echo "Sprint $id cannot close: git cannot be read here (above), so the graded commit cannot be checked."; return 1; }
-  git -C "$wroot" rev-parse --verify -q HEAD >/dev/null 2>&1 || return 0
+  (( grc == 0 )) || return 0
   proot="$(cd "$(project_root)" && pwd -P)"
   # The project's path inside its repository, asked of git itself: comparing `pwd -P` with --show-toplevel never matches on Windows
   # (/tmp/x vs C:/.../x), which built a bogus pathspec and passed every stale edit (t-7301).
@@ -1859,11 +1859,19 @@ _gate_eval_report_fresh() {
     return 1
   fi
   # --no-renames: a rename's old path must count; quotepath off: non-ASCII paths come back verbatim so the allow-list matches them.
+  local derr out drc=0
+  derr="$(mktemp)" || { echo "Sprint $id cannot close: no temporary file, so changes after grading cannot be checked."; return 1; }
   if [[ -n "$rel" ]]; then
-    changed="$(git -C "$wroot" -c core.quotepath=off diff --no-renames --name-only --relative="$rel" "$graded" -- "$rel" 2>/dev/null | grep -vE "$late_re" || true)"
+    out="$(git -C "$wroot" -c core.quotepath=off diff --no-renames --name-only --relative="$rel" "$graded" -- "$rel" 2>"$derr")" || drc=$?
   else
-    changed="$(git -C "$wroot" -c core.quotepath=off diff --no-renames --name-only "$graded" -- . 2>/dev/null | grep -vE "$late_re" || true)"
+    out="$(git -C "$wroot" -c core.quotepath=off diff --no-renames --name-only "$graded" -- . 2>"$derr")" || drc=$?
   fi
+  if (( drc )); then
+    echo "Sprint $id cannot close: git diff failed, so changes after grading cannot be checked: $(grep -m1 -E '^(fatal|error):' "$derr" || head -1 "$derr")"
+    rm -f "$derr"; return 1
+  fi
+  rm -f "$derr"
+  changed="$(printf '%s\n' "$out" | grep -vE "$late_re" || true)"
   # canon's own setup edit to the project's .gitignore/.gitattributes is not a change after grading (t-52f0); exact lines only.
   for f in .gitignore .gitattributes; do
     if [[ $'\n'"$changed"$'\n' == *$'\n'"$f"$'\n'* ]] && _canon_setup_edit_only "$wroot" "$graded" "${rel:+$rel/}$f"; then
@@ -1955,16 +1963,16 @@ _notice_handoff_stale() {
 # _gate_caps <id> <ticket dir> — t-c990: every tools/caps.tsv row with a project path, measured before the evaluator (check-evidence)
 # and again at the close. A row over its cap prints its line and writes budget.exceeded (stage close); the close refuses only when this
 # branch changed that file (git diff from gate_base, the merge-base with origin/<default branch>, uncommitted and untracked included), so an old HANDOFF.md or a
-# LEARNINGS.md at its cap cannot stop an unrelated close; the learnings row never refuses (learnings-sweep never blocks on it, and its
+# LEARNINGS.md at its cap cannot stop an unrelated close (a list git cannot produce counts as changed); the learnings row never refuses (learnings-sweep never blocks on it, and its
 # row is still uncommitted at the close). Measured in the worktree being closed. No baseline, an older board: no refusal.
 _gate_caps() {
-  local id="$1" tdir="$2" root wroot b table base changed="" nobase="" name path out rc err refuse=0 line
+  local id="$1" tdir="$2" root wroot b table base changed="" nobase="" unlisted=0 name path out rc err refuse=0 line
   root="$(project_root)"
   wroot="$(worktree_root 2>/dev/null)" || wroot="$root"   # a linked worktree's own files and branch, not the main checkout's
   b="$(cap_board)" || return 0
   table="$(cap_table)"
   if base="$(gate_base "$wroot")"; then   # t-99d2: the default branch, not origin/main
-    changed="$( { git -C "$wroot" diff --name-only "$base"; git -C "$wroot" ls-files --others --exclude-standard; } 2>/dev/null || true)"
+    changed="$( { git -C "$wroot" diff --name-only "$base" && git -C "$wroot" ls-files --others --exclude-standard; } 2>/dev/null)" || unlisted=1
   else nobase="$base"; fi   # gate_base printed why
   err="$(mktemp)" || return 0
   while IFS=$'\t' read -r name path; do
@@ -1976,6 +1984,8 @@ _gate_caps() {
     canon_event budget.exceeded sprint "$root" "ticket=$id" "cap=$CAP_NAME" "used=$CAP_USED" "limit=$CAP_LIMIT" "unit=$CAP_UNIT" "stage=close"
     if [[ "$CAP_NAME" == learnings ]]; then   # learnings-sweep never blocks on it: an UNPROMOTED row must stay visible
       echo "$line: learnings-sweep keeps pending rows, so this never blocks a close; a promotion pass is due"
+    elif (( unlisted )); then
+      echo "$line: git could not list this branch's changes, so it counts as changed; fix git, or make room in it before closing"; refuse=1
     elif [[ -z "$nobase" ]] && grep -qxF -- "$path" <<< "$changed"; then
       echo "$line: this branch changed it; make room in it before closing (lower nothing in tools/caps.tsv)"; refuse=1
     else
@@ -2014,13 +2024,13 @@ _gate_eval_report() {
 # without a test command; the walk's other missed steps belong to their own gates), and check-evidence --close refuses every log
 # that is not ok, a deferred heavy one included. The graded-head
 # gate before this one ties HEAD to the evaluator's graded commit, so a fix after a red heavy run needs a fresh evaluator. Trivial, or a
-# folder with no commit (no stamp can name one): none.
+# folder with no commit (no stamp can name one): none. A repository git cannot read (git_head_state) is refused, trivial too.
 _gate_close_evidence() {
   local id="$1" tdir="$2" wout wrc=0 ev rc=0 grc=0
-  git_state || grc=$?   # t-3208: before the tier: a trivial ticket is refused too
+  git_head_state || grc=$?   # t-3208: before the tier: a trivial ticket is refused too
   (( grc != 2 )) || { echo "Sprint $id cannot close: git cannot be read here (above), so no check can be trusted as skipped."; return 1; }
   [[ "$(_signoff_tier "$tdir/plan.md" 2>/dev/null)" != trivial ]] || return 0
-  git rev-parse --verify -q HEAD >/dev/null 2>&1 || return 0   # no git, or no commit yet: nothing can be stamped (as the graded-head gate skips it)
+  (( grc == 0 )) || return 0   # no git, or no commit yet: nothing can be stamped (as the graded-head gate skips it)
   wout="$(_walk "$(project_root)" "$tdir" --at close)" || wrc=$?
   if (( wrc == 1 )) && grep -q '^missed: test-stamp ' <<< "$wout"; then   # the other missed steps have their own close gates
     echo "Sprint $id cannot close: the full-suite stamp runs once after the evaluator, and it is missing, stale or red (complete-checklist.md step 3):"
@@ -2650,18 +2660,25 @@ _manual_qa_state() {
   root="$(worktree_root 2>/dev/null)" || root="$(project_root)"
   # the rule evidence.sh check applies to a log: the recorded commit is the graded one or an ancestor with no tracked change since, in the working
   # tree too. "unknown" (written before the first commit) proves nothing once the project has commits; without git there is nothing to compare.
-  local grc=0; git_state "$root" || grc=$?
+  local grc=0; git_head_state "$root" || grc=$?
   if (( grc == 2 )); then MQA_STATE=bad; MQA_MSG="git cannot be read here (above), so its commit cannot be checked"; return 0; fi
-  if git -C "$root" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  if (( grc == 0 )); then
     local neutral=() p why=""   # the evidence-neutral paths (HANDOFF, LEARNINGS, .tickets...) are evidence.sh's, never a copy here
     while IFS= read -r p; do [[ -n "$p" ]] && neutral+=("$p"); done < <("$(dirname "${BASH_SOURCE[0]}")/evidence.sh" neutral 2>/dev/null)
     if (( ${#neutral[@]} == 0 )); then neutral=(':(exclude).tickets'); fi
     if [[ "$sha" == unknown ]]; then why="its commit is unknown"
     elif ! git -C "$root" cat-file -e "$sha^{commit}" 2>/dev/null; then why="its commit is not in this repository"
     elif ! git -C "$root" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then why="its commit is not an ancestor of HEAD"
-    # t-e9aa: canon's own setup lines in a repo-root .gitignore/.gitattributes are not a change (canon_drop_setup_edits, ticket-root.sh)
-    elif [[ -n "$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only "$sha" HEAD -- . "${neutral[@]}" 2>/dev/null | canon_drop_setup_edits "$root" "$sha" HEAD)" ]]; then why="tracked files changed since"
-    elif [[ -n "$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null | canon_drop_setup_edits "$root" HEAD)" ]]; then why="tracked files are modified in the working tree"; fi
+    else
+      local since tree
+      if ! since="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only "$sha" HEAD -- . "${neutral[@]}" 2>/dev/null)" \
+        || ! tree="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null)"; then
+        MQA_STATE=bad; MQA_MSG="git diff failed, so its commit cannot be checked"; return 0
+      fi
+      # t-e9aa: canon's own setup lines in a repo-root .gitignore/.gitattributes are not a change (canon_drop_setup_edits, ticket-root.sh)
+      if [[ -n "$(canon_drop_setup_edits "$root" "$sha" HEAD <<< "$since")" ]]; then why="tracked files changed since"
+      elif [[ -n "$(canon_drop_setup_edits "$root" HEAD <<< "$tree")" ]]; then why="tracked files are modified in the working tree"; fi
+    fi
     if [[ -n "$why" ]]; then MQA_STATE=stale; MQA_MSG="recorded at ${sha:0:7} by $who; $why"; return 0; fi
   fi
   MQA_PASS="$pass"; MQA_WAIVED="$waivedby"
@@ -3547,10 +3564,12 @@ _gate_ready() {
 # read, never the events (canon_event fails open). Refused: pre-gate.log missing or not ok (stale, unstamped or red; re-running it takes
 # seconds), or a test-sh*.log with a non-zero exit that _evidence_ok does not accept, fresh or stale. A suite log that passed, stale or
 # absent, never blocks: suite stamps come after the reviewer (t-c923). A folder without git or a commit has no stamp to read: a note, no
-# refusal. Refusal: the logs and the way out on stderr, one gate.rejected.
+# refusal; a repository git cannot read (git_head_state) is refused. Refusal: the logs and the way out on stderr, one gate.rejected.
 _gate_checks_red() {
   local id="$1" tdir="$2" out line name code bad="" first="" seen=0 nx="" kp=0 kt=0   # t-f096: nx = the Next line, kp/kt = pre-gate / suite rows apply
-  if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then   # a folder without git or a commit (complete.md step 1): nothing can be stamped
+  local hs=0; git_head_state || hs=$?
+  (( hs == 0 || hs == 1 || hs == 3 )) || { echo "gate-prompt: the advisory reviewer must not run: git cannot be read here (above), so no check can be read" >&2; return 1; }
+  if (( hs != 0 )); then   # a folder without git or a commit (complete.md step 1): nothing can be stamped
     echo "gate-prompt: no commit here, so no check can be stamped: the reviewer goes out without the red-check rule" >&2; return 0
   fi
   out="$(CANON_TICKETS_DIR="$(dirname "$tdir")" "$SCRIPT_DIR/evidence.sh" check "$id" 2>&1)" \

@@ -305,4 +305,54 @@ brk="$(mktemp -d)"; brk="$(cd "$brk" && pwd -P)"
   mkdir "$brk/nocommit"; cd "$brk/nocommit"; git init -q; out="$("$TOOL" post "$brk/snap3" 2>&1)"; assert_contains "$out" "skipped" )
 rm -rf "$brk"
 
+# t-8717: git that answers only partly is never "no commit": git_head_state says which, and both modes stop
+gh="$(mktemp -d)"; gh="$(cd "$gh" && pwd -P)"
+(
+  export CANON_GATE_SCOPE_DIR="$gh/reg"
+  mk() { git init -q "$1"; git -C "$1" config user.email t@example.com; git -C "$1" config user.name test; echo a > "$1/a"; git -C "$1" add a; git -C "$1" commit -qm base; }
+  st() { set +e; out="$(bash -c 'source "$1/tools/ticket-root.sh"; "$2" "$3"' _ "$ROOT" "$1" "$2" 2>&1)"; code=$?; set -e; }   # <function> <dir>
+  snap() { set +e; out="$(cd "$2" && "$TOOL" "$1" "$3" 2>&1)"; code=$?; set -e; }   # <mode> <dir> <file>
+  stopped() { # <what>
+    assert_eq 1 "$code" "$1: $out"
+    [[ "$out" != *skipped* && "$out" != *"nothing to recover"* && "$out" != *"nothing changed"* ]] || fail "$1 passed: $out"
+  }
+  mk "$gh/ok"; st git_head_state "$gh/ok"; assert_eq 0 "$code" "a repository: $out"
+  mkdir "$gh/plain"; st git_head_state "$gh/plain"; assert_eq 1 "$code" "a plain folder: $out"
+  git init -q "$gh/new"; st git_head_state "$gh/new"; assert_eq 3 "$code" "git init: $out"
+  for s in orphan dangling index bare badref detached; do
+    mk "$gh/$s"; snap pre "$gh/$s" "$gh/$s.before"; assert_eq 0 "$code" "pre before $s: $out"
+    (cd "$gh/$s" && damage_repo "$s")
+    st git_head_state "$gh/$s"; assert_eq 2 "$code" "$s: $out"; assert_eq 1 "$(grep -c . <<< "$out")" "$s prints one line: $out"
+    case "$s" in orphan|dangling) assert_contains "$out" "commit first, or restore HEAD" ;; esac
+    snap pre "$gh/$s" "$gh/$s.after"; stopped "pre $s"; [[ ! -e "$gh/$s.after" ]] || fail "a refused pre wrote a snapshot ($s)"
+    snap post "$gh/$s" "$gh/$s.before"; stopped "post $s"
+  done
+  # no commit means none on ANY ref: one only on a remote ref or a tag is not a new repository
+  for ref in refs/remotes/origin/main refs/tags/v1; do
+    d="$gh/only-${ref##*/}"; git init -q "$d"; git -C "$d" fetch -q --no-tags "$gh/ok" "HEAD:$ref"
+    st git_head_state "$d"; assert_eq 2 "$code" "a commit only on $ref: $out"
+  done
+  # an inner .git with no HEAD: git answers for the outer repository, which is refused; real layouts are not
+  mk "$gh/outer"; mk "$gh/outer/inner"; snap pre "$gh/outer/inner" "$gh/inner.before"; assert_eq 0 "$code" "$out"
+  rm "$gh/outer/inner/.git/HEAD"
+  st git_state "$gh/outer/inner"; assert_eq 2 "$code" "inner without HEAD: $out"; assert_contains "$out" "repository at $gh/outer/inner:"
+  snap pre "$gh/outer/inner" "$gh/inner.after"; stopped "pre inner"; [[ ! -e "$gh/inner.after" ]] || fail "a refused pre wrote a snapshot (inner)"
+  snap post "$gh/outer/inner" "$gh/inner.before"; stopped "post inner"
+  mkdir "$gh/ok/sub"; git -C "$gh/ok" worktree add -q "$gh/wt" -b wt
+  mk "$gh/super"; git -C "$gh/super" submodule --quiet add "$gh/ok" mod
+  git clone -q --separate-git-dir "$gh/sep.git" "$gh/ok" "$gh/sep"
+  for d in ok ok/sub wt super/mod sep; do st git_state "$gh/$d"; assert_eq 0 "$code" "$d is a real layout: $out"; done
+  # a git call that fails inside the snapshot stops pre and leaves no file; a failed stash is not "nothing to recover"
+  for a in --show-prefix list symbolic-ref --binary for-each-ref status; do
+    set +e; out="$(cd "$gh/ok" && git_failing "$a" "$gh" "$TOOL" pre "$gh/shim.snap" 2>&1)"; code=$?; set -e
+    assert_eq 1 "$code" "pre with git $a failing: $out"; [[ ! -e "$gh/shim.snap" ]] || fail "pre wrote a snapshot with git $a failing"
+  done
+  set +e; out="$(cd "$gh/ok" && git_failing stash "$gh" "$TOOL" pre "$gh/stash.snap" 2>&1)"; code=$?; set -e
+  assert_eq 0 "$code" "$out"; assert_contains "$out" "recovery: not available"; [[ "$out" != *"nothing to recover"* ]] || fail "$out"
+  for mode in pre post; do
+    for d in plain new; do snap $mode "$gh/$d" "$gh/skip.snap"; assert_eq 0 "$code" "$mode in $d: $out"; assert_contains "$out" "skipped"; done
+  done
+)
+rm -rf "$gh"
+
 echo "gate-snapshot: ok (clean pass, .tickets/ ignored, Windows path spellings (t-8120), commit/branch/ref/tag/untracked/deleted/edited/staged/audit-log each named, incident reproduced, sibling and linked worktrees, tracked .tickets/.claude, subdirectory project, unmerged stash, no-git warns, other tickets' audit-log rows pass and tampering stops (t-9527))"

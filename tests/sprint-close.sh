@@ -448,5 +448,24 @@ for m in dubious missing; do
   done
 done
 
+# 18. t-8717: git that answers only partly refuses the reviewer and the close; a repository with no commit does not
+for s in orphan dangling index bare; do
+  new_project "partial-$s"; new_ticket high-risk; cl; rows_listed "$(listed)"; cl "${ROWS[@]}"   # high-risk: the reviewer is on
+  "$SPRINT" gate-prompt "$id" reviewer --check >/dev/null 2>&1 || fail "the healthy control refused the reviewer ($s): $("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"
+  damage_repo "$s"
+  set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; code=$?; set -e
+  [[ "$code" != 0 ]] || fail "the reviewer was dispatched with a damaged repository ($s): $out"
+  cl; [[ "$code" != 0 ]] || fail "sprint close passed ($s): $out"; assert_contains "$out" "sprint close: git cannot be read here"
+done
+mkdir -p "$W/new"; cd "$W/new"; git init -q
+id="$("$SPRINT" start "No commit" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$id"
+printf '# Plan\n\n## Sign-off\nTier: high-risk | Risk: x\n\n- [ ] Plan approved\n\n## Approach\nx\n' > "$t/plan.md"; pin_plan "$t/plan.md"; spec_verdict "$t"
+printf '# Acceptance\n\n## Criteria\n- [ ] C1. it works\n\n## Test Plan\n- [ ] C1: `true` (protects the close)\n\n## QA\n- [ ] Tested locally\n' > "$t/acceptance.md"
+"$SPRINT" confirm-close "$id" >/dev/null 2>&1
+set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; set -e
+[[ "$out" != *"git cannot"* ]] || fail "a new repository was refused at the reviewer: $out"
+cl; [[ "$out" != *"git cannot"* ]] || fail "a new repository was refused at the close: $out"
+assert_eq 0 "$code" "no commit: $out"
+
 DONE=1
 echo "sprint-close: ok"

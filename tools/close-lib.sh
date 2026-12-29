@@ -404,6 +404,8 @@ cmd_close() {
   CLOSE_ID="$id"
   CLOSE_ROOT="$(cd "$(project_root)" && pwd -P)"
   CLOSE_REPO="$(worktree_root 2>/dev/null)" || CLOSE_REPO="$CLOSE_ROOT"
+  local hs=0; git_head_state "$CLOSE_REPO" || hs=$?   # t-8717: once, before any step reads git
+  (( hs != 2 )) || { echo "sprint close: git cannot be read here (above): nothing ran" >&2; return 1; }
   CLOSE_TDIR="$(ticket_dir_for "$id")"
   [[ -f "$CLOSE_TDIR/ticket.md" && -f "$CLOSE_TDIR/acceptance.md" && -f "$CLOSE_TDIR/plan.md" ]] || { echo "sprint close: no sprint files for $id here" >&2; return 1; }
   CLOSE_TDIR="$(cd "$CLOSE_TDIR" && pwd -P)"

@@ -11,8 +11,8 @@
 # on anything else: an overwrite, a removed row, an added row naming this ticket, no ticket or not well formed. Limit: a gate's own
 # row naming another ticket, or a same-agent_id, same-ticket rewrite of another ticket's row, passes. A snapshot elsewhere: any change stops.
 # `pre` also prints a recovery hash (`git stash create`, non-destructive); on a difference `post` names each one and exits 1: stop and
-# surface it, never auto-apply the hash. Where there is nothing to ask git about (no .git at or above, or no commit yet) both modes warn and exit 0;
-# a .git that git cannot read stops both (git_state, t-3208).
+# surface it, never auto-apply the hash. Where there is nothing to ask git about (no .git at or above, or no commit on any ref) both modes warn
+# and exit 0; a repository git cannot read stops both, as does a failed git call mid-snapshot (git_head_state, t-3208, t-8717).
 # Not seen: the content of untracked files, and anything outside the repository.
 #
 # Branches and tags are compared with their shas (a gate that resets or force-updates another branch is a change), except branches checked out in
@@ -50,18 +50,18 @@ fi
 
 file="$(ticket_path "$file")"   # t-597f: `.tickets/<id>/…` from a land worktree is the main checkout's ticket folder
 
-gs=0; git_state || gs=$?   # t-3208: broken git is not "no git": a comparison that cannot run stops the gate
-[[ "$gs" != 2 ]] || { echo "gate-snapshot: $mode stopped: git cannot be read (above), so nothing can be compared." >&2; exit 1; }
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
-if [[ -z "$root" ]] || ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+gs=0; git_head_state || gs=$?   # t-3208, t-8717: broken git is not "no git": a comparison that cannot run stops the gate
+if (( gs != 0 )); then
   # t-3208: pre records only where a commit exists, so a post that cannot read one is a difference, never a skip
   if [[ "$mode" == post ]] && grep -q '^head=' "$file" 2>/dev/null; then
     echo "gate-snapshot: STOP: the repository or HEAD that pre recorded cannot be read now. Surface this to the user with the recovery hash ($(sed -n 's/^stash=//p' "$file")); never auto-apply it." >&2
     exit 1
   fi
+  if (( gs == 2 )); then echo "gate-snapshot: $mode stopped: git cannot be read (above), so nothing can be compared." >&2; exit 1; fi
   echo "gate-snapshot: $mode skipped — no git repository or no commit yet, so there is nothing to compare."
   exit 0
 fi
+root="$(git rev-parse --show-toplevel)" || { echo "gate-snapshot: $mode stopped: git names no work tree, so nothing can be compared." >&2; exit 1; }
 
 digest() {  # stdin -> sha256 hex (sha256sum, shasum, else cksum)
   if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1
@@ -72,21 +72,30 @@ digest() {  # stdin -> sha256 hex (sha256sum, shasum, else cksum)
 
 audit_log() { echo "$(project_root)/.claude/subagent-runs.jsonl"; }
 
+# snap_fail <what> — t-8717: a failed git call never records as an empty result. snapshot() runs where `set -e` is off, so every
+# call is checked.
+snap_fail() { echo "gate-snapshot: git $1 failed (above), so nothing was recorded or compared" >&2; exit 1; }
+
 snapshot() {
-  local audit_file proot prel others EXCLUDES
+  local audit_file proot prel others scratch wts EXCLUDES branch head diff refs st rc=0
   audit_file="$(audit_log)"
   # this project's path relative to the repository root (empty when the project is the repository)
   proot="$(cd "$(project_root)" && pwd -P)"
   # asked of git itself (it ends in "/"): comparing `pwd -P` with --show-toplevel never matches on Windows (/tmp/x vs C:/.../x, t-7301)
-  prel="$(git -C "$proot" rev-parse --show-prefix 2>/dev/null)" || prel=""
+  prel="$(git -C "$proot" rev-parse --show-prefix)" || snap_fail "rev-parse"
   EXCLUDES=(":(exclude)${prel}.tickets" ":(exclude)${prel}.claude/subagent-runs.jsonl")
+  wts="$(git -C "$root" worktree list --porcelain)" || snap_fail "worktree list"
   # branches checked out in a worktree other than this one: their sha is not compared
-  others="$(git -C "$root" worktree list --porcelain | awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch /{ if (wt != me) print substr($0,8) }')"
+  others="$(awk -v me="$root" '/^worktree /{wt=substr($0,10)} /^branch /{ if (wt != me) print substr($0,8) }' <<< "$wts")"
   # a Scratch session's own worktrees, as the daemon names them: <project>-worktrees/scratch-<n> on branch scratch/<n> (t-525d)
-  scratch="$(git -C "$root" worktree list --porcelain | awk -v sib="$(cd "$(dirname "$root")" && pwd -P)/$(basename "$root")-worktrees" '/^worktree /{wt=substr($0,10)} /^branch refs\/heads\/scratch\/[0-9]+$/{ n=substr($0,27); if (wt == sib "/scratch-" n) print substr($0,8) }')"
-  echo "branch=$(git -C "$root" symbolic-ref -q --short HEAD || echo DETACHED)"
-  echo "head=$(git -C "$root" rev-parse HEAD)"
-  echo "diff=$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)"
+  scratch="$(awk -v sib="$(cd "$(dirname "$root")" && pwd -P)/$(basename "$root")-worktrees" '/^worktree /{wt=substr($0,10)} /^branch refs\/heads\/scratch\/[0-9]+$/{ n=substr($0,27); if (wt == sib "/scratch-" n) print substr($0,8) }' <<< "$wts")"
+  branch="$(git -C "$root" symbolic-ref -q --short HEAD)" || rc=$?
+  (( rc < 2 )) || snap_fail "symbolic-ref"
+  echo "branch=${branch:-DETACHED}"
+  head="$(git -C "$root" rev-parse HEAD)" || snap_fail "rev-parse HEAD"
+  echo "head=$head"
+  diff="$(git -C "$root" diff HEAD --binary -- . "${EXCLUDES[@]}" | digest)" || snap_fail "diff"
+  echo "diff=$diff"
   if [[ -f "$audit_file" ]]; then
     # one read for the digest and the rows; a log that cannot be read records nothing (checked here: errexit is off in pre's group)
     local copy; copy="$(mktemp)"
@@ -95,13 +104,16 @@ snapshot() {
     LC_ALL=C awk '{ print "audit_row " $0 }' "$copy"   # awk, not sed: it ends an unterminated last row
     rm -f "$copy"
   else echo "audit=absent"; fi
-  git -C "$root" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | while read -r name sha; do
+  refs="$(git -C "$root" for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags)" || snap_fail "for-each-ref"
+  while read -r name sha; do
+    [[ -n "$name" ]] || continue
     if grep -qxF "$name" <<< "$others"; then
       # t-525d: a Cockpit Scratch session adds and removes scratch/<n> with its worktree (daemon createScratchWorktree): not a gate's doing; a scratch/<n> anywhere else still shows
       grep -qxF "$name" <<< "$scratch" || echo "ref $name -"
     else echo "ref $name $sha"; fi
-  done | sort
-  git -C "$root" status --porcelain --untracked-files=all -- . "${EXCLUDES[@]}" | sed 's/^/status /' | sort
+  done <<< "$refs" | sort
+  st="$(git -C "$root" status --porcelain --untracked-files=all -- . "${EXCLUDES[@]}")" || snap_fail "status"
+  [[ -z "$st" ]] || sed 's/^/status /' <<< "$st" | sort
 }
 
 field() { LC_ALL=C sed -n "s/^$2=//p" "$1" | head -1; }   # <file> <key>
@@ -243,8 +255,8 @@ spec_docs() { cat "$(dirname "$file")/acceptance.md" "$(dirname "$file")/plan.md
 
 if [[ "$mode" == pre ]]; then
   refuse_unready_gate
-  stash="$(git -C "$root" stash create 2>/dev/null || true)"
   stash_note=""
+  stash="$(git -C "$root" stash create 2>/dev/null)" || { stash=""; stash_note="not available (git stash create failed): resolve it first"; }
   # `git stash create` exits 0 but prints a message such as "f: needs merge" while paths are unmerged: only a real commit is a recovery hash
   if [[ -n "$stash" ]] && ! git -C "$root" rev-parse --verify -q "${stash}^{commit}" >/dev/null 2>&1; then stash=""; stash_note="not available (unmerged paths or a stash error): resolve or commit first"; fi
   # t-9b13: the spec check grades acceptance.md and plan.md, which live under .tickets/ (left out above, where reports are written): their
@@ -254,8 +266,10 @@ if [[ "$mode" == pre ]]; then
   # t-ca5c: and its "recorded" mark: the report on disk is the last run's until this gate reports
   [[ -z "$role" ]] || ! wt_write_ok "$(dirname "$file")/gate-done.$role" || rm -f "$(dirname "$file")/gate-done.$role"
   # t-bb74: set -e does not stop on a failed redirect of a { } group: without the check pre said "recorded" and logged gate.started
-  { snapshot; echo "stash=${stash:-none}"; [[ -z "$role" ]] || echo "role=$role"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$file" \
-    || { echo "gate-snapshot: pre could not write $file (nothing recorded)" >&2; exit 1; }
+  # t-8717: written aside first, so a git call that fails mid-snapshot leaves no half-recorded file
+  tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+  { snapshot; echo "stash=${stash:-none}"; [[ -z "$role" ]] || echo "role=$role"; [[ "$role" != speccheck ]] || echo "specdocs=$(spec_docs)"; } > "$tmp" \
+    && cat "$tmp" > "$file" || { echo "gate-snapshot: pre could not write $file (nothing recorded)" >&2; exit 1; }
   echo "gate-snapshot: pre recorded in $file (branch $(field "$file" branch) at $(field "$file" head | cut -c1-7))."
   if [[ -n "$stash" ]]; then
     echo "gate-snapshot: recovery hash for uncommitted work: $stash (git stash apply $stash; never auto-apply)"

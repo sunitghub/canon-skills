@@ -187,6 +187,57 @@ gb_project="$(make_project)"; gb_scratch="$(mktemp -d)"
 )
 rm -rf "$gb_project" "$gb_scratch"
 
+# t-8717: the same three tickets where git answers only partly (a file changed after grading), and in the two folders that keep closing
+hs_project=""; hs_ticket() { # <tier>: a fresh project with a graded, confirmed ticket; sets hs_project, gid and t; leaves the cwd in it
+  hs_project="$(make_project)"; cd "$hs_project"
+  git config user.email t@example.com; git config user.name test
+  mkdir -p src .claude; echo a > src/app.js; printf '.tickets/\n.claude/\n' > .gitignore
+  [[ "${2:-}" == nocommit || "${2:-}" == plain ]] || { git add -A && git commit -qm base; }
+  [[ "${2:-}" != plain ]] || rm -rf .git
+  gid="$("$SPRINT" start "partial git $1" | awk '/Sprint started:/ { print $3 }')"; t=".tickets/$gid"
+  fr_gate_docs "$t" .claude/subagent-runs.jsonl "$(date +%s)-7000" "$(git rev-parse -q --verify HEAD 2>/dev/null || echo none)"
+  [[ "$1" != trivial ]] || { printf '# Plan\n## Sign-off\nTier: trivial | Risk: x\n\n- [x] Plan approved\n## Approach\ntest\n' > "$t/plan.md"; pin_plan "$t/plan.md"; }
+  if [[ "$1" == manual ]]; then "$TKT" manual "$gid" on >/dev/null; "$SPRINT" manual-qa "$gid" --step "it works|pass" >/dev/null; fi
+  confirm_active
+}
+hs_run() { set +e; out="$(env -u CLAUDECODE "$@" 2>&1)"; code=$?; set -e; }
+(
+  for s in orphan dangling index bare; do
+    for tier in normal trivial manual; do
+      hs_ticket "$tier"; echo changed >> src/app.js; damage_repo "$s"
+      hs_run "$SPRINT" eval-report check "$gid"
+      [[ "$code" != 0 && "$out" != *"eval-report check: ok"* ]] || fail "eval-report check passed ($s $tier): $out"
+      hs_run "$SPRINT" complete
+      [[ "$code" != 0 ]] || fail "complete passed ($s $tier): $out"
+      assert_contains "$(cat "$t/ticket.md")" "status: in_progress"
+      [[ "$tier" != manual ]] || assert_contains "$out" "manual-qa.md is bad" "$s: $out"
+      cd /; rm -rf "$hs_project"
+    done
+  done
+  # HEAD reads but the diff against the recorded commit fails (its tree is gone): a refusal with git's error, never "no change"
+  for tier in normal manual; do
+    hs_ticket "$tier"; tree="$(git rev-parse 'HEAD^{tree}')"
+    echo changed >> src/app.js; git commit -qam later; rm -f ".git/objects/${tree:0:2}/${tree:2}"
+    if [[ "$tier" == normal ]]; then
+      hs_run "$SPRINT" eval-report check "$gid"
+      [[ "$code" != 0 ]] || fail "eval-report check passed with a failing diff: $out"
+      assert_contains "$out" "git diff failed"; grep -qE '(fatal|error):' <<< "$out" || fail "git's error is missing: $out"
+    else
+      hs_run "$SPRINT" complete; [[ "$code" != 0 ]] || fail "$out"; assert_contains "$out" "manual-qa.md is bad: git diff failed"
+    fi
+    cd /; rm -rf "$hs_project"
+  done
+  for s in plain nocommit; do
+    for tier in normal trivial manual; do
+      hs_ticket "$tier" "$s"
+      hs_run "$SPRINT" eval-report check "$gid"; assert_eq 0 "$code" "eval-report check ($s $tier): $out"
+      hs_run "$SPRINT" complete; assert_eq 0 "$code" "complete ($s $tier): $out"
+      assert_contains "$(cat "$t/ticket.md")" "status: closed"
+      cd /; rm -rf "$hs_project"
+    done
+  done
+)
+
 # t-1b74: a sprint run from a linked worktree is graded against the worktree's own commits, not the main checkout's working tree
 wt_main="$(make_project)"; wt_dir="$(mktemp -d)/wt"
 (

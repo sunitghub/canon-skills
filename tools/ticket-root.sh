@@ -506,17 +506,41 @@ late_docs_delta() {
 }
 
 # git_state [dir] — t-3208: 0 git answers; 1 no .git at or above <dir>, up to / (a folder without git, t-ca5c); 2 one is there and
-# git cannot read it (dubious ownership, no git on PATH), with the folder and git's first line on stderr. A check is skipped for
-# "no git" only on 1: a failed git call is never read as "no repository". A repository with no commit is 0.
+# git cannot read it (dubious ownership, no git on PATH), or answers for another repository (t-8717: an inner .git with no HEAD),
+# with the folder and why on stderr. A check is skipped for "no git" only on 1: a failed git call is never read as "no
+# repository". A repository with no commit is 0.
 git_state() {
-  local dir="${1:-$PWD}" d err
-  err="$(git -C "$dir" rev-parse --git-dir 2>&1 >/dev/null)" && return 0
+  local dir="${1:-$PWD}" d err pfx none=0
+  err="$(git -C "$dir" rev-parse --git-dir 2>&1 >/dev/null)" || none=1
   d="$(cd "$dir" 2>/dev/null && pwd -P)" || d="$dir"
   while :; do
-    [[ ! -e "$d/.git" && ! -L "$d/.git" ]] || { echo "canon: git cannot read the repository at $d: ${err%%$'\n'*}" >&2; return 2; }
-    [[ "$d" != "$(dirname "$d")" ]] || return 1
+    if [[ -e "$d/.git" || -L "$d/.git" ]]; then
+      if (( ! none )); then
+        # empty only when git answers for the folder that holds this .git
+        if pfx="$(git -C "$d" rev-parse --show-prefix 2>/dev/null)" && [[ -z "$pfx" ]]; then return 0; fi
+        err="git answers for another repository, not this .git"
+      fi
+      echo "canon: git cannot read the repository at $d: ${err%%$'\n'*}" >&2; return 2
+    fi
+    [[ "$d" != "$(dirname "$d")" ]] || return $none
     d="$(dirname "$d")"
   done
+}
+
+# git_head_state [dir] — t-8717: the one rule for skipping a check that needs a commit. 0 HEAD's commit and the work tree can be
+# read; 1 no .git (git_state); 3 no commit reachable from any ref (git init); 2 everything else (an orphan branch or damaged HEAD
+# beside commits, a corrupt index or ref, core.bare beside a work tree), with why on stderr. A caller skips only on 1 and 3.
+git_head_state() {
+  local dir="${1:-$PWD}" err all rc=0
+  git_state "$dir" || return $?
+  if git -C "$dir" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1; then
+    err="$(git -C "$dir" diff --quiet --no-ext-diff HEAD -- 2>&1 >/dev/null)" || rc=$?
+    (( rc > 1 )) || return 0
+    echo "canon: git cannot compare the work tree with HEAD in $dir: ${err%%$'\n'*}" >&2; return 2
+  fi
+  if all="$(git -C "$dir" rev-list --all -n1 2>&1)" && [[ -z "$all" ]]; then return 3; fi
+  echo "canon: HEAD cannot be read in $dir, and it is not a new repository: commit first, or restore HEAD to a branch that has commits." >&2
+  return 2
 }
 
 # t-b2ff: canon must not treat a system folder or a drive root as a project (t-dec4: the home folder is one; tickets_dir stops its walk there) (an Administrator PowerShell opens in

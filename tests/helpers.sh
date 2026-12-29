@@ -352,6 +352,32 @@ git_broken() {
   esac
 }
 
+# damage_repo <orphan|dangling|index|bare|badref|detached> — t-8717: in a repository with a commit (the cwd), leave one git can
+# only partly answer for: an orphan branch, HEAD naming a missing branch, a corrupt index, core.bare beside a work tree, a corrupt
+# branch ref, a detached HEAD whose object is missing.
+damage_repo() {
+  case "$1" in
+    orphan) git checkout -q --orphan damaged-orphan ;;
+    dangling) git symbolic-ref HEAD refs/heads/damaged-nope ;;
+    index) printf junk > .git/index ;;
+    bare) git config core.bare true ;;
+    badref) echo garbage > ".git/$(git symbolic-ref HEAD)" ;;
+    detached) echo 1111111111111111111111111111111111111111 > .git/HEAD ;;
+    *) fail "damage_repo: unknown state $1" ;;
+  esac
+}
+
+# git_failing <argument> <scratch dir> <command...> — t-8717: run a command whose every git call carrying <argument> fails as git
+# does (128, a fatal: line), and the rest run for real.
+git_failing() {
+  local arg="$1" d="$2/failing-git" real; shift 2
+  real="$(command -v git)"
+  mkdir -p "$d"
+  printf '%s\n' '#!/usr/bin/env bash' 'for a in "$@"; do [[ "$a" != "$SHIM_FAIL" ]] || { echo "fatal: shim refused $a" >&2; exit 128; }; done' 'exec "$SHIM_GIT" "$@"' > "$d/git"
+  chmod +x "$d/git"
+  env PATH="$d:$PATH" SHIM_FAIL="$arg" SHIM_GIT="$real" "$@"
+}
+
 run_fail() {
   local output rc
   set +e

@@ -161,7 +161,7 @@ Use this output as your changed-files list. Do not trust a file list passed by t
 
 If that fails — `sprint base-ref` finds no base (no remote default branch, detached HEAD) **or** the directory is not a git repository at all — fall back in two tiers:
 - If `HEAD` resolves (the repo has ≥1 commit): diff against the repo's first commit instead — `git diff --name-only $(git rev-list --max-parents=0 HEAD) HEAD`, plus untracked files (`git status --porcelain`) — and read those real changed files rather than falling back to ticket artifacts.
-- If `HEAD` does not resolve (zero commits) or git itself is unavailable: log a warning noting no git baseline is available and treat every file currently in the working tree as the changed-file set (excluding `node_modules`, `.git`, `dist`, `build`, `__pycache__`, `.next`).
+- If the repository has no commit on any ref (`git rev-list --all -n1` is empty) or git itself is unavailable: log a warning noting no git baseline is available and treat every file currently in the working tree as the changed-file set (excluding `node_modules`, `.git`, `dist`, `build`, `__pycache__`, `.next`). A `HEAD` that does not resolve beside commits is not this case: stop and say git cannot be read.
 
 ## Citation format
 
