@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # no-npm-ships (t-69d8): `npx canon-skills` brings no other npm package to a user's machine and runs no npm script there. package.json may name dev dependencies
 # only, npm ships bin/ and nothing else of ours, and every file in bin/ loads Node built-ins or its own neighbours. Prod path: the package users install.
-# The reader takes no JavaScript apart: every `require` and `import` word in bin/ must be a form it can read, so one in a comment fails too
-# (reword the comment). That way it can refuse too much, never miss a load.
+# The reader parses no JavaScript: it accepts a closed list of forms (`require('x')`, `import('x')`, `import 'x'`, `import … from 'x'`,
+# `export … from 'x'`, and `export` of the file's own names) and refuses every other `require`, `import` or `export` word, and the ways to
+# load without one of those words (eval and the like). A word in a comment is refused too: reword the comment.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 command -v node >/dev/null 2>&1 || fail "no-npm-ships: node is missing, so nothing was checked"
@@ -11,6 +12,7 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 cat > "$WORK/check.js" <<'JS'
 const fs = require('fs'), path = require('path'), mod = require('module');
 const root = path.resolve(process.argv[2]), bin = path.join(root, 'bin'), bad = [];
+const rel = (f) => path.relative(root, f).split(path.sep).join('/');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 for (const k of ['dependencies', 'optionalDependencies', 'peerDependencies', 'bundleDependencies', 'bundledDependencies']) {
   const v = pkg[k];   // an object, a list, or (bundle*) true for all of them
@@ -19,33 +21,37 @@ for (const k of ['dependencies', 'optionalDependencies', 'peerDependencies', 'bu
 for (const s of ['preinstall', 'install', 'postinstall', 'prepare'])
   if (pkg.scripts && s in pkg.scripts) bad.push(`package.json has a ${s} script: npm runs it on a user's machine`);
 if (JSON.stringify(pkg.files) !== '["bin/"]') bad.push(`package.json files is ${JSON.stringify(pkg.files)}, not ["bin/"]`);
+for (const f of [pkg.main, pkg.browser, ...(typeof pkg.bin === 'object' ? Object.values(pkg.bin) : [pkg.bin])])   // npm packs these whatever `files` says
+  if (f !== undefined && !/^(\.\/)?bin\/(?!.*\.\.)/.test(f)) bad.push(`package.json names ${JSON.stringify(f)}, outside bin/`);
 
 const builtin = (n) => mod.builtinModules.includes(n) || (n.startsWith('node:') && (mod.isBuiltin ? mod.isBuiltin(n) : mod.builtinModules.includes(n.slice(5))));
 const check = (file, spec) => {
   if (builtin(spec)) return;
   if (/^\.\.?(\/|$)/.test(spec)) {
-    if (!(path.resolve(path.dirname(file), spec) + path.sep).startsWith(bin + path.sep)) bad.push(`${path.relative(root, file)} loads '${spec}', outside bin/`);
-  } else bad.push(`${path.relative(root, file)} loads '${spec}', not a Node built-in`);
+    if (!(path.resolve(path.dirname(file), spec) + path.sep).startsWith(bin + path.sep)) bad.push(`${rel(file)} loads '${spec}', outside bin/`);
+  } else bad.push(`${rel(file)} loads '${spec}', not a Node built-in`);
 };
 const LIT = '([\'"`])([^\'"`\\\\$\\n]+)\\1';   // a plain literal: no escape, no ${}
-const call = new RegExp(`^\\s*\\(\\s*${LIT}\\s*\\)`), from = new RegExp(`^[\\w\\s{},*$]*?${LIT}`);
+const call = new RegExp(`^\\s*\\(\\s*${LIT}\\s*\\)`), bare = new RegExp(`^\\s*${LIT}`), from = new RegExp(`^[\\w\\s{},*$]*\\bfrom\\s*${LIT}`);
+const forms = { require: [call], import: [call, bare, from], export: [from] };
+const own = /^\s*(default|const|let|var|function|class|async)\b|^\s*\{[\w\s,$]*\}\s*;/;   // an export of the file's own names loads nothing
 const scan = (file) => {
   const src = fs.readFileSync(file, 'utf8');
-  for (const m of src.matchAll(/\b(require|import|createRequire)\b/g)) {
-    const rest = src.slice(m.index + m[0].length);
-    if (m[1] === 'require' && /^\.main\b/.test(rest)) continue;
-    const hit = m[1] === 'createRequire' ? null : call.exec(rest) || (m[1] === 'import' ? from.exec(rest) : null);
+  for (const m of src.matchAll(/\b(require|import|export|createRequire|_load|_compile|eval|Function)\b|\\u/g)) {
+    const word = m[0], rest = src.slice(m.index + word.length);
+    if (word === 'require' && /^\.main\b/.test(rest)) continue;
+    if (word === 'export' && own.test(rest)) continue;
+    const hit = (forms[word] || []).map((f) => f.exec(rest)).find(Boolean);
     if (hit) check(file, hit[2]);
-    else bad.push(`${path.relative(root, file)}:${src.slice(0, m.index).split('\n').length} has ${m[1]} with a name that cannot be read`);
+    else bad.push(`${rel(file)}:${src.slice(0, m.index).split('\n').length} has ${word} in a form that cannot be read`);
   }
-  for (const m of src.matchAll(new RegExp(`\\bexport\\b[\\w\\s{},*$]*\\bfrom\\s*${LIT}`, 'g'))) check(file, m[2]);
 };
 let n = 0;
 const walk = (dir) => {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const f = path.join(dir, e.name);
     if (e.isDirectory()) walk(f);
-    else if (!e.isFile() || !e.name.endsWith('.js')) bad.push(`${path.relative(root, f)} is not a .js file`);
+    else if (!e.isFile() || !e.name.endsWith('.js')) bad.push(`${rel(f)} is not a .js file`);
     else { n++; scan(f); }
   }
 };
@@ -78,6 +84,8 @@ pkg "p.bundleDependencies = true" "package.json has bundleDependencies"
 for s in preinstall install postinstall prepare; do pkg "p.scripts.$s = 'x'" "package.json has a $s script"; done
 pkg "p.files.push('tools/')" 'files is ["bin/","tools/"]'
 pkg "delete p.files" 'files is undefined'
+pkg "p.bin.x = './tools/x.js'" 'names "./tools/x.js", outside bin/'
+pkg "p.main = 'bin/../x.js'" 'names "bin/../x.js", outside bin/'
 copy; echo x > "$WORK/c/bin/x.node"; caught "bin/x.node is not a .js file"
 copy; mkdir "$WORK/c/bin/sub"; echo "require('left-pad')" > "$WORK/c/bin/sub/a.js"; caught "bin/sub/a.js loads 'left-pad'"
 copy; rm "$WORK/c/bin/install.js"; caught "bin/ holds no .js file"
@@ -89,12 +97,20 @@ js "import 'left-pad'" "loads 'left-pad', not a Node built-in"
 js "export * from 'left-pad'" "loads 'left-pad', not a Node built-in"
 js "require('../tools/x.js')" "loads '../tools/x.js', outside bin/"
 js "require('/opt/x.js')" "loads '/opt/x.js', not a Node built-in"
-js "require('left' + '-pad')" "has require with a name that cannot be read"
-js 'require(`${name}`)' "has require with a name that cannot be read"
-js "import(name)" "has import with a name that cannot be read"
-js "const r = require; r('left-pad')" "has require with a name that cannot be read"
-js "createRequire(__filename)('left-pad')" "has createRequire with a name that cannot be read"
-for l in "require('node:fs')" "require('fs/promises')" "require('./near')" "import('node:os')" "import fs2 from 'fs'"; do okjs "$l"; done
+js "require('left' + '-pad')" "has require in a form that cannot be read"
+js 'require(`${name}`)' "has require in a form that cannot be read"
+js "import(name)" "has import in a form that cannot be read"
+js "const r = require; r('left-pad')" "has require in a form that cannot be read"
+js "createRequire(__filename)('left-pad')" "has createRequire in a form that cannot be read"
+js "export { x } from 'left-pad'" "loads 'left-pad', not a Node built-in"
+for l in "export * /* c */ from 'left-pad'" "export * from /* c */ 'left-pad'" "export * as \"y\" from 'left-pad'" "export { z as \"y\" } from 'left-pad'"; do
+  js "$l" "has export in a form that cannot be read"
+done
+js "import { \"fs\" as x } from 'left-pad'" "has import in a form that cannot be read"
+js "import x from /* c */ 'left-pad'" "has import in a form that cannot be read"
+js "req\\u0075ire('left-pad')" 'has \u in a form that cannot be read'
+for w in _load _compile eval Function; do js "x.$w('left-pad')" "has $w in a form that cannot be read"; done
+for l in "export { main };" "export const x = 1" "export { x } from './near.js'" "import { a as b } from 'node:fs'" "require('node:fs')" "require('fs/promises')" "require('./near')" "import('node:os')" "import fs2 from 'fs'"; do okjs "$l"; done
 
 # a machine without node is a failure, never a skip
 nonode="$(path_without node "$WORK/nonode" "$PATH")"

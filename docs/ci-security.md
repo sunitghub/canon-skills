@@ -122,7 +122,7 @@ built-ins only, and npm installs no dev dependency for them. (The board's vendor
 kept in this repository; `.github/workflows/vendored-updates.yml` watches those.) `tests/no-npm-ships.sh` (in `scripts/test.sh`) guards that: it fails when
 `package.json` gains a dependency that npm installs for a user (`dependencies`, `optionalDependencies`, `peerDependencies`,
 or a bundled one) or a script that runs on their machine (`preinstall`, `install`, `postinstall`, `prepare`), when `files` is
-not exactly `["bin/"]`, or when a file in `bin/` is not JavaScript or loads anything but a built-in or a file beside it.
+not exactly `["bin/"]` or `bin` or `main` names a file elsewhere, or when a file in `bin/` is not JavaScript or loads anything but a built-in or a file beside it.
 
 The one npm package canon uses is the dev dependency `@playwright/test`, for the board tests. **Nothing scans it yet**: it
 has no lockfile (`package-lock.json` is gitignored), and CI installs it with `--no-audit`.
