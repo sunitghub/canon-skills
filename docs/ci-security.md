@@ -19,6 +19,17 @@ sprint: usually a `toolchain` bump in `tools/canon-go/go.mod` for a standard-lib
 Any go.mod change moves the daemon's and the board's source keys (`tools/src-key.sh`), so it needs a release; a
 dependency bump also needs its new version named in `THIRD-PARTY-NOTICES.md` (`tests/fetch-daemon.sh` check 10).
 
+## A release is refused before it is built (t-69d8)
+
+The workflow reports; it does not stop a release. `scripts/release-daemon.sh` does: before it builds anything it runs the
+same govulncheck version on `tools/canon-go`, once each for macOS, Linux and Windows, with the pinned toolchain. A reachable
+vulnerability, or a scan that could not run, refuses the release: nothing is built or published. `desktop/` is scanned
+too, for the machine the release runs on only. `CANON_RELEASE_SKIP_GO_CHECK=<reason>` releases without the `tools/canon-go` check and prints the reason; it does not skip the
+one on `desktop/`, which has its own variable (`docs/releasing.md` step 2).
+
+What the weekly workflow still adds: it finds an advisory published after a release, while no release is being made. It
+scans on Linux only, so a finding in code built only for macOS or Windows shows up at the next release.
+
 ## How it finds a vulnerability
 
 govulncheck does three things, in this order:
@@ -103,6 +114,17 @@ files only, and still rejects `|| true`.
   runner (`tests/ci-security-config.sh` checks both).
 - `.github/workflows/binaries-released.yml` runs `scripts/check-binaries-released.sh --download` on a push to `main` that
   changes `tools/canon-go/**` or `tools/cockpit-daemon.sha256`: a Go change without its release shows up in the summary.
+
+## Node: no npm code ships (t-69d8)
+
+Nothing from npm reaches a user. `npx canon-skills` installs the package's `bin/` folder, whose files load Node built-ins only, and
+npm installs no dev dependency for them. `tests/no-npm-ships.sh` (in `scripts/test.sh`) guards that: it fails when
+`package.json` gains a dependency that npm installs for a user (`dependencies`, `optionalDependencies`, `peerDependencies`,
+or a bundled one) or a script that runs on their machine (`preinstall`, `install`, `postinstall`, `prepare`), when `files` is
+not exactly `["bin/"]`, or when a file in `bin/` is not JavaScript or loads anything but a built-in or a file beside it.
+
+The one npm package canon uses is the dev dependency `@playwright/test`, for the board tests. **Nothing scans it yet**: it
+has no lockfile (`package-lock.json` is gitignored), and CI installs it with `--no-audit`.
 
 ## Pins
 

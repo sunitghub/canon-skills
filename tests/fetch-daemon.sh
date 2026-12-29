@@ -43,7 +43,9 @@ EOF
 mkdir -p "$WORK/gostub"
 cat > "$WORK/gostub/go" <<'EOF'
 #!/bin/sh
+[ -z "${STUB_GOLOG:-}" ] || echo "go $1" >> "$STUB_GOLOG"   # t-69d8: what the release ran, in order (the govulncheck stub writes here too)
 [ "$1" = env ] && { echo go1.99.0; exit 0; }
+[ "$1" = install ] && { [ "${STUB_INSTALL_FAIL:-0}" = 0 ] || exit 1; [ -n "$GOBIN" ] && cp "$(dirname "$0")/govulncheck" "$GOBIN/govulncheck"; exit; }
 [ "$1" = list ] && { echo "github.com/wailsapp/wails/v3 ${STUB_WAILS_VERSIONS:-v3.0.0 v3.1.0 v3.2.0-nightly.20261205}"; exit 0; }   # t-e37c: the release's newest-stable-Wails check
 [ "$1" = version ] && { echo "$3: $(sed -n 's/^# toolchain=//p' "$3")"; exit 0; }   # t-7efe: release-daemon.sh checks each binary with `go version -m`; the stub's binaries record the GOTOOLCHAIN they were built with
 while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; [ "$1" = -ldflags ] && ld="$2"; pkg="$1"; shift; done
@@ -244,7 +246,10 @@ git -C "$RR" init -q -b main; git -C "$RR" "${ident[@]}" add -A; git -C "$RR" "$
 rkey="$(srckey "$RR" canon-go | cut -c1-12)"; rdkey="$(srckey "$RR" canon-desktop | cut -c1-12)"
 cat > "$WORK/gostub/govulncheck" <<'EOF'
 #!/bin/sh
-[ "${STUB_VULN_RC:-0}" = 3 ] && echo "Vulnerability #1: GO-2026-0001"
+# STUB_VULN_RC is the exit code for the folder STUB_VULN_DIR (canon-go or desktop) and, when set, the platform STUB_VULN_OS; 0 elsewhere
+[ -z "${STUB_GOLOG:-}" ] || echo "vuln ${PWD##*/} ${GOOS:-none} ${CGO_ENABLED:-none} ${GOTOOLCHAIN:-none} $*" >> "$STUB_GOLOG"
+[ "${PWD##*/}" = "${STUB_VULN_DIR:-}" ] && [ "${STUB_VULN_OS:-${GOOS:-}}" = "${GOOS:-}" ] || exit 0
+[ "${STUB_VULN_RC:-0}" = 3 ] && printf 'Vulnerability #1: GO-2026-0001\nVulnerability #2: GO-2026-0002\n'
 [ "${STUB_VULN_RC:-0}" = 1 ] && echo "govulncheck: loading packages failed"
 exit "${STUB_VULN_RC:-0}"
 EOF
@@ -270,22 +275,64 @@ set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-da
 [[ "$rc" == 1 ]] || fail "a dirty source must stop the release dry run ($rc): $out"; assert_contains "$out" "uncommitted changes"
 git -C "$RR" checkout -q -- tools/canon-go
 # 12. t-e37c: the release refuses, before building anything, when the desktop app could ship stale or unsafe. Protects every release.
-rdry() { set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-daemon.sh" --dry-run 2>&1)"; rc=$?; set -e; }
+export STUB_GOLOG="$WORK/go.log"
+rdry() { : > "$STUB_GOLOG"; set +e; out="$(PATH="$WORK/gostub:$STUBS:$BASEPATH" bash "$RR/scripts/release-daemon.sh" --dry-run 2>&1)"; rc=$?; set -e; }
 STUB_WAILS_VERSIONS="v3.1.0 v3.2.0" rdry   # a newer stable Wails than the pin
 [[ "$rc" == 1 ]] || fail "a newer stable Wails must stop the release ($rc): $out"; assert_contains "$out" "Wails v3.2.0 is the newest stable release and desktop/go.mod pins v3.1.0"
 [[ "$out" != *"canon-go-darwin-arm64 "* ]] || fail "the release built before refusing: $out"
-STUB_VULN_RC=3 rdry   # a vulnerability reachable from desktop/
-[[ "$rc" == 1 ]] || fail "a govulncheck finding must stop the release ($rc): $out"; assert_contains "$out" "govulncheck finds a vulnerability reachable from desktop/ (GO-2026-0001)"
-STUB_VULN_RC=1 rdry   # govulncheck could not run: never read as clean
+STUB_VULN_DIR=desktop STUB_VULN_RC=3 rdry   # a vulnerability reachable from desktop/
+[[ "$rc" == 1 ]] || fail "a govulncheck finding must stop the release ($rc): $out"; assert_contains "$out" "govulncheck finds a vulnerability reachable from desktop/ (GO-2026-0001 GO-2026-0002)"
+STUB_VULN_DIR=desktop STUB_VULN_RC=1 rdry   # govulncheck could not run: never read as clean
 [[ "$rc" == 1 ]] || fail "a failed govulncheck must stop the release ($rc): $out"; assert_contains "$out" "govulncheck could not check desktop/"
-STUB_VULN_RC=3 CANON_RELEASE_SKIP_DESKTOP_CHECK="pin held for a known reason" rdry   # the override goes on, and says why
+STUB_VULN_DIR=desktop STUB_VULN_RC=3 CANON_RELEASE_SKIP_DESKTOP_CHECK="pin held for a known reason" rdry   # the override goes on, and says why
 [[ "$rc" == 0 ]] || fail "the skip variable must let the release go on ($rc): $out"; assert_contains "$out" "desktop dependency check skipped: pin held for a known reason"
 CANON_RELEASE_HOST=Linux-x86_64 rdry   # the macOS app is built only on an arm64 Mac
 [[ "$rc" == 1 ]] || fail "a release off an arm64 Mac must refuse ($rc): $out"; assert_contains "$out" "is built on an arm64 Mac, and this is Linux-x86_64"
 echo "// dirty" >> "$RR/desktop/go.mod"; rdry   # an uncommitted desktop/ never ships
 [[ "$rc" == 1 ]] || fail "a dirty desktop/ must stop the release ($rc): $out"; assert_contains "$out" "desktop/ has uncommitted changes"
 git -C "$RR" checkout -q -- desktop
-unset CANON_RELEASE_HOST CANON_GOVULNCHECK
+# 12b. t-69d8: the same govulncheck, on tools/canon-go, for each platform the release ships and before any build. Protects every release.
+gopin="$(awk '/^toolchain /{print $2}' "$RM/go.mod")"
+scans="$(printf 'vuln canon-go %s 0 '"$gopin"' ./...\n' darwin linux windows)"
+refused() { # <what>: the run in $out stopped before it built anything, called gh or wrote the manifest
+  [[ "$rc" == 1 ]] || fail "$1 must stop the release ($rc): $out"
+  ! grep -qx 'go build' "$STUB_GOLOG" || fail "$1: the release built before refusing: $(cat "$STUB_GOLOG")"
+  [[ ! -s "$STUB_LOG" ]] || fail "$1: gh was called: $(cat "$STUB_LOG")"
+  assert_eq "# header" "$(cat "$RR/tools/cockpit-daemon.sha256")"
+}
+for tc in "" local; do   # an exported GOTOOLCHAIN=local must not move the scan off the pin
+  if [[ -n "$tc" ]]; then export GOTOOLCHAIN="$tc"; fi
+  rdry; unset GOTOOLCHAIN
+  [[ "$rc" == 0 ]] || fail "a clean scan must let the release go on ($rc): $out"
+  assert_eq "$scans" "$(head -n 3 "$STUB_GOLOG")"   # first of all: before the first build
+  assert_eq 3 "$(grep -c '^vuln canon-go ' "$STUB_GOLOG")"; assert_eq 5 "$(grep -c "^$rkey canon-go-" <<<"$out")"; assert_eq 2 "$(grep -c "^$rdkey canon-desktop-" <<<"$out")"
+done
+for os in darwin linux windows; do
+  STUB_VULN_DIR=canon-go STUB_VULN_OS="$os" STUB_VULN_RC=3 rdry
+  refused "a finding on $os"; assert_contains "$out" "govulncheck finds a vulnerability reachable from tools/canon-go on $os (GO-2026-0001 GO-2026-0002)"
+done
+for code in 1 2; do
+  STUB_VULN_DIR=canon-go STUB_VULN_OS=linux STUB_VULN_RC="$code" rdry   # the scan could not run: never read as clean
+  refused "a failed scan (exit $code)"; assert_contains "$out" "govulncheck could not check tools/canon-go on linux (exit $code)"; assert_contains "$out" "CANON_RELEASE_SKIP_GO_CHECK=<reason>"
+done
+# each skip variable skips its own check only, and says why
+STUB_VULN_DIR=canon-go STUB_VULN_RC=3 CANON_RELEASE_SKIP_GO_CHECK="advisory does not apply" rdry
+[[ "$rc" == 0 ]] || fail "CANON_RELEASE_SKIP_GO_CHECK must let the release go on ($rc): $out"; assert_contains "$out" "canon-go dependency check skipped: advisory does not apply"
+! grep -q '^vuln canon-go ' "$STUB_GOLOG" || fail "a skipped canon-go check still ran: $(cat "$STUB_GOLOG")"
+STUB_VULN_DIR=canon-go STUB_VULN_RC=3 CANON_RELEASE_SKIP_GO_CHECK="" rdry; refused "an empty CANON_RELEASE_SKIP_GO_CHECK"
+STUB_VULN_DIR=desktop STUB_VULN_RC=3 CANON_RELEASE_SKIP_GO_CHECK=x rdry; refused "CANON_RELEASE_SKIP_GO_CHECK with a desktop finding"; assert_contains "$out" "reachable from desktop/"
+STUB_VULN_DIR=canon-go STUB_VULN_RC=3 CANON_RELEASE_SKIP_DESKTOP_CHECK=x rdry; refused "CANON_RELEASE_SKIP_DESKTOP_CHECK with a canon-go finding"; assert_contains "$out" "reachable from tools/canon-go"
+# with no CANON_GOVULNCHECK the script installs it: once for all four scans, removed when the run ends; an install that fails refuses
+gvc="$CANON_GOVULNCHECK"; unset CANON_GOVULNCHECK; mkdir "$WORK/gvtmp"
+TMPDIR="$WORK/gvtmp" rdry; [[ "$rc" == 0 ]] || fail "a release that installs govulncheck failed ($rc): $out"
+assert_eq 4 "$(grep -c '^vuln ' "$STUB_GOLOG")"; assert_eq 1 "$(grep -cx 'go install' "$STUB_GOLOG")"
+assert_eq "" "$(ls -A "$WORK/gvtmp")"   # no leftovers
+TMPDIR="$WORK/gvtmp" STUB_VULN_DIR=canon-go STUB_VULN_RC=3 rdry; refused "a finding by the installed govulncheck"; assert_eq "" "$(ls -A "$WORK/gvtmp")"
+STUB_INSTALL_FAIL=1 rdry; refused "a govulncheck that cannot be installed"; assert_contains "$out" "could not install govulncheck v1.9.0 to check tools/canon-go"
+STUB_INSTALL_FAIL=1 CANON_RELEASE_SKIP_GO_CHECK=x rdry; refused "the same for desktop"; assert_contains "$out" "could not install govulncheck v1.9.0 to check desktop/; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason>"
+assert_eq 1 "$(grep -c 'cmd/govulncheck@' "$ROOT/scripts/release-daemon.sh")"   # one install, not a copy per module
+CANON_GOVULNCHECK="$gvc"
+unset CANON_RELEASE_HOST CANON_GOVULNCHECK STUB_GOLOG
 
 # 13. t-e37c: --with-desktop fetches the desktop app beside canon-go, verifies it, and places it; it is optional and only on request.
 #     Protects install.sh / install.ps1 / canon update / a package install.

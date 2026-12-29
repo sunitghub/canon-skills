@@ -44,31 +44,50 @@ DESKTOP="$REPO_ROOT/desktop"
 [ -z "$(git -C "$REPO_ROOT" status --porcelain -- desktop)" ] || { echo "release-daemon: desktop/ has uncommitted changes; commit them first so the release names the source it was built from" >&2; exit 1; }
 host="${CANON_RELEASE_HOST:-$(uname -s)-$(uname -m)}"   # CANON_RELEASE_HOST: the tests' seam for another machine
 [ "$host" = Darwin-arm64 ] || { echo "release-daemon: the macOS app (canon-desktop-darwin-arm64) is built on an arm64 Mac, and this is $host; nothing was built or published" >&2; exit 1; }
+MODULE="$REPO_ROOT/tools/canon-go"
+pin_re='^go[0-9]+\.[0-9]+\.[0-9]+$'
+module_pin="$(awk '/^toolchain /{print $2}' "$MODULE/go.mod" 2>/dev/null)" || module_pin=""
+[[ "$module_pin" =~ $pin_re ]] || { echo "release-daemon: tools/canon-go/go.mod needs a line 'toolchain goX.Y.Z' naming the Go to build with, e.g. toolchain go1.27.2" >&2; exit 1; }
+gvdir=""; out=""; chk=""; trap 'rm -rf "$gvdir" "$out" "$chk"' EXIT   # the one trap: a later one would replace it
+
+# vuln_check <folder> <its name in messages> <skip variable> [GOOS]: refuse the release unless govulncheck finds the module clean. With a
+# GOOS the scan reads the files built for that platform, as canon-go's build does (no cgo, the pinned Go). Never call it in $(...): its exit must end the script.
+# govulncheck exits 3 when a vulnerability is reachable. It runs as its own binary: `go run` reports that 3 as its own exit 1. The
+# version is the one .github/workflows/govulncheck.yml installs. CANON_GOVULNCHECK: a govulncheck executable to use instead (tests).
+gvc="${CANON_GOVULNCHECK:-}"
+vuln_check() {
+  local dir="$1" name="$2" on="${4:+ on $4}" vout rc=0 ids
+  local hint="nothing was built ($3=<reason> goes on without the check)"
+  if [ -z "$gvc" ]; then
+    gvdir="$(mktemp -d)"
+    GOBIN="$gvdir" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 >/dev/null 2>&1 || { echo "release-daemon: could not install govulncheck v1.9.0 to check $name; $hint" >&2; exit 1; }
+    gvc="$gvdir/govulncheck"
+  fi
+  vout="$(cd "$dir" && { [ -z "${4:-}" ] || export GOOS="$4" CGO_ENABLED=0 GOTOOLCHAIN="$module_pin"; } && "$gvc" ./... 2>&1)" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) ids="$(grep -oE 'GO-[0-9]{4}-[0-9]+' <<<"$vout" | sort -u | tr '\n' ' ')"
+       echo "release-daemon: govulncheck finds a vulnerability reachable from $name$on (${ids% }); update the module it names, commit, then run again; nothing was built" >&2; exit 1 ;;
+    *) echo "release-daemon: govulncheck could not check $name$on (exit $rc): ${vout##*$'\n'}; $hint" >&2; exit 1 ;;
+  esac
+}
+# t-69d8: no release carries a known vulnerability reachable from tools/canon-go on a platform it ships (the weekly workflow reports only
+# after a push, and on Linux only). CANON_RELEASE_SKIP_GO_CHECK=<reason> releases without the check and prints the reason.
+go_deps_check() {
+  if [ -n "${CANON_RELEASE_SKIP_GO_CHECK:-}" ]; then echo "release-daemon: canon-go dependency check skipped: $CANON_RELEASE_SKIP_GO_CHECK" >&2; return 0; fi
+  local os; for os in darwin linux windows; do vuln_check "$MODULE" tools/canon-go CANON_RELEASE_SKIP_GO_CHECK "$os"; done
+}
+go_deps_check
 # Every release carries the newest stable Wails and no known vulnerability reachable from desktop/ (user 2026-12-10). A pin that
 # cannot move yet is released with CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason>, which is printed.
 desktop_deps_check() {
   if [ -n "${CANON_RELEASE_SKIP_DESKTOP_CHECK:-}" ]; then echo "release-daemon: desktop dependency check skipped: $CANON_RELEASE_SKIP_DESKTOP_CHECK" >&2; return 0; fi
-  local pin latest vout rc=0 ids
+  local pin latest
   pin="$(awk '{ for (i = 1; i < NF; i++) if ($i == "github.com/wailsapp/wails/v3") { print $(i + 1); exit } }' "$DESKTOP/go.mod" 2>/dev/null)" || pin=""
   latest="$( (cd "$DESKTOP" && go list -m -versions github.com/wailsapp/wails/v3) 2>/dev/null | tr ' ' '\n' | grep -E '^v3\.[0-9]+\.[0-9]+$' | tail -n 1)" || latest=""
   [ -n "$pin" ] && [ -n "$latest" ] || { echo "release-daemon: could not read desktop/go.mod's Wails pin ('$pin') or the newest stable Wails ('$latest'); nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1; }
   [ "$pin" = "$latest" ] || { echo "release-daemon: Wails $latest is the newest stable release and desktop/go.mod pins $pin: cd desktop && go get github.com/wailsapp/wails/v3@$latest && go mod tidy, commit, then run again; nothing was built" >&2; exit 1; }
-  # govulncheck exits 3 when a vulnerability is reachable. It runs as its own binary: `go run` reports that 3 as its own exit 1. The
-  # version is the one .github/workflows/govulncheck.yml installs. CANON_GOVULNCHECK: a govulncheck executable to use instead (tests).
-  local gvc="${CANON_GOVULNCHECK:-}" gdir=""
-  if [ -z "$gvc" ]; then
-    gdir="$(mktemp -d)"
-    GOBIN="$gdir" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 >/dev/null 2>&1 || { rm -rf -- "$gdir"; echo "release-daemon: could not install govulncheck v1.9.0 to check desktop/; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1; }
-    gvc="$gdir/govulncheck"
-  fi
-  vout="$(cd "$DESKTOP" && "$gvc" ./... 2>&1)" || rc=$?
-  [ -z "$gdir" ] || rm -rf -- "$gdir"
-  case "$rc" in
-    0) ;;
-    3) ids="$(grep -oE 'GO-[0-9]{4}-[0-9]+' <<<"$vout" | sort -u | tr '\n' ' ')"
-       echo "release-daemon: govulncheck finds a vulnerability reachable from desktop/ (${ids% }); update the module it names, commit, then run again; nothing was built" >&2; exit 1 ;;
-    *) echo "release-daemon: govulncheck could not check desktop/ (exit $rc): ${vout##*$'\n'}; nothing was built (CANON_RELEASE_SKIP_DESKTOP_CHECK=<reason> goes on without the check)" >&2; exit 1 ;;
-  esac
+  vuln_check "$DESKTOP" desktop/ CANON_RELEASE_SKIP_DESKTOP_CHECK
 }
 desktop_deps_check
 
@@ -78,14 +97,10 @@ full="$(canon_src_key "$REPO_ROOT" canon-go)" && stamps="$(canon_ldflags "$REPO_
 key="${full:0:12}"
 dfull="$(canon_src_key "$REPO_ROOT" canon-desktop)" || { echo "release-daemon: cannot name the desktop/ source at HEAD (tools/src-key.sh)" >&2; exit 1; }
 dkey="${dfull:0:12}"
-MODULE="$REPO_ROOT/tools/canon-go"
-out="$(mktemp -d)"; chk=""; trap 'rm -rf "$out" "$chk"' EXIT
+out="$(mktemp -d)"
 
 sha256_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }
 
-pin_re='^go[0-9]+\.[0-9]+\.[0-9]+$'
-module_pin="$(awk '/^toolchain /{print $2}' "$MODULE/go.mod" 2>/dev/null)" || module_pin=""
-[[ "$module_pin" =~ $pin_re ]] || { echo "release-daemon: tools/canon-go/go.mod needs a line 'toolchain goX.Y.Z' naming the Go to build with, e.g. toolchain go1.27.2" >&2; exit 1; }
 check_built() { # <binary> <pin>: the file must say it was built with exactly the pinned Go
   local got; got="$(go version -m "$1" 2>/dev/null)" || got=""; got="${got%%$'\n'*}"   # whole output, then its first line: head -n1 in the pipe SIGPIPEs go under pipefail (t-90bc)
   [[ "$got" == "$1: $2" ]] || { echo "release-daemon: $(basename "$1") was built with '${got##*: }', not the pinned $2; nothing was published" >&2; exit 1; }

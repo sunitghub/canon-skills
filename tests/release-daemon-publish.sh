@@ -62,7 +62,8 @@ if [ -n "${SHIM_NOISY_VERSION:-}" ] && [ "${1:-}" = version ] && [ "${2:-}" = -m
 exec "$REAL_GO" "$@"
 GO
 chmod +x "$STUBS/go"
-printf '#!/bin/sh\nexit 0\n' > "$STUBS/govulncheck"   # t-e37c: a clean desktop/ (tests/fetch-daemon.sh case 12 covers the refusals)
+# clean, unless STUB_CANON_GO_VULN=1 plants a finding in tools/canon-go (t-69d8; tests/fetch-daemon.sh cases 12 and 12b cover the other refusals)
+printf '#!/bin/sh\ncase "$PWD" in */tools/canon-go) [ -z "${STUB_CANON_GO_VULN:-}" ] || { echo "Vulnerability #1: GO-2026-0001"; exit 3; } ;; esac\nexit 0\n' > "$STUBS/govulncheck"
 printf '#!/bin/sh\nfor a; do last="$a"; done; printf zip > "$last"\n' > "$STUBS/ditto"   # the .app zip, on any test machine
 chmod +x "$STUBS/govulncheck" "$STUBS/ditto"
 export CANON_RELEASE_HOST=Darwin-arm64 CANON_GOVULNCHECK="$STUBS/govulncheck"
@@ -81,6 +82,12 @@ for a in --help -h --dryrun; do
   [ -z "$(ls -A "$FAKE_GH")" ] || fail "release-daemon $a: created a release: $(ls "$FAKE_GH")"
   [ "$(cksum < "$R/tools/cockpit-daemon.sha256")" = "$man0" ] || fail "release-daemon $a: changed the manifest"
 done
+
+# 0b. t-69d8: a real run (no --dry-run) with a vulnerability reachable from tools/canon-go publishes nothing: no build, no gh call, no manifest line
+STUB_CANON_GO_VULN=1 run; [[ "$rc" == 1 ]] || fail "a vulnerable tools/canon-go must stop the release ($rc): $out"
+assert_contains "$out" "govulncheck finds a vulnerability reachable from tools/canon-go on darwin (GO-2026-0001)"
+[[ ! -s "$STUB_LOG" && ! -s "$GO_LOG" ]] || fail "a refused release ran gh or go build: $(cat "$STUB_LOG" "$GO_LOG")"
+[[ -z "$(ls -A "$FAKE_GH")" && "$(cksum < "$R/tools/cockpit-daemon.sha256")" == "$man0" ]] || fail "a refused release left something behind"
 
 # 1. a first release creates one release with the five assets, verifies them, and writes the header plus this key's lines only (t-e064)
 run; [[ "$rc" == 0 ]] || fail "first publish failed ($rc): $out"
