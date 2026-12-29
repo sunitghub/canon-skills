@@ -342,6 +342,7 @@ assert_eq "$TREE_BEFORE" "$(git status --porcelain; find . -path ./.git -prune -
 R2="$WORK/reverts"; mkdir -p "$R2/tests" && cd "$R2"
 git init -q -b main . && git config user.name t && git config user.email t@t
 put g.sh '#!/usr/bin/env bash'
+put old.sh '#!/usr/bin/env bash'   # deleted by the change: the unproven list must pass over it
 put .a x   # sorts first at the root, so a row naming `.` cannot lean on the first entry being a folder
 put tests/t-g.sh '#!/usr/bin/env bash'
 git add -A && git commit -q -m base
@@ -365,6 +366,7 @@ printf 'run it with !force\n' > notes.md   # `!` reads as a guard if a non-code 
 printf 'def f(a):\n    for x in a:\n        pass\n' > loop.py   # `in` -> `not in` does not parse here
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
 mkdir -p "$R2-sib" && printf 'pos\n' > "$R2-sib/o.sh"; ln -s "$R2-sib" sibdir   # a sibling whose path starts with the project's
+git rm -q old.sh
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
 
@@ -450,6 +452,8 @@ for text in 'not json' '[]' '{}' '[1]'; do
   printf '%s\n' "$text" > "$WORK/rows.json"; reverts
   assert_eq 2 "$code"; assert_contains "$out" "rows.json"
 done
+python3 -I -c 'print("[" * 200000 + "]" * 200000)' > "$WORK/rows.json"; reverts
+[[ "$code" == 2 && "$out" == *"rows.json"* ]] || fail "reverts: a deeply nested rows file was not refused ($code)"
 bounded "$TOOL" --reverts "$WORK/absent.json" --base "$B2"; assert_eq 2 "$code"; assert_contains "$out" "absent.json"
 rows "{\"test\":\"touch '$MARK'\"}"
 echo '# dirt' >> g.sh; reverts
@@ -465,6 +469,8 @@ cd tests; bounded "$TOOL" --reverts rel.json --base "$B2"; cd ..   # a relative 
 [[ "$code" != 2 ]] || fail "reverts: a dirty .tickets file or a relative rows path was refused: $out"
 rm -f tests/rel.json "$MARK"; git checkout -q .tickets
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B2" --map g.sh=true; assert_eq 2 "$code"; assert_contains "$out" "--reverts takes no --map"
+bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B2" --report "$WORK/r.md"
+[[ "$code" == 2 && "$out" == *"--reverts takes no --map"* ]] || fail "reverts: --report was not refused ($code): $out"
 
 rows "{\"test\":\"pwd >> '$HOME/.canon/events.jsonl'; bash tests/t-g.sh\"}"
 reverts
