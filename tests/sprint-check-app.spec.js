@@ -9352,23 +9352,57 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    // t-15e9 (user 12-11: the Build switch showed nothing for the 15-20 s it takes): while the daemon's stage switch is pending the card's status
-    // line says which model it is switching to and pulses; reduced motion keeps a static outline. Protects the Cockpit rail's Sprint progress card.
-    test('a pending stage switch shows "Switching to <model>" with a pulse on the status line, and a static outline when motion is reduced @webkit', async ({ page }) => {
+    // t-15e9 (user 12-11: the Build switch showed nothing for the 15-20 s it takes), t-7632 (user 12-29: keep it small): while the daemon's stage
+    // switch is pending the setup line ends with a tag that pulses; reduced motion keeps a static outline. Protects the Cockpit rail's Sprint progress card.
+    test('a pending stage switch is a small pulsing tag on the setup line, and a static outline when motion is reduced @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '15e9');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
+        await page.route('**/api/admin/model-tiers/options', json({ presets: [{ id: 'economy', name: 'Economy' }] }));
         await openRail(page, id, { sprint: [
-          ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('sprint.started', { run_preset: 'economy' }, at('00'), id), ev('plan.approved', {}, at('05'), id),
           ev('build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }, at('06'), id),
         ] });
-        const line = card(page).locator('.spc-status');
-        await expect(line).toHaveText('Switching to Sonnet for Build\u2026');
-        await expect(line).toHaveAttribute('data-pulse', '1');
+        const text = card(page).locator('.spc-setup > .spc-setup-t'), tag = card(page).locator('.spc-setup > .spc-switch');
+        await expect(text).toHaveText('Economy');
+        await expect(tag).toHaveText('\u2192 Sonnet');
+        await expect(tag).toHaveAttribute('title', 'Switching to Sonnet for Build\u2026');
+        await expect(tag).toHaveAttribute('aria-label', 'Switching to Sonnet for Build\u2026');
+        await expect(card(page).locator('.spc-status')).toHaveCount(0);
         await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('data-spc-row', 'build');
-        expect(await line.evaluate(el => getComputedStyle(el).animationName)).toBe('spc-pulse');
+        const look = el => { const c = getComputedStyle(el), b = el.getBoundingClientRect(); return { font: `${c.fontFamily} ${c.fontSize} ${c.fontWeight}`, mid: b.top + b.height / 2 }; };
+        const [a, b] = [await text.evaluate(look), await tag.evaluate(look)];
+        expect(b.font).toBe(a.font);
+        expect(Math.abs(b.mid - a.mid)).toBeLessThan(1);
+        const tone = await card(page).locator('.spc-row.cur > .spc-dot').evaluate(e => getComputedStyle(e).backgroundColor);
+        expect(await tag.evaluate(e => getComputedStyle(e).color)).toBe(tone);
+        // the tag alone animates, and by opacity: a scale would push it out of the card
+        const moving = () => card(page).locator('.spc-live').evaluate(live => live.getAnimations({ subtree: true })
+          .map(x => `${x.effect.target.className}:${x.effect.getKeyframes().some(k => k.transform) ? 'transform' : 'opacity'}`).join());
+        await expect.poll(moving).toBe('spc-switch:opacity');
         await page.emulateMedia({ reducedMotion: 'reduce' });
-        expect(await line.evaluate(el => [getComputedStyle(el).animationName, getComputedStyle(el).outlineStyle])).toEqual(['none', 'solid']);
+        expect(await tag.evaluate(el => [getComputedStyle(el).animationName, getComputedStyle(el).outlineStyle])).toEqual(['none', 'solid']);
+      } finally {
+        removeTestTicket(PROJECT_ROOT, id);
+      }
+    });
+
+    test('a pending stage switch tag stays inside a narrow rail while the setup text truncates @webkit', async ({ page }) => {
+      const id = newTicketId(PROJECT_ROOT, '7632');
+      const at = mm => `2026-11-19T10:${mm}:00.000Z`;
+      try {
+        await page.route('**/api/admin/model-tiers/options', json({ presets: [{ id: 'economy', name: 'A preset with a very long name indeed' }] }));
+        await openRail(page, id, { sprint: [
+          ev('sprint.started', { run_preset: 'economy' }, at('00'), id), ev('plan.approved', {}, at('05'), id),
+          ev('build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }, at('06'), id),
+        ] });
+        await expect(card(page).locator('.spc-switch')).toBeVisible();
+        const fit = await card(page).locator('.spc-live').evaluate(live => {
+          live.style.width = '150px';
+          const t = live.querySelector('.spc-setup-t'), l = live.getBoundingClientRect(), g = live.querySelector('.spc-switch').getBoundingClientRect();
+          return { cut: t.scrollWidth > t.clientWidth, ellipsis: getComputedStyle(t).textOverflow, inside: g.left >= l.left && g.right <= l.right, wide: g.width > 20 };
+        });
+        expect(fit).toEqual({ cut: true, ellipsis: 'ellipsis', inside: true, wide: true });
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -9393,7 +9427,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       }
     });
 
-    test('a started stage switch clears the pending line and its pulse @webkit', async ({ page }) => {
+    test('a started stage switch clears the pending tag and its pulse @webkit', async ({ page }) => {
       const id = newTicketId(PROJECT_ROOT, '15e9');
       const at = mm => `2026-11-19T10:${mm}:00.000Z`;
       try {
@@ -9406,6 +9440,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('.spc-row.cur')).toHaveAttribute('title', /^Build: Implementing/);
         await expect(card(page).locator('.spc-status')).toHaveCount(0);
         await expect(card(page).locator('[data-pulse]')).toHaveCount(0);
+        await expect(card(page).locator('.spc-switch')).toHaveCount(0);
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
@@ -9898,7 +9933,7 @@ test.describe('cockpit in board (t-ddc8)', () => {
       const base = [ev('sprint.started', {}, at('00'), id), ev('plan.approved', {}, at('05'), id), ev('close.confirmed', {}, at('30'), id)];
       const snap = async list => { await page.unroute(`**/api/v1/sprint/${id}`); await page.route(`**/api/v1/sprint/${id}`, json({ schema: 1, ticket: id, events: list })); };
       // the elements that really animate, by the row or group they belong to
-      const moving = () => page.evaluate(() => [...document.querySelectorAll('#ck-progress .spc-dot, #ck-progress .spc-status')].filter(e => e.getAnimations().length)
+      const moving = () => page.evaluate(() => [...document.querySelectorAll('#ck-progress .spc-dot, #ck-progress .spc-switch')].filter(e => e.getAnimations().length)
         .map(e => (e.closest('li') ? e.closest('li').dataset.spcRow || e.closest('li').dataset.spcGrp : 'status')).join());
       const wait = { timeout: 20000 };
       try {

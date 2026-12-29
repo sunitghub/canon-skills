@@ -26,7 +26,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
   const events = list => list.map(([kind, data], i) => ({ kind, ts: `2026-11-19T10:00:0${i}.000Z`, data: { ticket: 't-1', ...(data || {}) } }));
   const rows = html => [...html.matchAll(/<li class="spc-row([^"]*)" data-spc-row="([^"]+)"/g)].map(m => ({ cls: m[1], id: m[2] }));
   // t-985c: the status is the current row's title ("<Step>: <status>…") or, with no current row, the head line
-  const statusOf = html => { const t = /class="spc-row[^"]* cur"[^>]*title="([^"]*)"/.exec(html); if (t) return t[1]; return (/<div class="spc-status"[^>]*>([^<]*)</.exec(html) || [])[1] || ''; };
+  const statusOf = html => { const t = /class="spc-row[^"]* cur"[^>]*title="([^"]*)"/.exec(html); if (t) return t[1]; return (/<div class="spc-status"[^>]*>([^<]*)</.exec(html) || /class="spc-switch"[^>]*title="([^"]*)"/.exec(html) || [])[1] || ''; };
 
   // [name, events (oldest first), options, current node, tone, words the status line holds]
   const STATES = [
@@ -84,16 +84,27 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok(`${name}: status says ${words.join(' + ')}`, words.every(w => status.includes(w)), status);
     ok(`${name}: done rows`, JSON.stringify(done) === JSON.stringify(wantDone), done);
     ok(`${name}: the pulse marker is on a pending switch only`, (html.match(/data-pulse="1"/g) || []).length === (name.startsWith('switch pending') ? 1 : 0), st.pulse);
+    // t-7632: a failed switch is said on a red line even with a current row; a pending one only in the setup line's tag
+    if (/switch (not|write)|then not taken|plan, not taken/.test(name)) ok(`${name}: the failed switch is a line on screen`, html.includes(`<div class="spc-status">${st.status}</div>`), html.slice(0, 300));
+    if (name.startsWith('switch pending')) ok(`${name}: a tag, no status line`, /class="spc-switch"/.test(html) && !html.includes('class="spc-status"'), html.slice(0, 400));
     ok(`${name}: no status line under a row, no box, no event strip`, !/<span class="spc-status">/.test(html) && !html.includes('spc-evs'), null);
     ok(`${name}: the current row's title is also its aria-label`, !cur || /class="spc-row[^"]* cur"[^>]*title="([^"]*)" aria-label="\1"/.test(html), null);
   }
 
-  // t-15e9: a pending switch that needs the person stops pulsing; the pulse marker rides the status element
+  // t-15e9, t-7632: a pending switch is a small pulsing tag on the setup line; one that needs the person is the red line instead
   {
     const pend = events([['plan.approved'], ['build.switch', { stage: 'build', line: 'switch', outcome: 'pending', model: 'sonnet' }]]);
-    ok('pending + needs you: red, no pulse', sprintProgress(NODES, pend, { needsYou: true }).pulse === false && sprintProgress(NODES, pend, { needsYou: true }).tone === 'red');
-    const html = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, pend), rows: rowStates(NODES, pend) });
-    ok('the pulse sits on the status line, whose text names the model', /<div class="spc-status" data-pulse="1">Switching to Sonnet for Build\u2026<\/div>/.test(html), html.slice(0, 300));
+    const card = (o, setup) => { const st = sprintProgress(NODES, pend, o); return { st, html: progressCardHtml(NODES, 'normal', { ...st, setup, rows: rowStates(NODES, pend) }) }; };
+    const need = card({ needsYou: true }, 'Balanced · Balanced checks');
+    ok('pending + needs you: red, no pulse', need.st.pulse === false && need.st.tone === 'red');
+    ok('pending + needs you: no tag, the red status line', !need.html.includes('spc-switch') && need.html.includes('<div class="spc-status">Needs you · Switching to Sonnet for Build\u2026</div>'), need.html.slice(0, 400));
+    const tag = '<span class="spc-switch" data-pulse="1" role="img" title="Switching to Sonnet for Build\u2026" aria-label="Switching to Sonnet for Build\u2026">\u2192 Sonnet</span>';
+    const h = card({}, 'Balanced · Balanced checks').html;
+    ok('the tag ends the setup line and carries the full sentence', h.includes(`<span class="spc-setup-t">Balanced · Balanced checks</span>${tag}</div>`), h.slice(0, 500));
+    const bare = card({}, '').html;
+    ok('no setup text: the tag alone in the same place, with no preset tooltip', bare.includes(`<div class="spc-setup">${tag}</div>`), bare.slice(0, 400));
+    const unnamed = sprintProgress(NODES, events([['plan.approved'], ['build.switch', { stage: 'build', outcome: 'pending' }]]), {});
+    ok('a switch naming no model', progressCardHtml(NODES, 'normal', unnamed).includes('>\u2192 next model</span>'));
   }
 
   // the newest event decides, whatever order the snapshot lists them in; an event with no usable ts counts as oldest
@@ -608,7 +619,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('failed reads leave that half out', setupLine(st({ run_preset: 'economy', run_pipeline: 'abcdef012345' }), null, null) === '' && setupLine(st({ run_preset: 'economy', run_pipeline: 'canon-default' }), null, null) === "canon's default");
     ok('no sprint.started: no line', setupLine(undefined, presets, pipe) === '' && !progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: '' }).includes('spc-setup'));
     const h = progressCardHtml(NODES, 'normal', { ...sprintProgress(NODES, []), setup: "Economy · canon's <b>" });
-    ok('the line is first, escaped, with where each is set', /^<div class="spc-live"[^>]*><div class="spc-setup" title="Model tiers preset \(Admin › Model tiers\) · pipeline \(Factory › Pipeline\)">Economy · canon&#39;s &lt;b&gt;<\/div><div class="spc-status">/.test(h), h.slice(0, 260));
+    ok('the line is first, escaped, with where each is set', /^<div class="spc-live"[^>]*><div class="spc-setup" title="Model tiers preset \(Admin › Model tiers\) · pipeline \(Factory › Pipeline\)"><span class="spc-setup-t">Economy · canon&#39;s &lt;b&gt;<\/span><\/div><div class="spc-status">/.test(h), h.slice(0, 260));
   }
 
   // t-84b1: a node a tier turned off is struck on the Pipeline preview with the tier's name; a project's own switch-off keeps its wording

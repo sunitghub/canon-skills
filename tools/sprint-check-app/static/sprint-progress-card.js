@@ -264,10 +264,11 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
     case 'build.switch': {
       const close = d.stage === 'close', toPlan = d.stage === 'plan';
       if (d.outcome === 'pending') {   // t-15e9: the daemon is about to type the stage's /model and continue line: say so, pulsing, until an outcome lands
-        r = { cur, tone: 'blue', status: `Switching to ${shortModel(d.model) || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true };
+        const to = shortModel(d.model);
+        r = { cur, tone: 'blue', status: `Switching to ${to || 'the next model'} for ${close ? 'the close' : d.stage === 'plan' ? 'Plan' : 'Build'}\u2026`, pulse: true, switchTo: to || 'next model' };
         break;
       }
-      if (Object.hasOwn(SWITCH_FAIL, d.outcome)) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build') };
+      if (Object.hasOwn(SWITCH_FAIL, d.outcome)) r = { cur, tone: 'red', status: SWITCH_FAIL[d.outcome](d).replace(/^Build/, close ? 'Close' : toPlan ? 'Plan' : 'Build'), line: true };
       else if (toPlan) r = planStatus(cur);   // t-beed: as sprint.started
       else r = { cur, tone: 'blue', status: close ? 'Closing' : 'Implementing' };
       break;
@@ -323,7 +324,7 @@ export function sprintProgress(nodes, events, { planWritten = false, needsYou = 
   // is pending keep their own status: they say what to do first.
   const own = latest && (Object.hasOwn(RULE_STATUS, latest.kind) || (latest.kind === 'gate.rejected' && d.reason !== 'close_confirm') || (latest.kind === 'build.switch' && (d.outcome === 'pending' || Object.hasOwn(SWITCH_FAIL, d.outcome))));
   if (waiting && !own) r = { cur: waiting, tone: 'red', status: `Waiting on you: ${WAIT_LABEL[waiting]}` };
-  if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, status: `Needs you · ${r.status}` };
+  if (needsYou && r.tone !== 'idle') r = { ...r, tone: 'red', pulse: false, line: r.line || r.pulse, status: `Needs you · ${r.status}` };
   // t-bdba: the other steps running beside the current one (break-it beside the Reviewer)
   const also = [...new Set(opens.map(o => o.row))].filter(id => id !== r.cur && runs(id));
   return { ...r, also, reached: r.cur ? '' : reached, closed: false, waiting, closing, closePulse: closing && working && !r.cur && !r.pulse };
@@ -726,9 +727,11 @@ export function progressCardHtml(nodes, mode, live) {
   const rows = closeParent(groupRows(shown)).map(x => x.kids ? group(x) : row(x)).join('');
   if (!live) return `<div class="spc-head">Sprint progress &middot; a ${esc(title)} ticket</div><ol class="spc-rail">${rows}</ol>`;
   const curShown = live.cur === CONFIRM_ROW.id || shown.some(n => n.id === live.cur);   // t-fdab: Confirm close is drawn, not a node
-  const setup = live.setup ? `<div class="spc-setup" title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)">${esc(live.setup)}</div>` : '';
+  // t-7632: a pending switch is this tag, not the status line
+  const tag = live.pulse ? `<span class="spc-switch" data-pulse="1" role="img" title="${esc(live.status)}" aria-label="${esc(live.status)}">\u2192 ${esc(live.switchTo)}</span>` : '';
+  const setup = live.setup || tag ? `<div class="spc-setup"${live.setup ? ' title="Model tiers preset (Admin › Model tiers) · pipeline (Factory › Pipeline)"' : ''}>${live.setup ? `<span class="spc-setup-t">${esc(live.setup)}</span>` : ''}${tag}</div>` : '';
   // the rail's section label already says "Sprint progress": the head names only a ticket option
   return `<div class="spc-live" data-tone="${esc(live.tone)}"${live.pulse ? ' data-still="1"' : ''}>${setup}${mode === 'normal' ? '' : `<div class="spc-head">a ${esc(title)} ticket</div>`}`
-    + (curShown && !live.pulse && !live.line ? '' : `<div class="spc-status"${live.pulse ? ' data-pulse="1"' : ''}>${esc(live.status)}</div>`)   // t-15e9: a pending switch is the one status a current row does not carry in its tooltip alone
+    + (live.pulse || (curShown && !live.line) ? '' : `<div class="spc-status">${esc(live.status)}</div>`)
     + `<ol class="spc-rail">${rows}</ol></div>`;
 }

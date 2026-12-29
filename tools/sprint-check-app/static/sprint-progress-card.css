@@ -36,16 +36,16 @@
 .spc-live[data-tone="red"]{--spc-tone:var(--th-bad-ink, var(--col-discarded))}
 .spc-live[data-tone="green"]{--spc-tone:var(--th-ok, var(--ok))}
 .spc-live > .spc-status{margin:0 0 8px;color:var(--spc-tone)}
-/* t-15e9: a pending stage switch pulses its status line; a static outline when motion is reduced */
-.spc-status[data-pulse="1"]{animation:spc-pulse 1.2s ease-in-out infinite}
-@keyframes spc-pulse{0%,100%{opacity:1}50%{opacity:.45}}
-@media (prefers-reduced-motion: reduce){.spc-status[data-pulse="1"]{animation:none;outline:1px solid var(--spc-tone);outline-offset:2px;border-radius:4px}}
+/* t-15e9, t-7632: a pending stage switch pulses its tag on the setup line, by opacity only; a static outline when motion is reduced */
+.spc-switch{flex:none;margin-right:3px;color:var(--spc-tone);animation:spc-fade 1.2s ease-in-out infinite}
+@keyframes spc-fade{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion: reduce){.spc-switch{animation:none;outline:1px solid var(--spc-tone);outline-offset:1px;border-radius:4px}}
 .spc-live .spc-row:not(.done):not(.cur):not(.runs) > .spc-n{color:var(--text-muted)}
 .spc-live .spc-row.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
 .spc-live .spc-row:is(.cur,.runs) > .spc-n{font-weight:700;color:var(--text)}
 .spc-live .spc-row.runs > .spc-dot{background:var(--th-warn, var(--amber));border-color:var(--th-warn, var(--amber))}   /* t-bdba: a second step running: no pulse of its own */
 .spc-live .spc-row.cur > .spc-dot{background:var(--spc-tone);border-color:var(--spc-tone)}
-/* t-9cc4: one pulse at a time: the current row's dot, else Closing's (grp-pulse), and neither while the status line pulses (data-still) */
+/* t-9cc4: one pulse at a time: the current row's dot, else Closing's (grp-pulse), and neither while the switch tag pulses (data-still) */
 /* the pulse exists only for a person who has not asked for less motion: nothing to override under reduce */
 @media (prefers-reduced-motion: no-preference){
 .spc-live:is([data-tone="blue"],[data-tone="amber"]):not([data-still]) :is(.spc-row.cur,.spc-grp.grp-pulse) > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
@@ -79,9 +79,10 @@
 .spc-stamp.done > .spc-dot{background:var(--th-ok, var(--ok));border-color:var(--th-ok, var(--ok))}
 .spc-stamp:is(.failed,.stopped) > .spc-dot{background:var(--th-bad-ink, var(--col-discarded));border-color:var(--th-bad-ink, var(--col-discarded))}
 @media (prefers-reduced-motion: no-preference){
-.spc-live .spc-stamp.pulse > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
+.spc-live:not([data-still]) .spc-stamp.pulse > .spc-dot{animation:spc-pulse 1.6s ease-in-out infinite}
 .spc-live .spc-row.cur:has(.spc-stamp.pulse) > .spc-dot{animation:none !important}
 }
 .spc-count{font-variant-numeric:tabular-nums}
-.spc-setup{margin:0 0 6px;font-size:11.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spc-setup{display:flex;gap:6px;margin:0 0 6px;font-size:11.5px;color:var(--text-muted);white-space:nowrap}
+.spc-setup-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .spc-ev-empty{margin-top:10px;font-size:11.5px;color:var(--text-muted)}
