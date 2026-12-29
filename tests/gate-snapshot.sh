@@ -331,6 +331,8 @@ gh="$(mktemp -d)"; gh="$(cd "$gh" && pwd -P)"
   for ref in refs/remotes/origin/main refs/tags/v1; do
     d="$gh/only-${ref##*/}"; git init -q "$d"; git -C "$d" fetch -q --no-tags "$gh/ok" "HEAD:$ref"
     st git_head_state "$d"; assert_eq 2 "$code" "a commit only on $ref: $out"
+    # packed, no loose ref file is left: only the walk over the refs sees the commit
+    git -C "$d" pack-refs --all; st git_head_state "$d"; assert_eq 2 "$code" "a commit only on a packed $ref: $out"
   done
   # an inner .git with no HEAD: git answers for the outer repository, which is refused; real layouts are not
   mk "$gh/outer"; mk "$gh/outer/inner"; snap pre "$gh/outer/inner" "$gh/inner.before"; assert_eq 0 "$code" "$out"
