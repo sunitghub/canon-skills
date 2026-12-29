@@ -2,8 +2,9 @@
 # no-npm-ships (t-69d8): `npx canon-skills` brings no other npm package to a user's machine and runs no npm script there. package.json may name dev dependencies
 # only, npm ships bin/ and nothing else of ours, and every file in bin/ loads Node built-ins or its own neighbours. Prod path: the package users install.
 # The reader parses no JavaScript: it accepts a closed list of forms (`require('x')`, `import('x')`, `import 'x'`, `import … from 'x'`,
-# `export … from 'x'`, and `export` of the file's own names) and refuses every other `require`, `import` or `export` word, and the ways to
-# load without one of those words (eval and the like). A word in a comment is refused too: reword the comment.
+# `export … from 'x'`, and `export` of the file's own names) and refuses every other `require`, `import` or `export` word, and the
+# words `createRequire`, `_load`, `_compile`, `eval` and `Function`. A word in a comment is refused too: reword the comment. It catches an edit
+# that adds a package, not code that hides one: a member name built from strings, or a path handed to a built-in such as `vm`, is not checked.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 command -v node >/dev/null 2>&1 || fail "no-npm-ships: node is missing, so nothing was checked"
@@ -86,6 +87,8 @@ pkg "p.files.push('tools/')" 'files is ["bin/","tools/"]'
 pkg "delete p.files" 'files is undefined'
 pkg "p.bin.x = './tools/x.js'" 'names "./tools/x.js", outside bin/'
 pkg "p.main = 'bin/../x.js'" 'names "bin/../x.js", outside bin/'
+pkg "p.browser = './x.js'" 'names "./x.js", outside bin/'
+copy; ln -s install.js "$WORK/c/bin/link.js"; if [[ -L "$WORK/c/bin/link.js" ]]; then caught "bin/link.js is not a .js file"; fi   # Git Bash copies instead of linking
 copy; echo x > "$WORK/c/bin/x.node"; caught "bin/x.node is not a .js file"
 copy; mkdir "$WORK/c/bin/sub"; echo "require('left-pad')" > "$WORK/c/bin/sub/a.js"; caught "bin/sub/a.js loads 'left-pad'"
 copy; rm "$WORK/c/bin/install.js"; caught "bin/ holds no .js file"
@@ -96,6 +99,7 @@ js "import x, { y } from 'left-pad'" "loads 'left-pad', not a Node built-in"
 js "import 'left-pad'" "loads 'left-pad', not a Node built-in"
 js "export * from 'left-pad'" "loads 'left-pad', not a Node built-in"
 js "require('../tools/x.js')" "loads '../tools/x.js', outside bin/"
+js "require('./../x.js')" "loads './../x.js', outside bin/"
 js "require('/opt/x.js')" "loads '/opt/x.js', not a Node built-in"
 js "require('left' + '-pad')" "has require in a form that cannot be read"
 js 'require(`${name}`)' "has require in a form that cannot be read"
