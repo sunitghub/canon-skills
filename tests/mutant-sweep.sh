@@ -361,6 +361,7 @@ EOF
 put .tickets/t-0000/evidence/p.sh '#!/usr/bin/env bash
 q() { [[ $1 == q ]]; }'
 printf 'run it with !force\n' > notes.md   # `!` reads as a guard if a non-code file is scanned
+printf 'def f(a):\n    for x in a:\n        pass\n' > loop.py   # `in` -> `not in` does not parse here
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
@@ -391,6 +392,7 @@ for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: 
   [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
 done
 [[ "$out" != *'unproven: notes.md'* ]] || fail "reverts: a non-code file was listed: $out"
+[[ "$out" != *'unproven: loop.py'* ]] || fail "reverts: a line with no parsing mutant was listed: $out"
 assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
 
 rows '{"guard":"a\u001b[31mb"}'

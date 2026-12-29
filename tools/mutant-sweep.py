@@ -396,6 +396,13 @@ def is_test_path(p):
     return any(x in ('tests', 'test', '__tests__', 'spec') for x in parts[:-1]) or re.search(r'\.(test|spec)\.\w+$|_test\.(go|py)$|^test_\w+\.py$', parts[-1])
 
 
+def parses(f, lang):
+    """Whether the file still parses in its language. A missing checker (node, gofmt) reads as parsing."""
+    check = {'sh': ['bash', '-n', f], 'js': ['node', '--check', f], 'py': [sys.executable, '-m', 'py_compile', f],
+             'go': ['gofmt', '-e', f]}[lang]
+    return not shutil.which(check[0]) or not subprocess.run(check, capture_output=True).returncode
+
+
 def first_fail(text):
     fl = [x.strip() for x in text.splitlines() if FAIL_LINE.match(x)]
     return fl[0][:120] if fl else ''
@@ -479,6 +486,7 @@ def unproven(base, proved):
     if r.returncode:
         raise SystemExit(f'mutant-sweep: git diff failed: {r.stderr.strip()}')
     out = []
+    tmp = tempfile.mkdtemp(prefix='mutant-sweep.')
     for path in sorted(x for x in r.stdout.split('\0') if x):
         if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
             continue
@@ -487,9 +495,19 @@ def unproven(base, proved):
         lang = lang_of(path, text)
         if lang is None:
             continue
+        src = text.split('\n')
+        probe = os.path.join(tmp, os.path.basename(path))
+
+        def mutant_parses(i, new):
+            with open(probe, 'w') as fh:
+                fh.write('\n'.join(src[:i] + [new] + src[i + 1:]))
+            return parses(probe, lang)
+
         for i, line in candidate_lines(text, lang, changed_lines(base, path, set())):
-            if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES for name, _ in mutants_for_line(line, lang)):
+            if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
+                                                for name, new in mutants_for_line(line, lang)):
                 out.append(f'{path}:{i + 1} {line.strip()[:120]}')
+    shutil.rmtree(tmp, ignore_errors=True)
     return out
 
 
@@ -645,9 +663,7 @@ class Sweep:
                 f = os.path.join(work, path)
                 with open(f, 'w') as fh:
                     fh.write(new_text)
-                check = {'sh': ['bash', '-n', f], 'js': ['node', '--check', f], 'py': [sys.executable, '-m', 'py_compile', f],
-                         'go': ['gofmt', '-e', f]}[lang]
-                if subprocess.run(check, capture_output=True).returncode:
+                if not parses(f, lang):
                     return ('INVALID', '')
             rc, text = self.execute(cmd, d, work)
             if rc is None:
