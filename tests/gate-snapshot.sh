@@ -341,7 +341,23 @@ gh="$(mktemp -d)"; gh="$(cd "$gh" && pwd -P)"
   mkdir "$gh/ok/sub"; git -C "$gh/ok" worktree add -q "$gh/wt" -b wt
   mk "$gh/super"; git -C "$gh/super" submodule --quiet add "$gh/ok" mod
   git clone -q --separate-git-dir "$gh/sep.git" "$gh/ok" "$gh/sep"
-  for d in ok ok/sub wt super/mod sep; do st git_state "$gh/$d"; assert_eq 0 "$code" "$d is a real layout: $out"; done
+  # a linked worktree of a bare or --separate-git-dir clone: the folder project_root names is no repository
+  mkdir "$gh/bare-side" "$gh/sep-side"
+  git clone -q --bare "$gh/ok" "$gh/bare-side/x.git"; git -C "$gh/bare-side/x.git" worktree add -q "$gh/bare-wt" -b bare-wt
+  git clone -q --separate-git-dir "$gh/sep-side/x.git" "$gh/ok" "$gh/sep2"; git -C "$gh/sep2" worktree add -q "$gh/sep-wt" -b sep-wt
+  for d in ok ok/sub wt super/mod sep bare-wt sep-wt; do
+    st git_state "$gh/$d"; assert_eq 0 "$code" "$d is a real layout: $out"
+    snap pre "$gh/$d" "$gh/layout.snap"; assert_eq 0 "$code" "pre in $d: $out"
+    snap post "$gh/$d" "$gh/layout.snap"; assert_eq 0 "$code" "post in $d: $out"
+  done
+  # git says nothing about a ref that points at itself, or one it may not read: neither is a new repository
+  mk "$gh/selfref"; b="$(git -C "$gh/selfref" symbolic-ref HEAD)"; echo "ref: $b" > "$gh/selfref/.git/$b"
+  st git_head_state "$gh/selfref"; assert_eq 2 "$code" "a ref that points at itself: $out"
+  mk "$gh/noread"; chmod 000 "$gh/noread/.git/refs/heads"
+  if ! ls "$gh/noread/.git/refs/heads" >/dev/null 2>&1; then st git_head_state "$gh/noread"; assert_eq 2 "$code" "unreadable refs: $out"; fi   # not root, not Windows
+  chmod 755 "$gh/noread/.git/refs/heads"
+  git init -q "$gh/staged"; echo a > "$gh/staged/a"; git -C "$gh/staged" add a; st git_head_state "$gh/staged"; assert_eq 3 "$code" "staged, never committed: $out"
+  if git init -q --ref-format=reftable "$gh/reftable" 2>/dev/null; then st git_head_state "$gh/reftable"; assert_eq 3 "$code" "a new reftable repository: $out"; fi
   # a git call that fails inside the snapshot stops pre and leaves no file; a failed stash is not "nothing to recover"
   for a in --show-prefix list symbolic-ref --binary for-each-ref status; do
     set +e; out="$(cd "$gh/ok" && git_failing "$a" "$gh" "$TOOL" pre "$gh/shim.snap" 2>&1)"; code=$?; set -e

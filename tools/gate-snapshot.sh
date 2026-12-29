@@ -77,12 +77,14 @@ audit_log() { echo "$(project_root)/.claude/subagent-runs.jsonl"; }
 snap_fail() { echo "gate-snapshot: git $1 failed (above), so nothing was recorded or compared" >&2; exit 1; }
 
 snapshot() {
-  local audit_file proot prel others scratch wts EXCLUDES branch head diff refs st rc=0
+  local audit_file proot prel="" prs=0 others scratch wts EXCLUDES branch head diff refs st rc=0
   audit_file="$(audit_log)"
   # this project's path relative to the repository root (empty when the project is the repository)
   proot="$(cd "$(project_root)" && pwd -P)"
   # asked of git itself (it ends in "/"): comparing `pwd -P` with --show-toplevel never matches on Windows (/tmp/x vs C:/.../x, t-7301)
-  prel="$(git -C "$proot" rev-parse --show-prefix)" || snap_fail "rev-parse"
+  # no .git at or above it: a linked worktree of a bare or --separate-git-dir clone, where the project is the repository
+  git_state "$proot" 2>/dev/null || prs=$?
+  (( prs == 1 )) || prel="$(git -C "$proot" rev-parse --show-prefix)" || snap_fail "rev-parse"
   EXCLUDES=(":(exclude)${prel}.tickets" ":(exclude)${prel}.claude/subagent-runs.jsonl")
   wts="$(git -C "$root" worktree list --porcelain)" || snap_fail "worktree list"
   # branches checked out in a worktree other than this one: their sha is not compared

@@ -531,14 +531,18 @@ git_state() {
 # read; 1 no .git (git_state); 3 no commit reachable from any ref (git init); 2 everything else (an orphan branch or damaged HEAD
 # beside commits, a corrupt index or ref, core.bare beside a work tree), with why on stderr. A caller skips only on 1 and 3.
 git_head_state() {
-  local dir="${1:-$PWD}" err all rc=0
+  local dir="${1:-$PWD}" err all loose rc=0
   git_state "$dir" || return $?
   if git -C "$dir" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1; then
     err="$(git -C "$dir" diff --quiet --no-ext-diff HEAD -- 2>&1 >/dev/null)" || rc=$?
     (( rc > 1 )) || return 0
     echo "canon: git cannot compare the work tree with HEAD in $dir: ${err%%$'\n'*}" >&2; return 2
   fi
-  if all="$(git -C "$dir" rev-list --all -n1 2>&1)" && [[ -z "$all" ]]; then return 3; fi
+  if all="$(git -C "$dir" rev-list --all -n1 2>&1)" && [[ -z "$all" ]]; then
+    # git skips a ref it cannot read without a word, so a new repository also has no loose ref file and every ref folder reads
+    # (depth 2: a reftable repository keeps a placeholder file at refs/heads)
+    if loose="$(cd "$dir" && cd "$(git rev-parse --git-common-dir)" && find refs -mindepth 2 ! -type d 2>&1)" && [[ -z "$loose" ]]; then return 3; fi
+  fi
   echo "canon: HEAD cannot be read in $dir, and it is not a new repository: commit first, or restore HEAD to a branch that has commits." >&2
   return 2
 }
