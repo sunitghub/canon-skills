@@ -171,7 +171,7 @@ for r in '(49)' '(49): every guard' '(049)'; do rv "$r"; rlog "$(sum 49)"; ce "$
 printf '# Acceptance\r\n\r\n## Wrapup Gates\r\n| Gate | Status | Notes |\r\n|---|---|---|\r\n| mutation-test | skipped | revert-proved by hand (49) |\r\n' > "$ACC"
 printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 49)" > "$ED/reverts.log"; ce "$ID"; quiet; rc 0 "CRLF: $out"
 printf 'HEAD %s %s\r\n$ mutant-sweep --reverts x\r\n%s\r\nexit 0\n' "$H" "$T" "$(sum 22)" > "$ED/reverts.log"; ce "$ID"; rc 1 "CRLF mismatch: $out"
-rv '(49)'; rlog "a\0b\n$(sum 49)"; ce "$ID"; quiet; rc 0 "NUL: $out"
+rv '(49)'; rlog "a\0b\n\0$(sum 49)"; ce "$ID"; quiet; rc 0 "NUL: $out"
 rv '(123456789012345678901234567890)'; rlog "$(sum 49)"; ce "$ID"; quiet; rc 1 "30 digits: $out"
 # rows that are not read: ran, another reason, a bracket that holds more than digits
 for r in '| mutation-test | ran | revert-proved by hand (22) |' '| mutation-test | skipped | no logic file (22) |' \
@@ -198,6 +198,8 @@ cp "$REPO/.tickets/$ID/ticket.md" "$WORK/ticket.saved"
 printf -- '---\nid: %s\nmanual: true\n---\n# t\n' "$ID" > "$REPO/.tickets/$ID/ticket.md"
 (cd "$REPO" && bash "$ROOT/tools/sprint" manual-qa "$ID" --step "it works|pass" >/dev/null)
 ce "$ID"; rc 1 "manual: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+rm -f "$ED/reverts.log"; ce "$ID"; rc 1 "manual, no log: $out"; assert_contains "$out" "but reverts.log is missing"
+ce "$ID" --close; rc 1 "--close, no log: $out"; assert_contains "$out" "but reverts.log is missing"
 cp "$WORK/ticket.saved" "$REPO/.tickets/$ID/ticket.md"; rm -f "$ED/manual-qa.md"
 # a stale log with equal counts stays a note, as today
 rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"

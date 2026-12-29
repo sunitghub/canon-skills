@@ -2863,7 +2863,7 @@ _reverts_row_check() {
   local re='^\|[[:space:]]*mutation-test[[:space:]]*\|[[:space:]]*skipped[[:space:]]*\|[[:space:]]*revert-proved by hand \(([0-9]+)\)' line rows=""
   while IFS= read -r line; do
     [[ ! "$line" =~ $re ]] || rows+="${BASH_REMATCH[1]} "
-  done <<< "$(_acceptance_section "Wrapup Gates" "$acc" | tr -d '\r')"
+  done <<< "$(_acceptance_section "Wrapup Gates" "$acc")"
   [[ -n "$rows" ]] || return 0
   if [[ -L "$log" ]]; then why="is a symlink"
   elif [[ ! -f "$log" ]]; then why="is missing"
