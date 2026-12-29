@@ -224,9 +224,19 @@ hs_run() { set +e; out="$(env -u CLAUDECODE "$@" 2>&1)"; code=$?; set -e; }
       assert_contains "$out" "git diff failed"; grep -qE '(fatal|error):' <<< "$out" || fail "git's error is missing: $out"
     else
       hs_run "$SPRINT" complete; [[ "$code" != 0 ]] || fail "$out"; assert_contains "$out" "manual-qa.md is bad: git diff failed"
+      grep -qE 'manual-qa.md is bad: git diff failed.*(fatal|error):' <<< "$out" || fail "git's error is missing: $out"
     fi
     cd /; rm -rf "$hs_project"
   done
+  # the same failure for a project in a subfolder, whose diff is its own call
+  sf="$(make_project)"; cd "$sf"; git config user.email t@example.com; git config user.name test
+  mkdir -p proj/src proj/.claude proj/.tickets; echo a > proj/src/app.js; printf '.tickets/\n.claude/\n' > .gitignore; git add -A; git commit -qm base
+  cd proj; sfid="$("$SPRINT" start "subtree failing diff" | awk '/Sprint started:/ { print $3 }')"
+  fr_gate_docs ".tickets/$sfid" .claude/subagent-runs.jsonl "$(date +%s)-7000" "$(git rev-parse HEAD)"; confirm_active
+  tree="$(git rev-parse 'HEAD^{tree}')"; echo changed >> src/app.js; git commit -qam later; rm -f "$sf/.git/objects/${tree:0:2}/${tree:2}"
+  hs_run "$SPRINT" eval-report check "$sfid"; [[ "$code" != 0 ]] || fail "eval-report check passed with a failing subfolder diff: $out"
+  assert_contains "$out" "git diff failed"
+  cd /; rm -rf "$sf"
   for s in plain nocommit; do
     for tier in normal trivial manual; do
       hs_ticket "$tier" "$s"

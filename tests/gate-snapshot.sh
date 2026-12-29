@@ -358,6 +358,13 @@ gh="$(mktemp -d)"; gh="$(cd "$gh" && pwd -P)"
   mk "$gh/noread"; chmod 000 "$gh/noread/.git/refs/heads"
   if ! ls "$gh/noread/.git/refs/heads" >/dev/null 2>&1; then st git_head_state "$gh/noread"; assert_eq 2 "$code" "unreadable refs: $out"; fi   # not root, not Windows
   chmod 755 "$gh/noread/.git/refs/heads"
+  mk "$gh/tree"; tree="$(git -C "$gh/tree" rev-parse 'HEAD^{tree}')"; echo "$tree" > "$gh/tree/.git/HEAD"; st git_head_state "$gh/tree"; assert_eq 2 "$code" "HEAD names a tree: $out"
+  git init -q --bare "$gh/barerepo.git"; st git_state "$gh/barerepo.git"; assert_eq 0 "$code" "a bare repository has no .git to look for: $out"
+  git init -q "$gh/dangle-ref"; ln -s "$gh/nowhere" "$gh/dangle-ref/.git/refs/heads/gone"
+  if [[ -L "$gh/dangle-ref/.git/refs/heads/gone" ]]; then st git_head_state "$gh/dangle-ref"; assert_eq 2 "$code" "a ref that is a dangling link: $out"; fi   # Git Bash may copy instead
+  mk "$gh/loose-head"; git -C "$gh/loose-head" checkout -q --detach; git -C "$gh/loose-head" for-each-ref --format='delete %(refname)' | git -C "$gh/loose-head" update-ref --stdin
+  snap pre "$gh/loose-head" "$gh/detached.snap"; assert_eq 0 "$code" "pre on a detached HEAD: $out"; snap post "$gh/loose-head" "$gh/detached.snap"; assert_eq 0 "$code" "post on a detached HEAD: $out"
+  mkdir "$gh/snapdir"; snap pre "$gh/ok" "$gh/snapdir"; assert_eq 1 "$code" "a snapshot path that cannot be written: $out"; [[ "$out" != *"pre recorded"* ]] || fail "$out"
   git init -q "$gh/staged"; echo a > "$gh/staged/a"; git -C "$gh/staged" add a; st git_head_state "$gh/staged"; assert_eq 3 "$code" "staged, never committed: $out"
   (cd "$gh" && CDPATH=".:$gh" st git_head_state new && assert_eq 3 "$code" "a new repository with CDPATH set: $out")
   if git init -q --ref-format=reftable "$gh/reftable" 2>/dev/null; then st git_head_state "$gh/reftable"; assert_eq 3 "$code" "a new reftable repository: $out"; fi
