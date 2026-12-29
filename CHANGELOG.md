@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.161] - 2026-12-29
+
+- Added: `sprint check-evidence` refuses a `revert-proved by hand (N)` row when `evidence/reverts.log` says a different number, or is missing or unusable, so a wrong count is caught before an evaluator run is spent on it. No restart is needed (t-5814).
+
 ## [0.91.160] - 2026-12-29
 
 - Security: `scripts/release-daemon.sh` refuses to build or publish `canon-go` when govulncheck finds a vulnerability reachable from it on macOS, Linux or Windows, or could not check it (`CANON_RELEASE_SKIP_GO_CHECK=<reason>` goes on without the check). A new test fails if `npx canon-skills` would install another npm package or run an npm script on a user's machine (t-69d8).
