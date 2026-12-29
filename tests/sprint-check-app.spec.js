@@ -9399,10 +9399,10 @@ test.describe('cockpit in board (t-ddc8)', () => {
         await expect(card(page).locator('.spc-switch')).toBeVisible();
         const fit = await card(page).locator('.spc-live').evaluate(live => {
           live.style.width = '150px';
-          const t = live.querySelector('.spc-setup-t'), l = live.getBoundingClientRect(), g = live.querySelector('.spc-switch').getBoundingClientRect();
-          return { cut: t.scrollWidth > t.clientWidth, ellipsis: getComputedStyle(t).textOverflow, inside: g.left >= l.left && g.right <= l.right, wide: g.width > 20 };
+          const t = live.querySelector('.spc-setup-t'), tag = live.querySelector('.spc-switch'), l = live.getBoundingClientRect(), g = tag.getBoundingClientRect();
+          return { cut: t.scrollWidth > t.clientWidth, ellipsis: getComputedStyle(t).textOverflow, inside: g.left >= l.left && g.right <= l.right, whole: tag.scrollWidth <= tag.clientWidth && g.width > 20 };
         });
-        expect(fit).toEqual({ cut: true, ellipsis: 'ellipsis', inside: true, wide: true });
+        expect(fit).toEqual({ cut: true, ellipsis: 'ellipsis', inside: true, whole: true });
       } finally {
         removeTestTicket(PROJECT_ROOT, id);
       }
