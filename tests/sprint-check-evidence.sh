@@ -190,8 +190,8 @@ chmod 644 "$ED/reverts.log"
 rlog "PROVED g.sh one"; unusable "has 0 summary lines"; assert_eq "Next: $S_CMD: reverts.log has 0 summary lines" "$(head -n1 <<< "$out")"
 rlog "$(sum 49)\n$(sum 49)"; unusable "has 2 summary lines"
 # an earlier refusal keeps Next: and today's reason; the row's refusal is still listed
-rv '(22)'; rlog "$(sum 49)"; printf 'HEAD %s %s\nexit 3\n' "$H" "$T" > "$ED/c.log"; ce "$ID"; rc 1 "t-5814: $out"
-assert_contains "$(head -n1 <<< "$out")" "c.log (exit=3)"; assert_contains "$out" "but reverts.log says PROVED 49"; assert_eq '"reason":"stale_evidence"' "$(lastreason)"
+rv '(22)'; rlog "$(sum 49)"; printf 'HEAD %s %s\nexit 0\n' "$C1" "$T" > "$ED/c.log"; ce "$ID"; rc 1 "t-5814: $out"
+assert_contains "$(head -n1 <<< "$out")" "changed since c.log ran"; assert_contains "$out" "but reverts.log says PROVED 49"; assert_eq '"reason":"stale_evidence"' "$(lastreason)"
 rm "$ED/c.log"
 # a Manual ticket is refused too (every other red log there is only a note)
 cp "$REPO/.tickets/$ID/ticket.md" "$WORK/ticket.saved"
