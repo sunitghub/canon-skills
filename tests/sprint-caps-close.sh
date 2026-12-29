@@ -99,6 +99,10 @@ cd "$(project 85)"
 id="$("$SPRINT" start "Unlisted" | awk '/Sprint started:/ { print $3 }')"
 rc=0; out="$(git_failing --others "$work" "$SPRINT" check-evidence "$id" 2>&1)" || rc=$?
 assert_eq 1 "$rc"; assert_contains "$out" "HANDOFF.md: 85 of 80 lines, over by 5: git could not list this branch's changes"
+cd "$(project 85)"
+id="$("$SPRINT" start "Undiffed" | awk '/Sprint started:/ { print $3 }')"
+rc=0; out="$(git_failing --name-only "$work" "$SPRINT" check-evidence "$id" 2>&1)" || rc=$?
+assert_eq 1 "$rc"; assert_contains "$out" "git could not list this branch's changes (fatal: shim refused --name-only)"
 cd "$(project 60)"
 id="$("$SPRINT" start "Unlisted roomy" | awk '/Sprint started:/ { print $3 }')"
 rc=0; out="$(git_failing --others "$work" "$SPRINT" check-evidence "$id" 2>&1)" || rc=$?

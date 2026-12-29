@@ -541,7 +541,7 @@ git_head_state() {
   if all="$(git -C "$dir" rev-list --all -n1 2>&1)" && [[ -z "$all" ]]; then
     # git skips a ref it cannot read without a word, so a new repository also has no loose ref file and every ref folder reads
     # (depth 2: a reftable repository keeps a placeholder file at refs/heads)
-    if loose="$(cd "$dir" && cd "$(git rev-parse --git-common-dir)" && find refs -mindepth 2 ! -type d 2>&1)" && [[ -z "$loose" ]]; then return 3; fi
+    if loose="$(CDPATH=; cd "$dir" && cd "$(git rev-parse --git-common-dir)" && find refs -mindepth 2 ! -type d 2>&1)" && [[ -z "$loose" ]]; then return 3; fi
   fi
   echo "canon: HEAD cannot be read in $dir, and it is not a new repository: commit first, or restore HEAD to a branch that has commits." >&2
   return 2

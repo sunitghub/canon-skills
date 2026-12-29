@@ -357,9 +357,10 @@ gh="$(mktemp -d)"; gh="$(cd "$gh" && pwd -P)"
   if ! ls "$gh/noread/.git/refs/heads" >/dev/null 2>&1; then st git_head_state "$gh/noread"; assert_eq 2 "$code" "unreadable refs: $out"; fi   # not root, not Windows
   chmod 755 "$gh/noread/.git/refs/heads"
   git init -q "$gh/staged"; echo a > "$gh/staged/a"; git -C "$gh/staged" add a; st git_head_state "$gh/staged"; assert_eq 3 "$code" "staged, never committed: $out"
+  (cd "$gh" && CDPATH=".:$gh" st git_head_state new && assert_eq 3 "$code" "a new repository with CDPATH set: $out")
   if git init -q --ref-format=reftable "$gh/reftable" 2>/dev/null; then st git_head_state "$gh/reftable"; assert_eq 3 "$code" "a new reftable repository: $out"; fi
   # a git call that fails inside the snapshot stops pre and leaves no file; a failed stash is not "nothing to recover"
-  for a in --show-prefix list symbolic-ref --binary for-each-ref status; do
+  for a in --show-prefix list symbolic-ref "rev-parse HEAD" --binary for-each-ref status; do
     set +e; out="$(cd "$gh/ok" && git_failing "$a" "$gh" "$TOOL" pre "$gh/shim.snap" 2>&1)"; code=$?; set -e
     assert_eq 1 "$code" "pre with git $a failing: $out"; [[ ! -e "$gh/shim.snap" ]] || fail "pre wrote a snapshot with git $a failing"
   done

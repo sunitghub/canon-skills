@@ -1966,13 +1966,14 @@ _notice_handoff_stale() {
 # LEARNINGS.md at its cap cannot stop an unrelated close (a list git cannot produce counts as changed); the learnings row never refuses (learnings-sweep never blocks on it, and its
 # row is still uncommitted at the close). Measured in the worktree being closed. No baseline, an older board: no refusal.
 _gate_caps() {
-  local id="$1" tdir="$2" root wroot b table base changed="" nobase="" unlisted=0 name path out rc err refuse=0 line
+  local id="$1" tdir="$2" root wroot b table base changed="" nobase="" unlisted="" name path out rc err refuse=0 line
   root="$(project_root)"
   wroot="$(worktree_root 2>/dev/null)" || wroot="$root"   # a linked worktree's own files and branch, not the main checkout's
   b="$(cap_board)" || return 0
   table="$(cap_table)"
   if base="$(gate_base "$wroot")"; then   # t-99d2: the default branch, not origin/main
-    changed="$( { git -C "$wroot" diff --name-only "$base" && git -C "$wroot" ls-files --others --exclude-standard; } 2>/dev/null)" || unlisted=1
+    changed="$( { git -C "$wroot" diff --name-only "$base" && git -C "$wroot" ls-files --others --exclude-standard; } 2>&1)" \
+      || unlisted="$(grep -m1 -E '^(fatal|error):' <<< "$changed" || echo "no error line")"
   else nobase="$base"; fi   # gate_base printed why
   err="$(mktemp)" || return 0
   while IFS=$'\t' read -r name path; do
@@ -1984,8 +1985,8 @@ _gate_caps() {
     canon_event budget.exceeded sprint "$root" "ticket=$id" "cap=$CAP_NAME" "used=$CAP_USED" "limit=$CAP_LIMIT" "unit=$CAP_UNIT" "stage=close"
     if [[ "$CAP_NAME" == learnings ]]; then   # learnings-sweep never blocks on it: an UNPROMOTED row must stay visible
       echo "$line: learnings-sweep keeps pending rows, so this never blocks a close; a promotion pass is due"
-    elif (( unlisted )); then
-      echo "$line: git could not list this branch's changes, so it counts as changed; fix git, or make room in it before closing"; refuse=1
+    elif [[ -n "$unlisted" ]]; then
+      echo "$line: git could not list this branch's changes ($unlisted), so it counts as changed; fix git, or make room in it before closing"; refuse=1
     elif [[ -z "$nobase" ]] && grep -qxF -- "$path" <<< "$changed"; then
       echo "$line: this branch changed it; make room in it before closing (lower nothing in tools/caps.tsv)"; refuse=1
     else
@@ -2673,7 +2674,8 @@ _manual_qa_state() {
       local since tree
       if ! since="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only "$sha" HEAD -- . "${neutral[@]}" 2>/dev/null)" \
         || ! tree="$(git -C "$root" -c core.quotepath=off diff --no-renames --name-only HEAD -- . "${neutral[@]}" 2>/dev/null)"; then
-        MQA_STATE=bad; MQA_MSG="git diff failed, so its commit cannot be checked"; return 0
+        local why_git; why_git="$(git -C "$root" diff --name-only "$sha" HEAD 2>&1 >/dev/null | grep -m1 -E '^(fatal|error):' || true)"
+        MQA_STATE=bad; MQA_MSG="git diff failed, so its commit cannot be checked${why_git:+: $why_git}"; return 0
       fi
       # t-e9aa: canon's own setup lines in a repo-root .gitignore/.gitattributes are not a change (canon_drop_setup_edits, ticket-root.sh)
       if [[ -n "$(canon_drop_setup_edits "$root" "$sha" HEAD <<< "$since")" ]]; then why="tracked files changed since"
