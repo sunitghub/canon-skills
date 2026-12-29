@@ -41,6 +41,7 @@ Gates	eval-report <show|check> <id> [--second]	show: print the evaluator's repor
 Gates	gate-model <id> <reviewer|evaluator|speccheck>	The model to dispatch that gate with
 Gates	second-eval <id>	The second evaluator's model, or skip: <reason>
 Gates	run-id	An evaluator run-id, <epoch-seconds>-<number>
+Gates	eval-brief <id>	The evaluator's facts in one read-only print
 Gates	relay-report <id> [evaluator|evaluator2|reviewer|speccheck]	Copy a read-only gate's report from the harness transcript into its file, byte for byte
 Gates	eval-verdict <id>	Record the evaluator's pass/fail in eval_fail_count (internal: complete.md step 3)
 Gates	eval-compare <id>	The binding and second evaluators' grades row by row, and Disagreements: <n>

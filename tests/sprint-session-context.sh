@@ -183,7 +183,7 @@ for c in "close $id" "gate-prompt $id evaluator" "check-evidence $id" "check-rev
 done
 before="$(ev_count session.fresh)/$(ev_count wrapup.gate_started)/$(ev_count wrapup.gate_finished)/$(ev_count gate.started)/$(ev_count gate.rejected)/$(ev_count close.asked)"
 for c in "continue $id" status current recent "next $id" "rules $id" "callers $id" "confirm-close $id" "suggest-tier $id" "approve $id --check" "repair-escapes $id" \
-  "door $id" "gate-model $id evaluator" run-id "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help "close --help" "manual-qa -h" "evidence --help"; do
+  "door $id" "gate-model $id evaluator" run-id "eval-brief $id" "validate $id" "close-hint $id" gate-cost "decisions related tools/sprint" help "close --help" "manual-qa -h" "evidence --help"; do
   # shellcheck disable=SC2086
   spr $c >/dev/null; ! grep -q "end your turn now" "$W/err" || fail "rules: $c was refused"
 done
