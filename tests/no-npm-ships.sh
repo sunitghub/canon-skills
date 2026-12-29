@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# no-npm-ships (t-69d8): what `npx canon-skills` installs carries no npm code and runs no npm script. package.json may name dev dependencies
+# no-npm-ships (t-69d8): `npx canon-skills` brings no other npm package to a user's machine and runs no npm script there. package.json may name dev dependencies
 # only, npm ships bin/ and nothing else of ours, and every file in bin/ loads Node built-ins or its own neighbours. Prod path: the package users install.
 # The reader takes no JavaScript apart: every `require` and `import` word in bin/ must be a form it can read, so one in a comment fails too
 # (reword the comment). That way it can refuse too much, never miss a load.

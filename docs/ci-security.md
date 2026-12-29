@@ -117,8 +117,9 @@ files only, and still rejects `|| true`.
 
 ## Node: no npm code ships (t-69d8)
 
-Nothing from npm reaches a user. `npx canon-skills` installs the package's `bin/` folder, whose files load Node built-ins only, and
-npm installs no dev dependency for them. `tests/no-npm-ships.sh` (in `scripts/test.sh`) guards that: it fails when
+`npx canon-skills` brings no other npm package to a user's machine: it installs the package's `bin/` folder, whose files load Node
+built-ins only, and npm installs no dev dependency for them. (The board's vendored browser files, such as xterm, are copies
+kept in this repository; `.github/workflows/vendored-updates.yml` watches those.) `tests/no-npm-ships.sh` (in `scripts/test.sh`) guards that: it fails when
 `package.json` gains a dependency that npm installs for a user (`dependencies`, `optionalDependencies`, `peerDependencies`,
 or a bundled one) or a script that runs on their machine (`preinstall`, `install`, `postinstall`, `prepare`), when `files` is
 not exactly `["bin/"]`, or when a file in `bin/` is not JavaScript or loads anything but a built-in or a file beside it.
