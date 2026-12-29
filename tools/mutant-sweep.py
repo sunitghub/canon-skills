@@ -457,18 +457,19 @@ def load_rows(path, top):
         if row['from'] == row['to']:
             bad(f"row {n}{name}: 'from' and 'to' are the same")
         f = os.path.normpath(row['file'])
-        if os.path.isabs(f) or f == '..' or f.startswith('..' + os.sep) or not os.path.realpath(os.path.dirname(os.path.join(real_top, f)) or real_top).startswith(real_top):
+        if os.path.isabs(f) or f == '..' or f.startswith('..' + os.sep) or os.path.commonpath([real_top, os.path.realpath(os.path.dirname(os.path.join(real_top, f)))]) != real_top:
             bad(f'row {n}{name}: file must be inside the project: {row["file"]}')
         f = f.replace(os.sep, '/')
-        entry = git('--literal-pathspecs', 'ls-tree', 'HEAD', '--', f).stdout
-        if not entry:
+        entries = [e.split('\t', 1) for e in git('--literal-pathspecs', 'ls-tree', '-z', 'HEAD', '--', f).stdout.split('\0') if e]
+        if not entries:
             bad(f'row {n}{name}: file is not committed: {row["file"]}')
-        if entry.startswith('120000'):
-            bad(f'row {n}{name}: file is a symlink: {row["file"]}')
-        if not entry.split()[1] == 'blob':
+        mode = entries[0][0].split()
+        if [e[1] for e in entries] != [f] or mode[1] != 'blob':   # `.` lists the root's children, not itself
             bad(f'row {n}{name}: file is not a file: {row["file"]}')
-        with open(f, encoding='utf-8', errors='surrogateescape', newline='') as fh:
-            text = fh.read()
+        if mode[0] == '120000':
+            bad(f'row {n}{name}: file is a symlink: {row["file"]}')
+        # the committed text, which is what the clone holds: the working copy may be gone or differ
+        text = subprocess.run(['git', 'cat-file', 'blob', mode[2]], capture_output=True).stdout.decode('utf-8', 'surrogateescape')
         at = text.find(row['from'])
         if at < 0:
             bad(f"row {n}{name}: 'from' is not in {row['file']}")
@@ -486,28 +487,27 @@ def unproven(base, proved):
     if r.returncode:
         raise SystemExit(f'mutant-sweep: git diff failed: {r.stderr.strip()}')
     out = []
-    tmp = tempfile.mkdtemp(prefix='mutant-sweep.')
-    for path in sorted(x for x in r.stdout.split('\0') if x):
-        if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
-            continue
-        with open(path, errors='replace') as fh:
-            text = fh.read()
-        lang = lang_of(path, text)
-        if lang is None:
-            continue
-        src = text.split('\n')
-        probe = os.path.join(tmp, os.path.basename(path))
+    with tempfile.TemporaryDirectory(prefix='mutant-sweep.') as tmp:
+        for path in sorted(x for x in r.stdout.split('\0') if x):
+            if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
+                continue
+            with open(path, errors='replace') as fh:
+                text = fh.read()
+            lang = lang_of(path, text)
+            if lang is None:
+                continue
+            src = text.split('\n')
+            probe = os.path.join(tmp, os.path.basename(path))
 
-        def mutant_parses(i, new):
-            with open(probe, 'w') as fh:
-                fh.write('\n'.join(src[:i] + [new] + src[i + 1:]))
-            return parses(probe, lang)
+            def mutant_parses(i, new):
+                with open(probe, 'w') as fh:
+                    fh.write('\n'.join(src[:i] + [new] + src[i + 1:]))
+                return parses(probe, lang)
 
-        for i, line in candidate_lines(text, lang, changed_lines(base, path, set())):
-            if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
-                                                for name, new in mutants_for_line(line, lang)):
-                out.append(f'{path}:{i + 1} {line.strip()[:120]}')
-    shutil.rmtree(tmp, ignore_errors=True)
+            for i, line in candidate_lines(text, lang, changed_lines(base, path, set())):
+                if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
+                                                    for name, new in mutants_for_line(line, lang)):
+                    out.append(f'{path}:{i + 1} {line.strip()[:120]}')
     return out
 
 

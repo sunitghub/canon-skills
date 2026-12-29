@@ -363,6 +363,7 @@ q() { [[ $1 == q ]]; }'
 printf 'run it with !force\n' > notes.md   # `!` reads as a guard if a non-code file is scanned
 printf 'def f(a):\n    for x in a:\n        pass\n' > loop.py   # `in` -> `not in` does not parse here
 ln -s g.sh link.sh; mkdir -p "$WORK/outside" && printf 'pos\n' > "$WORK/outside/o.sh"; ln -s "$WORK/outside" outdir
+mkdir -p "$R2-sib" && printf 'pos\n' > "$R2-sib/o.sh"; ln -s "$R2-sib" sibdir   # a sibling whose path starts with the project's
 git add -A && git commit -q -m change
 REFS_BEFORE="$(git for-each-ref)"; CANON_BEFORE="$(find "$HOME/.canon" -type f -print0 | sort -z | xargs -0 shasum)"
 
@@ -439,6 +440,9 @@ refuse "row 2 (pos): file must be inside the project" '{"file":"outdir/o.sh","fr
 refuse "row 2 (pos): file is not committed" '{"file":"gone.sh"}'
 refuse "row 2 (pos): file is a symlink" '{"file":"link.sh","from":"g.sh"}'
 refuse "row 2 (pos): file is not a file" '{"file":"tests"}'
+refuse "row 2 (pos): file is not a file" '{"file":"."}'
+refuse "row 2 (pos): file is not a file" '{"file":"tests/.."}'
+refuse "row 2 (pos): file must be inside the project" '{"file":"sibdir/o.sh","from":"pos"}'
 refuse "row 2 (pos): field 'expect' holds a NUL" '{"expect":"a\u0000b"}'
 refuse "row 2 (pos): field 'expect' is not valid text" '{"expect":"a\ud800b"}'
 for text in 'not json' '[]' '{}' '[1]'; do
@@ -450,6 +454,10 @@ rows "{\"test\":\"touch '$MARK'\"}"
 echo '# dirt' >> g.sh; reverts
 assert_eq 2 "$code"; assert_contains "$out" "uncommitted tracked changes: g.sh"
 [[ ! -e "$MARK" ]] || fail "reverts: a dirty tree ran a test"
+git checkout -q g.sh
+rm g.sh; reverts   # a committed file gone from disk is a dirty tree, not a crash
+[[ "$code" == 2 && "$out" == *"uncommitted tracked changes: g.sh"* ]] || fail "reverts: a deleted file was not refused as dirty ($code): $out"
+[[ ! -e "$MARK" ]] || fail "reverts: a deleted file ran a test"
 git checkout -q g.sh
 echo '# log' >> .tickets/t-0000/evidence/p.sh; cp "$WORK/rows.json" tests/rel.json   # a tracked .tickets file may be dirty (evidence is written there)
 cd tests; bounded "$TOOL" --reverts rel.json --base "$B2"; cd ..   # a relative path is read from where it was typed
