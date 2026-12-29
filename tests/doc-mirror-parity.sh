@@ -246,7 +246,7 @@ done
 # files in and outside the repo.
 SCRATCH_RULE_FRAGMENTS=(
   '**Probe only in a scratch copy**'
-  'S="$(mktemp -d)" || exit 1'
+  'S="$(mktemp -d "${TMPDIR:-/tmp}/gate.XXXXXX")" || exit 1'
   'cd "$S/…" || exit 1'
   'never a bare `cd`'
   '`git init`, `add`, `commit`, `branch`, `config` or `worktree`'
