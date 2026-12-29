@@ -797,7 +797,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
   }
 
   // t-9cc4: what runs during the close. T(min) is minutes after the t-77b4 sprint's start; draw() reads the card the way the CSS does:
-  // pulses = the elements that would animate (a current row's or a pulsing Closing dot unless the status line pulses, or that line).
+  // pulses = the elements that would animate (a current row's or a pulsing Closing dot unless the switch tag pulses, or that tag).
   {
     const T = m => new Date(Date.parse('2026-12-21T19:47:00.000Z') + m * 60e3).toISOString();
     const E = (m, kind, data) => ({ kind, ts: T(m), data: { ticket: 't-1', ...(data || {}) } });
@@ -807,7 +807,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
       const html = progressCardHtml(NODES, 'normal', { ...st, rows: own, times: stepStartTimes(NODES, evs), now: opts.now });
       const still = html.includes('data-still="1"'), cur = rows(html).filter(r => / cur\b/.test(r.cls)).map(r => r.id);
       const grp = g => (new RegExp(`<li class="spc-grp([^"]*)" data-spc-grp="${g}"`).exec(html) || [])[1] || '';
-      const pulses = [...(still ? [] : cur), ...(!still && /grp-pulse/.test(html) ? ['Closing'] : []), ...(html.includes('data-pulse="1"') ? ['status'] : [])];
+      const pulses = [...(still ? [] : cur), ...(!still && /grp-pulse/.test(html) ? ['Closing'] : []), ...(html.includes('data-pulse="1"') ? ['tag'] : [])];
       return { st, own, html, cur: cur.join(), pulses: pulses.join(), closing: grp('closeall'), cls: id => (rows(html).find(r => r.id === id) || { cls: null }).cls,
         sub: id => (new RegExp(`data-spc-row="${id}"[^]*?</li>`).exec(html) || [''])[0].replace(/^[^]*?class="spc-sub"[^>]*>([^<]*)<[^]*$|^[^]*$/, '$1') };
     };
@@ -889,7 +889,7 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     // a close that began, then a no: a refused close stays on no row (t-985c), Build is long done
     c = draw([...upTo(1), E(30, 'close.started'), E(31, 'close.asked'), E(32, 'close.declined'), E(33, 'gate.rejected', { role: 'sprint', reason: 'integrity' })], 34);
     ok('t-9cc4: a refusal after a close that began and a no stays on no row', c.cur === '', c.st);
-    // C8: starts with no end; a pending switch is the one pulse
+    // C8: starts with no end; a pending switch's tag is the one pulse
     ok('t-9cc4 C8: a board spec runs for up to 4 hours', at(['evidence.started', 'full'], 70 + 239).cur === 'board-spec' && at(['evidence.started', 'full'], 70 + 241).pulses === 'Closing');
     ok('t-9cc4 C8: another stamp for up to 2', at(['evidence.started', 'test-sh'], 66 + 119).cur === 'test-stamp' && at(['evidence.started', 'test-sh'], 66 + 121).cur === '');
     ok('t-9cc4 C8: a gate for up to 2', at(['gate.started', 'evaluator'], 62 + 119).cur === 'eval' && at(['gate.started', 'evaluator'], 62 + 121).cur === '');
@@ -898,14 +898,14 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-9cc4 C8: a 3-hour Build is still current', c.pulses === 'build', c.pulses);
     for (const stage of ['build', 'close']) {
       c = draw([...(stage === 'close' ? upTo(6) : upTo(1)), E(43, 'build.switch', { stage, line: 'switch', outcome: 'pending', model: 'opus' })], 43.1);
-      ok(`t-9cc4 C8: a pending ${stage} switch: only the status line pulses`, c.pulses === 'status' && c.st.status === `Switching to Opus for ${stage === 'close' ? 'the close' : 'Build'}…`, [c.pulses, c.st]);
+      ok(`t-9cc4 C8: a pending ${stage} switch: only the tag pulses`, c.pulses === 'tag' && c.st.status === `Switching to Opus for ${stage === 'close' ? 'the close' : 'Build'}…`, [c.pulses, c.st]);
     }
     // reviewer: what the person must read wins over a step that still runs; work after a refusal clears it
     const runs = E(68, 'evidence.started', { name: 'test-sh', heavy: 'suite' });
     c = draw([...pass, runs, E(69, 'gate.rejected', { role: 'sprint', reason: 'caps' })], 70);
     ok('t-9cc4: a refusal shows over a stamp that still runs', c.st.tone === 'red' && c.st.status === 'Close refused: caps', c.st);
     c = draw([...pass, runs, E(69, 'build.switch', { stage: 'close', line: 'switch', outcome: 'pending', model: 'opus' })], 70);
-    ok('t-9cc4: a pending switch shows over a stamp that still runs', c.pulses === 'status', [c.pulses, c.st]);
+    ok('t-9cc4: a pending switch shows over a stamp that still runs', c.pulses === 'tag', [c.pulses, c.st]);
     c = draw([...go, E(108.1, 'complete.refused'), E(110, 'gate.finished', { role: 'evaluator', verdict: 'pass' })], 111);
     ok('t-9cc4: an evaluator pass after a refusal clears it', c.st.status === 'Ready to close', c.st);
     ok('t-9cc4: a stamp from before the yes gives its row no start time', stepStartTimes(NODES, [E(0, 'sprint.started'), E(5, 'evidence.started', { name: 'test-sh-fast' }), E(6, 'close.confirmed')])['fast-evidence'] === undefined);
