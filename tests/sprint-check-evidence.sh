@@ -201,6 +201,11 @@ ce "$ID"; rc 1 "manual: $out"; assert_contains "$out" "but reverts.log says PROV
 rm -f "$ED/reverts.log"; ce "$ID"; rc 1 "manual, no log: $out"; assert_contains "$out" "but reverts.log is missing"
 ce "$ID" --close; rc 1 "--close, no log: $out"; assert_contains "$out" "but reverts.log is missing"
 cp "$WORK/ticket.saved" "$REPO/.tickets/$ID/ticket.md"; rm -f "$ED/manual-qa.md"
+# a byte that is not UTF-8, in another row or in this one, does not switch the check off (this suite's LC_ALL=C would hide it)
+rlog "$(sum 49)"
+for r in '| doc-audit | ran | caf\xe9 |\n| mutation-test | skipped | revert-proved by hand (22) |' '| mutation-test | skipped | revert-proved by hand (22) caf\xe9 |'; do
+  row "$r"; LC_ALL=en_US.UTF-8 ce "$ID"; rc 1 "bad byte: $out"; assert_contains "$out" "but reverts.log says PROVED 49"
+done
 # a stale log with equal counts stays a note, as today
 rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
 rm -rf "$ED" "$ACC"

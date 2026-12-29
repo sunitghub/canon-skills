@@ -2858,6 +2858,7 @@ _lead_next() {
 _reverts_row_check() {
   local id="$1" log="$2/reverts.log" acc n m sum count why="" stamp
   RV_MSG=""; RV_NEXT=""
+  local -x LC_ALL=C   # a byte that is not UTF-8 made awk or the regex miss the row, and the check passed
   acc="$(_mqa_dir "$id")/acceptance.md"
   [[ -f "$acc" ]] || return 0
   local re='^\|[[:space:]]*mutation-test[[:space:]]*\|[[:space:]]*skipped[[:space:]]*\|[[:space:]]*revert-proved by hand \(([0-9]+)\)' line rows=""
@@ -2869,7 +2870,7 @@ _reverts_row_check() {
   elif [[ ! -f "$log" ]]; then why="is missing"
   elif [[ ! -r "$log" ]]; then why="cannot be read"
   else
-    sum="$(LC_ALL=C tr -d '\000\r' < "$log" | LC_ALL=C awk '/^PROVED [0-9]+  SURVIVED [0-9]+  ELSEWHERE [0-9]+  TIMEOUT [0-9]+  BAD-EXPECT [0-9]+$/ { c++; m = $2 } END { print c + 0, m }')" || sum=""
+    sum="$(tr -d '\000\r' < "$log" | awk '/^PROVED [0-9]+  SURVIVED [0-9]+  ELSEWHERE [0-9]+  TIMEOUT [0-9]+  BAD-EXPECT [0-9]+$/ { c++; m = $2 } END { print c + 0, m }')" || sum=""
     count="${sum%% *}"; m="${sum#* }"
     [[ "$count" == 1 ]] || why="has ${count:-no readable} summary lines"
   fi
