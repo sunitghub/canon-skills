@@ -82,6 +82,12 @@ rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 nc="$W/nocallers"; mkdir -p "$nc"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 set +e; out="$("$nc/tools/sprint" gate-prompt "$id" reviewer 2>"$W/err")"; code=$?; set -e
 assert_eq 0 "$code" "gate-prompt without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result reviewer)"
+reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for
+for g in evaluator evaluator2; do   # t-ec73: the other two gate roles, the same
+  set +e; out="$("$nc/tools/sprint" gate-prompt "$id" "$g" 2>"$W/err")"; code=$?; set -e
+  [[ "$code" == 0 ]] || fail "$g without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result "$g")" "$g"
+done
+rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 # t-ec73: no baseline is logged too, and the gate still runs
 git update-ref -d "$origin_ref"
 reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for
