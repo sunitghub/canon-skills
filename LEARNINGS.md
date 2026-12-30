@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-29-2026 15:38
+learnings-sweep last run: 12-29-2026 21:57
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-29 | [t-a0ad](.tickets/t-a0ad/learnings.md) | A failure report is a guard: removing one that says a folder could not be listed left the suite green, so a partial list would have read as complete. Remove each error report in turn and require a failing test. | UNPROMOTED |
 | 2026-12-29 | [t-7632](.tickets/t-7632/learnings.md) | A "stays inside the box" geometry check passes for an element that shrank and clipped its own text; also assert scrollWidth <= clientWidth | UNPROMOTED |
 | 2026-12-29 | [t-5814](.tickets/t-5814/learnings.md) | A read that fails inside a here-string leaves the parsed rows empty, so a check over agent-written text passes as if there were nothing to check (unreadable file or awk failure) | UNPROMOTED |
 | 2026-12-29 | [t-69d8](.tickets/t-69d8/learnings.md) | No test fails if the desktop vulnerability scan inherits the canon-go scan's GOOS/CGO/toolchain override: a parameter added to a shared helper needs an assertion for the caller that passes nothing. | UNPROMOTED |
