@@ -188,7 +188,7 @@ git init -q sub; git -C sub commit -qm one --allow-empty; git add sub 2>/dev/nul
 printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' > .gitmodules; git add .gitmodules; git commit -qm sub
 git update-ref refs/remotes/origin/main HEAD
 git -C sub commit -qm two --allow-empty; git -c diff.ignoreSubmodules=none add -f sub; git commit -qm bump
-brief "$id"; assert_contains "$(section 'changed files')" "| M	sub"
+brief "$id"; assert_contains "$(section 'changed files')" "| M	sub"; assert_contains "$(section diff)" "Subproject commit"
 mkdir shut; echo hidden > shut/h.sh; chmod 000 shut
 if [[ ! -r shut ]]; then brief "$id"; failed_read "git status" "changed files"; fi
 chmod 755 shut; rm -rf shut
@@ -212,6 +212,8 @@ for bad in t-zzzz 'nope' '../t-aaaa'; do
   brief "$bad"; assert_eq 1 "$code" "id $bad"; assert_eq "" "$out" "id $bad printed a section"; assert_contains "$err" "$bad"
 done
 brief; assert_eq 1 "$code"; assert_eq "" "$out"
+# a path that reaches a real ticket folder is still not an id
+brief "../.tickets/$id"; assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "bad ticket id"
 
 # --- 9. no commit yet: not a failure --------------------------------------------------------------------------------------------------
 new_project nocommit
@@ -282,7 +284,9 @@ absent "$(section 'changed files')" "link.txt"; absent "$(section 'file contents
 record true 1 "2099-01-01T00:00:00Z" old.txt
 brief "$id"; failed_read changes.json "changed files"; assert_contains "$(section 'changed files')" "fresh.txt"
 stamp; record true 1 "$compared" -old.txt
-brief "$id"; assert_contains "$out" "changes.json is not used: it calls a file deleted that is there"
+brief "$id"; assert_contains "$out" "changes.json is not used: it calls a file deleted that is there"; absent "$out" "file list: from changes.json"
+stamp; record true $((${#new[@]} + 1)) "$compared" "${new[@]}" -old.txt
+brief "$id"; assert_contains "$out" "it calls a file deleted that is there"; absent "$out" "file list: from changes.json"
 stamp; record true 1 "$compared" old.txt
 brief "$id"; assert_contains "$out" "changes.json is not used: it does not name a file changed since the sprint started"
 assert_contains "$(section 'changed files')" "fresh.txt"
@@ -323,5 +327,16 @@ assert_contains "$out" "cut: file contents: "
 # the command named for the rest is the one printed, and it lists the changed files
 restfind="$(sed -n 's/^cut: file contents: .*or list them with: //p' <<< "$out")"
 assert_contains "$(bash -c "$restfind")" "fresh.txt"
+
+# 10g. a record reached through a link is not read; a newline in a name starts no line; a file that shrank under the ceiling still says it was cut
+new_project odd
+start_ticket "Odd"; touch DECISIONS.md HANDOFF.md
+printf '{\n  "complete": true,\n  "compared": "2000-01-01T00:00:00Z",\n  "total": 0,\n  "files": []\n}\n' > "$W/linked.json"; ln -s "$W/linked.json" "$t/changes.json"
+brief "$id"; failed_read changes.json "changed files"; assert_contains "$out" "not a regular file"
+rm "$t/changes.json"
+echo x > $'two\nlines.txt'; { echo first; head -c 30000 /dev/zero | tr '\0' '\001'; } > ctl.txt
+brief "$id"; assert_eq 0 "$code" "$err"
+assert_contains "$(section 'file contents')" "file: two?lines.txt"
+assert_contains "$(section 'file contents')" "(only its first 28000 bytes of 30006 are printed: read the file)"
 
 echo "sprint-eval-brief: ok"
