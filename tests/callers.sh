@@ -414,6 +414,10 @@ awk 'BEGIN { l = "\""; for (i = 0; i < 2490; i++) l = l "\\\""; for (j = 0; j < 
 began=$SECONDS; run --base HEAD; assert_eq 0 "$code"; (( SECONDS - began < 6 )) || fail "escaped quotes took $((SECONDS - began)) s"
 git rm -qf src/esc.js
 
+printf 'x = "only in a python test"\n' > test_thing.py; printf 'ok("only in a python test");\n' > tests/py.spec.js
+git add -A; git commit -q -m pytest; : > test_thing.py; run --base HEAD; assert_eq 0 "$code"; absent "$out" "'only in a python test'"
+git checkout -q .; git rm -qf test_thing.py tests/py.spec.js; git commit -q -m nopytest
+
 # 13. sprint callers writes one by-hand event with the counts of the list's first line, in a repo with odd file names (C8, C9)
 listed() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' || true; }
 field() { sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p" <<< "$1"; }
@@ -452,6 +456,9 @@ assert_grep "no git baseline" "$W/err"
 "$SPRINT" callers "$id" >/dev/null; cp "$t/evidence/callers-seen.tsv" "$W/builder.tsv"; printf 'function oddfn(a) {}\n' > src/odd.js
 : > "$t/gate-snapshot.txt.scope"; "$SPRINT" callers "$id" >/dev/null; rm "$t/gate-snapshot.txt.scope"
 cmp -s "$W/builder.tsv" "$t/evidence/callers-seen.tsv" || fail "a run while a gate is open replaced the builder's list"
+# a scope file a gate left behind stops counting after 2 h
+: > "$t/gate-snapshot.txt.scope"; touch -t 202001010000 "$t/gate-snapshot.txt.scope"; "$SPRINT" callers "$id" >/dev/null; rm "$t/gate-snapshot.txt.scope"
+cmp -s "$W/builder.tsv" "$t/evidence/callers-seen.tsv" && fail "a stale scope file froze the builder's list"
 git checkout -q .
 # a failed first-commit run removes it too, and so does a new sprint start
 "$SPRINT" callers "$id" >/dev/null; rm -f "$t/evidence/callers-first-commit"
@@ -459,6 +466,20 @@ git checkout -q .
 [[ -e "$t/evidence/callers-first-commit" && ! -e "$t/evidence/callers-seen.tsv" ]] || fail "a failed first-commit run left the list for seen"
 "$SPRINT" callers "$id" >/dev/null; "$TOOLS_DIR/tkt" reopen "$id" >/dev/null; "$SPRINT" start "$id" >"$W/err" 2>&1 || fail "sprint start again: $(tail -3 "$W/err")"
 [[ ! -e "$t/evidence/callers-seen.tsv" && ! -e "$t/evidence/callers-first-commit" ]] || fail "sprint start kept the saved list or the mark"
+
+# the first-commit run and the removals never write or delete through a link; an unwritable mark is said
+first() { "$SPRINT" callers --first-commit 2>&1 || fail "--first-commit changed the exit code"; }
+rm -rf "$t/evidence/callers-first-commit"; mv "$t" "$W/tk"; ln -s "$W/tk" "$t"; first >/dev/null
+[[ ! -e "$W/tk/evidence/callers-first-commit" ]] || fail "a mark was written through a symlinked ticket folder"
+rm "$t"; mv "$W/tk" "$t"; mkdir -p "$t/evidence"; mv "$t/evidence" "$W/ev"; ln -s "$W/ev" "$t/evidence"; first >/dev/null
+[[ ! -e "$W/ev/callers-first-commit" ]] || fail "a mark was written through a symlinked evidence folder"
+printf 'keep\n' > "$W/ev/callers-seen.tsv"; "$SPRINT" callers "$id" >/dev/null 2>&1 && fail "a list was written through a symlinked evidence folder"
+assert_eq "keep" "$(cat "$W/ev/callers-seen.tsv")"
+rm "$t/evidence"; mv "$W/ev" "$t/evidence"; rm -f "$t/evidence/callers-first-commit"
+ln -s "$W/nowhere" "$t/evidence/callers-first-commit"; first >/dev/null; [[ ! -e "$W/nowhere" ]] || fail "a mark was written through a link"
+rm "$t/evidence/callers-first-commit"; mv "$t/evidence" "$W/ev"; : > "$t/evidence"
+assert_contains "$(first)" "its first-commit mark cannot be written"
+rm "$t/evidence"; mv "$W/ev" "$t/evidence"
 
 # 15. gate.finding's seen is read from the builder's list, not the gates' (C10)
 printf 'function oddfn(a) {}\n' > src/odd.js; "$SPRINT" callers "$id" >/dev/null; git checkout -q .

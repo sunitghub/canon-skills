@@ -135,7 +135,7 @@ callers_report() {
   cal_out=""
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || root=""
   td="$root/.tickets"; [[ -n "$root" && -d "$td" ]] || td="${CANON_TICKETS_DIR-}"
-  [[ -z "${PRE_GATE_ID-}" || -z "$td" || ! -d "$td/$PRE_GATE_ID" ]] || { tdir="$(cd "$td/$PRE_GATE_ID" && pwd -P)"; args+=(--tsv "$tdir/evidence/callers.tsv"); }
+  [[ -z "${PRE_GATE_ID-}" || -z "$td" || ! -d "$td/$PRE_GATE_ID" ]] || { tdir="$td/$PRE_GATE_ID"; [[ -L "$tdir" ]] || tdir="$(cd "$tdir" && pwd -P)"; args+=(--tsv "$tdir/evidence/callers.tsv"); }
   if ! callers_run pre-gate "$tdir" "${args[@]}"; then cal_line="callers (advisory): the list is missing (${CALLERS_OUT##*$'\n'})"; return; fi
   out="$CALLERS_OUT"
   cal_line="callers (advisory): ${out%%$'\n'*}"; cal_line="${cal_line/callers: /}"

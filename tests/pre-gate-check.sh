@@ -64,6 +64,14 @@ assert_eq 0 "$code"
 assert_contains "$out" "callers (advisory): the list is missing (callers: boom)" "pre-gate-check: failing callers"
 assert_eq failed "$(cl_result pre-gate)" "pre-gate-check: a failed scan's event"
 reset
+# a symlinked ticket folder gets no callers.tsv, also when evidence.sh checks another one (CANON_TICKETS_DIR)
+printf '#!/usr/bin/env bash\nshared_helper() { :; }\n' > tools/clean.sh; commit
+mkdir -p "$WORK/pt"; cp -R "$R/.tickets/$ID" "$WORK/pt/$ID"; mv "$R/.tickets/$ID" "$WORK/linked"; ln -s "$WORK/linked" "$R/.tickets/$ID"; rm -f "$WORK/linked/evidence/callers.tsv"
+set +e; out="$(cd "$R" && CANON_TICKETS_DIR="$WORK/pt" SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$eb" PRE_GATE_BASE="$BASE" bash "$PG" "$ID" 2>&1)"; set -e
+assert_contains "$out" "callers (advisory): the list is missing" "pre-gate-check: a linked ticket folder"
+[[ ! -e "$WORK/linked/evidence/callers.tsv" ]] || fail "pre-gate-check: callers.tsv was written through a symlinked ticket folder"
+rm "$R/.tickets/$ID"; mv "$WORK/linked" "$R/.tickets/$ID"
+reset
 
 # --- seeded shellcheck error: fails ---
 reset

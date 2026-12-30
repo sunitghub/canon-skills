@@ -126,7 +126,7 @@ function bindings(p,   s, x, v) {
       x = substr(s, RSTART, RLENGTH); v = x; sub(/^[a-z]+ /, "", v); sub(/[ =].*/, "", v); sub(/.*\(./, "", x); bound[v] = x }
   close("./" p)
 }
-function testpath(p) { return p ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/ }
+function testpath(p) { return p ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$|(^|\/)test_[^\/]*\.py$/ }
 function quoted(s, set,   q, t, i, c, n) {
   while (match(s, /["'`]/)) {
     q = substr(s, RSTART, 1); s = substr(s, RSTART + 1); n = length(s); t = ""

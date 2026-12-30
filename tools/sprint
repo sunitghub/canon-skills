@@ -1412,7 +1412,7 @@ cmd_callers() {
   tdir="$(cd "$tdir" && pwd -P)"
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
   # while a gate is open (its scope file), the run is the gate's (its prompt says to use this command): the builder's list stays as it was
-  local keep=callers_seen_drop; [[ ! -e "$tdir/gate-snapshot.txt.scope" ]] || keep=true
+  local keep=callers_seen_drop; [[ -z "$(find "$tdir/gate-snapshot.txt.scope" -mmin -120 2>/dev/null)" ]] || keep=true   # 2 h, as the gate guard: a gate that never ran post
   base="$(gate_base "$repo")" || { _callers_drop "$tdir"; "$keep" "$tdir"; callers_event by-hand "$tdir" 0 1; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
   cd "$repo" || exit 1
   callers_run by-hand "$tdir" --base "$base" --tsv "$tdir/evidence/callers.tsv" || { "$keep" "$tdir"; printf '%s\n' "$CALLERS_OUT" >&2; exit 1; }
