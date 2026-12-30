@@ -154,7 +154,7 @@ ts = json.loads(sys.argv[2])["ts"].replace("Z", "+00:00")
 start = datetime.datetime.fromisoformat(ts).timestamp()
 sys.exit(0 if os.stat(sys.argv[1]).st_mtime >= start else 1)
 PYEOF
-rc=0; out="$(cd "$B" && "$SPRINT" gate-prompt "$id" speccheck 2>&1)" || rc=$?
+rc=0; out="$(cd "$B" && "$SPRINT" gate-prompt "$id" speccheck --anyway 2>&1)" || rc=$?   # t-3476: a normal ticket, so only --anyway reaches the "already ran" rule
 assert_eq 1 "$rc"; assert_contains "$out" "the spec check already ran for this sprint"
 # t-4e09 (reviewer): a verdict already on disk that this import did not write graded some other plan: never re-dated, never announced
 S2="$W/cloud-stale"; mkdir "$S2" && git -C "$S2" init -q && git -C "$S2" remote add origin https://github.com/acme/app.git

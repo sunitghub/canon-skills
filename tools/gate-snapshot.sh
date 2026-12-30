@@ -40,7 +40,8 @@ source "$SCRIPT_DIR/platform-lib.sh"   # canon_event (t-8854)
 source "$SCRIPT_DIR/gate-scope-lib.sh"   # t-b7df: the gate's scratch scope
 "$SCRIPT_DIR/work-beat" touch || true   # t-187e: a gate around this ticket is a sign an agent is on it
 
-mode="${1:-}"; file="${2:-}"; role=""
+mode="${1:-}"; file="${2:-}"; role=""; asked=0
+[[ "${5:-}" != --asked ]] || asked=1
 # t-8854: `pre … --role <role>` names the gate about to run, for the gate.started event (optional); the roles are platform-lib.sh's GATE_ROLES.
 if [[ "$mode" == pre && "${3:-}" == --role ]]; then role="${4:-}"; gate_role_ok "$role" || role="?"; fi
 if [[ ( "$mode" != pre && "$mode" != post ) || -z "$file" || "$role" == "?" ]]; then
@@ -239,12 +240,14 @@ print_gate_prompt() {
   echo "gate-snapshot: prompt: sprint gate-prompt $(basename "$tdir") $role (pass its output to the gate verbatim)"
 }
 
-# refuse_unready_gate — t-40a9: a reviewer or evaluator that `sprint gate-prompt` would refuse is refused here too, before the snapshot, the
+# refuse_unready_gate — t-40a9: a gate that `sprint gate-prompt` would refuse is refused here too, before the snapshot, the
 # gate scope and gate.started are written: the progress card read a refused evaluator as running (Windows VM, t-sho6). The rule is
 # gate-prompt's own (`--check`), asked from this checkout as gate-prompt is; a file outside a ticket folder is not a gate.
+# t-3476: `--asked` (gate-prompt's own call) skips the question for the spec check alone: it has just asked, maybe with --anyway.
 refuse_unready_gate() {
   local tdir
-  [[ "$role" =~ ^(reviewer|evaluator|evaluator2)$ ]] || return 0
+  [[ "$role" =~ ^(reviewer|evaluator|evaluator2|speccheck)$ ]] || return 0
+  [[ "$role" != speccheck || "$asked" != 1 ]] || return 0
   tdir="$(cd "$(dirname "$file")" 2>/dev/null && pwd -P)" || return 0
   [[ "$(basename "$(dirname "$tdir")")" == .tickets && -f "$tdir/ticket.md" && -f "$tdir/plan.md" ]] || return 0
   "$SCRIPT_DIR/sprint" gate-prompt "$(basename "$tdir")" "$role" --check || {

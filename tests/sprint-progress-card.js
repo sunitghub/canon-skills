@@ -1100,6 +1100,16 @@ import(pathToFileURL(CARD).href).then(({ buildStamps, sprintStage, waitingOn, WA
     ok('t-b098: the ask itself does not', st([wrong, E(3, 'session.fresh', { stage: 'build', outcome: 'asked' })]).status.startsWith('Build is running on'));
   }
 
+  // t-3476 (C9): a refused spec check (tier_off) changes nothing. Protects the card on a normal ticket that asked for a spec check.
+  {
+    const written = events([['sprint.started']]);
+    const refused = events([['sprint.started'], ['gate.rejected', { role: 'speccheck', reason: 'tier_off', check: 'tier' }]]);
+    const opts = { planWritten: true, planTier: 'normal' };
+    ok('t-3476: the card state is the one without the refusal', JSON.stringify(sprintProgress(NODES, refused, opts)) === JSON.stringify(sprintProgress(NODES, written, opts)), sprintProgress(NODES, refused, opts));
+    ok('t-3476: it still waits on the plan approval', sprintProgress(NODES, refused, opts).status.startsWith('Waiting on you'), sprintProgress(NODES, refused, opts));
+    ok('t-3476: the sidebar stage is the one without it', JSON.stringify(sprintStage(refused, opts)) === JSON.stringify(sprintStage(written, opts)), sprintStage(refused, opts));
+  }
+
   if (fails) { console.log(`sprint-progress-card: ${fails} failure(s)`); process.exit(1); }
   console.log('sprint-progress-card: ok');
 }).catch(e => { console.error('sprint-progress-card: could not load the module:', e.message); process.exit(1); });

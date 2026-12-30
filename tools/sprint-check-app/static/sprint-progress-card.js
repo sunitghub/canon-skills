@@ -101,7 +101,9 @@ function closeBeganIn(evs) {
 
 // t-fdab: the steps a sprint waits on the person at, and the one copy of their wording (the card's status, the sidebar's tooltip)
 export const WAIT_LABEL = { 'approve-plan': 'approve the plan', 'confirm-close': 'confirm the close' };
-const sortedEvents = events => (Array.isArray(events) ? events : []).filter(e => e && typeof e.kind === 'string').sort((a, b) => tsOf(a) - tsOf(b));
+// t-3476: a spec check refused because the tier or the project has it off is no status: the card reads as if it never happened
+const tierOff = e => e.kind === 'gate.rejected' && (e.data || {}).reason === 'tier_off';
+const sortedEvents = events => (Array.isArray(events) ? events : []).filter(e => e && typeof e.kind === 'string' && !tierOff(e)).sort((a, b) => tsOf(a) - tsOf(b));
 // the events of the newest sprint run: from its newest sprint.started on (all of them when none is in the list)
 function sinceStart(evs) {
   for (let i = evs.length - 1; i >= 0; i--) if (evs[i].kind === 'sprint.started') return evs.slice(i);
@@ -240,7 +242,7 @@ const unanswered = events => {
 // During the close the newest start with no end is the current row (openStarts, against now). Pure: no fetch, no DOM.
 export function sprintProgress(nodes, events, { planWritten = false, needsYou = false, mode = 'normal', planTier = '', specRuns = false, working = false, now = Date.now() } = {}) {
   const ids = (nodes || []).map(n => n.id);
-  const evs = (Array.isArray(events) ? events : []).filter(e => e && STATUS_KINDS.has(e.kind)).filter(unanswered(events)).sort((a, b) => tsOf(a) - tsOf(b));
+  const evs = sortedEvents(events).filter(e => STATUS_KINDS.has(e.kind)).filter(unanswered(events));
   const run = sinceStart(evs), planDone = !!(planWritten || planTier || specStateIn(run)), specPend = planDone && specPendingIn(run, specRuns);
   const plan = !planDone ? 'plan' : specPend ? 'spec-check' : 'approve-plan';
   const waiting = waitingOn(evs, { planWritten, planTier, specRuns });

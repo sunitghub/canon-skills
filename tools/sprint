@@ -3581,10 +3581,10 @@ _gate_prompt_model() {
 # the steps before it (t-a4e8: the reviewer for the wrapup rows, not the nodes dispatched with it; the evaluator for every earlier ON step,
 # the full-suite stamp included), a reviewer for the red-check rule (t-0517, _gate_checks_red) and an evaluator for check-evidence.
 # Refusal: the reason on stderr, exit 1. Ready: check-evidence's
-# output (evaluators) on stdout, for the prompt.
+# output (evaluators) on stdout, for the prompt. The spec check waits for no step but must be ON (_gate_spec_on).
 _gate_ready() {
   local id="$1" role="$2" tdir="$3" root="$4" label="$5" at=eval wout wrc=0 ev rc=0
-  [[ "$role" != speccheck ]] || return 0
+  [[ "$role" != speccheck ]] || { _gate_spec_on "$id" "$tdir" "$root"; return; }
   [[ "$role" != reviewer ]] || at=reviewer
   wout="$(_walk "$root" "$tdir" --at "$at")" || wrc=$?
   if (( wrc == 1 )); then
@@ -3606,6 +3606,25 @@ _gate_ready() {
     return 1
   fi
   printf '%s\n' "$ev"
+}
+
+# _gate_spec_on <id> <ticket dir> <root> — t-3476: the spec check is refused when the walk says it is OFF for this ticket (exit 3, its
+# cause on the line), unless `gate-prompt --anyway` (GATE_ANYWAY). Only the walk decides; a walk that cannot answer is said and it runs.
+_gate_spec_on() {
+  local id="$1" tdir="$2" root="$3" wout wrc=0 why check=pipeline
+  [[ "${GATE_ANYWAY:-0}" != 1 ]] || return 0
+  wout="$(_walk "$root" "$tdir" --at spec-check)" || wrc=$?
+  case "$wrc" in
+    0|1) return 0 ;;
+    3) ;;
+    *) echo "gate-prompt: could not check whether the spec check is on (${wout##*$'\n'}), so it runs" >&2; return 0 ;;
+  esac
+  why="${wout##*not ON in this pipeline for this ticket: }"
+  [[ "$why" != "the plan's Tier is "* ]] || check=tier
+  [[ "${GATE_CHECK:-0}" == 1 ]] || _gate_reject "$id" "$tdir" speccheck tier_off "$check"
+  echo "gate-prompt: the spec check is off for this ticket: $why." >&2
+  echo "Show the brief, then sprint approve $id. To run it anyway: sprint gate-prompt $id speccheck --anyway" >&2
+  return 1
 }
 
 # _gate_checks_red <id> <ticket dir> — t-0517: no reviewer while a deterministic check is red. evidence.sh check (the freshness owner) is
@@ -3655,12 +3674,18 @@ _gate_checks_red() {
 # report heading, the verdict line, the Model line), and each loss cost a full gate run. The protocol file owns the report's shape: the
 # prompt names it and the report's first line only. stdout is the prompt; stderr is the dispatch line and the step after the gate.
 cmd_gate_prompt() {
-  local id="${1:-}" role="${2:-}" check=0 again=0 tdir root repo branch title harness file name marker label m mline proto ev
-  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check | --again]"
-  [[ $# -le 2 || ( $# -eq 3 && ( "$3" == --check || "$3" == --again ) ) ]] || { echo "$usage" >&2; exit 1; }
-  [[ "${3:-}" != --check ]] || check=1
-  [[ "${3:-}" != --again ]] || again=1
+  local id="${1:-}" role="${2:-}" check=0 again=0 anyway=0 tdir root repo branch title harness file name marker label m mline proto ev
+  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check | --again] [--anyway]"
+  case "$#:${3:-}:${4:-}" in
+    [012]::) ;;
+    3:--check:) check=1 ;;
+    3:--again:) again=1 ;;
+    3:--anyway:) anyway=1 ;;
+    4:--again:--anyway|4:--anyway:--again) again=1; anyway=1 ;;
+    *) echo "$usage" >&2; exit 1 ;;
+  esac
   [[ -n "$id" && "$role" =~ ^(speccheck|reviewer|evaluator|evaluator2)$ ]] || { echo "$usage" >&2; exit 1; }
+  [[ "$anyway" == 0 || "$role" == speccheck ]] || { echo "$usage" >&2; exit 1; }   # t-3476: never a way past a close gate
   tdir="$(ticket_dir_for "$id")"
   [[ -f "$tdir/ticket.md" && -f "$tdir/plan.md" ]] || { echo "gate-prompt: no ticket $id with a plan.md here." >&2; echo "$usage" >&2; exit 1; }
   tdir="$(cd "$tdir" && pwd -P)"; root="$(cd "$(project_root)" && pwd -P)"
@@ -3678,7 +3703,7 @@ cmd_gate_prompt() {
   if [[ -f "$root/skills/sprint/reference/$file" ]]; then proto="skills/sprint/reference/$file"
   elif [[ "$harness" == copilot ]]; then proto=".agents/skills/sprint/reference/$file"
   else proto=".claude/skills/sprint/reference/$file"; fi
-  ev="$(GATE_CHECK="$check" _gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
+  ev="$(GATE_CHECK="$check" GATE_ANYWAY="$anyway" _gate_ready "$id" "$role" "$tdir" "$root" "$label")" || exit 1
   [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
   # t-bb74: sessions followed the checklist (gate-prompt, no pre), so the card never saw the spec check start. Record it here unless a
   # pre is open: its scope and specdocs= are there and no verdict landed since (a skipped post must not hide a re-run). Never recurses:
@@ -3695,7 +3720,7 @@ cmd_gate_prompt() {
   # t-2756: every gate's pre is recorded here (the close's separate gate-snapshot pre call is gone), unless one is open for this role:
   # its scope is there, the snapshot names the role, and no report landed since
   if ! { [[ -f "$snap.scope" ]] && grep -qx "role=$role" "$snap" 2>/dev/null && ! [[ "$tdir/$name" -nt "$snap" ]]; }; then
-    bash "$SCRIPT_DIR/gate-snapshot.sh" pre "$snap" --role "$role" >&2 \
+    bash "$SCRIPT_DIR/gate-snapshot.sh" pre "$snap" --role "$role" --asked >&2 \
       || { echo "gate-prompt: the $label must not run: gate-snapshot pre did not record" >&2; exit 1; }
   fi
   m="$(_gate_prompt_model "$id" "$role")" || exit 1

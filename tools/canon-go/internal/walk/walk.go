@@ -150,37 +150,53 @@ func ReadTicket(dir string) (Ticket, error) {
 // Active says whether a node is ON for this ticket: on in the project's pipeline, not skipped by the ticket's options,
 // and, for a node with `only:`, the ticket has that option. A value it does not know is an error.
 func Active(n Node, t Ticket) (bool, error) {
+	why, err := offCause(n, t)
+	return err == nil && why == "", err
+}
+
+// offCause says why a node is OFF for this ticket, "" when it is ON (t-3476: `sprint gate-prompt` shows it).
+func offCause(n Node, t Ticket) (string, error) {
 	gated := tierGated(n)
 	if n.On == "off" && !(gated && t.Tier == "high-risk") { // the high-risk floor: a tier-gated node stays on for high-risk even when a project turned it off
-		return false, nil
+		return "canon-config/pipeline.yaml has it off", nil
 	}
 	if n.SkipOn != "-" {
 		for _, o := range strings.Split(n.SkipOn, ",") {
 			switch o {
 			case "manual":
 				if t.Manual {
-					return false, nil
+					return "the ticket is manual: true", nil
 				}
 			case "light":
 				if t.Light {
-					return false, nil
+					return "the ticket is light: true", nil
 				}
 			case "normal":
 				if t.Tier == "trivial" || t.Tier == "bugfix" || t.Tier == "normal" {
-					return false, nil
+					return "the plan's Tier is " + t.Tier, nil
 				}
 			default:
-				return false, fmt.Errorf("node %s: skip_on %q", n.ID, n.SkipOn)
+				return "", fmt.Errorf("node %s: skip_on %q", n.ID, n.SkipOn)
 			}
 		}
 	}
 	switch n.Only {
 	case "-":
-		return true, nil
+		return "", nil
 	case "manual":
-		return t.Manual, nil
+		if t.Manual {
+			return "", nil
+		}
+		return "it runs only on a manual: true ticket", nil
 	}
-	return false, fmt.Errorf("node %s: only %q", n.ID, n.Only)
+	return "", fmt.Errorf("node %s: only %q", n.ID, n.Only)
+}
+
+// OffError is Before's answer for a node the pipeline has but this ticket does not run (walk's exit 3).
+type OffError struct{ ID, Why string }
+
+func (e *OffError) Error() string {
+	return fmt.Sprintf("node %s is not ON in this pipeline for this ticket: %s", e.ID, e.Why)
 }
 
 // tierGated says the node is skipped by the plan's Tier (skip_on lists normal).
@@ -282,8 +298,25 @@ func Walk(dir string, nodes []Node, ev []string) (Result, error) {
 }
 
 // Before returns the ON nodes before id whose `produces` fails, leaving out those dispatched with it: what `sprint approve`
-// and `sprint gate-prompt` refuse on. id must be ON.
+// and `sprint gate-prompt` refuse on. id must be ON: an OFF node is an *OffError, checked before any earlier node is read.
 func Before(dir string, nodes []Node, id string, ev []string) ([]Node, error) {
+	for _, n := range nodes {
+		if n.ID != id {
+			continue
+		}
+		t, err := ReadTicket(dir)
+		if err != nil {
+			return nil, err
+		}
+		t.Tier = PlanTier(dir)
+		why, err := offCause(n, t)
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			return nil, &OffError{id, why}
+		}
+	}
 	c, err := chain(dir, nodes, id, ev)
 	if err != nil {
 		return nil, err
@@ -313,7 +346,7 @@ func hint(n Node, id string) string {
 
 // Run is `canon-go walk <ticket dir> [--at <node>] [--evidence <name,…>]`, the pipeline on stdin. --evidence names the logs
 // tools/evidence.sh reports ok (without `.log`). Exit 0: printed (or nothing missed before --at's node); 1: --at's node has a
-// missed node before it; 2: unreadable input or usage.
+// missed node before it; 2: unreadable input or usage; 3: --at's node is in the pipeline but OFF for this ticket (stderr says why).
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var dir, at string
 	var ev []string
@@ -352,6 +385,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if at != "" {
 		missed, err := Before(dir, nodes, at, ev)
+		var off *OffError
+		if errors.As(err, &off) {
+			fail(err)
+			return 3
+		}
 		if err != nil {
 			return fail(err)
 		}

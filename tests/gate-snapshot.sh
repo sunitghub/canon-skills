@@ -266,6 +266,24 @@ sd="$(mktemp -d)"; mkdir -p "$sd/.tickets/t-s"; spj="$(make_project)"
   echo '- [x] ticked by the person' >> .tickets/t-s/plan.md
   "$TOOL" post "$ss" >/dev/null || fail "an edit of plan.md during the reviewer must stay ignored (only the spec check grades it)" ); rm -rf "$spj" "$sd"
 
+# t-3476: pre refuses a spec check the tier has off, as gate-prompt does, before it records anything; --asked (gate-prompt's own call)
+# skips the question for the spec check alone. Protects `sprint gate-snapshot pre`.
+( use_fresh_board "$scratch/board"; off="$(make_project)"; cd "$off"
+  git -c user.name=t -c user.email=t@t commit -q --allow-empty -m base   # pre records nothing before a first commit
+  export CANON_HOME="$scratch/off-home" CANON_GATE_SCOPE_DIR="$scratch/off-reg"; unset CANON_TICKETS_DIR
+  mkdir -p .tickets/t-abcd; os=.tickets/t-abcd/gate-snapshot.txt
+  printf -- '---\nid: t-abcd\nstatus: in_progress\ntype: task\npriority: 1\n---\n# t\n' > .tickets/t-abcd/ticket.md
+  printf '# A\n' > .tickets/t-abcd/acceptance.md
+  tier() { printf '# P\n\n## Sign-off\nTier: %s\n' "$1" > .tickets/t-abcd/plan.md; }
+  unrecorded() { [[ ! -e "$os" && ! -e "$os.scope" && -z "$(ls -A "$CANON_GATE_SCOPE_DIR" 2>/dev/null)" ]] || fail "t-3476: a refused pre ($1) recorded something"
+    ! grep -q '"kind":"gate.started"' "$CANON_HOME"/events/*.jsonl 2>/dev/null || fail "t-3476: a refused pre ($1) logged gate.started"; }
+  tier normal; out="$(run_fail "$TOOL" pre "$os" --role speccheck)"; assert_contains "$out" "Tier is normal"; assert_contains "$out" "pre refused"; unrecorded normal
+  out="$(run_fail "$TOOL" pre "$os" --role evaluator --asked)"; assert_contains "$out" "pre refused"; unrecorded "evaluator --asked"
+  tier high-risk; "$TOOL" pre "$os" --role speccheck >/dev/null 2>&1 || fail "t-3476: pre refused a high-risk spec check"
+  [[ -f "$os" && -f "$os.scope" ]] || fail "t-3476: a high-risk spec check pre recorded nothing"
+  "$TOOL" post "$os" >/dev/null || fail "t-3476: post after the high-risk pre"
+  rm -rf "$off" ) || exit 1
+
 # t-3208: a .git that git cannot read is never "no git": git_state says 2 and both modes stop; only no .git at all (or no commit) skips
 brk="$(mktemp -d)"; brk="$(cd "$brk" && pwd -P)"
 ( mkdir -p "$brk/repo/sub" "$brk/plain" "$brk/home/proj"; cd "$brk/repo"; git init -q; git config user.email t@example.com; git config user.name test

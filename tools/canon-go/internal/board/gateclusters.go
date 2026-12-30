@@ -321,6 +321,9 @@ func gateClusters(root, home string, days int, now time.Time) gcReport {
 				}
 				d, _ := m[gcKeys.EvData].(map[string]any)
 				str := func(k string) string { s, _ := d[k].(string); return s }
+				if str(gcKeys.EvReason) == "tier_off" {
+					return // t-3476: a spec check the tier has off was refused: no close gate failed
+				}
 				ticket := str(gcKeys.EvTicket)
 				if !gcTicketRe.MatchString(ticket) {
 					ticket = ""

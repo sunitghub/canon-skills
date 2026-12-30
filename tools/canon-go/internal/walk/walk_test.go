@@ -181,8 +181,8 @@ func TestAtClose(t *testing.T) {
 		}
 	}
 	light := with(map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: true\n", 1)})
-	if got, code := run(ticket(t, light), pipe("on"), "--at", "reviewer"); code != 2 || !strings.Contains(got, "not ON") {
-		t.Errorf("reviewer on a light ticket: exit %d %q, want 2 naming it not ON", code, got)
+	if got, code := run(ticket(t, light), pipe("on"), "--at", "reviewer"); code != 3 || !strings.Contains(got, "not ON in this pipeline for this ticket: the ticket is light: true") {
+		t.Errorf("reviewer on a light ticket: exit %d %q, want 3 naming the cause", code, got)
 	}
 }
 
@@ -241,7 +241,6 @@ func TestUnreadableIsExit2(t *testing.T) {
 		{"no frontmatter", pipe("on"), map[string]string{"ticket.md": "# t\n"}, nil},
 		{"light: yes", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: yes\n", 1)}, nil},
 		{"light twice", pipe("on"), map[string]string{"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nlight: false\nlight: true\n", 1)}, nil},
-		{"--at a node that is off", pipe("off"), ok, []string{"--at", "spec-check"}},
 		{"--at bad id", pipe("on"), ok, []string{"--at", "Bad"}},
 		{"extra arg", pipe("on"), ok, []string{"x"}},
 		{"--at twice", pipe("on"), ok, []string{"--at", "eval", "--at", "eval"}},
@@ -498,6 +497,44 @@ func TestWalkTierFromPlan(t *testing.T) {
 		}
 		if r.Next.ID != c.next {
 			t.Errorf("%s plan: next %q, want %q", c.tier, r.Next.ID, c.next)
+		}
+	}
+}
+
+// --at on a node the ticket does not run is exit 3 with the cause; `sprint gate-prompt speccheck` refuses on it (t-3476).
+// An id the pipeline lacks stays exit 2, so a walk that cannot answer never reads as "off".
+func TestAtOffNode(t *testing.T) {
+	with := func(opt string) string {
+		return strings.Replace(ticketMD, "priority: 1\n", "priority: 1\n"+opt+": true\n", 1)
+	}
+	spec := func(on, skip string) string {
+		return row("25", "spec-check", "agent", on, skip, "-", "spec.verdict", "-") + "\n"
+	}
+	plan := func(tier string) string { return strings.Replace(planMD, "Tier: normal", "Tier: "+tier, 1) }
+	only := row("45", "your-test", "you", "on", "-", "manual", "-", "-") + "\n"
+	cases := []struct {
+		name, ticket, plan, pipe, at string
+		code                         int
+		why                          string
+	}{
+		{"tier", ticketMD, plan("normal"), spec("on", "normal"), "spec-check", 3, "the plan's Tier is normal"},
+		{"tier bugfix", ticketMD, plan("bugfix"), spec("on", "normal"), "spec-check", 3, "the plan's Tier is bugfix"},
+		{"project off", ticketMD, "", spec("off", "normal"), "spec-check", 3, "canon-config/pipeline.yaml has it off"},
+		{"manual", with("manual"), "", spec("on", "manual"), "spec-check", 3, "the ticket is manual: true"},
+		{"light", with("light"), "", spec("on", "light"), "spec-check", 3, "the ticket is light: true"},
+		{"only manual", ticketMD, "", only, "your-test", 3, "it runs only on a manual: true ticket"},
+		{"high-risk floor", ticketMD, plan("high-risk"), spec("off", "normal"), "spec-check", 0, ""},
+		{"no tier", ticketMD, "", spec("on", "normal"), "spec-check", 0, ""},
+		{"unknown id", ticketMD, "", spec("on", "-"), "nope", 2, ""},
+	}
+	for _, c := range cases {
+		files := map[string]string{"ticket.md": c.ticket}
+		if c.plan != "" {
+			files["plan.md"] = c.plan
+		}
+		got, code := run(ticket(t, files), c.pipe, "--at", c.at)
+		if code != c.code || (c.why != "" && !strings.Contains(got, "not ON in this pipeline for this ticket: "+c.why+"\n")) {
+			t.Errorf("%s: exit %d %q, want %d %q", c.name, code, got, c.code, c.why)
 		}
 	}
 }

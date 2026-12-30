@@ -26,7 +26,7 @@ cleanup() {
 trap cleanup EXIT
 unset COCKPIT_AGENT COPILOT_CLI CANON_TICKETS_DIR
 cd "$project"
-mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer]\n' > canon-config/pipeline.yaml   # t-1a01: this project keeps the reviewer on for every tier
+mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer, spec-check]\n' > canon-config/pipeline.yaml   # t-1a01: this project keeps the reviewer on for every tier
 git commit -q --allow-empty -m init
 id="$("$SPRINT" start "Gate models" | awk '/Sprint started:/ { print $3 }')"
 t=".tickets/$id"

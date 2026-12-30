@@ -25,7 +25,7 @@ unset COCKPIT_AGENT COPILOT_CLI CLAUDECODE CANON_TICKETS_DIR
 cd "$project"
 # t-749b: a runner, a map and a pin, committed before the sprint starts, so section 10b's fast evidence selects suites from the ticket's change
 mkdir -p scripts tests src
-mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer]\n' > canon-config/pipeline.yaml   # t-1a01: this project keeps the reviewer on for every tier, as canon does
+mkdir -p canon-config && printf 'extends: canon-default\non: [reviewer, spec-check]\n' > canon-config/pipeline.yaml   # t-1a01: the reviewer on for every tier, as canon does; t-3476: the spec check too (section 14 switches it off)
 printf '#!/usr/bin/env bash\ntests=(\n  "$ROOT/tests/a.sh"\n  "$ROOT/tests/b.sh"\n)\n' > scripts/test.sh; chmod +x scripts/test.sh
 echo 'echo a' > tests/a.sh; echo 'echo b' > tests/b.sh
 echo '*.txt  tests/a.sh' > tests/suite-map.txt; echo tests/b.sh > tests/pre-gate-suites.txt
@@ -340,7 +340,7 @@ gp evaluator; assert_eq 0 "$code"
 mkdir -p "$W/oldgo"; printf '#!/usr/bin/env bash\n[[ "$1" == --help ]] && { echo "  walk <ticket dir> [--at <node>]   (t-2bfe)"; exit 0; }\nexit 9\n' > "$W/oldgo/canon-go"; chmod +x "$W/oldgo/canon-go"
 set +e; out="$(SPRINT_CHECK_BIN="$W/oldgo/canon-go" "$SPRINT" gate-prompt "$id" evaluator 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "has no walk (run canon update)"
-gp speccheck; assert_eq 0 "$code"   # the first gate walks nothing
+gp speccheck; assert_eq 0 "$code"   # the first gate waits for no step (it asks the walk only whether it is ON, which an old walk cannot answer)
 
 # 10b. t-749b: the evaluator runs on the fast evidence (sprint fast-evidence: the suites the map selects for the ticket's change); a heavy
 # log (the full suite, a full board spec) that is stale is deferred to after it (t-0517: a fresh red one refuses); any other log that is not ok still refuses.
@@ -499,7 +499,7 @@ done
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator --check 2>&1)"; code=$?; set -e
 assert_eq 1 "$code"; assert_contains "$out" "gate-prompt: the binding evaluator must not run yet"
 set +e; out="$("$SPRINT" gate-prompt "$id" speccheck --check 2>&1)"; code=$?; set -e
-assert_eq 0 "$code"; assert_eq "" "$out"   # the spec check runs before the close: no walk, though the stamp is missing (mutation t-40a9)
+assert_eq 0 "$code"; assert_eq "" "$out"   # the spec check runs before the close: it waits for no close step, though the stamp is missing (mutation t-40a9)
 mv "$W/ts" "$t/evidence/test-sh.log"
 for bad in --checkx --foo "--check extra"; do   # only the exact word --check, as the third and last (mutation t-40a9)
   set +e; out="$("$SPRINT" gate-prompt "$id" evaluator $bad 2>&1)"; code=$?; set -e
@@ -600,4 +600,57 @@ sc; assert_eq 0 "$code"
 printf '# Spec check: %s\n\nnot finished\n' "$id" > "$t/spec-review.md"; touch -t 203001010000 "$t/spec-review.md"   # no verdict yet
 sc; assert_eq 0 "$code"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+# 14. t-3476: the spec check is refused when the walk says it is OFF for the ticket. Protects `sprint gate-prompt speccheck`, every
+# sprint's spec check dispatch, and `gate-snapshot.sh pre --role speccheck`.
+"$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+rm -f "$t/gate-snapshot.txt"* "$t/spec-review.md"
+cfg() { printf 'extends: canon-default\n%b\n' "$1" > canon-config/pipeline.yaml; }
+offs() { cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.rejected"' | grep -F "\"ticket\":\"$id\"" | grep -cF '"reason":"tier_off"' || true; }
+done_spec() { "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true; rm -f "$t/gate-snapshot.txt"* "$t/spec-review.md"; }
+runs() { # <case>: the spec check goes out, once
+  local n; n="$(nspec)"; sc "${@:2}"
+  assert_eq 0 "$code" "t-3476 $1: $err"; assert_contains "$out" "You are canon's spec checker for ticket $id"; assert_eq "$((n + 1))" "$(nspec)" "t-3476 $1"
+  done_spec
+}
+cfg 'on: [reviewer]'; signoff "Tier: normal | Risk: x"
+o0="$(offs)"; n0="$(nspec)"; sc
+[[ "$code" == 1 ]] || fail "t-3476: a spec check the tier has off was not refused (exit $code)"
+assert_eq "" "$out"
+assert_contains "$err" "Tier is normal"; assert_contains "$err" "sprint approve $id"; assert_contains "$err" "sprint gate-prompt $id speccheck --anyway"
+assert_eq "$n0" "$(nspec)"; nothing_written "speccheck, tier off"
+assert_eq "$((o0 + 1))" "$(offs)"; assert_contains "$(event_line gate.rejected "$id")" '"check":"tier"'
+assert_contains "$(event_line gate.rejected "$id")" '"role":"speccheck"'
+sc --check; assert_eq 1 "$code"; assert_eq "$((o0 + 1))" "$(offs)"; nothing_written "speccheck --check, tier off"
+signoff "Tier: high-risk | Risk: x"; runs high-risk
+cfg 'on: [reviewer]\noff: [spec-check]'; runs "high-risk, project off"
+cfg 'on: [reviewer, spec-check]'; signoff "Tier: normal | Risk: x"; runs "normal, project on"
+cfg 'on: [reviewer]'; runs "normal --anyway" --anyway
+signoff "Risk: x"; runs "no tier"
+cfg 'on: [reviewer]\noff: [spec-check]'; o0="$(offs)"; sc
+assert_eq 1 "$code"; assert_contains "$err" "canon-config/pipeline.yaml"; absent "$err" "Tier is"
+assert_eq "$((o0 + 1))" "$(offs)"; assert_contains "$(event_line gate.rejected "$id")" '"check":"pipeline"'
+# a walk that cannot answer is said once and never read as off: a canon-go with no walk, and one that answers exit 2 with the old text
+cfg 'on: [reviewer]'; signoff "Tier: normal | Risk: x"
+mkdir -p "$W/nowalk" "$W/exit2"
+printf '#!/usr/bin/env bash\n[[ "$1" != --help ]] || exit 0\nexec "%s" "$@"\n' "$SPRINT_CHECK_BIN" > "$W/nowalk/canon-go"
+printf '#!/usr/bin/env bash\n[[ "$1" != walk ]] || { echo "walk: node spec-check is not ON in this pipeline for this ticket" >&2; exit 2; }\nexec "%s" "$@"\n' "$SPRINT_CHECK_BIN" > "$W/exit2/canon-go"
+chmod +x "$W/nowalk/canon-go" "$W/exit2/canon-go"
+for stub in nowalk exit2; do
+  real="$SPRINT_CHECK_BIN"; SPRINT_CHECK_BIN="$W/$stub/canon-go"; sc; SPRINT_CHECK_BIN="$real"
+  assert_eq 0 "$code" "t-3476 $stub: $err"; assert_contains "$out" "You are canon's spec checker for ticket $id"
+  [[ "$(grep -o 'could not check whether the spec check is on' <<< "$err" | grep -c .)" == 1 ]] || fail "t-3476 $stub: the could-not-check notice is not said once: $err"
+  done_spec
+done
+# --anyway is the spec check's alone, and combines with --again
+for r in reviewer evaluator evaluator2; do
+  set +e; out="$("$SPRINT" gate-prompt "$id" "$r" --anyway 2>&1)"; code=$?; set -e
+  [[ "$code" == 1 && "$out" == *"Usage: sprint gate-prompt"* ]] || fail "t-3476: --anyway on $r was not refused as usage: $out"
+done
+printf '# Spec check: %s\n\n## Verdict\nGAPS — x\n' "$id" > "$t/spec-review.md"; touch -t 203001010000 "$t/spec-review.md"
+for flags in "--again --anyway" "--anyway --again"; do
+  # shellcheck disable=SC2086 # two words on purpose
+  sc $flags; assert_eq 0 "$code" "t-3476 $flags: $err"; assert_contains "$out" "You are canon's spec checker for ticket $id"
+  "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true
+done
+sc --again; assert_eq 1 "$code"; assert_contains "$err" "Tier is normal"
 echo "sprint-gate-prompt: ok"

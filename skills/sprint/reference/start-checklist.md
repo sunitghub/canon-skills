@@ -47,7 +47,7 @@ hidden: true
    If the project registered efficiency, name the `standards/efficiency-notes.md` sections this ticket
    touches and read only those. Name the number it moves and its target, or say why there is none.
 8. **Perspective check:** one question as user, security, architect; concerns go in the brief.
-9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on. `sprint gate-prompt <id> speccheck` (records start);
+9. **Spec check:** high-risk runs it (never skipped for size); normal only if switched on. `sprint gate-prompt <id> speccheck` (records start; refused-if-off);
    dispatch it verbatim (Copilot: then `sprint relay-report <id> speccheck`); then
    `sprint gate-done <id> speccheck`; once.
 10. **Brief,** only after the verdict, with its findings: goal; tier, reason; applicable DECISIONS

@@ -841,6 +841,7 @@ b="$(cksum < ".tickets/$idr/plan.md")"; e="$(events)"
 out="$("$TKT" send-issue "$idr" --plan-draft 2>&1)" || fail "t-9285: the draft send failed: $out"
 assert_eq "$b" "$(cksum < ".tickets/$idr/plan.md")"; assert_eq "$e" "$(events)"
 assert_grep '^2. The plan above is a DRAFT: it is not approved' "$STUB_BODY"; assert_grep "sprint gate-prompt $idr speccheck" "$STUB_BODY"
+assert_grep 'If canon says the spec check is off for this ticket, go on without it.' "$STUB_BODY"   # t-3476
 ! grep -q 'The plan above is approved' "$STUB_BODY" || fail "t-9285: a draft's issue says it is approved"
 sed -n '/^--- body ---$/,/^--- dry run/p' "$stub/d.out" | sed '1d;$d' | cmp -s - "$STUB_BODY" || fail "t-9285: the draft preview is not the issue that was sent"
 idp="$("$TKT" create "Draft refusals" -t task -p 3)"; : > "$STUB_LOG"

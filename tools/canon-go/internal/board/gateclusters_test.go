@@ -477,3 +477,22 @@ func TestGateClustersDayFileCapKeepsTheNewest(t *testing.T) {
 		}
 	}
 }
+
+// A spec check the tier has off is refused by design, not a failed close gate (t-3476): protects `canon-go gate-clusters`, and
+// `gate-insights` still counts it under Rejected.
+func TestGateClustersSkipsTierOff(t *testing.T) {
+	root, home, now := t.TempDir(), t.TempDir(), time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC)
+	ev := func(id, ticket, reason string) string {
+		return giEv("2026-10-23T09:00:0"+id+".000Z", "mac", "p", "gate.rejected", "sprint", map[string]string{"ticket": ticket, "role": "speccheck", "reason": reason})
+	}
+	gcWrite(t, filepath.Join(home, "events/2026-10-23.jsonl"),
+		ev("1", "t-aaaa", "tier_off")+ev("2", "t-bbbb", "tier_off")+ev("3", "t-cccc", "other")+ev("4", "t-dddd", "other"))
+	r := gateClusters(root, home, 30, now)
+	if len(r.Clusters) != 1 || r.Clusters[0].Cause != "rejected speccheck other" || r.Clusters[0].Count != 2 || len(r.SeenOnce) != 0 {
+		t.Fatalf("clusters %+v seen once %+v", r.Clusters, r.SeenOnce)
+	}
+	g := gateInsights(home, 30, now)
+	if len(g.Groups) != 1 || g.Groups[0].Rejected["speccheck tier_off"] != 2 {
+		t.Fatalf("insights: %+v", g.Groups)
+	}
+}

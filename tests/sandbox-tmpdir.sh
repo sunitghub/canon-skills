@@ -51,6 +51,7 @@ Do the thing.
 ## Files
 - todo.js
 PLAN
+mkdir -p canon-config && printf 'extends: canon-default\non: [spec-check]\n' > canon-config/pipeline.yaml   # t-3476: a normal ticket's spec check
 spec_verdict ".tickets/$id"
 out="$(sb "$SPRINT" approve "$id" 2>&1)" || fail "sprint approve failed in the sandbox: $out"
 assert_contains "$out" "pinned ## Approach"
