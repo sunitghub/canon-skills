@@ -538,3 +538,33 @@ func TestAtOffNode(t *testing.T) {
 		}
 	}
 }
+
+// A plan whose Tier PlanTier cannot take is never "off" for a node high-risk would run: exit 2, so the spec check runs (t-3476).
+func TestAtOffNodeDoubtfulTier(t *testing.T) {
+	spec := func(on string) string {
+		return row("25", "spec-check", "agent", on, "normal", "-", "spec.verdict", "-") + "\n"
+	}
+	plan := func(signoff string) string { return strings.Replace(planMD, "Tier: normal", signoff, 1) }
+	for _, c := range []struct{ name, plan, on string }{
+		{"pipe with no space", plan("Tier: high-risk|Risk: x"), "off"},
+		{"comma", plan("Tier: high-risk, x"), "off"},
+		{"heading with two spaces", strings.Replace(plan("Tier: high-risk"), "## Sign-off", "##  Sign-off", 1), "off"},
+		{"a second, lower tier line", plan("Tier: high-risk|Risk: x\ntier: normal"), "on"},
+	} {
+		got, code := run(ticket(t, map[string]string{"ticket.md": ticketMD, "plan.md": c.plan}), spec(c.on), "--at", "spec-check")
+		if code != 2 || !strings.Contains(got, "Tier is unclear") {
+			t.Errorf("%s: exit %d %q, want 2 naming the unclear Tier", c.name, code, got)
+		}
+	}
+	dir := ticket(t, map[string]string{"ticket.md": ticketMD})
+	real := filepath.Join(t.TempDir(), "plan.md")
+	if err := os.WriteFile(real, []byte(plan("Tier: high-risk")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(dir, "plan.md")); err != nil {
+		t.Skip("no symlinks here")
+	}
+	if got, code := run(dir, spec("off"), "--at", "spec-check"); code != 2 {
+		t.Errorf("symlinked plan.md: exit %d %q, want 2", code, got)
+	}
+}

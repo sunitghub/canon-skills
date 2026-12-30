@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -199,6 +200,27 @@ func (e *OffError) Error() string {
 	return fmt.Sprintf("node %s is not ON in this pipeline for this ticket: %s", e.ID, e.Why)
 }
 
+var looseTier = regexp.MustCompile(`^\s*tier\s*:`)
+
+// tierDoubtful says plan.md may name a Tier PlanTier did not take: it cannot be read, or it has a `Tier:` line beside
+// or instead of the one read. Such a plan is never "off" for a node high-risk would run (t-3476).
+func tierDoubtful(dir string) bool {
+	ls, err := artifact.ReadLines(filepath.Join(dir, "plan.md"))
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	lines := 0
+	for _, l := range ls {
+		if looseTier.MatchString(strings.ToLower(strings.ReplaceAll(l, "*", ""))) {
+			lines++
+		}
+	}
+	if PlanTier(dir) == "" {
+		return lines > 0
+	}
+	return lines > 1
+}
+
 // tierGated says the node is skipped by the plan's Tier (skip_on lists normal).
 func tierGated(n Node) bool {
 	for _, o := range strings.Split(n.SkipOn, ",") {
@@ -314,6 +336,11 @@ func Before(dir string, nodes []Node, id string, ev []string) ([]Node, error) {
 			return nil, err
 		}
 		if why != "" {
+			high := t
+			high.Tier = "high-risk"
+			if w, err := offCause(n, high); err == nil && w == "" && tierDoubtful(dir) {
+				return nil, fmt.Errorf("node %s: plan.md's Tier is unclear", id)
+			}
 			return nil, &OffError{id, why}
 		}
 	}

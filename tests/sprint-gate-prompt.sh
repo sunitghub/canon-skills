@@ -630,6 +630,9 @@ signoff "Risk: x"; runs "no tier"
 cfg 'on: [reviewer]\noff: [spec-check]'; o0="$(offs)"; sc
 assert_eq 1 "$code"; assert_contains "$err" "canon-config/pipeline.yaml"; absent "$err" "Tier is"
 assert_eq "$((o0 + 1))" "$(offs)"; assert_contains "$(event_line gate.rejected "$id")" '"check":"pipeline"'
+# a high-risk plan the walk cannot read the Tier of is not "off": it is said and the spec check runs
+cfg 'on: [reviewer]\noff: [spec-check]'; signoff "Tier: high-risk|Risk: x"; o0="$(offs)"; runs "high-risk unreadable, project off"
+assert_contains "$err" "Tier is unclear"; assert_eq "$o0" "$(offs)"
 # a walk that cannot answer is said once and never read as off: a canon-go with no walk, and one that answers exit 2 with the old text
 cfg 'on: [reviewer]'; signoff "Tier: normal | Risk: x"
 mkdir -p "$W/nowalk" "$W/exit2"
