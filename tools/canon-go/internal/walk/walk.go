@@ -200,7 +200,8 @@ func (e *OffError) Error() string {
 	return fmt.Sprintf("node %s is not ON in this pipeline for this ticket: %s", e.ID, e.Why)
 }
 
-var looseTier = regexp.MustCompile(`^\s*tier\s*:`)
+// looseTier is wider than tierLine on purpose: a bullet, quote or table cell counts; a `<!--` template line does not.
+var looseTier = regexp.MustCompile(`(^|\|)[^a-z<]*tier[^a-z0-9<]*:`)
 
 // tierDoubtful says plan.md may name a Tier PlanTier did not take: it cannot be read, or it has a `Tier:` line beside
 // or instead of the one read. Such a plan is never "off" for a node high-risk would run (t-3476).

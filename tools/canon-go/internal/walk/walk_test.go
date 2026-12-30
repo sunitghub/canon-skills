@@ -549,12 +549,22 @@ func TestAtOffNodeDoubtfulTier(t *testing.T) {
 		{"pipe with no space", plan("Tier: high-risk|Risk: x"), "off"},
 		{"comma", plan("Tier: high-risk, x"), "off"},
 		{"heading with two spaces", strings.Replace(plan("Tier: high-risk"), "## Sign-off", "##  Sign-off", 1), "off"},
+		{"a bullet", plan("- Tier: high-risk"), "off"},
+		{"a bold bullet", plan("- **Tier:** high-risk"), "off"},
+		{"a quote", plan("> Tier: high-risk"), "off"},
+		{"a table cell", plan("Risk: x | Tier: high-risk"), "off"},
+		{"a no-break space", plan("Tier\u00a0: high-risk"), "off"},
 		{"a second, lower tier line", plan("Tier: high-risk|Risk: x\ntier: normal"), "on"},
 	} {
 		got, code := run(ticket(t, map[string]string{"ticket.md": ticketMD, "plan.md": c.plan}), spec(c.on), "--at", "spec-check")
 		if code != 2 || !strings.Contains(got, "Tier is unclear") {
 			t.Errorf("%s: exit %d %q, want 2 naming the unclear Tier", c.name, code, got)
 		}
+	}
+	// the seeded plan's template comment names no Tier: project off still refuses it
+	seeded := plan("<!-- Fill in: Tier: <tier> | Risk: <blast radius> -->")
+	if got, code := run(ticket(t, map[string]string{"ticket.md": ticketMD, "plan.md": seeded}), spec("off"), "--at", "spec-check"); code != 3 {
+		t.Errorf("seeded template comment: exit %d %q, want 3", code, got)
 	}
 	dir := ticket(t, map[string]string{"ticket.md": ticketMD})
 	real := filepath.Join(t.TempDir(), "plan.md")
