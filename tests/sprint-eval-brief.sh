@@ -97,6 +97,7 @@ shim "status --porcelain=v1"; failed_read "git status" "changed files"
 shim "diff --no-color"; failed_read "git diff" diff; assert_contains "$(section 'changed files')" "mine.txt"
 shim "rev-parse --verify -q HEAD^{commit}"; failed_read "git rev-parse HEAD" "changed files"
 assert_contains "$(section acceptance.md)" "| # Acceptance"; assert_contains "$out" "head: not available"
+assert_contains "$(section diff)" "not available: "; assert_contains "$(section evidence)" "not available: "
 mv "$t/acceptance.md" "$W/acc"; brief "$id"; failed_read acceptance.md acceptance.md; assert_contains "$(section plan.md)" "| # Plan"
 ln -s "$W/acc" "$t/acceptance.md"; brief "$id"; failed_read acceptance.md acceptance.md; absent "$(section acceptance.md)" "| #"
 rm "$t/acceptance.md"; mv "$W/acc" "$t/acceptance.md"
@@ -338,5 +339,37 @@ echo x > $'two\nlines.txt'; { echo first; head -c 30000 /dev/zero | tr '\0' '\00
 brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$(section 'file contents')" "file: two?lines.txt"
 assert_contains "$(section 'file contents')" "(only its first 28000 bytes of 30006 are printed: read the file)"
+
+# 12. each failure report and notice gives its own reason
+new_project reasons
+start_ticket "Reasons"; touch DECISIONS.md HANDOFF.md; echo x > x.txt
+brief "$id"; assert_eq 0 "$code" "$err"
+assert_contains "$out" "note: there is no evidence/ folder"; assert_contains "$out" "sizes: 3 listed files"
+rec() { printf '{\n  "complete": true,\n  "compared": "%s",\n  "total": 1,\n  "files": [\n    {\n      "status": "modified",\n      "path": %s\n    }\n  ]\n}\n' "$1" "$2" > "$t/changes.json"; }
+why() { brief "$id"; failed_read changes.json "changed files"; assert_contains "$out" "$1"; }
+rec 2020-01-01T00:00:00Z '"abc'; why "a value that is not a one-line string"
+rec 2020-01-01T00:00:00Z '"a"b"'; why "an unescaped byte in a string"
+rec 2020-01-01T00:00:00Z '"a\qb"'; why "an escape that is not decoded here"
+rec nonsense '"x.txt"'; why "no readable compared time"
+printf '[]\n' > "$t/changes.json"; why "not the record canon writes"
+chmod 000 "$t/changes.json"
+[[ -r "$t/changes.json" ]] || why "changes.json: "
+chmod 644 "$t/changes.json"
+# a find that cannot compare by time: the record cannot be checked, and the list by time is not passed off as complete
+mkdir -p "$W/find"; printf '#!/bin/sh\ncase " $* " in *" -newer "*) echo "find: boom" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$(command -v find)" > "$W/find/find"; chmod +x "$W/find/find"
+sleep 1; rec "$(date -u +%Y-%m-%dT%H:%M:%S.5Z)" '"x.txt"'
+PATH="$W/find:$PATH" brief "$id"; failed_read changes.json "changed files"
+assert_contains "$out" "the folder could not be compared with it"; assert_contains "$out" "not available: the folder's files: "
+rm "$t/changes.json"
+mkdir shut; echo h > shut/h; chmod 000 shut
+if [[ ! -r shut ]]; then brief "$id"; failed_read "the folder's files" "changed files"; fi
+chmod 755 shut
+
+new_project lostparent
+printf '.tickets/\n' > .gitignore; git add .gitignore; git commit -qm one; echo a > a; git add a; git commit -qm two
+start_ticket "Lost parent"; one="$(git rev-parse HEAD~1)"; rm -f ".git/objects/${one:0:2}/${one:2}"
+CANON_HOME="$W/no-events" brief "$id"; assert_eq 1 "$code"
+assert_contains "$out" "not available: git rev-list (the base): "
+assert_contains "$(section diff)" "not available: no base commit"; assert_contains "$out" "not available: git diff: no base commit"
 
 echo "sprint-eval-brief: ok"
