@@ -707,6 +707,7 @@ cl_commit "$cl_project" -m first
 assert_eq 0 "$cl_rc"; cl_shown || fail "t-ec73: the first commit showed no list: $cl_out"
 [[ "$cl_out" == *"src/use.js: hookfn:1"*"suite ran"* || "$cl_out" == *"src/use.js: hookfn:1"*"Tests passed"* ]] || fail "t-ec73: the list is not before the tests: $cl_out"
 assert_eq 1 "$(cl_count)"; assert_contains "$(cl_events)" "\"ticket\":\"$cl_id\""
+assert_grep $'^hookfn\tfn\tsrc/use\\.js\t1$' "$cl_project/.tickets/$cl_id/evidence/callers-seen.tsv"   # the builder's list, for gate.finding's seen
 printf 'function hookfn(b) {}\n' > "$cl_project/src/def.js"; cl_commit "$cl_project" -m second
 assert_eq 0 "$cl_rc"; ! cl_shown || fail "t-ec73: the second commit showed the list again"; assert_eq 1 "$(cl_count)"
 (cd "$cl_project" && "$SPRINT" continue "$cl_id" >/dev/null 2>&1) || fail "t-ec73: sprint continue failed"; [[ -e "$cl_mark" ]] || fail "t-ec73: sprint continue removed the mark"
@@ -736,6 +737,14 @@ cl_hook="$cl_project/.git/hooks/pre-commit"; cp "$cl_hook" "$scratch_home/cl-hoo
 sed -i.bak "s|^CANON_ROOT=.*|CANON_ROOT=\"$scratch_home/cl-root\"|" "$cl_hook"; rm "$cl_hook.bak"
 cl_case failed; assert_contains "$cl_out" "callers: the list is missing (callers: boom)"
 cp "$scratch_home/cl-hook" "$cl_hook"
+# C4: the hook shows at most 60 lines of a longer list
+mkdir -p "$cl_project/lib"; : > "$cl_project/lib/defs.js"
+for i in $(seq 70); do echo "function clname$i() {}" >> "$cl_project/lib/defs.js"; echo "clname$i();" > "$cl_project/lib/use$i.js"; done
+git -C "$cl_project" add lib; cl_git -C "$cl_project" commit -q --no-verify -m lib; git -C "$cl_project" update-ref refs/remotes/origin/main HEAD
+rm -f "$cl_mark"; sed -i.bak 's/()/(a)/' "$cl_project/lib/defs.js"; rm "$cl_project/lib/defs.js.bak"; git -C "$cl_project" add lib
+cl_commit "$cl_project" -m long; assert_eq 0 "$cl_rc"
+[[ "$cl_out" == *"more lines: sprint callers prints them all"* ]] || fail "t-ec73: a long list was not cut: $cl_out"
+assert_eq 59 "$(grep -c '^  lib/use' <<< "$cl_out" | tr -d ' ')"
 # C6: nothing for a records-only commit, no bound sprint, two bound sprints, or the commit that ends a conflicted merge
 rm -f "$cl_mark"; rm -f "$CANON_HOME"/events/*.jsonl
 printf 'note\n' >> "$cl_project/HANDOFF.md"; git -C "$cl_project" add HANDOFF.md

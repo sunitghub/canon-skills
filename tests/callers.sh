@@ -402,6 +402,12 @@ absent "$out" '`'
 awk 'length($0) > 200 { bad = 1 } END { exit bad }' <<< "$out" || fail "a line over 200 bytes"
 CANON_CALLERS_MAX_S=0 run --base HEAD --tsv "$W/tsv"; assert_eq "# incomplete" "$(head -n 1 "$W/tsv")"
 git checkout -q .
+# a large diff stays inside the cap: thousands of removed texts against thousands of test lines (a lookup per text stops here)
+awk 'BEGIN { for (i = 0; i < 4000; i++) print "const v" i " = \"removed text " i "\";" }' > src/bulk.js
+awk 'BEGIN { for (i = 0; i < 8000; i++) print "expect(\"some other string " i "\");"; print "expect(\"removed text 7\");" }' > tests/bulk.spec.js
+git add -A; git commit -q -m bulk; : > src/bulk.js
+CANON_CALLERS_MAX_S=3 run --base HEAD; assert_eq 0 "$code"; absent "$out" "scan stopped"; assert_contains "$out" "'removed text 7':8001"
+git checkout -q .; git rm -q src/bulk.js tests/bulk.spec.js; git commit -q -m nobulk
 
 # 13. sprint callers writes one by-hand event with the counts of the list's first line, in a repo with odd file names (C8, C9)
 listed() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' || true; }

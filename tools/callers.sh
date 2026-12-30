@@ -248,12 +248,12 @@ function once(m) { if (last[m] != f ":" ln) { last[m] = f ":" ln; hit(m) } }
 function word(m) { if ((m in kind) && kind[m] != "key" && last[m] != f ":" ln) { last[m] = f ":" ln; hit(m) } }
 BEGIN {
   list = ENVIRON["CL_WORK"]; max = ENVIRON["CL_MAX"] + 0; tsv = ENVIRON["CL_TSV"]
-  SQ = sprintf("%c", 39)
+  SQ = sprintf("%c", 39); quotes = SQ "\"`"
   while ((getline s < (list "/names")) > 0) {
     split(s, a, "\t")
     if (a[1] == "text" || a[1] == "num") {   # keyed apart from the names, so no word of a file ever matches them
       m = SUBSEP a[1] SUBSEP a[2]; kind[m] = a[1]; lit[m] = a[2]; order[++nn] = m
-      if (a[1] == "text") texts[++nt] = m; else { numkey[a[2]] = m; nnum++ }
+      if (a[1] == "text") { textkey[a[2]] = m; nt++ } else { numkey[a[2]] = m; nnum++ }
     } else if (!(a[2] in kind)) { kind[a[2]] = a[1]; order[++nn] = a[2]; if (a[1] == "key") nk++ }
   }
   while ((getline s < (list "/headers")) > 0) touched[s] = 1
@@ -263,12 +263,13 @@ BEGIN {
     istest = (f ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$|(^|\/)test_[^\/]*\.py$/)
     ln = 0; cur = ""; bytes = 0
     while ((getline s < ("./" f)) > 0) {
-      bytes += length(s) * (istest ? 1 + int(nt / 8) : 1)   # long lines, or many texts to look up: read the clock by work too
+      bytes += length(s)   # long lines: read the clock by bytes too
       if (ln++ % 2000 == 0 || bytes > 1000000) { bytes = 0; if (now() - start >= max) { stopped = 1; break } }
       if (istest) cur = title(s)
-      if (nt && istest && s ~ /["'`]/) for (i = 1; i <= nt; i++) {
-        m = texts[i]
-        if (index(s, SQ lit[m] SQ) || index(s, "\"" lit[m] "\"") || index(s, "`" lit[m] "`")) once(m)
+      # each stretch between two of the same quote is looked up once: one lookup per removed text stopped a large diff at the time cap
+      if (nt && istest && s ~ /["'`]/) for (qi = 1; qi <= 3; qi++) {
+        ns = split(s, seg, substr(quotes, qi, 1))
+        for (i = 2; i < ns; i++) if (seg[i] in textkey) once(textkey[seg[i]])
       }
       if (nnum && (f in touched)) {   # one split: cutting the line number by number grew with its square
         x = s; gsub(/[^A-Za-z0-9_.#-]+/, " ", x); nx = split(x, tok, " ")
