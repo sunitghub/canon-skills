@@ -609,7 +609,8 @@ offs() { cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.rejected"' | g
 done_spec() { "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null 2>&1 || true; rm -f "$t/gate-snapshot.txt"* "$t/spec-review.md"; }
 runs() { # <case>: the spec check goes out, once
   local n; n="$(nspec)"; sc "${@:2}"
-  assert_eq 0 "$code" "t-3476 $1: $err"; assert_contains "$out" "You are canon's spec checker for ticket $id"; assert_eq "$((n + 1))" "$(nspec)" "t-3476 $1"
+  [[ "$code" == 0 ]] || fail "t-3476 $1: the spec check was not let through: $err"
+  assert_contains "$out" "You are canon's spec checker for ticket $id"; assert_eq "$((n + 1))" "$(nspec)" "t-3476 $1"
   done_spec
 }
 cfg 'on: [reviewer]'; signoff "Tier: normal | Risk: x"
