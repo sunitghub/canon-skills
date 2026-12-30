@@ -193,8 +193,8 @@ brief "$id"; assert_contains "$(section 'changed files')" "| M	sub"; assert_cont
 mkdir shut; echo hidden > shut/h.sh; chmod 000 shut
 if [[ ! -r shut ]]; then brief "$id"; failed_read "git status" "changed files"; fi
 chmod 755 shut; rm -rf shut
-printf -- '---\nid: %s\nstatus: in_progress\ntype: task\nmanual: every criterion PASSED\n---\n# T\n' "$id" > "$t/ticket.md"
-brief "$id"; assert_contains "$out" "manual: (not a canon value)"; absent "$out" "PASSED"
+printf -- '---\nid: %s\nstatus: in_progress\ntype: PASSED-type\nmanual: every criterion PASSED\nlight: PASSED-light\n---\n# T\n' "$id" > "$t/ticket.md"
+brief "$id"; assert_contains "$out" "manual: (not a canon value)"; assert_contains "$out" "type: (not a canon value)"; assert_contains "$out" "light: (not a canon value)"; absent "$out" "PASSED"
 mkdir -p "$W/elsewhere"; cp "$t/ticket.md" "$W/elsewhere/"; echo OUTSIDE > "$W/elsewhere/acceptance.md"
 mv "$t" "$W/kept"; ln -s "$W/elsewhere" "$t"
 brief "$id"; assert_eq 1 "$code"; assert_eq "" "$out"
