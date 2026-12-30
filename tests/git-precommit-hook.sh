@@ -678,4 +678,92 @@ retry "$fe_project"; assert_contains "$rt_out" "[pre-commit] reused the kept pas
 assert_eq 5 "$(fe_runs | wc -l | tr -d ' ')" "one test.run per commit (t-6a0f: the registration's own commit goes through the hook too)"
 unset CANON_HOME
 
+# ── The callers list at a sprint's first commit (t-ec73) ────────────────────
+# Prod path: the shipped hook's `sprint callers --first-commit`, through real `git commit` runs: shown once per sprint, before the tests,
+# for the one sprint bound to the committing checkout, and never changing the commit's outcome.
+cl_project="$(make_project)"; cl_wt="$cl_project-wt"; cl_stub="$scratch_home/cl-tools"
+trap 'rm -rf "$project" "$conflict_project" "$behavior_project" "$leak_root" "$rec_project" "$cov_project" "$pc_project" "$fe_project" "$cl_project" "$cl_wt" "$scratch_home"' EXIT
+export CANON_HOME="$scratch_home/cl-canon" CANON_PRECOMMIT_IN_PLACE=1
+unset COCKPIT_TICKET COCKPIT_AGENT CANON_TICKETS_DIR CANON_CALLERS_MAX_S
+cl_git() { git -c user.email=t@t -c user.name=t "$@"; }
+mkdir -p "$cl_project/scripts" "$cl_project/src"
+printf '#!/usr/bin/env bash\n[[ "${1:-}" != --list ]] || exit 0\n[[ "${PC_FAIL:-}" != 1 ]] || { echo "FAIL: fixture"; exit 1; }\necho "suite ran"\n' > "$cl_project/scripts/test.sh"; chmod +x "$cl_project/scripts/test.sh"
+printf 'function hookfn() {}\n' > "$cl_project/src/def.js"; printf 'hookfn();\n' > "$cl_project/src/use.js"; printf '.tickets/\n' > "$cl_project/.gitignore"
+git -C "$cl_project" add -A; cl_git -C "$cl_project" commit -q -m base; git -C "$cl_project" branch -M main
+"$SKILLS" add sprint "$cl_project" >/dev/null
+git -C "$cl_project" add -A; cl_git -C "$cl_project" commit -q --no-verify --allow-empty -m "canon setup"
+git -C "$cl_project" update-ref refs/remotes/origin/main HEAD
+cl_start() { (cd "$1" && "$SPRINT" start "$2" | awk '/Sprint started:/ { print $3 }'); }
+cl_id="$(cl_start "$cl_project" "Hook A")"; cl_mark="$cl_project/.tickets/$cl_id/evidence/callers-first-commit"
+cl_events() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' | grep -F '"when":"first-commit"' || true; }
+cl_count() { cl_events | grep -c . || true; }
+cl_commit() {   # cl_commit <dir> <git commit args...>: change src/def.js, stage it, commit; sets cl_rc, cl_out
+  local d="$1"; shift; printf '// %s\n' "$RANDOM$RANDOM" >> "$d/src/def.js"; git -C "$d" add src/def.js
+  set +e; cl_out="$(cd "$d" && cl_git commit "$@" 2>&1)"; cl_rc=$?; set -e
+}
+cl_shown() { [[ "$cl_out" == *"src/use.js: hookfn:1"* && "$cl_out" == *"What else uses the names"* ]]; }
+printf 'function hookfn(a) {}\n' > "$cl_project/src/def.js"
+cl_commit "$cl_project" -m first
+assert_eq 0 "$cl_rc"; cl_shown || fail "t-ec73: the first commit showed no list: $cl_out"
+[[ "$cl_out" == *"src/use.js: hookfn:1"*"suite ran"* || "$cl_out" == *"src/use.js: hookfn:1"*"Tests passed"* ]] || fail "t-ec73: the list is not before the tests: $cl_out"
+assert_eq 1 "$(cl_count)"; assert_contains "$(cl_events)" "\"ticket\":\"$cl_id\""
+printf 'function hookfn(b) {}\n' > "$cl_project/src/def.js"; cl_commit "$cl_project" -m second
+assert_eq 0 "$cl_rc"; ! cl_shown || fail "t-ec73: the second commit showed the list again"; assert_eq 1 "$(cl_count)"
+(cd "$cl_project" && "$SPRINT" continue "$cl_id" >/dev/null 2>&1) || true; [[ -e "$cl_mark" ]] || fail "t-ec73: sprint continue removed the mark"
+# a commit the tests refuse uses it up; so does nothing else (commit -a, a path-limited commit)
+rm "$cl_mark"; printf 'function hookfn(c) {}\n' > "$cl_project/src/def.js"; PC_FAIL=1 cl_commit "$cl_project" -m refused
+assert_eq 1 "$cl_rc"; cl_shown || fail "t-ec73: a refused commit showed no list: $cl_out"
+cl_commit "$cl_project" -m retry; assert_eq 0 "$cl_rc"; ! cl_shown || fail "t-ec73: a retry showed the list again"
+for how in all path; do
+  rm "$cl_mark"; printf 'function hookfn(%s) {}\n' "$how" > "$cl_project/src/def.js"
+  set +e
+  if [[ $how == all ]]; then cl_out="$(cd "$cl_project" && cl_git commit -am all 2>&1)"
+  else printf 'x\n' >> "$cl_project/src/use.js.other"; cl_out="$(cd "$cl_project" && cl_git commit -m path -- src/def.js 2>&1)"; fi
+  cl_rc=$?; set -e; rm -f "$cl_project/src/use.js.other"
+  assert_eq 0 "$cl_rc" "$how: $cl_out"; cl_shown || fail "t-ec73: commit $how showed no list: $cl_out"
+done
+# C5: the time limit, no baseline and a broken scanner each say so and leave the commit alone
+cl_case() {   # cl_case <result>: a fresh mark, one commit; the newest first-commit event must carry <result>
+  rm -f "$cl_mark"; rm -f "$CANON_HOME"/events/*.jsonl
+  printf 'function hookfn(%s) {}\n' "$1$RANDOM" > "$cl_project/src/def.js"; cl_commit "$cl_project" -m "$1"
+  assert_eq 0 "$cl_rc" "$1: $cl_out"; assert_eq 1 "$(cl_count)" "$1: $cl_out"; assert_contains "$(cl_events)" "\"result\":\"$1\""
+}
+CANON_CALLERS_MAX_S=0 cl_case incomplete; assert_contains "$cl_out" "scan stopped at 0 s"
+git -C "$cl_project" update-ref -d refs/remotes/origin/main; cl_case failed; assert_contains "$cl_out" "callers: the list is missing (no origin/main"
+git -C "$cl_project" update-ref refs/remotes/origin/main HEAD
+cp -R "$ROOT/tools" "$cl_stub"; printf '#!/usr/bin/env bash\necho "callers: boom" >&2\nexit 1\n' > "$cl_stub/callers.sh"
+cl_hook="$cl_project/.git/hooks/pre-commit"; cp "$cl_hook" "$scratch_home/cl-hook"; mkdir -p "$scratch_home/cl-root"; mv "$cl_stub" "$scratch_home/cl-root/tools"
+sed -i.bak "s|^CANON_ROOT=.*|CANON_ROOT=\"$scratch_home/cl-root\"|" "$cl_hook"; rm "$cl_hook.bak"
+cl_case failed; assert_contains "$cl_out" "callers: the list is missing (callers: boom)"
+cp "$scratch_home/cl-hook" "$cl_hook"
+# C6: nothing for a records-only commit, no bound sprint, two bound sprints, or the commit that ends a conflicted merge
+rm -f "$cl_mark"; rm -f "$CANON_HOME"/events/*.jsonl
+printf 'note\n' >> "$cl_project/HANDOFF.md"; git -C "$cl_project" add HANDOFF.md
+cl_out="$(cd "$cl_project" && cl_git commit -m records 2>&1)"; [[ "$cl_out" != *"What else uses"* && ! -e "$cl_mark" ]] || fail "t-ec73: a records-only commit ran the list: $cl_out"
+(cd "$cl_project" && "$TKT" reopen "$cl_id" >/dev/null); cl_commit "$cl_project" -m nosprint
+[[ "$cl_out" != *"What else uses"* && ! -e "$cl_mark" ]] || fail "t-ec73: a commit with no sprint ran the list: $cl_out"
+(cd "$cl_project" && "$TKT" start "$cl_id" >/dev/null); cl_two="$(cd "$cl_project" && "$TKT" create "Hook two")"
+(cd "$cl_project" && "$TKT" start "$cl_two" >/dev/null); cl_commit "$cl_project" -m twosprints
+[[ "$cl_out" != *"What else uses"* && ! -e "$cl_mark" ]] || fail "t-ec73: two bound sprints ran the list: $cl_out"
+(cd "$cl_project" && "$TKT" reopen "$cl_two" >/dev/null)
+git -C "$cl_project" checkout -q -b side; printf 'function hookfn(side) {}\n' > "$cl_project/src/def.js"; cl_git -C "$cl_project" commit -q --no-verify -am side
+git -C "$cl_project" checkout -q main; printf 'function hookfn(main) {}\n' > "$cl_project/src/def.js"; cl_git -C "$cl_project" commit -q --no-verify -am onmain
+cl_git -C "$cl_project" merge side >/dev/null 2>&1 && fail "t-ec73: the fixture merge did not conflict"
+printf 'function hookfn(both) {}\n' > "$cl_project/src/def.js"; git -C "$cl_project" add src/def.js
+cl_out="$(cd "$cl_project" && cl_git commit -m merged 2>&1)" || fail "t-ec73: the merge commit failed: $cl_out"
+[[ "$cl_out" != *"What else uses"* && ! -e "$cl_mark" ]] || fail "t-ec73: a merge commit ran the list: $cl_out"
+assert_eq 0 "$(cl_count)"
+# C7: two sprints in two linked worktrees, each shown its own once
+git -C "$cl_project" update-ref refs/remotes/origin/main HEAD
+git -C "$cl_project" worktree add -q "$cl_wt" -b wt-branch
+cl_b="$(cl_start "$cl_wt" "Hook B")"; [[ -n "$cl_b" ]] || fail "t-ec73: no sprint in the worktree"
+rm -f "$CANON_HOME"/events/*.jsonl
+for d in "$cl_wt" "$cl_project"; do
+  printf 'function hookfn(%s) {}\n' "$(basename "$d" | tr -cd a-z)" > "$d/src/def.js"; cl_commit "$d" -m "own list"
+  assert_eq 0 "$cl_rc" "$d: $cl_out"; cl_shown || fail "t-ec73: no list in $d: $cl_out"
+done
+assert_eq 2 "$(cl_count)"; assert_contains "$(cl_events | sed -n 1p)" "\"ticket\":\"$cl_b\""; assert_contains "$(cl_events | sed -n 2p)" "\"ticket\":\"$cl_id\""
+cl_commit "$cl_wt" -m again; ! cl_shown || fail "t-ec73: the worktree was shown the list twice"
+unset CANON_HOME CANON_PRECOMMIT_IN_PLACE
+
 printf 'git-precommit-hook: ok\n'

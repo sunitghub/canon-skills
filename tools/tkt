@@ -227,7 +227,7 @@ current_id() {
     [[ "$(get_field "$file" status)" == "in_progress" ]] || continue
     [[ "$(_ticket_cwd_binding "$file")" == "$my_wt" ]] || continue
     matches+=("$(get_field "$file" id)")
-  done < <(ticket_files "$dir")
+  done < <(ticket_files "$dir" | tr '\n' '\0' | xargs -0 grep -l '^status:.*in_progress' 2>/dev/null || true)   # t-ec73: 4 s to 0.1 s on 2,200 tickets
 
   case ${#matches[@]} in
     1) echo "${matches[0]}" ;;

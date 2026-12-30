@@ -293,6 +293,46 @@ canon_event() {
   return 0
 }
 
+# callers_run <when> <ticket dir> <callers.sh args>... — t-ec73: the one runner of tools/callers.sh: times it, writes the
+# callers.listed event (counts only; none with no ticket dir) and leaves what it printed in CALLERS_OUT. Returns 1 when the scan failed.
+# Run it in the checkout to scan.
+callers_run() {
+  local when="$1" tdir="$2" t0 rc=0; shift 2
+  t0="$(_now_ms)"
+  CALLERS_OUT="$(bash "$(dirname "${BASH_SOURCE[0]}")/callers.sh" "$@" 2>&1)" || rc=$?
+  callers_event "$when" "$tdir" "$(($(_now_ms) - t0))" "$rc"
+  return $((rc != 0))
+}
+
+# callers_event <when> <ticket dir> <ms> <rc> — the event of one run, from CALLERS_OUT; a run that never started passes rc 1.
+callers_event() {
+  local when="$1" tdir="$2" ms="$3" rc="$4" result=failed names=0 places=0 tests=0 out nl=$'\n'
+  [[ -n "$tdir" ]] || return 0
+  if (( rc == 0 )); then
+    out="$nl${CALLERS_OUT-}"
+    local re='^callers: [0-9]+ names from .*; [0-9]+ references .*, [0-9]+ tests$' head="${CALLERS_OUT%%$nl*}"
+    if [[ "$head" =~ $re ]]; then
+      names="${head#callers: }"; names="${names%% *}"
+      places="${head#*; }"; places="${places%% *}"
+      tests="${head##*, }"; tests="${tests%% *}"
+    fi
+    if [[ "$out" == *"$nl  scan stopped at "* ]]; then result=incomplete
+    elif [[ "$places" == 0 && "$out" != *"$nl  too common to list: "* && "$out" != *"$nl  ... "* ]]; then result=none
+    else result=listed; fi
+  fi
+  canon_event callers.listed sprint "$(dirname "$(dirname "$tdir")")" "ticket=${tdir##*/}" "when=$when" "names=$names" \
+    "places=$places" "tests=$tests" "ms=$ms" "result=$result"
+}
+
+# _now_ms — milliseconds from date where it has %N (GNU, recent macOS), else whole seconds
+_now_ms() {
+  local n; n="$(date +%s%N 2>/dev/null)" || n=""
+  if [[ "$n" =~ ^[0-9]{19}$ ]]; then echo "${n:0:13}"; else echo "$(($(date +%s) * 1000))"; fi
+}
+
+# t-ec73: the list the builder saw (first commit, or by hand), kept apart from the gates' callers.tsv for gate.finding's `seen`
+callers_seen_drop() { [[ -L "$1" || -L "$1/evidence" ]] || rm -f -- "$1/evidence/callers-seen.tsv"; }
+
 # machine_line — this machine in one line from the board binary (t-c542: OS and version, chip, cores, RAM; never the hostname),
 # when it has `machine` (checked through --help: an older board takes the word for a port and serves); else fails.
 machine_line() {

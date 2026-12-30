@@ -117,6 +117,12 @@ if [ -n "$STAGED_PATHS" ]; then
     esac
   done <<< "$STAGED_PATHS"
 fi
+# t-ec73: a sprint's first commit of anything but records shows what else uses the changed names, before the tests (once per sprint;
+# advisory). git's own variables would aim the scan at this commit's temporary index.
+if [[ -n "$STAGED_PATHS" && "$RECORDS_ONLY" != 1 && -f "$CANON_ROOT/tools/sprint" ]]; then
+  env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_PREFIX -u COCKPIT_TICKET bash "$CANON_ROOT/tools/sprint" callers --first-commit </dev/null || true
+fi
+
 if [[ "$RECORDS_ONLY" == 1 && -x "$TEST_RUNNER" ]]; then
   echo "[pre-commit] Records only (.tickets/, HANDOFF, LEARNINGS, DECISIONS): test suite skipped."
 elif [[ -x "$TEST_RUNNER" ]]; then

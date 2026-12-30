@@ -313,10 +313,13 @@ gd >/dev/null 2>&1 && fail "gate-done passed a report with no Dead code line"
 assert_eq "" "$(events)"; [[ ! -e "$t/gate-findings.reviewer.sum" ]] || fail "a refused report left a marker"
 cp "$W/good" "$t/review-notes.md"
 git commit -q --allow-empty -m "after the review"   # t-9588: a later commit does not change the commit the reviewer read
+printf 'saveDraft\tfn\tsrc/other.js\t1\n' > "$t/evidence/callers-seen.tsv"   # t-ec73: the builder's own list
 gd >/dev/null || fail "gate-done failed"
 assert_eq 4 "$(events | grep -cF "\"head\":\"$graded\"")"
 assert_eq 4 "$(events | wc -l | tr -d ' ')"
-one="$(events | sed -n 1p)"; assert_contains "$one" '"class":"missed-caller","file":"src/other.js"'; assert_contains "$one" '"line":"1","listed":"line"'
+one="$(events | sed -n 1p)"; assert_contains "$one" '"class":"missed-caller","file":"src/other.js"'; assert_contains "$one" '"line":"1","listed":"line"'; assert_contains "$one" '"seen":"line"'
+assert_contains "$(events | sed -n 2p)" '"seen":"file"'; assert_contains "$(events | sed -n 3p)" '"seen":"no"'; absent "$(events | sed -n 4p)" '"seen"'
+rm "$t/evidence/callers-seen.tsv"
 assert_contains "$(events | sed -n 2p)" '"listed":"file"'
 assert_contains "$(events | sed -n 3p)" '"listed":"no"'
 assert_contains "$(events | sed -n 4p)" '"class":"unknown"'
@@ -364,5 +367,85 @@ rm "$t/gate-findings.reviewer.sum"
 printf 'evaluator-run-id: 1-1\n\n## Findings\n1. src/other.js:1 still passes one argument [class: missed-caller]\n' > "$W/eval.md"
 got="$("$SPRINT_CHECK_BIN" gate-findings --report "$W/eval.md" --role evaluator --table "$TOOLS_DIR/finding-classes.tsv" --root "$project")"
 assert_eq $'missed-caller\x1fsrc/other.js\x1f1\x1f' "$got"
+
+# --- t-ec73: removed quoted text and numbers, the callers.listed event and the builder's saved list ---
+# 11. text: each quote style in a test file; num: a line of a file the diff changes. Never: re-added, no letter, a backslash, short, a text
+# only a test file removed, a number in an unchanged file or glued to a dot (C1)
+cd "$project"; git checkout -q .
+printf 'const A = "Close me"; const B = "Keep me"; const C = "---"; const D = "a\\nb"; const E = "no"; // limit 300\nconst F = `Tick tock`;\n' > src/txt.js
+printf "const G = 'Single one';\n// 300 again\n" >> src/txt.js
+printf "x('Close me'); y(\"Single one\"); z(\`Tick tock\`);\nk('Keep me', '---', 'a\\\\nb', 'no');\nq('Only in test');\n" > tests/txt.spec.js
+printf "w('Only in test');\n" > tests/txt2.spec.js
+printf 'limit 300\nold 1.300 v300\n' > src/unchanged.txt.js
+git add -A; git commit -q -m texts
+printf 'const B = "Keep me"; // limit 400\n// 300 again\n' > src/txt.js
+sed -i.bak "s/q('Only in test');/q('other words');/" tests/txt.spec.js; rm tests/txt.spec.js.bak
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+assert_eq "1," "$(row "'Close me'" text tests/txt.spec.js)"
+assert_eq "1," "$(row "'Single one'" text tests/txt.spec.js)"
+assert_eq "1," "$(row "'Tick tock'" text tests/txt.spec.js)"
+assert_eq "" "$(row "'Keep me'" text tests/txt.spec.js)"
+assert_eq "" "$(row "'Only in test'" text tests/txt2.spec.js)"
+absent "$out" "'---'"; absent "$out" "'a"; absent "$out" "'no'"
+assert_eq "" "$(row 300 num src/unchanged.txt.js)"; absent "$out" "unchanged.txt.js"
+absent "$out" "v300"
+assert_contains "$out" "src/txt.js: 300:2"
+awk -F'\t' '!/^#/ && NF != 4 { bad = 1 } END { exit bad }' "$W/tsv" || fail "a saved row has not 4 columns: $(cat "$W/tsv")"
+git checkout -q .
+# 12. the limits hold for the new kinds: over 20 uses is a count, the time cap marks the list, no backtick or long line (C2)
+printf 'const A = "often `said` here";\n' > src/often.js; for i in $(seq 21); do echo "f('often \`said\` here'); // $i"; done > tests/often.spec.js
+printf 'const B = "%s";\n' "$(printf 'w%.0s' $(seq 70))" >> src/often.js; printf "g('%s');\n" "$(printf 'w%.0s' $(seq 70))" >> tests/often.spec.js
+git add -A; git commit -q -m often; : > src/often.js
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+assert_contains "$out" "too common to list: 'often said here' (21 references)"
+absent "$out" '`'
+awk 'length($0) > 200 { bad = 1 } END { exit bad }' <<< "$out" || fail "a line over 200 bytes"
+CANON_CALLERS_MAX_S=0 run --base HEAD --tsv "$W/tsv"; assert_eq "# incomplete" "$(head -n 1 "$W/tsv")"
+git checkout -q .
+
+# 13. sprint callers writes one by-hand event with the counts of the list's first line, in a repo with odd file names (C8, C9)
+listed() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' || true; }
+field() { sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p" <<< "$1"; }
+rm -f "$CANON_HOME"/events/*.jsonl
+printf 'function oddfn() {}\n' > src/odd.js
+for f in "src/a b.js" "src/q'x é.js" "tests/o dd.spec.js"; do printf 'oddfn();\n' > "$f"; done
+git add -A; git commit -q -m odd; git update-ref "$ref" HEAD
+printf 'function oddfn(a) {}\n' > src/odd.js
+out="$("$SPRINT" callers "$id")"; ev="$(listed)"; assert_eq 1 "$(grep -c . <<< "$ev")"
+assert_eq "by-hand" "$(field "$ev" when)"; assert_eq "listed" "$(field "$ev" result)"
+head1="${out%%$'\n'*}"; assert_eq "callers: $(field "$ev" names) names from the diff; $(field "$ev" places) references outside it in 3 files, $(field "$ev" tests) tests" "$head1"
+assert_eq "1 3 0" "$(field "$ev" names) $(field "$ev" places) $(field "$ev" tests)"
+[[ "$(field "$ev" ms)" =~ ^[0-9]+$ ]] || fail "ms is not digits: $ev"
+for k in names places tests ms; do [[ "$(field "$ev" $k)" =~ ^[0-9]+$ ]] || fail "$k is not digits: $ev"; done
+absent "$ev" "odd.js"; absent "$ev" "oddfn"
+[[ -f "$t/evidence/callers-seen.tsv" ]] || fail "a by-hand run kept no list for seen"
+git checkout -q .
+rm -f "$CANON_HOME"/events/*.jsonl; "$SPRINT" callers "$id" >/dev/null; ev="$(listed)"; assert_eq "none 0 0 0" "$(field "$ev" result) $(field "$ev" names) $(field "$ev" places) $(field "$ev" tests)"
+# 14. a failing scanner or no baseline: exit 1 as before, one `failed` event, and the earlier list is gone (C8, C10)
+nc="$W/broken-tools"; cp -R "$TOOLS_DIR" "$nc"; printf '#!/usr/bin/env bash\necho "callers: boom" >&2\nexit 1\n' > "$nc/callers.sh"
+for how in scanner baseline; do
+  "$SPRINT" callers "$id" >/dev/null; [[ -f "$t/evidence/callers-seen.tsv" ]] || fail "no list to remove"
+  rm -f "$CANON_HOME"/events/*.jsonl; code=0
+  if [[ $how == scanner ]]; then "$nc/sprint" callers "$id" >/dev/null 2>"$W/err" || code=$?
+  else git update-ref -d "$ref"; "$SPRINT" callers "$id" >/dev/null 2>"$W/err" || code=$?; git update-ref "$ref" HEAD; fi
+  assert_eq 1 "$code" "$how"; ev="$(listed)"; assert_eq 1 "$(grep -c . <<< "$ev")"; assert_eq "failed 0 0 0" "$(field "$ev" result) $(field "$ev" names) $(field "$ev" places) $(field "$ev" tests)"
+  [[ ! -e "$t/evidence/callers-seen.tsv" ]] || fail "a failed by-hand run ($how) left the list for seen"
+done
+assert_grep "no git baseline" "$W/err"
+# a failed first-commit run removes it too, and so does a new sprint start
+"$SPRINT" callers "$id" >/dev/null; rm -f "$t/evidence/callers-first-commit"
+"$nc/sprint" callers --first-commit >/dev/null 2>&1 || fail "a failing first-commit run changed the exit code"
+[[ -e "$t/evidence/callers-first-commit" && ! -e "$t/evidence/callers-seen.tsv" ]] || fail "a failed first-commit run left the list for seen"
+"$SPRINT" callers "$id" >/dev/null; "$TOOLS_DIR/tkt" reopen "$id" >/dev/null; "$SPRINT" start "$id" >"$W/err" 2>&1 || fail "sprint start again: $(tail -3 "$W/err")"
+[[ ! -e "$t/evidence/callers-seen.tsv" && ! -e "$t/evidence/callers-first-commit" ]] || fail "sprint start kept the saved list or the mark"
+
+# 15. gate.finding's seen is read from the builder's list, not the gates' (C10)
+printf 'function oddfn(a) {}\n' > src/odd.js; "$SPRINT" callers "$id" >/dev/null; git checkout -q .
+printf '# Review Notes\nModel: sonnet (Admin Reviewer default, claude)\nChanged files: src/odd.js\n## Findings\nCorrectness: src/a b.js:1 x [severity: low · confidence: high · class: missed-caller]\n' > "$W/seen.md"
+printf 'evaluator-run-id: 1-1\n\n## Findings\n1. tests/txt2.spec.js:1 a [class: missed-caller]\n2. src/odd.js:1 b [class: missed-caller]\n' > "$W/seen-eval.md"
+printf 'oddfn\tfn\ttests/txt2.spec.js\t1\n' > "$t/evidence/callers-seen.tsv"
+printf 'oddfn\tfn\tsrc/odd.js\t1\n' > "$W/gates.tsv"
+got="$("$SPRINT_CHECK_BIN" gate-findings --report "$W/seen-eval.md" --role evaluator --table "$TOOLS_DIR/finding-classes.tsv" --root "$project" --callers "$W/gates.tsv" --seen "$t/evidence/callers-seen.tsv")"
+assert_eq $'missed-caller\x1ftests/txt2.spec.js\x1f1\x1fno\x1fline\nmissed-caller\x1fsrc/odd.js\x1f1\x1fline\x1fno' "$got"
 
 echo "callers: OK"

@@ -311,6 +311,7 @@ EOF
   set_or_add_field "$tdir/ticket.md" run_agent "$run_agent"
   [[ -z "$run_preset" ]] || set_or_add_field "$tdir/ticket.md" run_preset "$run_preset"
   [[ -z "$run_pipeline" ]] || set_or_add_field "$tdir/ticket.md" run_pipeline "$run_pipeline"
+  [[ -L "$tdir" || -L "$tdir/evidence" ]] || rm -f -- "$tdir/evidence/callers-first-commit" "$tdir/evidence/callers-seen.tsv"   # t-ec73: a new start shows the list again
   local start_base; start_base="$(git -C "$root" rev-parse -q --verify HEAD 2>/dev/null)" || start_base=""   # t-7a51: the door's base
   # t-5eb5: started inside a Cockpit scratch session: name that session, so its tab can offer Continue as this ticket
   local scratch_sid=""
@@ -1403,37 +1404,67 @@ cmd_next() {
 # never stops approve or a gate.
 cmd_callers() {
   local id="${1:-}" tdir repo base
+  [[ $# -ne 1 || "$id" != --first-commit ]] || { _callers_first_commit; return 0; }
   [[ $# -eq 1 && "$id" =~ ^t-[a-z0-9]{4}$ ]] || { echo "usage: sprint callers <ticket-id>" >&2; exit 2; }
   tdir="$(ticket_dir_for "$id")"
   [[ -f "$tdir/ticket.md" ]] || { echo "sprint callers: no ticket $id here" >&2; exit 2; }
   [[ ! -L "$tdir" ]] || { echo "sprint callers: $tdir is a symlink; no list written" >&2; exit 1; }
   tdir="$(cd "$tdir" && pwd -P)"
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
-  base="$(gate_base "$repo")" || { _callers_drop "$tdir"; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
-  cd "$repo" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --tsv "$tdir/evidence/callers.tsv"
+  base="$(gate_base "$repo")" || { _callers_drop "$tdir"; callers_seen_drop "$tdir"; callers_event by-hand "$tdir" 0 1; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
+  cd "$repo" || exit 1
+  callers_run by-hand "$tdir" --base "$base" --tsv "$tdir/evidence/callers.tsv" || { callers_seen_drop "$tdir"; printf '%s\n' "$CALLERS_OUT" >&2; exit 1; }
+  printf '%s\n' "$CALLERS_OUT"
+  callers_seen_drop "$tdir"
+  cp -- "$tdir/evidence/callers.tsv" "$tdir/evidence/callers-seen.tsv" 2>/dev/null || true
+}
+
+# t-ec73: the pre-commit hook's call, `sprint callers --first-commit`. Once per sprint, the list for the one sprint bound to this
+# checkout. It never fails a commit: no sprint, two, or a commit ending a merge say nothing.
+_callers_first_commit() {
+  local cur id tdir repo base mark
+  repo="$(worktree_root 2>/dev/null)" || return 0
+  ! git -C "$repo" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
+  cur="$(bash "$TKT_BIN" current 2>/dev/null </dev/null)" || return 0
+  id="${cur%% *}"
+  [[ "$id" =~ ^t-[a-z0-9]{4}$ ]] || return 0
+  tdir="$(ticket_dir_for "$id")"
+  [[ -f "$tdir/ticket.md" && ! -L "$tdir" && ! -L "$tdir/evidence" ]] || return 0
+  tdir="$(cd "$tdir" && pwd -P)"; mark="$tdir/evidence/callers-first-commit"
+  [[ ! -e "$mark" && ! -L "$mark" ]] || return 0
+  { mkdir -p "$tdir/evidence" && : > "$mark"; } 2>/dev/null || { echo "callers: the list is missing (its first-commit mark cannot be written)"; return 0; }
+  echo "[pre-commit] What else uses the names this sprint changed (shown once; 'sprint callers $id' shows it again):"
+  if ! base="$(gate_base "$repo")"; then
+    callers_seen_drop "$tdir"; callers_event first-commit "$tdir" 0 1; echo "callers: the list is missing ($base)"; return 0
+  fi
+  cd "$repo" || return 0
+  if callers_run first-commit "$tdir" --base "$base" --tsv "$tdir/evidence/callers-seen.tsv" --max-lines 60; then printf '%s\n' "$CALLERS_OUT"
+  else callers_seen_drop "$tdir"; echo "callers: the list is missing (${CALLERS_OUT##*$'\n'})"; fi
 }
 
 # a run that cannot start leaves no earlier list for gate.finding to read; never through a symlinked folder
 _callers_drop() { [[ -L "$1" || -L "$1/evidence" ]] || rm -f -- "$1/evidence/callers.tsv"; }
 
+# _callers_print <when> <ticket dir> <callers.sh args>... — the list, or one line saying why there is none
+_callers_print() {
+  if callers_run "$@"; then printf '%s\n' "$CALLERS_OUT"; else echo "callers: the list is missing (${CALLERS_OUT##*$'\n'})"; fi
+}
+
 # _callers_plan <plan.md> — the list for the names ## Approach puts in backticks (there is no diff at approval)
 _callers_plan() {
-  local repo tmp out
+  local repo tmp
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
   tmp="$(mktemp)" || return 0
   _acceptance_section "Approach" "$1" > "$tmp" || true
-  if out="$(cd "$repo" && bash "$SCRIPT_DIR/callers.sh" --plan "$tmp" 2>&1)"; then printf '%s\n' "$out"
-  else echo "callers: the list is missing (${out##*$'\n'})"; fi
+  (cd "$repo" && _callers_print plan "$(cd "$(dirname "$1")" && pwd -P)" --plan "$tmp") || true
   rm -f "$tmp"
 }
 
-# _callers_block <repo> <ticket dir> — the list of a gate prompt: HEAD against the gates' base, at most 60 lines, the full one saved
+# _callers_block <repo> <ticket dir> <role> — the list of a gate prompt: HEAD against the gates' base, at most 60 lines, the full one saved
 _callers_block() {
-  local base out
-  base="$(gate_base "$1")" || { _callers_drop "$2"; echo "callers: the list is missing (no git baseline)"; return 0; }
-  out="$(cd "$1" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head HEAD --tsv "$2/evidence/callers.tsv" --max-lines 60 2>&1)" \
-    || { echo "callers: the list is missing (${out##*$'\n'})"; return 0; }
-  printf '%s\n' "$out"
+  local base
+  base="$(gate_base "$1")" || { _callers_drop "$2"; callers_event "$3" "$2" 0 1; echo "callers: the list is missing (no git baseline)"; return 0; }
+  (cd "$1" && _callers_print "$3" "$2" --base "$base" --head HEAD --tsv "$2/evidence/callers.tsv" --max-lines 60) || echo "callers: the list is missing"
 }
 
 # _closed_head — t-9588: `head=<id>` for sprint.completed, the commit of the checkout this sprint ran in (a linked worktree's own)
@@ -1446,7 +1477,7 @@ _closed_head() {
 # _gate_findings <id> <role> <ticket dir> <report> — one gate.finding event per class-tagged finding (canon-go gate-findings, the parser
 # finding-classes uses). Once per report: a marker holds its checksum. Observer-only: it never changes gate-done's exit.
 _gate_findings() {
-  local id="$1" role="$2" tdir="$3" report="$4" b sum mark repo rows cls file line listed
+  local id="$1" role="$2" tdir="$3" report="$4" b sum mark repo rows cls file line listed seen seenarg=()
   b="$(board_has 'gate-findings --report')" || return 0
   sum="$(cksum < "$report")" || return 0
   mark="$tdir/gate-findings.$role.sum"
@@ -1460,10 +1491,11 @@ _gate_findings() {
     at="$(sed -n '/^head=/{s///p;q;}' "$tdir/gate-snapshot.txt")"
   fi
   hf="$(event_id_field gate.finding head "$at")"
-  rows="$("$b" gate-findings --report "$report" --role "$role" --table "$(class_table)" --root "$repo" --callers "$tdir/evidence/callers.tsv" </dev/null)" || return 0
-  while IFS=$'\x1f' read -r cls file line listed; do
+  board_has '[--seen <tsv>]' >/dev/null && seenarg=(--seen "$tdir/evidence/callers-seen.tsv")   # t-ec73: an older canon-go has no --seen
+  rows="$("$b" gate-findings --report "$report" --role "$role" --table "$(class_table)" --root "$repo" --callers "$tdir/evidence/callers.tsv" ${seenarg[@]+"${seenarg[@]}"} </dev/null)" || return 0
+  while IFS=$'\x1f' read -r cls file line listed seen; do
     [[ -n "$cls" ]] || continue
-    canon_event gate.finding sprint "$(project_root)" "ticket=$id" "role=$role" "class=$cls" ${file:+"file=$file"} ${line:+"line=$line"} ${listed:+"listed=$listed"} ${hf:+"$hf"}
+    canon_event gate.finding sprint "$(project_root)" "ticket=$id" "role=$role" "class=$cls" ${file:+"file=$file"} ${line:+"line=$line"} ${listed:+"listed=$listed"} ${seen:+"seen=$seen"} ${hf:+"$hf"}
   done <<<"$rows"
   printf '%s\n' "$sum" > "$mark" || true
 }
@@ -3709,7 +3741,7 @@ cmd_gate_prompt() {
   # pre is open: its scope and specdocs= are there and no verdict landed since (a skipped post must not hide a re-run). Never recurses:
   # its own pre passes --asked, so pre does not ask gate-prompt again.
   local snap="$tdir/gate-snapshot.txt" clist=""
-  [[ "$role" == speccheck ]] || clist="$(_callers_block "$repo" "$tdir")"   # t-7f89: before the snapshot, so its write is not the gate's
+  [[ "$role" == speccheck ]] || clist="$(_callers_block "$repo" "$tdir" "$role")"   # t-7f89: before the snapshot, so its write is not the gate's
   # t-2756: one spec check a sprint; a verdict written since this sprint's start refuses a second run unless --again
   if [[ "$role" == speccheck && "$again" == 0 && -f "$tdir/$name" ]] && grep -q '^## Verdict' "$tdir/$name" 2>/dev/null; then
     local started; started="$(_sprint_started_ts "$id")"

@@ -14,7 +14,7 @@
 //	sprint-check stage-switch <stage> <agent> <seed> <plan.md>   `same` when the stage runs the model of the stage before it (no switch, no stop), else `switch` (t-d48e)
 //	sprint-check user-tier <seed>   the person's Model tier as a pipeline tier (t-90c6)
 //	sprint-check model-summary <agent> <seed>   the preset and the models the agent's run uses (t-2a21); prints nothing when no registry reads
-//	sprint-check gate-findings --report <file> --role <role> --table <file> --root <dir> [--callers <tsv>]   (t-7f89)
+//	sprint-check gate-findings --report <file> --role <role> --table <file> --root <dir> [--callers <tsv>] [--seen <tsv>]   (t-7f89, t-ec73)
 //	sprint-check finding-classes [--last N] [--json] [--start] [--table <file>]   finding classes that repeat across tickets (t-70f2)
 //	sprint-check integrity [--json] [--gate] [--online]   do the gate files still match their release (t-2af0); --gate exits 3 only when verified and a gate file differs
 //	sprint-check gate-clusters [--days N] [--json]   repeated gate failures grouped by cause (t-b874); prints only

@@ -19,6 +19,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$WORK/
 mkdir -p "$WORK/tmp" "$WORK/home"; : > "$WORK/home/canary"
 export TMPDIR="$WORK/tmp" CANON_HOME="$WORK/home"
 unset CANON_TICKETS_DIR
+eb="$(build_board "$WORK")"   # t-ec73: a board that knows callers.listed, built before the Go caches are pinned
 export GOCACHE="$WORK/gocache" GOPATH="$WORK/gopath" GOTOOLCHAIN=local GOFLAGS=-mod=mod
 # t-c2de: the board binary is a stub (no `validate` in its help), so every case below reads `artifacts skipped` unless it says otherwise
 mkdir -p "$WORK/stub"; printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/stub/none"; chmod +x "$WORK/stub/none"
@@ -49,15 +50,19 @@ assert_contains "$out" "not scanned: none" "pre-gate-check: nothing unscanned"
 # --- t-7f89: the callers field is advisory; a changed name is listed below the line; a missing or failing callers.sh says so, exit unchanged
 reset
 printf '#!/usr/bin/env bash\nshared_helper() { :; }\n' > tools/clean.sh; commit
-run "$ID"
+SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$eb" run "$ID"
 assert_eq 0 "$code"
 assert_contains "$out" "| callers (advisory): 1 names from the diff; 1 references outside it" "pre-gate-check: callers field"
 assert_contains "$out" "tools/caller.sh: shared_helper:2" "pre-gate-check: the list"
+# t-ec73: the result of the newest callers.listed event of one `when`
+cl_result() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' | grep -F "\"when\":\"$1\"" | tail -n 1 | sed -n 's/.*"result":"\([a-z]*\)".*/\1/p'; }
+assert_eq listed "$(cl_result pre-gate)" "pre-gate-check: the event"   # t-ec73
 grep -q $'^shared_helper\tfn\ttools/caller.sh\t2$' ".tickets/$ID/evidence/callers.tsv" || fail "pre-gate-check: callers.tsv was not saved"
 cp -R "$ROOT/tools" "$WORK/tools-nocallers"; printf '#!/usr/bin/env bash\necho "callers: boom" >&2\nexit 1\n' > "$WORK/tools-nocallers/callers.sh"
-PG="$WORK/tools-nocallers/pre-gate-check.sh"; run "$ID"; PG="$ROOT/tools/pre-gate-check.sh"
+PG="$WORK/tools-nocallers/pre-gate-check.sh"; SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$eb" run "$ID"; PG="$ROOT/tools/pre-gate-check.sh"
 assert_eq 0 "$code"
 assert_contains "$out" "callers (advisory): the list is missing (callers: boom)" "pre-gate-check: failing callers"
+assert_eq failed "$(cl_result pre-gate)" "pre-gate-check: a failed scan's event"
 reset
 
 # --- seeded shellcheck error: fails ---

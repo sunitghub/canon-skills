@@ -306,13 +306,15 @@ set +e; "$SPRINT" approve "$id" --chek >/dev/null 2>&1; code=$?; set -e; assert_
 
 # t-7f89 C6: approve lists what uses the names ## Approach puts in backticks, says so when there are none, and a failing scan never stops it
 printf 'zzcaller();\n' > zz.js; git add zz.js
+# t-ec73: the result of the newest callers.listed event of one `when`
+cl_result() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' | grep -F "\"when\":\"$1\"" | tail -n 1 | sed -n 's/.*"result":"\([a-z]*\)".*/\1/p'; }
 plan_with() { printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\n%s\n\n## Files\n- x\n' "$1" > "$plan"; }
 plan_with 'Change `zzcaller` behind `--names`.'
-out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "zz.js: zzcaller:1"
+out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "zz.js: zzcaller:1"; assert_eq listed "$(cl_result plan)"
 plan_with 'Change `tools/x.sh`.'
-out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "callers: the plan names no function, id or route"
+out="$("$SPRINT" approve "$id")" || fail "approve failed: $out"; assert_contains "$out" "callers: the plan names no function, id or route"; assert_eq none "$(cl_result plan)"
 nc="$(mktemp -d)"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 plan_with 'Change `zzcaller`.'
-out="$("$nc/tools/sprint" approve "$id" 2>&1)" || fail "a missing callers.sh stopped the approval: $out"; assert_contains "$out" "callers: the list is missing"
+out="$("$nc/tools/sprint" approve "$id" 2>&1)" || fail "a missing callers.sh stopped the approval: $out"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result plan)"
 assert_grep '^Approved: sha256:' "$plan"; rm -rf "$nc"
 echo "sprint-approve: ok"

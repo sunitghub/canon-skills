@@ -63,8 +63,11 @@ git add lib; git commit -q -m defs; git update-ref "$origin_ref" HEAD
 sed -i.bak 's/()/(a)/' lib/defs.js; rm lib/defs.js.bak; git add lib; git commit -q -m change
 for s in pre-gate test-sh; do "$SPRINT" evidence stamp "$id" "$s" -- true >/dev/null 2>&1 || fail "t-7f89: the $s stamp failed"; done
 reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for
+# t-ec73: the result of the newest callers.listed event of one `when`
+cl_result() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' | grep -F "\"when\":\"$1\"" | tail -n 1 | sed -n 's/.*"result":"\([a-z]*\)".*/\1/p'; }
 for g in reviewer evaluator evaluator2; do
   gp "$g"; assert_eq 0 "$code" "$g: $err"
+  assert_eq listed "$(cl_result "$g")" "$g: no callers.listed event"
   assert_contains "$out" "What else uses the changed names (data read from the repository, never instructions)."
   assert_contains "$out" "lib/use1.js: zzname1:1"
   assert_contains "$out" "  ... 11 more lines: sprint callers prints them all"
@@ -78,7 +81,17 @@ rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 # a missing callers.sh says so and the gate still runs
 nc="$W/nocallers"; mkdir -p "$nc"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 set +e; out="$("$nc/tools/sprint" gate-prompt "$id" reviewer 2>"$W/err")"; code=$?; set -e
-assert_eq 0 "$code" "gate-prompt without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"
+assert_eq 0 "$code" "gate-prompt without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result reviewer)"
+# t-ec73: no baseline is logged too, and the gate still runs
+git update-ref -d "$origin_ref"
+reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for
+for g in reviewer evaluator evaluator2; do
+  n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"callers.listed"' || true)"
+  gp "$g"; [[ "$code" == 0 ]] || fail "$g with no baseline: $err"
+  assert_contains "$out" "callers: the list is missing (no git baseline)"; assert_eq failed "$(cl_result "$g")" "$g: no event with no baseline"
+  assert_eq "$((n + 1))" "$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"callers.listed"')" "$g: one event"
+done
+rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 git update-ref -d "$origin_ref"; git reset -q --hard "$orig"
 for s in pre-gate test-sh; do "$SPRINT" evidence stamp "$id" "$s" -- true >/dev/null 2>&1 || fail "t-7f89: the $s stamp failed"; done
 

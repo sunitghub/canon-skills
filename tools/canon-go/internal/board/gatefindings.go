@@ -42,7 +42,7 @@ func gfListed(tsv []string, file, line string) string {
 }
 
 func gateFindingsCLI(args []string, stdout, stderr io.Writer) int {
-	const usage = "usage: canon-go gate-findings --report <file> --role reviewer|evaluator --table <file> --root <dir> [--callers <tsv>]"
+	const usage = "usage: canon-go gate-findings --report <file> --role reviewer|evaluator --table <file> --root <dir> [--callers <tsv>] [--seen <tsv>]"
 	opt := map[string]string{}
 	for i := 0; i < len(args); i += 2 {
 		if i+1 >= len(args) || !strings.HasPrefix(args[i], "--") {
@@ -74,14 +74,17 @@ func gateFindingsCLI(args []string, stdout, stderr io.Writer) int {
 	for _, p := range strings.Split(string(out), "\x00") {
 		tracked[p] = true
 	}
-	var tsv []string
-	if opt["callers"] != "" {
-		ls, why := gcoReadMax(opt["callers"], gfMaxList)
-		if why != "" {
-			fmt.Fprintln(stderr, "gate-findings: the callers list was not read, so listed is left out:", why)
+	list := func(name, field string) []string {
+		if opt[name] == "" {
+			return nil
 		}
-		tsv = ls
+		ls, why := gcoReadMax(opt[name], gfMaxList)
+		if why != "" {
+			fmt.Fprintf(stderr, "gate-findings: the %s list was not read, so %s is left out: %s\n", name, field, why)
+		}
+		return ls
 	}
+	tsv, seen := list("callers", "listed"), list("seen", "seen")
 	for _, body := range fcFindingLines(report, opt["role"] == "reviewer") {
 		tag := fcTagRe.FindStringSubmatch(body)
 		if tag == nil {
@@ -97,7 +100,11 @@ func gateFindingsCLI(args []string, stdout, stderr io.Writer) int {
 				break
 			}
 		}
-		fmt.Fprintf(stdout, "%s\x1f%s\x1f%s\x1f%s\n", slug, file, line, gfListed(tsv, file, line))
+		fmt.Fprintf(stdout, "%s\x1f%s\x1f%s\x1f%s", slug, file, line, gfListed(tsv, file, line))
+		if opt["seen"] != "" { // t-ec73: a fifth field only when asked, so a caller without it reads four
+			fmt.Fprintf(stdout, "\x1f%s", gfListed(seen, file, line))
+		}
+		fmt.Fprintln(stdout)
 	}
 	return 0
 }
