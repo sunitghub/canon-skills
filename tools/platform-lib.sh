@@ -318,7 +318,7 @@ callers_event() {
     fi
     local stop="$nl  scan stopped at [0-9]+ s: the list is incomplete($nl|\$)"   # the whole line: a file can be named like its start
     if [[ "$out" =~ $stop ]]; then result=incomplete
-    elif [[ "$places" == 0 && "$out" != *"$nl  too common to list: "* && "$out" != *"$nl  ... "* ]]; then result=none
+    elif [[ "$places" == 0 && "$out" != *"$nl  too common to list: "* ]]; then result=none
     else result=listed; fi
   fi
   canon_event callers.listed sprint "$(dirname "$(dirname "$tdir")")" "ticket=${tdir##*/}" "when=$when" "names=$names" \

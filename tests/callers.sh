@@ -340,6 +340,11 @@ new="$(events | tail -n +"$(( $(wc -l < "$W/before") + 1 ))")"; assert_contains 
 rm "$t/gate-findings.reviewer.sum"; events > "$W/before"
 SPRINT_CHECK_BIN="$(old_schema_board "$W")" "$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null 2>&1 || fail "gate-done with an older canon-go failed"
 new="$(events | tail -n +"$(( $(wc -l < "$W/before") + 1 ))")"; assert_contains "$new" '"class":"missed-caller"'; absent "$new" '"head"'
+# a canon-go without --seen is not handed it, and still writes the findings
+printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" != --seen ]] || exit 2; done\n"%s" "$@" | sed "s/ \\[--seen <tsv>\\]//"\nexit "${PIPESTATUS[0]}"\n' "$SPRINT_CHECK_BIN" > "$W/noseen"; chmod +x "$W/noseen"
+rm "$t/gate-findings.reviewer.sum"; events > "$W/before"
+SPRINT_CHECK_BIN="$W/noseen" "$SPRINT" gate-done "$id" reviewer --tokens 1 --tool-uses 1 --minutes 1 >/dev/null 2>&1 || fail "gate-done with a canon-go without --seen failed"
+new="$(events | tail -n +"$(( $(wc -l < "$W/before") + 1 ))")"; [[ "$new" == *'"class":"missed-caller"'* ]] || fail "a canon-go without --seen lost the finding"
 
 # a gate prompt with no baseline leaves no earlier list either (C9)
 git update-ref -d "$ref"; mkdir -p "$t/evidence"; echo stale > "$t/evidence/callers.tsv"
@@ -394,6 +399,25 @@ assert_eq "" "$(row "'Close me'" text src/unchanged.txt.js)"   # a removed text 
 assert_contains "$out" "src/txt.js: 300:2"
 awk -F'\t' '!/^#/ && NF != 4 { bad = 1 } END { exit bad }' "$W/tsv" || fail "a saved row has not 4 columns: $(cat "$W/tsv")"
 git checkout -q .
+# what a hunk adds back, or is too short, too long, escaped or part of a word, is not listed; a test file's own removal is not looked up
+long="$(printf 'z%.0s' $(seq 81))"
+printf 'const A = "kept text"; const n = 4321; const G = "gone text";\nconst B = "qx"; const C = "%s"; const D = 42; const F = 6789px; const H = "back\\slash";\n// 4321 42 6789\n' "$long" > src/lim.js
+printf 'f("kept text", "qx", "%s", "back\\slash");\ng("gone text"); h("gone text");\n' "$long" > tests/lim.spec.js
+printf 'ok("spec only text");\n' > tests/lim2.spec.js; printf 'ok("spec only text");\n' > tests/lim3.spec.js
+git add -A; git commit -q -m limits
+printf 'const A2 = "kept text"; const n2 = 4321;\nconst Z = 1;\n// 4321 42 6789\n' > src/lim.js; : > tests/lim2.spec.js
+run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
+[[ "$(row "'gone text'" text tests/lim.spec.js)" == "2," ]] || fail "one line listed twice, or not at all: $out"
+[[ -z "$(row "'kept text'" text tests/lim.spec.js)" ]] || fail "an added-back text was listed"
+absent "$out" " 4321:"
+[[ "$out" != *"'qx'"* ]] || fail "a 2-letter text was listed"
+[[ "$out" != *zzzz* ]] || fail "a text over 80 was listed"
+[[ "$out" != *slash* ]] || fail "a text with a backslash was listed"
+[[ "$out" != *" 42:"* ]] || fail "a 2-digit number was listed"
+[[ "$out" != *" 6789:"* ]] || fail "digits followed by letters were listed"
+[[ "$out" != *"spec only text"* ]] || fail "a test file's own removal was looked up"
+git checkout -q .; git rm -qf src/lim.js tests/lim.spec.js tests/lim2.spec.js tests/lim3.spec.js; git commit -q -m nolim
+
 # 12. the limits hold for the new kinds: over 20 uses is a count, the time cap marks the list, no backtick or long line (C2)
 printf 'const A = "often `said` here";\n' > src/often.js; for i in $(seq 21); do echo "f('often \`said\` here'); // $i"; done > tests/often.spec.js
 printf 'const B = "%s";\n' "$(printf 'w%.0s' $(seq 70))" >> src/often.js; printf "g('%s');\n" "$(printf 'w%.0s' $(seq 70))" >> tests/often.spec.js
@@ -436,6 +460,12 @@ assert_eq "1 3 0" "$(field "$ev" names) $(field "$ev" places) $(field "$ev" test
 for k in names places tests ms; do [[ "$(field "$ev" $k)" =~ ^[0-9]+$ ]] || fail "$k is not digits: $ev"; done
 absent "$ev" "odd.js"; absent "$ev" "oddfn"
 [[ -f "$t/evidence/callers-seen.tsv" ]] || fail "a by-hand run kept no list for seen"
+git checkout -q .
+# only a too-common name and no place is `listed`, not `none`
+printf 'function busyfn() {}\n' > src/busy.js; for i in $(seq 21); do echo "busyfn(); // $i"; done > src/busyuse.js
+git add -A; git commit -q -m busy; git update-ref "$ref" HEAD
+printf 'function busyfn(a) {}\n' > src/busy.js; rm -f "$CANON_HOME"/events/*.jsonl; "$SPRINT" callers "$id" >/dev/null
+assert_eq "listed 0" "$(field "$(listed)" result) $(field "$(listed)" places)" "too common only"
 git checkout -q .
 # a referencing file named like the time-cap line leaves the result `listed`
 printf 'oddfn();\n' > 'scan stopped at x.js'; git add 'scan stopped at x.js'; git commit -q -m named; git update-ref "$ref" HEAD
