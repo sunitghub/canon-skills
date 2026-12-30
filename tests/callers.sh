@@ -409,6 +409,11 @@ git add -A; git commit -q -m bulk; : > src/bulk.js
 CANON_CALLERS_MAX_S=3 run --base HEAD; assert_eq 0 "$code"; absent "$out" "scan stopped"; assert_contains "$out" "'removed text 7':8001"
 git checkout -q .; git rm -q src/bulk.js tests/bulk.spec.js; git commit -q -m nobulk
 
+# a line of escaped quotes with no closer must not stall a sprint's first commit (the names pass has no clock)
+awk 'BEGIN { l = "\""; for (i = 0; i < 2490; i++) l = l "\\\""; for (j = 0; j < 10; j++) print l }' > src/esc.js; git add src/esc.js
+began=$SECONDS; run --base HEAD; assert_eq 0 "$code"; (( SECONDS - began < 6 )) || fail "escaped quotes took $((SECONDS - began)) s"
+git rm -qf src/esc.js
+
 # 13. sprint callers writes one by-hand event with the counts of the list's first line, in a repo with odd file names (C8, C9)
 listed() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep -F '"kind":"callers.listed"' || true; }
 field() { sed -n "s/.*\"$2\":\"\([^\"]*\)\".*/\1/p" <<< "$1"; }
@@ -425,6 +430,11 @@ assert_eq "1 3 0" "$(field "$ev" names) $(field "$ev" places) $(field "$ev" test
 for k in names places tests ms; do [[ "$(field "$ev" $k)" =~ ^[0-9]+$ ]] || fail "$k is not digits: $ev"; done
 absent "$ev" "odd.js"; absent "$ev" "oddfn"
 [[ -f "$t/evidence/callers-seen.tsv" ]] || fail "a by-hand run kept no list for seen"
+git checkout -q .
+# a referencing file named like the time-cap line leaves the result `listed`
+printf 'oddfn();\n' > 'scan stopped at x.js'; git add 'scan stopped at x.js'; git commit -q -m named; git update-ref "$ref" HEAD
+printf 'function oddfn(a) {}\n' > src/odd.js; rm -f "$CANON_HOME"/events/*.jsonl; "$SPRINT" callers "$id" >/dev/null
+assert_eq "listed 4" "$(field "$(listed)" result) $(field "$(listed)" places)"
 git checkout -q .
 rm -f "$CANON_HOME"/events/*.jsonl; "$SPRINT" callers "$id" >/dev/null; ev="$(listed)"; assert_eq "none 0 0 0" "$(field "$ev" result) $(field "$ev" names) $(field "$ev" places) $(field "$ev" tests)"
 # 14. a failing scanner or no baseline: exit 1 as before, one `failed` event, and the earlier list is gone (C8, C10)

@@ -316,7 +316,8 @@ callers_event() {
       places="${head#*; }"; places="${places%% *}"
       tests="${head##*, }"; tests="${tests%% *}"
     fi
-    if [[ "$out" == *"$nl  scan stopped at "* ]]; then result=incomplete
+    local stop="$nl  scan stopped at [0-9]+ s: the list is incomplete($nl|\$)"   # the whole line: a file can be named like its start
+    if [[ "$out" =~ $stop ]]; then result=incomplete
     elif [[ "$places" == 0 && "$out" != *"$nl  too common to list: "* && "$out" != *"$nl  ... "* ]]; then result=none
     else result=listed; fi
   fi

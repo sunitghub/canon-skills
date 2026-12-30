@@ -131,7 +131,8 @@ function quoted(s, set,   q, t, i, c, n) {
   while (match(s, /["'`]/)) {
     q = substr(s, RSTART, 1); s = substr(s, RSTART + 1); n = length(s); t = ""
     for (i = 1; i <= n; i++) { c = substr(s, i, 1); if (c == q) break; t = t c; if (c == "\\") t = t substr(s, ++i, 1) }
-    if (i > n) continue
+    # no closer: every later q in s is escaped too, so drop them; rescanning from each one took minutes on a 5 KB line
+    if (i > n) { gsub(q, " ", s); continue }
     if (length(t) >= 3 && length(t) <= 80 && t ~ /[A-Za-z]/ && t !~ /\\|[[:cntrl:]]/) set[t] = 1
     s = substr(s, i + 1)
   }

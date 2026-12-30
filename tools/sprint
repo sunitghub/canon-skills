@@ -1441,7 +1441,7 @@ _callers_first_commit() {
     callers_seen_drop "$tdir"; callers_event first-commit "$tdir" 0 1; echo "callers: the list is missing ($base)"; return 0
   fi
   cd "$repo" || return 0
-  if callers_run first-commit "$tdir" --base "$base" --tsv "$tdir/evidence/callers-seen.tsv" --max-lines 60; then printf '%s\n' "$CALLERS_OUT"
+  if callers_run first-commit "$tdir" --base "$base" --tsv "$tdir/evidence/callers-seen.tsv" --max-lines 59; then printf '%s\n' "$CALLERS_OUT"
   else callers_seen_drop "$tdir"; echo "callers: the list is missing (${CALLERS_OUT##*$'\n'})"; fi
 }
 

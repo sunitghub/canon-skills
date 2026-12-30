@@ -744,7 +744,7 @@ git -C "$cl_project" add lib; cl_git -C "$cl_project" commit -q --no-verify -m l
 rm -f "$cl_mark"; sed -i.bak 's/()/(a)/' "$cl_project/lib/defs.js"; rm "$cl_project/lib/defs.js.bak"; git -C "$cl_project" add lib
 cl_commit "$cl_project" -m long; assert_eq 0 "$cl_rc"
 [[ "$cl_out" == *"more lines: sprint callers prints them all"* ]] || fail "t-ec73: a long list was not cut: $cl_out"
-assert_eq 59 "$(grep -c '^  lib/use' <<< "$cl_out" | tr -d ' ')"
+assert_eq 58 "$(grep -c '^  lib/use' <<< "$cl_out" | tr -d ' ')"
 # C6: nothing for a records-only commit, no bound sprint, two bound sprints, or the commit that ends a conflicted merge
 rm -f "$cl_mark"; rm -f "$CANON_HOME"/events/*.jsonl
 printf 'note\n' >> "$cl_project/HANDOFF.md"; git -C "$cl_project" add HANDOFF.md
