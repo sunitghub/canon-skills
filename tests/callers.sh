@@ -373,12 +373,12 @@ assert_eq $'missed-caller\x1fsrc/other.js\x1f1\x1f' "$got"
 # only a test file removed, a number in an unchanged file or glued to a dot (C1)
 cd "$project"; git checkout -q .
 printf 'const A = "Close me"; const B = "Keep me"; const C = "---"; const D = "a\\nb"; const E = "no"; // limit 300\nconst F = `Tick tock`;\n' > src/txt.js
-printf "const G = 'Single one';\n// 300 again\n" >> src/txt.js
+printf "const G = 'Single one';\n// 300 again\nv = id500;\n// 500 kept\n" >> src/txt.js
 printf "x('Close me'); y(\"Single one\"); z(\`Tick tock\`);\nk('Keep me', '---', 'a\\\\nb', 'no');\nq('Only in test');\n" > tests/txt.spec.js
 printf "w('Only in test');\n" > tests/txt2.spec.js
-printf 'limit 300\nold 1.300 v300\n' > src/unchanged.txt.js
+printf "limit 300\nold 1.300 v300\ny('Close me');\n" > src/unchanged.txt.js
 git add -A; git commit -q -m texts
-printf 'const B = "Keep me"; // limit 400\n// 300 again\n' > src/txt.js
+printf 'const B = "Keep me"; // limit 400\n// 300 again\n// 500 kept\n' > src/txt.js
 sed -i.bak "s/q('Only in test');/q('other words');/" tests/txt.spec.js; rm tests/txt.spec.js.bak
 run --base HEAD --tsv "$W/tsv"; assert_eq 0 "$code"
 assert_eq "1," "$(row "'Close me'" text tests/txt.spec.js)"
@@ -389,6 +389,8 @@ assert_eq "" "$(row "'Only in test'" text tests/txt2.spec.js)"
 absent "$out" "'---'"; absent "$out" "'a"; absent "$out" "'no'"
 assert_eq "" "$(row 300 num src/unchanged.txt.js)"; absent "$out" "unchanged.txt.js"
 absent "$out" "v300"
+absent "$out" " 500:"   # digits inside a word are not a number
+assert_eq "" "$(row "'Close me'" text src/unchanged.txt.js)"   # a removed text is looked up in test files only
 assert_contains "$out" "src/txt.js: 300:2"
 awk -F'\t' '!/^#/ && NF != 4 { bad = 1 } END { exit bad }' "$W/tsv" || fail "a saved row has not 4 columns: $(cat "$W/tsv")"
 git checkout -q .
