@@ -390,7 +390,7 @@ light-check: on") return 0 ;;
 # file) and by late_docs_delta (a PR that only adds these lines after grading is late docs). The comment line marks a file canon seeded.
 canon_tickets_ignore_lines() {
   printf '%s\n' '# canon runtime files — per-machine session state, never commit (t-2f53)' '.cockpit-*' 'ACTIVE' 'ACTIVE.beat' '.before-import/' \
-    '*/gate-snapshot.txt' '*/gate-snapshot.txt.scope'
+    '*/gate-snapshot.txt' '*/gate-snapshot.txt.scope' '*/evidence/callers-first-commit' '*/evidence/callers-seen.tsv'
 }
 
 # _tickets_ignore_canon_only <git-dir> <graded> <head> — t-2f07: true when .tickets/.gitignore changed from graded to head only by

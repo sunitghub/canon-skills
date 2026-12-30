@@ -432,6 +432,11 @@ for how in scanner baseline; do
   [[ ! -e "$t/evidence/callers-seen.tsv" ]] || fail "a failed by-hand run ($how) left the list for seen"
 done
 assert_grep "no git baseline" "$W/err"
+# while a gate is open its own run prints and logs, and leaves the builder's list alone (C10)
+"$SPRINT" callers "$id" >/dev/null; cp "$t/evidence/callers-seen.tsv" "$W/builder.tsv"; printf 'function oddfn(a) {}\n' > src/odd.js
+: > "$t/gate-snapshot.txt.scope"; "$SPRINT" callers "$id" >/dev/null; rm "$t/gate-snapshot.txt.scope"
+cmp -s "$W/builder.tsv" "$t/evidence/callers-seen.tsv" || fail "a run while a gate is open replaced the builder's list"
+git checkout -q .
 # a failed first-commit run removes it too, and so does a new sprint start
 "$SPRINT" callers "$id" >/dev/null; rm -f "$t/evidence/callers-first-commit"
 "$nc/sprint" callers --first-commit >/dev/null 2>&1 || fail "a failing first-commit run changed the exit code"

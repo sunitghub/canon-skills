@@ -709,7 +709,7 @@ assert_eq 0 "$cl_rc"; cl_shown || fail "t-ec73: the first commit showed no list:
 assert_eq 1 "$(cl_count)"; assert_contains "$(cl_events)" "\"ticket\":\"$cl_id\""
 printf 'function hookfn(b) {}\n' > "$cl_project/src/def.js"; cl_commit "$cl_project" -m second
 assert_eq 0 "$cl_rc"; ! cl_shown || fail "t-ec73: the second commit showed the list again"; assert_eq 1 "$(cl_count)"
-(cd "$cl_project" && "$SPRINT" continue "$cl_id" >/dev/null 2>&1) || true; [[ -e "$cl_mark" ]] || fail "t-ec73: sprint continue removed the mark"
+(cd "$cl_project" && "$SPRINT" continue "$cl_id" >/dev/null 2>&1) || fail "t-ec73: sprint continue failed"; [[ -e "$cl_mark" ]] || fail "t-ec73: sprint continue removed the mark"
 # a commit the tests refuse uses it up; so does nothing else (commit -a, a path-limited commit)
 rm "$cl_mark"; printf 'function hookfn(c) {}\n' > "$cl_project/src/def.js"; PC_FAIL=1 cl_commit "$cl_project" -m refused
 assert_eq 1 "$cl_rc"; cl_shown || fail "t-ec73: a refused commit showed no list: $cl_out"
@@ -764,6 +764,15 @@ for d in "$cl_wt" "$cl_project"; do
 done
 assert_eq 2 "$(cl_count)"; assert_contains "$(cl_events | sed -n 1p)" "\"ticket\":\"$cl_b\""; assert_contains "$(cl_events | sed -n 2p)" "\"ticket\":\"$cl_id\""
 cl_commit "$cl_wt" -m again; ! cl_shown || fail "t-ec73: the worktree was shown the list twice"
-unset CANON_HOME CANON_PRECOMMIT_IN_PLACE
+# the hook's default path (a clean copy of the staged tree) in a project that tracks .tickets/: the files the list leaves are ignored, so
+# the run is still cached
+unset CANON_PRECOMMIT_IN_PLACE
+sed -i.bak '/^\.tickets\/$/d' "$cl_project/.gitignore"; rm "$cl_project/.gitignore.bak"; rm -f "$cl_mark"
+git -C "$cl_project" add -A; cl_git -C "$cl_project" commit -q --no-verify -m "track tickets"
+git -C "$cl_project" update-ref refs/remotes/origin/main HEAD
+printf 'function hookfn(tracked) {}\n' > "$cl_project/src/def.js"; cl_commit "$cl_project" -m tracked
+assert_eq 0 "$cl_rc" "$cl_out"; cl_shown || fail "t-ec73: no list with .tickets/ tracked: $cl_out"
+[[ -e "$cl_mark" && "$cl_out" != *"not cached"* ]] || fail "t-ec73: the list's own files left the tree unclean: $cl_out"
+unset CANON_HOME
 
 printf 'git-precommit-hook: ok\n'

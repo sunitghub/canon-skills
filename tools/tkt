@@ -64,6 +64,8 @@ ensure_tickets_dir() {
     grep -qxF '.before-import/' "$dir/.gitignore" || add+=('.before-import/')
     grep -qxF '*/gate-snapshot.txt' "$dir/.gitignore" || add+=('*/gate-snapshot.txt')   # t-b775: a tracked .tickets/ must never commit a gate's snapshot
     grep -qxF '*/gate-snapshot.txt.scope' "$dir/.gitignore" || add+=('*/gate-snapshot.txt.scope')
+    grep -qxF '*/evidence/callers-first-commit' "$dir/.gitignore" || add+=('*/evidence/callers-first-commit')   # t-ec73: the commit hook writes them, so they must not leave the tree unclean
+    grep -qxF '*/evidence/callers-seen.tsv' "$dir/.gitignore" || add+=('*/evidence/callers-seen.tsv')
     if (( ${#add[@]} )); then
       # t-d8af: a file with no final newline (or ending in NUL bytes, which $(tail -c1) drops) would glue the first entry to its last line
       [[ -s "$dir/.gitignore" && "$(tail -c1 "$dir/.gitignore" | wc -l | tr -d ' ')" == 0 ]] && echo >> "$dir/.gitignore"

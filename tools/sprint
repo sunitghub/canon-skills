@@ -1411,10 +1411,13 @@ cmd_callers() {
   [[ ! -L "$tdir" ]] || { echo "sprint callers: $tdir is a symlink; no list written" >&2; exit 1; }
   tdir="$(cd "$tdir" && pwd -P)"
   repo="$(worktree_root 2>/dev/null)" || repo="$(project_root)"
-  base="$(gate_base "$repo")" || { _callers_drop "$tdir"; callers_seen_drop "$tdir"; callers_event by-hand "$tdir" 0 1; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
+  # while a gate is open (its scope file), the run is the gate's (its prompt says to use this command): the builder's list stays as it was
+  local keep=callers_seen_drop; [[ ! -e "$tdir/gate-snapshot.txt.scope" ]] || keep=true
+  base="$(gate_base "$repo")" || { _callers_drop "$tdir"; "$keep" "$tdir"; callers_event by-hand "$tdir" 0 1; echo "sprint callers: no git baseline ($base)" >&2; exit 1; }
   cd "$repo" || exit 1
-  callers_run by-hand "$tdir" --base "$base" --tsv "$tdir/evidence/callers.tsv" || { callers_seen_drop "$tdir"; printf '%s\n' "$CALLERS_OUT" >&2; exit 1; }
+  callers_run by-hand "$tdir" --base "$base" --tsv "$tdir/evidence/callers.tsv" || { "$keep" "$tdir"; printf '%s\n' "$CALLERS_OUT" >&2; exit 1; }
   printf '%s\n' "$CALLERS_OUT"
+  [[ "$keep" != true ]] || return 0
   callers_seen_drop "$tdir"
   cp -- "$tdir/evidence/callers.tsv" "$tdir/evidence/callers-seen.tsv" 2>/dev/null || true
 }
