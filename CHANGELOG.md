@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.163] - 2026-12-30
+
+- Fixed: `sprint gate-prompt <id> speccheck` refuses when the ticket's tier or the project's pipeline has the spec check off, before it records anything; `--anyway` runs it regardless. In canon's own log, 9 of 33 spec checks in 25 days were on normal-tier tickets. Restart the board after updating; the daemon is unchanged (t-3476).
+
 ## [0.91.162] - 2026-12-30
 
 - Changed: the Sprint progress card shows a pending model switch as a small `→ <Model>` tag on the setup line instead of a large pulsing status line, and a failed switch now shows its red status line during Build too. Reload the board after updating; no restart is needed (t-7632).
