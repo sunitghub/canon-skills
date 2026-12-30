@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-29-2026 21:57
+learnings-sweep last run: 12-30-2026 10:22
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-30 | [t-3476](.tickets/t-3476/learnings.md) | A new refusal made an old lenient parser matter: a Tier line the walk could not take was harmless as "no Tier" until "off" began to refuse on it; a new consumer of a tolerant reader must treat its failures as doubt. | UNPROMOTED |
 | 2026-12-29 | [t-a0ad](.tickets/t-a0ad/learnings.md) | A failure report is a guard: removing one that says a folder could not be listed left the suite green, so a partial list would have read as complete. Remove each error report in turn and require a failing test. | UNPROMOTED |
 | 2026-12-29 | [t-7632](.tickets/t-7632/learnings.md) | A "stays inside the box" geometry check passes for an element that shrank and clipped its own text; also assert scrollWidth <= clientWidth | UNPROMOTED |
 | 2026-12-29 | [t-5814](.tickets/t-5814/learnings.md) | A read that fails inside a here-string leaves the parsed rows empty, so a check over agent-written text passes as if there were nothing to check (unreadable file or awk failure) | UNPROMOTED |
