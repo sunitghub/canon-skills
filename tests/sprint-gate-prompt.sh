@@ -620,7 +620,7 @@ assert_contains "$err" "Tier is normal"; assert_contains "$err" "sprint approve 
 assert_eq "$n0" "$(nspec)"; nothing_written "speccheck, tier off"
 assert_eq "$((o0 + 1))" "$(offs)"; assert_contains "$(event_line gate.rejected "$id")" '"check":"tier"'
 assert_contains "$(event_line gate.rejected "$id")" '"role":"speccheck"'
-sc --check; assert_eq 1 "$code"; assert_eq "$((o0 + 1))" "$(offs)"; nothing_written "speccheck --check, tier off"
+sc --check; assert_eq 1 "$code"; [[ "$(offs)" == "$((o0 + 1))" ]] || fail "t-3476: --check logged a refusal"; nothing_written "speccheck --check, tier off"
 signoff "Tier: high-risk | Risk: x"; runs high-risk
 cfg 'on: [reviewer]\noff: [spec-check]'; runs "high-risk, project off"
 cfg 'on: [reviewer, spec-check]'; signoff "Tier: normal | Risk: x"; runs "normal, project on"
