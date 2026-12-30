@@ -1,0 +1,2 @@
+- Added: `sprint eval-brief <id>` gives the evaluator its facts (the diff, the plan, the criteria and the evidence) in one read-only call, also in a folder without git. No check is dropped. On Sonnet 5.6 the evaluator took 8, 8 and 7 turns against 10, 10 and 8 before, one run each (t-a0ad).
+- Fixed: the gates' scratch-copy recipe gives `mktemp` a template, so the copy lands under `TMPDIR` on macOS (t-a0ad).
