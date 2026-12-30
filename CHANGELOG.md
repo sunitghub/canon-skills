@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.162] - 2026-12-30
+
+- Changed: the Sprint progress card shows a pending model switch as a small `→ <Model>` tag on the setup line instead of a large pulsing status line, and a failed switch now shows its red status line during Build too. Reload the board after updating; no restart is needed (t-7632).
+- Added: `sprint eval-brief <id>` gives the evaluator its facts (the diff, the plan, the criteria and the evidence) in one read-only call, also in a folder without git. No check is dropped. On Sonnet 5.6 the evaluator took 8, 8 and 7 turns against 10, 10 and 8 before, one run each (t-a0ad).
+- Fixed: the gates' scratch-copy recipe gives `mktemp` a template, so the copy lands under `TMPDIR` on macOS (t-a0ad).
+
 ## [0.91.161] - 2026-12-29
 
 - Added: `sprint check-evidence` refuses a `revert-proved by hand (N)` row when `evidence/reverts.log` says a different number, or is missing or unusable, so a wrong count is caught before an evaluator run is spent on it. No restart is needed (t-5814).
