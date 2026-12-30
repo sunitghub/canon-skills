@@ -331,7 +331,14 @@ _now_ms() {
 }
 
 # t-ec73: the list the builder saw (first commit, or by hand), kept apart from the gates' callers.tsv for gate.finding's `seen`
-callers_seen_drop() { [[ -L "$1" || -L "$1/evidence" ]] || rm -f -- "$1/evidence/callers-seen.tsv"; }
+callers_seen_drop() { evidence_drop "$1" callers-seen.tsv; }
+
+# evidence_drop <ticket dir> <file>... — removes files from its evidence/, never through a symlinked folder
+evidence_drop() {
+  local d="$1" f; shift
+  [[ -L "$d" || -L "$d/evidence" ]] && return 0
+  for f in "$@"; do rm -f -- "$d/evidence/$f"; done
+}
 
 # machine_line — this machine in one line from the board binary (t-c542: OS and version, chip, cores, RAM; never the hostname),
 # when it has `machine` (checked through --help: an older board takes the word for a port and serves); else fails.

@@ -59,7 +59,7 @@ hidden: true
 ## While building
 
 - `plan.md` and `acceptance.md` are truth; a scope change needs the user.
-- The first commit prints the callers list: check it (`sprint callers <id>`).
+- Check the callers list the first commit prints (`sprint callers <id>` reprints).
 - Tick each box once evidenced, never in bulk.
 - A fix changing a criterion amends it; update the Test Plan too.
 

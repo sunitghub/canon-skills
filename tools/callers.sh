@@ -191,7 +191,7 @@ BEGIN { if (files != "") while ((getline f < files) > 0) regular[f] = 1 }
 # headers only before the first @@: an added line that starts `++ ` must not read as a file header
 /^diff --git / { flush(); inhdr = 1; path = ""; next }
 inhdr && /^\+\+\+ / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) { path = "\""; kind = "doc"; next }   # a quoted path is left to the unnamed-file list
-  if (p != "/dev/null") { path = substr(p, 3); print path > headers; kind = lang(path); test = (path ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/); if (kind == "js") bindings(path) } next }
+  if (p != "/dev/null") { path = substr(p, 3); print path > headers; kind = lang(path); test = testpath(path); if (kind == "js") bindings(path) } next }
 inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) oldpath = "quoted.md"; else if (p != "/dev/null") { oldpath = substr(p, 3); print oldpath > headers } next }
 /^@@/ {
   flush()
