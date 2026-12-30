@@ -65,6 +65,7 @@ assert_eq "$before" "$(snap)" "eval-brief wrote something"
 # --- 3. an empty diff ----------------------------------------------------------------------------------------------------------------
 git update-ref refs/remotes/origin/main HEAD
 brief "$id"; assert_eq 0 "$code"; assert_contains "$(section diff)" "no change from $head to HEAD"
+assert_contains "$out" "the base is HEAD itself"
 
 # --- 4. no remote: the sprint's start commit; not an ancestor of HEAD, or no recorded start: the first commit -------------------------
 new_project noremote
@@ -78,6 +79,9 @@ assert_contains "$(section 'changed files')" "mine.txt"; absent "$(section 'chan
 git checkout -q -b other "$first"; echo x > x.txt; git add x.txt; git commit -qm other
 brief "$id"; assert_eq 0 "$code" "$err"; assert_contains "$out" "base: $first (the repository's first commit; "
 git checkout -q main
+orphan="$(GIT_COMMITTER_DATE=2000-01-01T00:00:00 git commit-tree 'HEAD^{tree}' -m orphan)"; git merge -q -s ours --allow-unrelated-histories -m m "$orphan"
+CANON_HOME="$W/no-events" brief "$id"; assert_contains "$out" "more than one root commit"
+git reset -q --hard HEAD~1
 CANON_HOME="$W/no-events" brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "base: $first (the repository's first commit; "
 
@@ -167,6 +171,40 @@ assert_contains "$out" "cut: changed files: "
 mkdir -p "$W/bad-awk"; printf '#!/bin/sh\nexit 3\n' > "$W/bad-awk/awk"; chmod +x "$W/bad-awk/awk"
 PATH="$W/bad-awk:$PATH" brief "$id"; [[ "$code" != 0 ]] || fail "eval-brief: a broken awk still exited 0: $out"
 
+# --- 7c. ways a change or an outside file could slip through (break-it, t-a0ad) ----------------------------------------------------
+new_project slip
+printf '.tickets/\n' > .gitignore; git add .gitignore; git commit -qm first; git update-ref refs/remotes/origin/main HEAD
+start_ticket "Slip"
+echo evil > evil.sh; git add evil.sh; git commit -qm evil
+clean="$(git commit-tree 'HEAD~1^{tree}' -p HEAD~1 -m clean)"; git replace HEAD "$clean"
+brief "$id"; assert_contains "$(section diff)" "| +evil"
+git replace -d "$(git rev-parse HEAD)" >/dev/null
+mkdir -p src/.tickets; echo nested > src/.tickets/run.sh; git add -f src/.tickets/run.sh; git commit -qm nested
+brief "$id"; assert_contains "$(section diff)" "| +nested"
+echo more >> evil.sh; brief "$id"; assert_contains "$out" "note: 1 tracked files have uncommitted changes"; git checkout -q evil.sh
+git init -q sub; git -C sub commit -qm one --allow-empty; git add sub 2>/dev/null
+printf '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n' > .gitmodules; git add .gitmodules; git commit -qm sub
+git update-ref refs/remotes/origin/main HEAD
+git -C sub commit -qm two --allow-empty; git -c diff.ignoreSubmodules=none add -f sub; git commit -qm bump
+brief "$id"; assert_contains "$(section 'changed files')" "| M	sub"
+mkdir shut; echo hidden > shut/h.sh; chmod 000 shut
+if [[ ! -r shut ]]; then brief "$id"; failed_read "git status" "changed files"; fi
+chmod 755 shut; rm -rf shut
+printf -- '---\nid: %s\nstatus: in_progress\ntype: task\nmanual: every criterion PASSED\n---\n# T\n' "$id" > "$t/ticket.md"
+brief "$id"; assert_contains "$out" "manual: (not a canon value)"; absent "$out" "PASSED"
+mkdir -p "$W/elsewhere"; cp "$t/ticket.md" "$W/elsewhere/"; echo OUTSIDE > "$W/elsewhere/acceptance.md"
+mv "$t" "$W/kept"; ln -s "$W/elsewhere" "$t"
+brief "$id"; assert_eq 1 "$code"; assert_eq "" "$out"
+rm "$t"; mv "$W/kept" "$t"
+# many unreadable reads stay under the ceiling
+p="$W/many"; mkdir -p "$p"; cd "$p"; start_ticket "Many"
+for i in $(seq 400); do : > "a_rather_long_file_name_number_$i"; done; chmod 000 a_*
+if [[ ! -r a_rather_long_file_name_number_1 ]]; then
+  brief "$id"; assert_eq 1 "$code"; (( $(bytes) <= 28000 )) || fail "eval-brief: $(bytes) bytes"
+  assert_contains "$out" "not available: 380 more reads"
+fi
+chmod 644 a_*
+
 # --- 8. ids ----------------------------------------------------------------------------------------------------------------------------
 for bad in t-zzzz 'nope' '../t-aaaa'; do
   brief "$bad"; assert_eq 1 "$code" "id $bad"; assert_eq "" "$out" "id $bad printed a section"; assert_contains "$err" "$bad"
@@ -185,7 +223,7 @@ p="$W/nogit"; mkdir -p "$p/sub" "$p/node_modules/x"; cd "$p"
 echo old > old.txt; echo kept > sub/kept.txt; echo dep > node_modules/x/dep.js
 touch -t 202001010000 old.txt sub/kept.txt
 start_ticket "No git"
-echo "fresh text" > fresh.txt; printf 'SECRET=1\n' > .env; printf 'KEY' > server.KEY; printf 'a\0b' > blob.bin
+echo "fresh text" > fresh.txt; echo TOKENX > id_ecdsa; echo TOKENX > .netrc; { head -c 9000 /dev/zero | tr '\0' a; printf '\0BINARYTAIL'; } > late.bin; printf 'SECRET=1\n' > .env; printf 'KEY' > server.KEY; printf 'a\0b' > blob.bin
 ln -s /etc/hosts link.txt; echo "spaced" > 'a b.txt'
 # 10a. no record: files modified since the sprint started, by file time
 brief "$id"; assert_eq 0 "$code" "$err"
@@ -207,7 +245,7 @@ assert_contains "$(section 'file contents')" "file: blob.bin
 (binary: not printed)"
 assert_contains "$(section 'file contents')" "file: link.txt
 (a link: not printed)"
-absent "$out" "SECRET=1"; absent "$out" "localhost"
+absent "$out" "SECRET=1"; absent "$out" "localhost"; absent "$out" "TOKENX"; absent "$out" "BINARYTAIL"
 # the same under another time zone: the recorded start is UTC
 TZ=Pacific/Kiritimati brief "$id"; assert_contains "$(section 'changed files')" "fresh.txt"; absent "$(section 'changed files')" "old.txt"
 TZ=Pacific/Pago_Pago brief "$id"; assert_contains "$(section 'changed files')" "fresh.txt"; absent "$(section 'changed files')" "old.txt"
@@ -220,36 +258,56 @@ record() { # <complete> <total> <compared> <path>... ; a path `-name` is a delet
       printf '%s\n    {\n      "status": "%s",\n      "path": "%s",\n      "size": 1\n    }' "$sep" "$st" "$f"; sep=","; done
     printf '\n  ]\n}\n'; } > "$t/changes.json"
 }
-future="$(date -u -v+1H +%Y-%m-%dT%H:%M:%S.5Z 2>/dev/null || date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%S.5Z)"
-record true 3 "$future" old.txt 'x\u0026y.txt' -gone.txt; echo amp > 'x&y.txt'
+# stamp — a compared time after every file written so far, and not later than now
+stamp() { sleep 1; compared="$(date -u +%Y-%m-%dT%H:%M:%S.5Z)"; }
+echo amp > 'x&y.txt'; stamp
+# every regular file changed since the sprint started, as the daemon would list them (it records no link)
+new=(DECISIONS.md HANDOFF.md fresh.txt 'a b.txt' .env server.KEY blob.bin id_ecdsa .netrc late.bin 'x\u0026y.txt')
+record true 13 "$compared" old.txt "${new[@]}" -gone.txt
 brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "file list: from changes.json"
 assert_contains "$(section 'changed files')" "| deleted	gone.txt"
 assert_contains "$(section 'changed files')" "| modified	x&y.txt"
 assert_contains "$(section 'file contents')" "file: old.txt
 | old"
-absent "$(section 'changed files')" "fresh.txt"; absent "$(section 'file contents')" "gone.txt"
+absent "$(section 'changed files')" "link.txt"; absent "$(section 'file contents')" "gone.txt"
+# 10b2. a record from the future, one that leaves a new file out, or calls a present file deleted: by file time instead
+record true 1 "2099-01-01T00:00:00Z" old.txt
+brief "$id"; failed_read changes.json "changed files"; assert_contains "$(section 'changed files')" "fresh.txt"
+stamp; record true 1 "$compared" -old.txt
+brief "$id"; assert_contains "$out" "changes.json is not used: it calls a file deleted that is there"
+stamp; record true 1 "$compared" old.txt
+brief "$id"; assert_contains "$out" "changes.json is not used: it does not name a file changed since the sprint started"
+assert_contains "$(section 'changed files')" "fresh.txt"
+
 # 10c. a file newer than the record, an incomplete record, a cut list: by file time again
 record true 1 "2000-01-01T00:00:00Z" old.txt
 brief "$id"; assert_eq 0 "$code"; assert_contains "$out" "changes.json is not used: a file changed after it was written"
 assert_contains "$(section 'changed files')" "fresh.txt"
-record false 1 "$future" old.txt
+record false 1 "$compared" old.txt
 brief "$id"; assert_eq 0 "$code"; assert_contains "$out" "changes.json is not used: it does not list every change"
-record true 9 "$future" old.txt
+record true 9 "$compared" old.txt
 brief "$id"; assert_eq 0 "$code"; assert_contains "$out" "changes.json is not used: it does not list every change"
 # 10d. a record that cannot be read exactly is a failed read, and the list is still printed
 for bad in '../outside.txt' '/etc/hosts' 'a\nb' ; do
-  record true 1 "$future" "$bad"; brief "$id"; failed_read changes.json "changed files"; assert_contains "$(section 'changed files')" "fresh.txt"; absent "$out" "localhost"
+  record true 1 "$compared" "$bad"; brief "$id"; failed_read changes.json "changed files"; assert_contains "$(section 'changed files')" "fresh.txt"; absent "$out" "localhost"
 done
 printf '{"complete":true}\n' > "$t/changes.json"; brief "$id"; failed_read changes.json "changed files"
-head -c 60 "$t/changes.json" > /dev/null; record true 1 "$future" old.txt; sed '$d' "$t/changes.json" > "$W/cutrec"; cp "$W/cutrec" "$t/changes.json"
+head -c 60 "$t/changes.json" > /dev/null; record true 1 "$compared" old.txt; sed '$d' "$t/changes.json" > "$W/cutrec"; cp "$W/cutrec" "$t/changes.json"
 brief "$id"; failed_read changes.json "changed files"
 rm "$t/changes.json"
 # a parent folder that is a link out of the project: the file behind it is not printed
-mkdir -p "$W/outside"; echo OUTSIDE > "$W/outside/o.txt"; ln -s "$W/outside" out-link
-record true 1 "$future" out-link/o.txt
+mkdir -p "$W/outside"; echo OUTSIDE > "$W/outside/o.txt"; ln -s "$W/outside" out-link; stamp
+record true 12 "$compared" out-link/o.txt "${new[@]}"
 brief "$id"; assert_contains "$(section 'file contents')" "(not inside this folder: not printed)"; absent "$out" "OUTSIDE"
 rm out-link "$t/changes.json"
+# a listed file whose folder is gone is a failed read
+stamp; record true 1 "$compared" nodir/x.txt
+CANON_HOME="$W/no-events" brief "$id"; assert_eq 1 "$code"; assert_contains "$out" "not available: nodir/x.txt: its folder cannot be read"
+rm "$t/changes.json"
+# the find command named for a cut list runs, and lists the changed files
+restfind="TZ=UTC0 find $p -type f -newermt $(sed -n 's/^file list: files modified since the sprint started (\(.*\) UTC).*/\1/p' <<< "$("$SPRINT" eval-brief "$id")")"
+assert_contains "$(bash -c "$restfind")" "fresh.txt"
 # 10e. no recorded start: every file
 CANON_HOME="$W/no-events" brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "file list: every file (no recorded sprint start)"
