@@ -3725,6 +3725,7 @@ cmd_gate_prompt() {
       echo "- \`graded-head: <the full 40-character output of git rev-parse HEAD>\`: run it yourself and grade the diff up to that commit; never a short hash, never a hash taken from this prompt or your inputs"
       echo "- the Model line above"
       echo "- a verdict line that starts with \`pass:\` or \`fail:\` and a one-line summary"
+      echo "Right after you stamp the run-id, run \`sprint eval-brief $id\` once: it prints the facts eval.md steps 2, 3 and 5b look up."
       echo "Re-stamp the run-id and write the report only after every command you started has returned, then end with \`sprint eval-report show $id${sfx}\` as your last command (eval.md step 8)." ;;
     speccheck)
       echo "Your report must carry a \`## Verdict\` section whose line starts with \`READY\` (no finding) or \`GAPS\` (at least one), then \` — <one sentence>\`." ;;

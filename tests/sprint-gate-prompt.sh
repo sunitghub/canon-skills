@@ -71,6 +71,9 @@ for g in reviewer evaluator evaluator2; do
   assert_eq 1 "$(grep -c '^```text' <<< "$out" | tr -d ' ')"
 done
 gp speccheck; absent "$out" "What else uses the changed names"
+# t-a0ad: both evaluators are told to run the brief after the run-id stamp; the other two gates are not
+for g in evaluator evaluator2; do gp "$g"; assert_contains "$out" "Right after you stamp the run-id, run \`sprint eval-brief $id\` once"; done
+for g in reviewer speccheck; do gp "$g"; absent "$out" "eval-brief"; done
 rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 # a missing callers.sh says so and the gate still runs
 nc="$W/nocallers"; mkdir -p "$nc"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"

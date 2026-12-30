@@ -184,6 +184,24 @@ grep -qF -- 'performing the trigger' "$EVAL" || fail "doc-mirror-parity: eval.md
 grep -qF -- 'quotes both the trigger you performed and the response you saw' "$EVAL" || fail "doc-mirror-parity: eval.md lost 'quotes both the trigger you performed and the response you saw' (t-77e0, Check R)"
 grep -qF -- 'Ask about an ambiguous trigger, never guess it.' "$ROOT/skills/sprint/reference/start-checklist.md" || fail "doc-mirror-parity: start-checklist.md lost the ambiguous-trigger line (t-77e0, Check R)"
 
+# ── Check S (t-a0ad): the evaluator's dispatch — eval.md tells it to run `sprint eval-brief`, when to look up by hand, and how much of the
+# shared protocol to read: the line count ends just before the real `## Skills-path resolution`, within 9,000 bytes, and each later section
+# keeps its condition.
+for frag in 'Run `sprint eval-brief <id>` once, now.' 'look up by hand only what `facts` marks cut or not available' \
+  'by hand when the command does not exist or is refused, or when the dispatch names a `Base ref`' \
+  '- `## Skills-path resolution`: a `skills/...` path does not resolve.' \
+  '- `## Report-writing safety`: Windows, Copilot CLI, or a refused or failed write.' \
+  '- `## Self-serve visual verification`: the change affects rendered UI, CSS embedded in code included (its project-override rule still comes first).' \
+  '- `## Base-ref derivation`: `sprint eval-brief` gave no base, or a `Base ref` was passed.' \
+  'This order replaces `## Base-ref derivation`'"'"'s no-remote fallback for you' \
+  'run `git rev-parse HEAD` yourself'; do
+  grep -qF -- "$frag" "$EVAL" || fail "doc-mirror-parity: eval.md lost '$frag' (t-a0ad, Check S)"
+done
+read_to="$(sed -n 's/.*shared-gate-protocol\.md` once, lines 1 to \([0-9]*\) only.*/\1/p' "$EVAL")"
+[[ "$read_to" =~ ^[0-9]+$ ]] || fail "doc-mirror-parity: eval.md names no line count for shared-gate-protocol.md (t-a0ad, Check S)"
+assert_eq "$((read_to + 1))" "$(grep -n -m1 '^## Skills-path resolution$' "$SHARED" | cut -d: -f1)" "eval.md's line count must end just before ## Skills-path resolution (t-a0ad, Check S)"
+(( $(sed -n "1,${read_to}p" "$SHARED" | wc -c) <= 9000 )) || fail "doc-mirror-parity: the first $read_to lines of shared-gate-protocol.md are over 9,000 bytes (t-a0ad, Check S)"
+
 # ── Check H: the design-fit tag set (t-d92e) must stay identical between the
 # code-reviewer gate definition (reviewer.md dim.3) and its user-facing doc row
 # (docs/wrapup-gates.md). The two are hand-synced; this locks the principle
