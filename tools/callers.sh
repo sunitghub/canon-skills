@@ -6,6 +6,8 @@
 #   callers.sh --plan <file> [--tsv <file>]                 names from the backticked identifiers, #ids, .classes and /api/ routes in <file>
 # --max-lines N prints the first N lines and a count of the rest (the pre-gate field and the gate prompts).
 #
+# t-ec73: two more kinds, from what a non-test code file's hunk removes and does not add back: `text` (quoted, 3-80 bytes, a letter, no
+# backslash), looked up between quotes in test files, and `num` (3+ digits), looked up only in the files the diff changes.
 # References are read from the checked-out tracked files in one awk pass with a whole-word lookup: `git grep -f` with many patterns took
 # over 25 s on canon's tree (t-7f89). A name used more than 20 times is counted, not listed. Docs, vendored folders and .tickets/ are
 # skipped. Everything printed comes from the repo, so control characters and backticks are dropped and each line is cut at 200 bytes.
@@ -124,11 +126,35 @@ function bindings(p,   s, x, v) {
       x = substr(s, RSTART, RLENGTH); v = x; sub(/^[a-z]+ /, "", v); sub(/[ =].*/, "", v); sub(/.*\(./, "", x); bound[v] = x }
   close("./" p)
 }
-function changed(l,   t, x, y, n, p, i, d, v) {
+function testpath(p) { return p ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/ }
+function quoted(s, set,   q, t, i, c, n) {
+  while (match(s, /["'`]/)) {
+    q = substr(s, RSTART, 1); s = substr(s, RSTART + 1); n = length(s); t = ""
+    for (i = 1; i <= n; i++) { c = substr(s, i, 1); if (c == q) break; t = t c; if (c == "\\") t = t substr(s, ++i, 1) }
+    if (i > n) continue
+    if (length(t) >= 3 && length(t) <= 80 && t ~ /[A-Za-z]/ && t !~ /\\|[[:cntrl:]]/) set[t] = 1
+    s = substr(s, i + 1)
+  }
+}
+function numbers(s, set,   p, b) {
+  while (match(s, /[0-9]+/)) {
+    p = RSTART > 1 ? substr(s, RSTART - 1, 1) : ""; b = substr(s, RSTART + RLENGTH, 1)
+    if (RLENGTH >= 3 && p !~ /[A-Za-z0-9_.#-]/ && b !~ /[A-Za-z0-9_.-]/) set[substr(s, RSTART, RLENGTH)] = 1
+    s = substr(s, RSTART + RLENGTH)
+  }
+}
+# one hunk's removed texts and numbers that its added lines do not hold
+function flush(   t) {
+  for (t in rq) if (!(t in aq)) out("text", t)
+  for (t in rn) if (!(t in an)) out("num", t)
+  split("", rq); split("", aq); split("", rn); split("", an)
+}
+function changed(l, side,   t, x, y, n, p, i, d, v) {
   sub(/\r$/, "", l)
   if (kind == "doc") return
   if (kind == "other") { if (!(path in other)) { other[path] = 1; print path > notscanned } return }
   if (length(l) > 5000) { if (!(path in long)) { long[path] = 1; print path " (long line)" > notscanned } return }
+  if (!testpath(path)) { if (side == "-") { quoted(l, rq); numbers(l, rn) } else { quoted(l, aq); numbers(l, an) } }
   if (kind == "bare") {
     e = path; sub(/.*\./, ".", e); if (!(e in ext)) { ext[e] = 1; print e > unsupported }
     t = l; while (match(t, /[A-Za-z_][A-Za-z0-9_]*/)) { if (RLENGTH >= 5) out("bare", substr(t, RSTART, RLENGTH)); t = substr(t, RSTART + RLENGTH) }
@@ -163,18 +189,20 @@ mode == "plan" {   # backticked tokens only; a path, option or command is not on
 }
 BEGIN { if (files != "") while ((getline f < files) > 0) regular[f] = 1 }
 # headers only before the first @@: an added line that starts `++ ` must not read as a file header
-/^diff --git / { inhdr = 1; path = ""; next }
+/^diff --git / { flush(); inhdr = 1; path = ""; next }
 inhdr && /^\+\+\+ / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) { path = "\""; kind = "doc"; next }   # a quoted path is left to the unnamed-file list
   if (p != "/dev/null") { path = substr(p, 3); print path > headers; kind = lang(path); test = (path ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$/); if (kind == "js") bindings(path) } next }
 inhdr && /^--- / { p = substr($0, 5); sub(/\t$/, "", p); if (p ~ /^"/) oldpath = "quoted.md"; else if (p != "/dev/null") { oldpath = substr(p, 3); print oldpath > headers } next }
 /^@@/ {
+  flush()
   inhdr = 0
   if (path == "") { path = oldpath; kind = lang(path); test = 0; deleted = 1 } else deleted = 0
   split($3, a, ","); s = substr(a[1], 2) + 0; c = (a[2] == "") ? 1 : a[2] + 0
   if (!deleted) for (i = 0; i < c; i++) print path ":" (s + i) > chg
   next
 }
-!inhdr && /^[+-]/ { changed(substr($0, 2)) }
+!inhdr && /^[+-]/ { changed(substr($0, 2), substr($0, 1, 1)) }
+END { flush() }
 AWK
 
 : > "$work/chg"; : > "$work/unsupported"; cat "$work/badnames" "$work/late" > "$work/notscanned"; : > "$work/headers"
@@ -214,10 +242,21 @@ function hit(m,   k) {
   if (!((m, f) in infile)) { infile[m, f] = 1; mfiles[m] = mfiles[m] f "\n" }
   if (count[m] <= 20) { nh[m]++; hfile[m, nh[m]] = f; hline[m, nh[m]] = ln; htitle[m, nh[m]] = istest ? cur : ""; htest[m, nh[m]] = istest }
 }
+function shown(m) { return (m in lit) ? (kind[m] == "text" ? SQ lit[m] SQ : lit[m]) : m }
+function saved(m) { return (m in lit) ? clean(shown(m)) : m }
+function once(m) { if (last[m] != f ":" ln) { last[m] = f ":" ln; hit(m) } }
 function word(m) { if ((m in kind) && kind[m] != "key" && last[m] != f ":" ln) { last[m] = f ":" ln; hit(m) } }
 BEGIN {
   list = ENVIRON["CL_WORK"]; max = ENVIRON["CL_MAX"] + 0; tsv = ENVIRON["CL_TSV"]
-  while ((getline s < (list "/names")) > 0) { split(s, a, "\t"); if (!(a[2] in kind)) { kind[a[2]] = a[1]; order[++nn] = a[2]; if (a[1] == "key") nk++ } }
+  SQ = sprintf("%c", 39)
+  while ((getline s < (list "/names")) > 0) {
+    split(s, a, "\t")
+    if (a[1] == "text" || a[1] == "num") {   # keyed apart from the names, so no word of a file ever matches them
+      m = SUBSEP a[1] SUBSEP a[2]; kind[m] = a[1]; lit[m] = a[2]; order[++nn] = m
+      if (a[1] == "text") texts[++nt] = m; else { numkey[a[2]] = m; nnum++ }
+    } else if (!(a[2] in kind)) { kind[a[2]] = a[1]; order[++nn] = a[2]; if (a[1] == "key") nk++ }
+  }
+  while ((getline s < (list "/headers")) > 0) touched[s] = 1
   while ((getline s < (list "/chg")) > 0) changedline[s] = 1
   start = now(); stopped = 0
   while (nn && !stopped && (getline f < (list "/files")) > 0) {
@@ -227,6 +266,17 @@ BEGIN {
       bytes += length(s)   # long lines: read the clock by bytes too
       if (ln++ % 2000 == 0 || bytes > 1000000) { bytes = 0; if (now() - start >= max) { stopped = 1; break } }
       if (istest) cur = title(s)
+      if (nt && istest && s ~ /["'`]/) for (i = 1; i <= nt; i++) {
+        m = texts[i]
+        if (index(s, SQ lit[m] SQ) || index(s, "\"" lit[m] "\"") || index(s, "`" lit[m] "`")) once(m)
+      }
+      if (nnum && (f in touched)) {
+        x = s
+        while (match(x, /[0-9]+/)) {
+          p1 = RSTART > 1 ? substr(x, RSTART - 1, 1) : ""; t = substr(x, RSTART, RLENGTH); x = substr(x, RSTART + RLENGTH)
+          if ((t in numkey) && p1 !~ /[A-Za-z0-9_.#-]/ && substr(x, 1, 1) !~ /[A-Za-z0-9_.-]/) once(numkey[t])
+        }
+      }
       if (nk && index(s, "(")) for (m in kind) if (kind[m] == "key" && (index(s, "('" m "')") || index(s, "(\"" m "\")"))) hit(m)
       gsub(/[^A-Za-z0-9_$-]+/, " ", s); nw = split(s, w, " ")
       for (i = 1; i <= nw; i++) {
@@ -243,17 +293,17 @@ BEGIN {
   for (i = 1; i <= nn; i++) {
     m = order[i]; if (!count[m]) continue
     if (count[m] > 20) {
-      common = common "  too common to list: " cut(clean(m), 150) " (" count[m] " references)\n"
-      if (tsv != "") { c = split(mfiles[m], p, "\n"); for (j = 1; j < c; j++) if (p[j] !~ /\t/) print m "\t" kind[m] "\t" p[j] "\t0" > tsv }
+      common = common "  too common to list: " cut(clean(shown(m)), 150) " (" count[m] " references)\n"
+      if (tsv != "") { c = split(mfiles[m], p, "\n"); for (j = 1; j < c; j++) if (p[j] !~ /\t/) print saved(m) "\t" kind[m] "\t" p[j] "\t0" > tsv }
       continue
     }
     named++
     for (j = 1; j <= nh[m]; j++) {
       p1 = hfile[m, j]; key = p1 SUBSEP htitle[m, j]
       if (!(key in gidx)) { gidx[key] = ++ng; gfile[ng] = p1; gtitle[ng] = htitle[m, j]; gtest[ng] = htest[m, j] }
-      g = gidx[key]; if (!((g, m) in gm)) { gm[g, m] = 1; gn[g]++; gnames[g] = gnames[g] " " m ":" hline[m, j] } else gnames[g] = gnames[g] "," hline[m, j]
+      g = gidx[key]; if (!((g, m) in gm)) { gm[g, m] = 1; gn[g]++; gnames[g] = gnames[g] " " shown(m) ":" hline[m, j] } else gnames[g] = gnames[g] "," hline[m, j]
       refs++; if (!(p1 in seenf)) { seenf[p1] = 1; nf++ }
-      if (tsv != "" && p1 !~ /\t/) print m "\t" kind[m] "\t" p1 "\t" hline[m, j] > tsv
+      if (tsv != "" && p1 !~ /\t/) print saved(m) "\t" kind[m] "\t" p1 "\t" hline[m, j] > tsv
     }
   }
   for (g = 1; g <= ng; g++) if (gtest[g] && gtitle[g] != "") ntests++
