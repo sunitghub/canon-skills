@@ -179,6 +179,8 @@ echo evil > evil.sh; git add evil.sh; git commit -qm evil
 clean="$(git commit-tree 'HEAD~1^{tree}' -p HEAD~1 -m clean)"; git replace HEAD "$clean"
 brief "$id"; assert_contains "$(section diff)" "| +evil"
 git replace -d "$(git rev-parse HEAD)" >/dev/null
+echo TICKETONLY > .tickets/committed.txt; git add -f .tickets/committed.txt; git commit -qm ticket-file
+brief "$id"; absent "$(section diff)" "TICKETONLY"
 mkdir -p src/.tickets; echo nested > src/.tickets/run.sh; git add -f src/.tickets/run.sh; git commit -qm nested
 brief "$id"; assert_contains "$(section diff)" "| +nested"
 echo more >> evil.sh; brief "$id"; assert_contains "$out" "note: 1 tracked files have uncommitted changes"; git checkout -q evil.sh
@@ -223,14 +225,19 @@ p="$W/nogit"; mkdir -p "$p/sub" "$p/node_modules/x"; cd "$p"
 echo old > old.txt; echo kept > sub/kept.txt; echo dep > node_modules/x/dep.js
 touch -t 202001010000 old.txt sub/kept.txt
 start_ticket "No git"
-echo "fresh text" > fresh.txt; echo TOKENX > id_ecdsa; echo TOKENX > .netrc; { head -c 9000 /dev/zero | tr '\0' a; printf '\0BINARYTAIL'; } > late.bin; printf 'SECRET=1\n' > .env; printf 'KEY' > server.KEY; printf 'a\0b' > blob.bin
+touch DECISIONS.md HANDOFF.md   # written by the start itself, maybe a second before the recorded time
+echo "fresh text" > fresh.txt; echo TOKENX > id_ecdsa; echo TOKENX > .netrc; { head -c 9000 /dev/zero | tr '\0' a; printf '\0BINARYTAIL'; } > late.bin; printf 'SECRET=1\n' > .env; printf 'KEY' > server.KEY; secrets=(.env.local prod.env .envrc .npmrc .git-credentials x.pem a.p12 b.pfx c.keystore id_rsa id_dsa id_ed25519 credentials.json secrets.yaml); for s in "${secrets[@]}"; do echo TOKENX > "$s"; done; mkdir -p dist build __pycache__ .next; for d in dist build __pycache__ .next; do echo BUILT > "$d/out.js"; done; printf 'a\0b' > blob.bin
 ln -s /etc/hosts link.txt; echo "spaced" > 'a b.txt'
 # 10a. no record: files modified since the sprint started, by file time
 brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "note: there is no changes.json"
 assert_contains "$out" "file list: files modified since the sprint started ("
 assert_contains "$out" "deletions and files that kept an old date are not seen"
-assert_contains "$out" "other files in the folder, not listed: 2"
+assert_contains "$out" "note: 4 changed files under dist/, build/, __pycache__/ or .next/ are not listed"
+absent "$(section 'changed files')" "out.js"; absent "$out" "BUILT"
+for s in "${secrets[@]}"; do assert_contains "$(section 'file contents')" "file: $s
+(its name marks a secret: not printed)"; done
+assert_contains "$out" "other files in the folder, not listed: 6"
 assert_contains "$out" "head: (no git)"
 assert_eq "== facts ==,== changed files ==,== evidence ==,== acceptance.md ==,== plan.md ==,== file contents ==" "$(grep '^== ' <<< "$out" | paste -sd, -)"
 assert_contains "$(section 'changed files')" "| changed	a b.txt"
@@ -262,15 +269,15 @@ record() { # <complete> <total> <compared> <path>... ; a path `-name` is a delet
 stamp() { sleep 1; compared="$(date -u +%Y-%m-%dT%H:%M:%S.5Z)"; }
 echo amp > 'x&y.txt'; stamp
 # every regular file changed since the sprint started, as the daemon would list them (it records no link)
-new=(DECISIONS.md HANDOFF.md fresh.txt 'a b.txt' .env server.KEY blob.bin id_ecdsa .netrc late.bin 'x\u0026y.txt')
-record true 13 "$compared" old.txt "${new[@]}" -gone.txt
+new=(DECISIONS.md HANDOFF.md fresh.txt 'a b.txt' .env server.KEY blob.bin id_ecdsa .netrc late.bin 'x\u0026y.txt' "${secrets[@]}" dist/out.js build/out.js __pycache__/out.js .next/out.js)
+record true $((${#new[@]} + 2)) "$compared" old.txt "${new[@]}" -gone.txt
 brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "file list: from changes.json"
 assert_contains "$(section 'changed files')" "| deleted	gone.txt"
 assert_contains "$(section 'changed files')" "| modified	x&y.txt"
 assert_contains "$(section 'file contents')" "file: old.txt
 | old"
-absent "$(section 'changed files')" "link.txt"; absent "$(section 'file contents')" "gone.txt"
+absent "$(section 'changed files')" "link.txt"; absent "$(section 'file contents')" "gone.txt"; absent "$(section 'changed files')" "out.js"
 # 10b2. a record from the future, one that leaves a new file out, or calls a present file deleted: by file time instead
 record true 1 "2099-01-01T00:00:00Z" old.txt
 brief "$id"; failed_read changes.json "changed files"; assert_contains "$(section 'changed files')" "fresh.txt"
@@ -298,16 +305,13 @@ brief "$id"; failed_read changes.json "changed files"
 rm "$t/changes.json"
 # a parent folder that is a link out of the project: the file behind it is not printed
 mkdir -p "$W/outside"; echo OUTSIDE > "$W/outside/o.txt"; ln -s "$W/outside" out-link; stamp
-record true 12 "$compared" out-link/o.txt "${new[@]}"
+record true $((${#new[@]} + 1)) "$compared" out-link/o.txt "${new[@]}"
 brief "$id"; assert_contains "$(section 'file contents')" "(not inside this folder: not printed)"; absent "$out" "OUTSIDE"
 rm out-link "$t/changes.json"
 # a listed file whose folder is gone is a failed read
 stamp; record true 1 "$compared" nodir/x.txt
 CANON_HOME="$W/no-events" brief "$id"; assert_eq 1 "$code"; assert_contains "$out" "not available: nodir/x.txt: its folder cannot be read"
 rm "$t/changes.json"
-# the find command named for a cut list runs, and lists the changed files
-restfind="TZ=UTC0 find $p -type f -newermt $(sed -n 's/^file list: files modified since the sprint started (\(.*\) UTC).*/\1/p' <<< "$("$SPRINT" eval-brief "$id")")"
-assert_contains "$(bash -c "$restfind")" "fresh.txt"
 # 10e. no recorded start: every file
 CANON_HOME="$W/no-events" brief "$id"; assert_eq 0 "$code" "$err"
 assert_contains "$out" "file list: every file (no recorded sprint start)"
@@ -316,5 +320,8 @@ assert_contains "$(section 'changed files')" "old.txt"; assert_contains "$(secti
 LC_ALL=C awk 'BEGIN { for (i = 0; i < 2000; i++) printf "row %06d of a big file\n", i }' > huge.txt
 brief "$id"; assert_eq 0 "$code" "$err"; (( $(bytes) <= 28000 )) || fail "eval-brief: $(bytes) bytes"
 assert_contains "$out" "cut: file contents: "
+# the command named for the rest is the one printed, and it lists the changed files
+restfind="$(sed -n 's/^cut: file contents: .*or list them with: //p' <<< "$out")"
+assert_contains "$(bash -c "$restfind")" "fresh.txt"
 
 echo "sprint-eval-brief: ok"

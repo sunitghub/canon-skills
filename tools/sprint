@@ -3863,7 +3863,7 @@ cmd_eval_brief() (
   local type="" manual="" light="" fields
   if [[ ! -L "$tdir/ticket.md" ]] && fields="$(get_fields "$tdir/ticket.md" type manual light 2>"$W/err" && echo .)"; then
     { IFS= read -r type; IFS= read -r manual; IFS= read -r light; } <<< "$fields"
-    case "$type" in "") type="(not set)" ;; task|feature|bug|chore|epic) ;; *) type="(not a canon value)" ;; esac
+    case "$type" in "") type="(not set)" ;; task|feature|bug|chore|epic|bugfix|feat|docs) ;; *) type="(not a canon value)" ;; esac
     case "$manual" in "") manual="(not set)" ;; true|false) ;; *) manual="(not a canon value)" ;; esac
     case "$light" in "") light="(not set)" ;; true|false) ;; *) light="(not a canon value)" ;; esac
   else
@@ -3914,7 +3914,7 @@ cmd_eval_brief() (
       if "${g[@]}" diff --name-status --no-renames --no-relative --ignore-submodules=none "$base" HEAD > "$W/raw" 2>"$W/err"; then
         _eb_q < "$W/raw" >> "$W/changed"
       else miss "git diff --name-status" "$(cat "$W/err")" changed; fi
-      if "${g[@]}" status --porcelain=v1 --untracked-files=all --ignore-submodules=none > "$W/raw" 2>"$W/err"; then
+      if LC_ALL=C "${g[@]}" status --porcelain=v1 --untracked-files=all --ignore-submodules=none > "$W/raw" 2>"$W/err"; then
         LC_ALL=C awk '/^\?\? / { print "??\t" substr($0, 4) }' "$W/raw" | _eb_q >> "$W/changed"
         # a folder git cannot open is only a warning, and its files are missing from the list
         ! grep -q 'could not open directory' "$W/err" || miss "git status" "$(cat "$W/err")" changed
@@ -3998,11 +3998,14 @@ cmd_eval_brief() (
       while IFS= read -r -d '' f; do printf 'changed\t%s\0' "${f#./}" >> "$W/list"; done < "$W/newer"
     fi
 
-    local st p rp present=0 size shown
+    local st p rp present=0 size shown built=0
     rp="$(cd "$root" && pwd -P)"
     : > "$W/names"
     while IFS= read -r -d '' line; do
-      st="${line%%$'\t'*}"; p="${line#*$'\t'}"; n=$((n + 1))
+      st="${line%%$'\t'*}"; p="${line#*$'\t'}"
+      # build output is not the change (the folders the protocol's every-file list leaves out, shared-gate-protocol.md)
+      case "/$p" in */dist/*|*/build/*|*/__pycache__/*|*/.next/*) built=$((built + 1)); continue ;; esac
+      n=$((n + 1))
       shown="${p//$'\n'/?}"
       printf '%s\t%s\n' "$st" "$shown" >> "$W/names"
       [[ "$st" != deleted ]] || continue
@@ -4023,6 +4026,7 @@ cmd_eval_brief() (
       fi
     done < "$W/list"
     _eb_q < "$W/names" >> "$W/changed"
+    (( ! built )) || note "note: $built changed files under dist/, build/, __pycache__/ or .next/ are not listed; look there if the change is in one"
     note "other files in the folder, not listed: $(( all > present ? all - present : 0 ))"
     [[ -s "$W/body" ]] || echo "no changed file to print" >> "$W/body"
   fi
@@ -4060,7 +4064,8 @@ cmd_eval_brief() (
   # ---- print: facts first, then the sections; over the ceiling, bytes are given up from the last one back
   local -a key=(changed evidence acceptance plan body) title=("changed files" evidence acceptance.md plan.md "$body_title") rest
   if [[ "$mode" == history ]]; then
-    rest=("git -C $(printf '%q' "$repo") diff --name-status --no-renames ${base%% *} HEAD; git status --porcelain --untracked-files=all")
+    rest=("git -C $(printf '%q' "$repo") diff --name-status --no-renames ${base%% *} HEAD; git -C $(printf '%q' "$repo") status --porcelain --untracked-files=all")
+  elif [[ "${use:-}" == record ]]; then rest=("cat $(printf '%q' "$tdir/changes.json")")
   else rest=("${since:+TZ=UTC0 }find $(printf '%q' "$repo") -type f${since:+ -newermt $since}"); fi
   rest+=("sprint evidence check $id; ls $(printf '%q' "$tdir/evidence")" "cat $(printf '%q' "$tdir/acceptance.md")" "cat $(printf '%q' "$tdir/plan.md")")
   if [[ -n "$diffcmd" ]]; then rest+=("$diffcmd"); else rest+=("read the files named under changed files, or list them with: ${rest[0]}"); fi
