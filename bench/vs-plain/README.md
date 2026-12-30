@@ -38,8 +38,12 @@ Both arms run `claude -p --model claude-sonnet-5-5 --setting-sources project,loc
 bench/vs-plain/run.sh plain 1 --steps 1     # one session: a dry run of step 1
 bench/vs-plain/run.sh canon 1 --steps 1
 bench/vs-plain/run.sh plain 2               # all three steps
+bench/vs-plain/run.sh canon-quick 1 --model claude-sonnet-5-6            # sessions and every canon tier on that Sonnet
+bench/vs-plain/run.sh canon-quick 1 --steps 1 --no-git --model claude-sonnet-5-6   # a project folder without git
 bench/vs-plain/report.sh                    # the Markdown table from results/results.tsv
 ```
+
+`--model` takes a `claude-sonnet-...` id the model registry holds. It gives that model the `sonnet` alias, because canon dispatches its gates by alias, and a canon row is `contaminated` when a gate's transcript shows another model, `incomplete` when no gate transcript can be read. `--no-git` (canon arms) starts the session in a folder without git; the row's arm ends `-nogit`.
 
 `run.sh` appends one row per step to `results/results.tsv` (gitignored) and prints where its scratch folder is. It spends real money: a full run is 3 steps × 3 runs × 2 arms = 18 sessions.
 

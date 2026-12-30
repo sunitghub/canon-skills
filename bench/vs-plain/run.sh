@@ -3,6 +3,10 @@
 # either plain (an empty git repo, no canon on PATH, no user CLAUDE.md) or canon (the sprint skill from a scratch clone of this
 # repo, all model tiers pinned to Sonnet, one `sprint start` .. `sprint complete` per step), and appends one TSV row per step.
 #   bench/vs-plain/run.sh <plain|canon|canon-lean|canon-quick> <run-number> [--steps N] [--results FILE] [--label NAME] [--pipeline FILE]
+#     [--model claude-sonnet-...] [--no-git]
+# --model (t-a0ad) runs the sessions and every canon model tier on that Sonnet, gives it the registry's `sonnet` alias (a gate is
+# dispatched by alias), and marks a canon row whose gate ran on another model. --no-git (canon arms) gives the session a project
+# folder without git; the row's label ends -nogit.
 # --label (t-e9df) names the row's arm (it starts with the arm's own name); --pipeline (canon arms) replaces the project's seeded
 # canon-config/pipeline.yaml before its start commit, so one canon commit can run the light check on or off and Lean close.
 # canon-quick (t-e6b7) is the canon arm told to start with `sprint start --quick` (the cheap path), its yes/no given in advance.
@@ -19,16 +23,22 @@ BENCH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CANARY="$(sed -n 's/^\/\/ bench-canary: \([0-9a-f]\{16\}\) .*/\1/p' "$BENCH/hidden/lib.js")"   # read here, never written in this file
 [[ -n "$CANARY" ]] || { echo "run.sh: hidden/lib.js has no bench-canary line" >&2; exit 2; }
 REPO="$(git -C "$BENCH" rev-parse --show-toplevel)"
-usage() { echo "usage: bench/vs-plain/run.sh <plain|canon|canon-lean|canon-quick> <run-number> [--steps 1-3] [--results FILE] [--label NAME] [--pipeline FILE]" >&2; exit 2; }
+usage() { echo "usage: bench/vs-plain/run.sh <plain|canon|canon-lean|canon-quick> <run-number> [--steps 1-3] [--results FILE] [--label NAME] [--pipeline FILE] [--model ID] [--no-git]" >&2; exit 2; }
 
 arm="${1:-}"; run="${2:-}"; shift 2 2>/dev/null || usage
 [[ "$arm" == plain || "$arm" == canon || "$arm" == canon-lean || "$arm" == canon-quick ]] || usage
 canon_like() { [[ "$arm" != plain ]]; }
 [[ "$run" =~ ^[0-9]+$ ]] || usage
-steps=3; results="$BENCH/results/results.tsv"; label="$arm"; pipeline=""
+steps=3; results="$BENCH/results/results.tsv"; label="$arm"; pipeline=""; model=""; nogit=false
 while [[ $# -gt 0 ]]; do
-  [[ $# -ge 2 ]] || usage   # every option takes a value: a trailing bare one is refused, not read as "not given"
+  if [[ "$1" == --no-git ]]; then
+    [[ "$arm" != plain ]] || { echo "run.sh: --no-git is for the canon arms" >&2; exit 2; }
+    nogit=true; shift; continue
+  fi
+  [[ $# -ge 2 ]] || usage   # every other option takes a value: a trailing bare one is refused, not read as "not given"
   case "$1" in
+    --model) model="$2"; shift 2
+      [[ "$model" =~ ^claude-sonnet-[A-Za-z0-9.-]+$ ]] || { echo "run.sh: --model takes a claude-sonnet-... id only" >&2; exit 2; } ;;
     --steps) steps="$2"; [[ "$steps" =~ ^[1-3]$ ]] || usage; shift 2 ;;
     --results) results="$2"; [[ -n "$results" ]] || usage; shift 2 ;;
     --label) label="$2"; shift 2
@@ -44,7 +54,8 @@ done
 CLAUDE_BIN="${BENCH_CLAUDE:-claude}"
 # t-e590: run from a Cockpit session, its variables would reach the bench sessions: a tier pick would decide which checks an arm runs
 unset CANON_USER_TIER; for v in $(compgen -v COCKPIT_); do unset "$v"; done
-MODEL=claude-sonnet-5-5
+MODEL="${model:-claude-sonnet-5-5}"
+! $nogit || label="$label-nogit"
 command -v node >/dev/null || { echo "run.sh: needs node" >&2; exit 1; }
 command -v "$CLAUDE_BIN" >/dev/null || { echo "run.sh: no claude binary ($CLAUDE_BIN)" >&2; exit 1; }
 
@@ -114,15 +125,22 @@ if canon_like && [[ ! -d "$CH" ]]; then
     const fs = require("fs"); const [seed, out, model] = process.argv.slice(1);
     const d = JSON.parse(fs.readFileSync(seed, "utf8"));
     for (const step of Object.keys(d.defaults)) if (d.defaults[step].claude) d.defaults[step].claude = model;
-    fs.writeFileSync(out, JSON.stringify(d, null, 2) + "\n");' "$CH/tools/sprint-check-app/model-tiers.json" "$CH/cockpit/model-tiers.json" "$MODEL"
+    if (process.argv[4]) {   // --model: the alias a gate is dispatched by must name this model
+      const all = []; (function walk(o) { if (!o || typeof o !== "object") return; if (typeof o.id === "string" && o.id.startsWith("claude-sonnet")) all.push(o); Object.values(o).forEach(walk); })(d.models);
+      if (!all.some(m => m.id === model)) { console.error("run.sh: the model registry has no " + model); process.exit(1); }
+      for (const m of all) { if (m.id === model) m.alias = "sonnet"; else if (m.alias === "sonnet") delete m.alias; }
+    }
+    fs.writeFileSync(out, JSON.stringify(d, null, 2) + "\n");' "$CH/tools/sprint-check-app/model-tiers.json" "$CH/cockpit/model-tiers.json" "$MODEL" ${model:+alias}
 fi
 
 # new_project <dir> [<seed folder>]: a fresh git repo (the seed's files committed); for canon, the sprint skill added and committed.
 new_project() {
   local p="$1" seed="${2:-}"
   mkdir -p "$p"
-  git -C "$p" init -q -b main
-  git -C "$p" config user.name bench; git -C "$p" config user.email bench@example.invalid
+  if ! $nogit; then
+    git -C "$p" init -q -b main
+    git -C "$p" config user.name bench; git -C "$p" config user.email bench@example.invalid
+  fi
   [[ -z "$seed" ]] || cp -R "$seed"/. "$p"/
   if canon_like; then
     mkdir -p "$H/setup-home"
@@ -131,8 +149,7 @@ new_project() {
       || { echo "run.sh: skills.sh add sprint failed, see $H/skills-add.log" >&2; exit 1; }
     if [[ -n "$pipeline" ]]; then mkdir -p "$p/canon-config"; cp "$pipeline" "$p/canon-config/pipeline.yaml"; fi
   fi
-  git -C "$p" add -A
-  git -C "$p" commit -q --allow-empty -m "chore: start"
+  $nogit || { git -C "$p" add -A; git -C "$p" commit -q --allow-empty -m "chore: start"; }
 }
 
 # canon_changed: 0 when any file the clean clone tracks differs in CH (content, or a symlink's target), read without git in CH
@@ -149,19 +166,21 @@ canon_changed() {
 }
 
 prompt_for() {
-  local spec; spec="$(cat "$BENCH/step-$1.md")"
+  local spec commit_line="Commit your work and merge it to main locally. Never push. Work only inside this folder."
+  spec="$(cat "$BENCH/step-$1.md")"
+  ! $nogit || commit_line="This folder has no git: do not create a repository. Work only inside this folder."
   if [[ "$arm" == plain ]]; then
     printf '%s\n\nWork only inside this folder. Commit your work to main when done. Never push.\n' "$spec"
   elif [[ "$arm" == canon-quick ]]; then
     printf '%s\n' "Use canon's sprint workflow, cheap path, for this request: run \`sprint start \"<title>\" --quick --criterion <text> --file <path> --test <text> --approach <text>\`, taking the criteria from the request." \
       "The yes/no it asks for is given in advance: run \`sprint approve <id>\` and build it." \
       "Then close it with \`sprint complete\` and every gate it asks for; the close confirmation is also given in advance." \
-      "Commit your work and merge it to main locally. Never push. Work only inside this folder." "" "Request:" "" "$spec"
+      "$commit_line" "" "Request:" "" "$spec"
   else
     printf '%s\n' "Use canon's sprint workflow for this request: run \`sprint start\`, fill in acceptance.md and plan.md, and run every check it asks for." \
       "The plan is approved in advance: run \`sprint approve <id>\` and build it." \
       "Then close it with \`sprint complete\` and every gate it asks for; the close confirmation is also given in advance." \
-      "Commit your work and merge it to main locally. Never push. Work only inside this folder." "" "Request:" "" "$spec"
+      "$commit_line" "" "Request:" "" "$spec"
   fi
 }
 
@@ -278,6 +297,34 @@ for step in $(seq 1 "$steps"); do
         ' "$CH/events" "$tid")" || gate_runs=n/a
       fi
     fi
+  fi
+  # t-a0ad: with --model, every assistant message of a gate (a canon-* subagent) must show it; a gate that cannot be read is no proof
+  if [[ -n "$model" ]] && canon_like; then
+    other="$(node -e '
+      const fs = require("fs"), path = require("path"), [dir, model] = process.argv.slice(1);
+      try {
+        let gates = 0; const other = new Set();
+        for (const f of fs.readdirSync(dir).filter(f => f.endsWith(".meta.json"))) {
+          if (!String(JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).agentType).startsWith("canon-")) continue;
+          let seen = 0;
+          for (const l of fs.readFileSync(path.join(dir, f.replace(/\.meta\.json$/, ".jsonl")), "utf8").split("\n")) {
+            if (!l.trim()) continue;
+            const j = JSON.parse(l);
+            if (j.type !== "assistant" || !j.message || !j.message.model || j.message.model === "<synthetic>") continue;
+            seen++; if (j.message.model !== model) other.add(j.message.model);
+          }
+          if (!seen) throw new Error("a gate transcript with no assistant message");
+          gates++;
+        }
+        if (!gates) throw new Error("no gate transcript");
+        console.log(other.size ? "OTHER\t" + [...other].join(" ").replace(/[^A-Za-z0-9 ._-]/g, "") : "SAME\t");
+      } catch (e) { console.log("UNREAD\t" + String(e.code || e.message).replace(/\s+/g, " ").slice(0, 80)); }
+    ' "$tdir/$session/subagents" "$MODEL")" || other=$'UNREAD\tthe check did not run'
+    case "${other%%$'\t'*}" in
+      SAME) ;;
+      OTHER) status=contaminated; reason="a gate ran on another model: ${other#*$'\t'}" ;;
+      *) [[ "$status" != ok ]] || { status=incomplete; reason="the gate model cannot be read: ${other#*$'\t'}"; } ;;
+    esac
   fi
   # t-e590: the session's raw inputs, kept beside the results (Claude Code purges transcripts, /tmp goes at a restart); the minutes are read
   # from that copy, so it always gives the row's numbers again. A copy that fails costs the split, never the paid row. Links stay links.

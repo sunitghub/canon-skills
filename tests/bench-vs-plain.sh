@@ -16,7 +16,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tests/helpers.sh"
 T="$(mktemp -d)"; T="$(cd -P "$T" && pwd -P)"; trap 'rm -rf "$T"' EXIT
-SECTIONS="plain failures canon quick unfinished labels options report minutes"
+SECTIONS="plain failures canon quick unfinished labels options model report minutes"
 if [[ "${1:-}" != --section ]]; then
   printf '%s\n' $SECTIONS | xargs -P 3 -I{} bash -c 'bash "$1" --section "$2" > "$3/$2.log" 2>&1; echo "$?" > "$3/$2.rc"' _ "$ROOT/tests/bench-vs-plain.sh" {} "$T"
   bad=0
@@ -88,6 +88,12 @@ case "${STUB_MODE:-ok}" in
          printf '{"type":"user","timestamp":"2026-01-01T00:06:00Z"}\n{"type":"assistant","timestamp":"2026-01-01T00:08:00Z"}\n' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents/agent-a.jsonl"
          echo '{"agentType":"canon-evaluator"}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents/agent-a.meta.json" ;;
   noedit) printf '%s\n' '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Read"}]}}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl" ;;
+  gated) mkdir -p .tickets/t-abcd "$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents"; printf -- '---\nid: t-abcd\nstatus: closed\n---\n' > .tickets/t-abcd/ticket.md
+         sub="$CLAUDE_CONFIG_DIR/projects/$enc/s1/subagents"; echo '{"type":"user"}' > "$CLAUDE_CONFIG_DIR/projects/$enc/s1.jsonl"
+         echo '{"agentType":"Explore"}' > "$sub/agent-x.meta.json"; echo '{"type":"assistant","message":{"model":"claude-haiku-5-5"}}' > "$sub/agent-x.jsonl"   # no gate: not judged
+         echo '{"agentType":"canon-evaluator"}' > "$sub/agent-e.meta.json"
+         printf '{"type":"user","message":{"model":"claude-opus-5-6"}}\n{"type":"assistant","message":{"model":"%s"}}\n' "${STUB_GATE_MODEL:-claude-sonnet-5-6}" > "$sub/agent-e.jsonl"
+         [[ -z "${STUB_GATE_BROKEN:-}" ]] || echo 'not json' >> "$sub/agent-e.jsonl" ;;
   closedlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: closed\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   openlight) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\nlight: true\n---\n' > .tickets/t-abcd/ticket.md ;;
   open) mkdir -p .tickets/t-abcd; printf -- '---\nid: t-abcd\nstatus: in_progress\n---\n' > .tickets/t-abcd/ticket.md ;;
@@ -286,6 +292,44 @@ for f in "light-off:extends: canon-default|light-check: off|:off" "lean-close-li
   "$ROOT/tools/pipeline.sh" check --project "$T/pp-$name" >/dev/null || fail "pipeline.sh refuses pipeline-$name.yaml"
   assert_eq "$light" "$("$ROOT/tools/pipeline.sh" light --project "$T/pp-$name")" "pipeline-$name.yaml light check"
 done
+fi
+
+if [[ "$SECTION" == model ]]; then
+# --- t-a0ad: --model and --no-git
+M=claude-sonnet-5-6
+bench gated canon 1 --model "$M" >/dev/null; n="$(cat "$T/n")"
+assert_eq "ok|$M|" "$(col status)|$(col model)|$(col reason)" "--model: a gate on that model is a clean row"
+assert_contains "$(grep -m1 "^args:" "$STUB_LOG")" "--model $M "
+node -e '
+  const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), all = [];
+  (function walk(o) { if (!o || typeof o !== "object") return; if (typeof o.id === "string" && o.alias === "sonnet") all.push(o.id); Object.values(o).forEach(walk); })(d.models);
+  const tiers = Object.values(d.defaults).filter(s => s.claude).map(s => s.claude);
+  if ([...new Set(all)].join() !== process.argv[2] || !tiers.length || tiers.some(m => m !== process.argv[2])) { console.error(all, tiers); process.exit(1); }
+' "$T/w$n/canon/cockpit/model-tiers.json" "$M" || fail "--model: the registry's sonnet alias and every claude tier must name $M"
+STUB_GATE_MODEL=claude-sonnet-5-5 bench gated canon 1 --model "$M" >/dev/null
+assert_eq "contaminated|a gate ran on another model: claude-sonnet-5-5" "$(col status)|$(col reason)"
+STUB_GATE_BROKEN=1 bench gated canon 1 --model "$M" >/dev/null
+assert_eq incomplete "$(col status)" "an unreadable gate transcript is not ok"; assert_contains "$(col reason)" "the gate model cannot be read: "
+bench closed canon 1 --model "$M" >/dev/null
+assert_eq incomplete "$(col status)" "no gate transcript is not ok"; assert_contains "$(col reason)" "the gate model cannot be read: "
+STUB_GATE_MODEL=claude-sonnet-5 bench gated canon 1 >/dev/null
+assert_eq "ok|claude-sonnet-5-5" "$(col status)|$(col model)" "without --model nothing changes"
+# --no-git: no repository in the project, the label and the prompt say so
+bench gated canon 1 --model "$M" --no-git >/dev/null; n="$(cat "$T/n")"
+assert_eq "ok|canon-nogit" "$(col status)|$(col arm)"
+pp="$(cat "$T/host$n/proj-1.path")"; [[ ! -e "$pp/.git" && -e "$pp/todo.js" ]] || fail "--no-git: the project has a repository, or no session ran in it"
+assert_contains "$(grep -m1 "^args:" "$STUB_LOG")" "This folder has no git"
+[[ "$(grep -m1 "^args:" "$STUB_LOG")" != *"merge it to main"* ]] || fail "--no-git: the prompt still asks for a merge"
+for a in "--model claude-opus-5-6" "--model sonnet"; do
+  : > "$STUB_LOG"; rc=0
+  # shellcheck disable=SC2086
+  BENCH_WORK="$T/wm" BENCH_HOST="$T/hm" TMPDIR="$T/tmpd" "$B/run.sh" canon 1 $a --results "$T/refused-m.tsv" >/dev/null 2>&1 || rc=$?
+  assert_eq 2 "$rc" "$a is refused"; [[ ! -s "$STUB_LOG" ]] || fail "$a: a session ran"
+done
+rc=0; BENCH_WORK="$T/wm" BENCH_HOST="$T/hm" TMPDIR="$T/tmpd" "$B/run.sh" plain 1 --no-git --results "$T/refused-m.tsv" >/dev/null 2>&1 || rc=$?
+assert_eq 2 "$rc" "plain --no-git is refused"
+: > "$STUB_LOG"; rc=0; BENCH_WORK="$T/wu" BENCH_HOST="$T/hu" TMPDIR="$T/tmpd" "$B/run.sh" canon 1 --model claude-sonnet-99 --results "$T/refused-m.tsv" >/dev/null 2>&1 || rc=$?
+[[ "$rc" != 0 && ! -s "$STUB_LOG" ]] || fail "a model the registry does not have ran a session (exit $rc)"
 fi
 
 if [[ "$SECTION" == report ]]; then
