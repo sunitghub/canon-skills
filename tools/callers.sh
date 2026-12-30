@@ -263,19 +263,16 @@ BEGIN {
     istest = (f ~ /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.|_test\.(go|py)$|(^|\/)test_[^\/]*\.py$/)
     ln = 0; cur = ""; bytes = 0
     while ((getline s < ("./" f)) > 0) {
-      bytes += length(s)   # long lines: read the clock by bytes too
+      bytes += length(s) * (istest ? 1 + int(nt / 8) : 1)   # long lines, or many texts to look up: read the clock by work too
       if (ln++ % 2000 == 0 || bytes > 1000000) { bytes = 0; if (now() - start >= max) { stopped = 1; break } }
       if (istest) cur = title(s)
       if (nt && istest && s ~ /["'`]/) for (i = 1; i <= nt; i++) {
         m = texts[i]
         if (index(s, SQ lit[m] SQ) || index(s, "\"" lit[m] "\"") || index(s, "`" lit[m] "`")) once(m)
       }
-      if (nnum && (f in touched)) {
-        x = s
-        while (match(x, /[0-9]+/)) {
-          p1 = RSTART > 1 ? substr(x, RSTART - 1, 1) : ""; t = substr(x, RSTART, RLENGTH); x = substr(x, RSTART + RLENGTH)
-          if ((t in numkey) && p1 !~ /[A-Za-z0-9_.#-]/ && substr(x, 1, 1) !~ /[A-Za-z0-9_.-]/) once(numkey[t])
-        }
+      if (nnum && (f in touched)) {   # one split: cutting the line number by number grew with its square
+        x = s; gsub(/[^A-Za-z0-9_.#-]+/, " ", x); nx = split(x, tok, " ")
+        for (i = 1; i <= nx; i++) if (tok[i] in numkey) once(numkey[tok[i]])
       }
       if (nk && index(s, "(")) for (m in kind) if (kind[m] == "key" && (index(s, "('" m "')") || index(s, "(\"" m "\")"))) hit(m)
       gsub(/[^A-Za-z0-9_$-]+/, " ", s); nw = split(s, w, " ")
