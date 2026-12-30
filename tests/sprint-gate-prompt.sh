@@ -503,7 +503,7 @@ assert_eq 0 "$code"; assert_eq "" "$out"   # the spec check runs before the clos
 mv "$W/ts" "$t/evidence/test-sh.log"
 for bad in --checkx --foo "--check extra"; do   # only the exact word --check, as the third and last (mutation t-40a9)
   set +e; out="$("$SPRINT" gate-prompt "$id" evaluator $bad 2>&1)"; code=$?; set -e
-  assert_eq 1 "$code"; assert_contains "$out" "[--check | --again]"
+  assert_eq 1 "$code"; assert_contains "$out" "[--check | [--again] [--anyway]]"
 done
 drop doc-audit; n0="$(starts)"; pre reviewer
 assert_eq 1 "$code"; assert_contains "$out" "missed: doc-audit"; assert_eq "$n0" "$(starts)"; nothing_written reviewer
@@ -529,7 +529,7 @@ assert_eq 0 "$code"; assert_contains "$out" "gate-snapshot: pre recorded"; asser
 [[ -f "$t/gate-snapshot.txt" && -f "$t/gate-snapshot.txt.scope" ]] || fail "t-40a9: a ready pre wrote no snapshot or scope"
 "$ROOT/tools/gate-snapshot.sh" post "$t/gate-snapshot.txt" >/dev/null
 set +e; out="$("$SPRINT" gate-prompt "$id" evaluator x 2>&1)"; code=$?; set -e
-assert_eq 1 "$code"; assert_contains "$out" "[--check | --again]"   # only --check or --again is a third word (t-2756)
+assert_eq 1 "$code"; assert_contains "$out" "[--check | [--again] [--anyway]]"   # only --check or --again is a third word (t-2756)
 
 # 12. t-bb74: gate-prompt speccheck records the spec check's start itself: the checklist sessions follow never ran pre (Windows VM t-sho6,
 # t-lrvl: the card kept Spec check idle with no model). Protects `sprint gate-prompt speccheck`, the spec check dispatch at every sprint

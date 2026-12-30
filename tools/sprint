@@ -3675,7 +3675,7 @@ _gate_checks_red() {
 # prompt names it and the report's first line only. stdout is the prompt; stderr is the dispatch line and the step after the gate.
 cmd_gate_prompt() {
   local id="${1:-}" role="${2:-}" check=0 again=0 anyway=0 tdir root repo branch title harness file name marker label m mline proto ev
-  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check | --again] [--anyway]"
+  local usage="Usage: sprint gate-prompt <id> <speccheck|reviewer|evaluator|evaluator2> [--check | [--again] [--anyway]]"
   case "$#:${3:-}:${4:-}" in
     [012]::) ;;
     3:--check:) check=1 ;;
@@ -3707,7 +3707,7 @@ cmd_gate_prompt() {
   [[ "$check" == 0 ]] || exit 0   # t-40a9: --check (gate-snapshot pre) asks only whether the gate may run
   # t-bb74: sessions followed the checklist (gate-prompt, no pre), so the card never saw the spec check start. Record it here unless a
   # pre is open: its scope and specdocs= are there and no verdict landed since (a skipped post must not hide a re-run). Never recurses:
-  # pre asks gate-prompt --check only for reviewer/evaluator.
+  # its own pre passes --asked, so pre does not ask gate-prompt again.
   local snap="$tdir/gate-snapshot.txt" clist=""
   [[ "$role" == speccheck ]] || clist="$(_callers_block "$repo" "$tdir")"   # t-7f89: before the snapshot, so its write is not the gate's
   # t-2756: one spec check a sprint; a verdict written since this sprint's start refuses a second run unless --again

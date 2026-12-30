@@ -1629,7 +1629,7 @@ cmd_send_issue() {
       printf '   not plan mode: plan mode has been observed to reach the close gates and stop them.\n'
     elif $draft; then
       printf '2. The plan above is a DRAFT: it is not approved. Edit nothing else until it is. Run the spec check on it as `sprint start` does\n'
-      printf '   (`sprint gate-prompt %s speccheck`, .claude/skills/sprint/reference/start-checklist.md step 9), put its findings beside the plan,\n' "$id"
+      printf '   (`sprint gate-prompt %s speccheck`, .claude/skills/sprint/reference/start-checklist.md step 9), put its findings beside the plan.\n' "$id"
       printf '   If canon says the spec check is off for this ticket, go on without it.\n'
       printf '   Then stop and wait for the user'"'"'s approval; when they give it, run `sprint approve %s` and build. Not plan mode: it has been\n' "$id"
       printf '   observed to reach the close gates and stop them. If Acceptance above reads "(none yet)", draft it first.\n'

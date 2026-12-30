@@ -561,6 +561,15 @@ func TestAtOffNodeDoubtfulTier(t *testing.T) {
 			t.Errorf("%s: exit %d %q, want 2 naming the unclear Tier", c.name, code, got)
 		}
 	}
+	// a node high-risk would not run either stays off, however the Tier is written
+	manual := map[string]string{
+		"ticket.md": strings.Replace(ticketMD, "priority: 1\n", "priority: 1\nmanual: true\n", 1),
+		"plan.md":   plan("- Tier: high-risk"),
+	}
+	skipped := row("25", "spec-check", "agent", "on", "manual,normal", "-", "spec.verdict", "-") + "\n"
+	if got, code := run(ticket(t, manual), skipped, "--at", "spec-check"); code != 3 {
+		t.Errorf("manual ticket, unclear Tier: exit %d %q, want 3", code, got)
+	}
 	// the seeded plan's template comment names no Tier: project off still refuses it
 	seeded := plan("<!-- Fill in: Tier: <tier> | Risk: <blast radius> -->")
 	if got, code := run(ticket(t, map[string]string{"ticket.md": ticketMD, "plan.md": seeded}), spec("off"), "--at", "spec-check"); code != 3 {
