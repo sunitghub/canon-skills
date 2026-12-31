@@ -1,2 +1,0 @@
-- Desktop: the title bar names the project in front of its tabs, and a scratch session's tab carries the pencil (a Terminal's tab its own icon).
-- Desktop: a project's running sessions in the sidebar (tickets, scratch sessions and Terminals) are one list, the latest started first.

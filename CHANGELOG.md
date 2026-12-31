@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.165] - 2026-12-31
+
+- Desktop: the title bar names the project in front of its tabs, and a scratch session's tab carries the pencil (a Terminal's tab its own icon).
+- Desktop: a project's running sessions in the sidebar (tickets, scratch sessions and Terminals) are one list, the latest started first.
+
 ## [0.91.164] - 2026-12-31
 
 - Added: a sprint's first commit shows the callers list (what else uses the changed names), once, before the tests; every run is logged as a `callers.listed` event, and `gate.finding` records `seen` for findings on the list the builder had (t-ec73).
