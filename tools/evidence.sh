@@ -789,15 +789,24 @@ LISTED_DONE=0
 listed_want() {
   (( ! LISTED_DONE )) || return 0
   LISTED_DONE=1; LISTED=""
-  local base cache="" cdir key tf err line p n title
+  local base cache="" tcache="" cdir="" key="" tf err line p n title
   RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || { LISTED=$'unchecked\tthe project has no scripts/test.sh'; return 0; }
   [[ "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] || { LISTED=$'unchecked\tthe graded commit is not the checked-out one'; return 0; }
+  # the kept list: under a name built from the base, and for a ticket also from what decides that base, so a hit skips the base lookup
+  # (canon-go ticket-base reads the event log: 0.2 s, over C11's budget on every check)
+  if ! tracked_dirty && cdir="$(cache_dir listed)" && [[ ! -L "$cdir" && ! -L "$(dirname "$cdir")" ]]; then
+    key="$(cat "$SCRIPT_DIR/callers.sh" "$SCRIPT_DIR/evidence.sh" "$SCRIPT_DIR/covering-suites.sh" 2>/dev/null | git -C "$root" hash-object --stdin)" || key=""
+  else cdir="" key=""; fi
+  if [[ -n "$key" && -z "$LISTED_BASE" ]]; then
+    tcache="$(printf '%s %s %s %s' "$id" "$(git -C "$root" rev-parse -q --verify main 2>/dev/null)" "$(git -C "$root" rev-parse -q --verify origin/main 2>/dev/null)" "$key" \
+      | git -C "$root" hash-object --stdin)" && tcache="$cdir/$graded-$tcache" || tcache=""
+    if [[ -n "$tcache" && -f "$tcache" && ! -L "$tcache" ]]; then LISTED="$(cat "$tcache")"; return 0; fi
+  fi
   base="${LISTED_BASE:-$(change_base)}"
   [[ -n "$base" ]] || { LISTED=$'unchecked\tno base to compare with (no branch off main and no recorded ticket base)'; return 0; }
-  if ! tracked_dirty && cdir="$(cache_dir listed)"; then
-    key="$(cat "$SCRIPT_DIR/callers.sh" "$SCRIPT_DIR/evidence.sh" "$SCRIPT_DIR/covering-suites.sh" 2>/dev/null | git -C "$root" hash-object --stdin)" || key=""
-    if [[ -n "$key" && ! -L "$cdir" && ! -L "$(dirname "$cdir")" ]]; then cache="$cdir/$graded-$base-$key"; fi
-    if [[ -n "$cache" && -f "$cache" && ! -L "$cache" ]]; then LISTED="$(cat "$cache")"; return 0; fi
+  if [[ -n "$key" ]]; then
+    cache="$cdir/$graded-$base-$key"
+    if [[ -f "$cache" && ! -L "$cache" ]]; then LISTED="$(cat "$cache")"; listed_keep "$tcache"; return 0; fi
   fi
   tf="$(mktemp)" || { LISTED=$'fail\tno temporary file'; return 0; }
   err="$(cd "$root" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head "$graded" --tests "$tf" 2>&1 >/dev/null)" \
@@ -849,11 +858,17 @@ listed_want() {
   p=$'\nnosuite\ttests/sprint-check-app.spec.js'; nosuite="${nosuite//"$p"/}"   # its cases are required or shown by line
   LISTED+="$cases$nosuite"
   [[ -z "$untitled" ]] || LISTED+=$'\n'"untitled"$'\t'"$untitled"
-  if [[ -n "$cache" ]] && mkdir -p "$cdir" 2>/dev/null && tf="$(mktemp "$cdir/.listed.XXXXXX" 2>/dev/null)"; then
-    { printf '%s\n' "$LISTED" > "$tf" && mv -f "$tf" "$cache"; } 2>/dev/null || rm -f -- "$tf"
-    { ls -t -- "$cdir" 2>/dev/null || true; } | { grep -E '^[0-9a-f-]+$' || true; } | tail -n +6 | while IFS= read -r p; do rm -f -- "$cdir/$p"; done
-  fi
+  listed_keep "$cache"; listed_keep "$tcache"
   return 0
+}
+# listed_keep <cache file> — writes LISTED there (nothing with no name, as on a dirty tree) and keeps the folder's newest 10
+listed_keep() {
+  local d t p
+  [[ -n "$1" ]] || return 0
+  d="$(dirname "$1")"
+  mkdir -p "$d" 2>/dev/null && t="$(mktemp "$d/.listed.XXXXXX" 2>/dev/null)" || return 0
+  { printf '%s\n' "$LISTED" > "$t" && mv -f "$t" "$1"; } 2>/dev/null || rm -f -- "$t"
+  { ls -t -- "$d" 2>/dev/null || true; } | { grep -E '^[0-9a-f-]+$' || true; } | tail -n +11 | while IFS= read -r p; do rm -f -- "$d/$p"; done
 }
 listed_of() { awk -F'\t' -v k="$1" '$1 == k { print $2 }' <<< "$LISTED"; }
 
@@ -861,6 +876,7 @@ listed_of() { awk -F'\t' -v k="$1" '$1 == k { print $2 }' <<< "$LISTED"; }
 # stale, or adds a stale line for a log that is missing; each carries the one command that fixes it. Reads LINES/KINDS/CODES.
 listed_check() {
   local i fast=-1 board=-1 full=0 have=$'\n' l w="" miss="" cases want bad="" ok
+  (( ! wt_dirty || ! ${#FILES[@]} )) || return 0   # tracked edits: every log is already stale, and nothing is cached: no scan
   listed_want
   for i in ${FILES[@]+"${!FILES[@]}"}; do
     case "${FILES[$i]##*/}" in test-sh-fast.log) fast=$i ;; board-spec-listed.log) board=$i ;; esac
