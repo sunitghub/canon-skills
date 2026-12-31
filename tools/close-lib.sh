@@ -317,8 +317,8 @@ _close_stop_waiting() {
 
 _close_stop_gate() {
   local role="$1" err out rc=0
-  # the two logs canon owns are refreshed here: pre-gate by close-step, a stale test-sh-fast beside a fresh full suite here
-  if [[ "$role" == evaluator ]] && grep -q '^stale test-sh-fast\.log ' <<< "$CLOSE_EVCHECK"; then
+  # the two logs canon owns are refreshed here: pre-gate by close-step, a stale test-sh-fast or board-spec-listed here
+  if [[ "$role" == evaluator ]] && grep -qE '^stale (test-sh-fast|board-spec-listed)\.log ' <<< "$CLOSE_EVCHECK"; then
     _close_sprint fast-evidence "$CLOSE_ID" || { _close_fail fast-evidence $?; return 1; }
   fi
   err="$(mktemp)" || return 1

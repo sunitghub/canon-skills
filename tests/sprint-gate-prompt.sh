@@ -77,15 +77,23 @@ gp speccheck; absent "$out" "What else uses the changed names"
 # t-a0ad: both evaluators are told to run the brief after the run-id stamp; the other two gates are not
 for g in evaluator evaluator2; do gp "$g"; assert_contains "$out" "Right after you stamp the run-id, run \`sprint eval-brief $id\` once"; done
 for g in reviewer speccheck; do gp "$g"; absent "$out" "eval-brief"; done
+# t-e2cf: the evaluator's prompt says what was done about the other listed places; a red board-spec-listed.log never holds the reviewer back
+gp evaluator; assert_contains "$out" "other places: not answered"
+"$SPRINT" callers "$id" --answer "checked, no change needed" >/dev/null || fail "callers --answer failed"
+gp evaluator; assert_contains "$out" "checked, no change needed"
+gp reviewer; absent "$out" "other places:"
+printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 1\n' "$(git rev-parse HEAD)" > "$t/evidence/board-spec-listed.log"
+gp reviewer; assert_eq 0 "$code" "a red board-spec-listed.log held the reviewer back: $err"
+rm "$t/evidence/board-spec-listed.log" "$t/evidence/callers-answer.md"
 rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
-# a missing callers.sh says so and the gate still runs
+# a missing callers.sh says so: the reviewer still goes out; the evaluator does not (t-e2cf: it cannot know which tests must have run)
 nc="$W/nocallers"; mkdir -p "$nc"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 set +e; out="$("$nc/tools/sprint" gate-prompt "$id" reviewer 2>"$W/err")"; code=$?; set -e
 assert_eq 0 "$code" "gate-prompt without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result reviewer)"
 reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for
 for g in evaluator evaluator2; do   # t-ec73: the other two gate roles, the same
   set +e; out="$("$nc/tools/sprint" gate-prompt "$id" "$g" 2>"$W/err")"; code=$?; set -e
-  [[ "$code" == 0 ]] || fail "$g without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result "$g")" "$g"
+  [[ "$code" == 1 && -z "$out" ]] || fail "$g without callers.sh must not run (exit $code): $out"; assert_contains "$(cat "$W/err")" "the callers list could not be computed"
 done
 rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 # t-ec73: no baseline is logged too, and the gate still runs

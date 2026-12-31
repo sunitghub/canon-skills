@@ -199,8 +199,9 @@ cl "${ROWS[@]}"; assert_eq 1 "$code" "a killed test command: $out"; assert_conta
 ! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a killed run left an exit-0 log"
 [[ "$out" != *"dispatch the evaluator"* ]] || fail "the evaluator was dispatched over a failed run"
 printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; git commit -q -am "suite back"
-cl; assert_contains "$out" "dispatch the evaluator"
-
+# t-e2cf: a stale board-spec-listed.log with the evaluator next: close runs fast-evidence itself; the change names no board case, so it moves aside
+printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$t/evidence/board-spec-listed.log"
+cl; assert_contains "$out" "dispatch the evaluator"; [[ ! -e "$t/evidence/board-spec-listed.log" ]] || fail "close did not run fast-evidence for a stale board-spec-listed.log: $out"
 # 7. a fail, a fix and a new dispatch; the same report is counted once; a third run needs the person's words
 eval_report fail
 "$SPRINT" eval-verdict "$id" >/dev/null   # as a gate-done killed after the count and before the row would have

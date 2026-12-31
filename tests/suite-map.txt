@@ -40,6 +40,7 @@ tests/board-spec-scope.js                 tests/board-spec-scope-unit.js   # t-d
 tests/board-spec-classify.js              tests/board-spec-classify-unit.js   # t-4481: run-board-spec --classify's verdicts
 tests/board-spec-classify-unit.js         tests/board-spec-classify-unit.js
 tests/board-spec-scope-unit.js            tests/board-spec-scope-unit.js
+tests/board-spec-listed.js                tests/run-board-spec-isolation.sh   # t-e2cf: run-board-spec --listed's pattern and record
 tests/board-spec-record.js                tests/board-spec-scope-unit.js   # the recorder: only its wiring runs outside a recording
 tests/board-spec-funcs.go                 tests/board-spec-scope-unit.js
 tools/canon-go/internal/common/*_test.go  tools/canon-go/internal/board

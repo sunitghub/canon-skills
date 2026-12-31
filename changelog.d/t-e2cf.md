@@ -1,0 +1,1 @@
+- Before the evaluator runs, the tests that use the names your change touched must have run green: `sprint fast-evidence` now runs them too, board cases included, and `sprint check-evidence` refuses until they have. `sprint callers <id> --answer "..."` records what you did about the other listed places.

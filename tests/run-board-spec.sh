@@ -2,8 +2,10 @@
 # run-board-spec — t-4469: run the full board Playwright spec (tests/sprint-check-app.spec.js) the one reproducible way.
 # t-23f6: Chromium runs every test, WebKit only those tagged @webkit in their title (engine-sensitive: scroll, focus, layout, clipboard...).
 #
-#   tests/run-board-spec.sh [--runs N] [--browsers chromium,webkit] [--out DIR] [--grep PATTERN] [--strict] [--no-guard] [--keep] [--allow-busy]
+#   tests/run-board-spec.sh [--runs N] [--browsers chromium,webkit] [--out DIR] [--grep PATTERN | --listed BASE] [--strict] [--no-guard] [--keep] [--allow-busy]
 #                           [--classify [--solo-runs N] [--base REF]] [--record-map FILE]
+# --listed BASE (t-e2cf): only the cases the callers list names for BASE..HEAD (tools/evidence.sh listed); the pattern is built here, so
+# no case title is ever part of a command. Prints `listed case <hash> ran|unmatched` for each.
 # --record-map FILE (t-d997): one Chromium pass of the committed HEAD that also records the spec map (tests/board-spec-scope.js):
 # a coverage board with the flush route (-tags boardcover) and tests/board-spec-record.js in the spec. Maps live in tests/.board-spec-map/
 # (gitignored, never copied into a run). Slice 1: the map is measured (board-spec-scope.js replay), it selects nothing yet.
@@ -27,7 +29,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
-RUNS=3; RUNS_SET=0; BROWSERS="chromium,webkit"; OUT=""; GREP=""; STRICT=""; GUARD=1; KEEP=0; CLASSIFY=0; SOLO_RUNS=3; BASE=""; ALLOW_BUSY=0; RECORD=""
+RUNS=3; RUNS_SET=0; BROWSERS="chromium,webkit"; OUT=""; GREP=""; STRICT=""; GUARD=1; KEEP=0; CLASSIFY=0; SOLO_RUNS=3; BASE=""; ALLOW_BUSY=0; RECORD=""; LISTED=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --runs) RUNS="$2"; RUNS_SET=1; shift 2 ;;
@@ -42,6 +44,7 @@ while [ $# -gt 0 ]; do
     --solo-runs) SOLO_RUNS="$2"; shift 2 ;;
     --base) BASE="$2"; shift 2 ;;
     --record-map) RECORD="$2"; shift 2 ;;
+    --listed) LISTED="$2"; shift 2 ;;
     -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "run-board-spec: unknown option $1" >&2; exit 2 ;;
   esac
@@ -68,6 +71,17 @@ done
 
 if [ -n "$BASE" ]; then
   BASE_SHA="$(git -C "$ROOT" rev-parse --short --verify "$BASE^{commit}" 2>/dev/null)" || { echo "run-board-spec: --base $BASE is not a commit" >&2; exit 2; }
+fi
+# t-e2cf: the narrowed run of the listed cases. Chromium under load is steady, so it does not wait for a quiet machine.
+if [ -n "$LISTED" ]; then
+  [ -z "$GREP$RECORD" ] && [ "$CLASSIFY" = 0 ] || { echo "run-board-spec: --listed takes no --grep, --record-map or --classify" >&2; exit 2; }
+  LISTED_SHA="$(git -C "$ROOT" rev-parse --verify -q "$LISTED^{commit}")" || { echo "run-board-spec: --listed $LISTED is not a commit" >&2; exit 2; }
+  LISTED_FILE="$(mktemp "${TMPDIR:-/tmp}/board-spec-listed.XXXXXX")"
+  (cd "$ROOT" && bash tools/evidence.sh listed --base "$LISTED_SHA") > "$LISTED_FILE" || { rm -f "$LISTED_FILE"; echo "run-board-spec: the callers list could not be computed" >&2; exit 2; }
+  if grep -q '^fail' "$LISTED_FILE"; then rm -f "$LISTED_FILE"; echo "run-board-spec: the callers list could not be computed (sprint callers says why)" >&2; exit 2; fi
+  if ! grep -q '^case' "$LISTED_FILE"; then rm -f "$LISTED_FILE"; echo "run-board-spec: the callers list names no board case; nothing to run"; exit 0; fi
+  GREP="$(node "$ROOT/tests/board-spec-listed.js" pattern "$LISTED_FILE")" || { rm -f "$LISTED_FILE"; exit 2; }
+  ALLOW_BUSY=1
 fi
 # t-fff4: a linked worktree (tkt land's, a Cockpit one) has no node_modules and often no .tickets/: the copy got a dangling node_modules
 # link ("0 tests") and the specs that read named tickets failed like regressions. Say what to do before any scratch folder exists.
@@ -307,6 +321,10 @@ else
   else
     echo "run-board-spec: guard skipped (--no-guard); reports are in $OUT"
   fi
+fi
+if [ -n "$LISTED" ]; then
+  node "$ROOT/tests/board-spec-listed.js" record "$LISTED_FILE" "$OUT/board-spec-chromium-run1.json" || STATUS=2
+  rm -f "$LISTED_FILE"
 fi
 # t-d997: the recording becomes the map (the board is stopped, so its counters are all written)
 if [ -n "$RECORD" ]; then

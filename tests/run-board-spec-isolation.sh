@@ -146,4 +146,32 @@ assert_eq "t-ab12" "$(cat "$WORK/state/copy-tickets")"
 RUN_ENV="CANON_TICKETS_DIR=$WORK/no-such-tickets"; run tkgone --runs 1 --browsers chromium --no-guard; RUN_ENV=""   # named but missing: said, the run goes on
 assert_eq 0 "$rc"; assert_contains "$out" "run-board-spec: no tickets folder at $WORK/no-such-tickets"
 rm -rf "$FAKE/.tickets"
+# t-e2cf: --listed builds its --grep from the list: each title literal, case-sensitive and anchored at the end, `${...}` as any text, so
+# no title is ever run or becomes part of a command; each listed case is reported by its hash
+mkdir -p "$FAKE/tools"; cp "$ROOT/tests/board-spec-listed.js" "$FAKE/tests/"
+cat > "$FAKE/tools/evidence.sh" <<'SH'
+[ -z "${NONE:-}" ] || { printf 'base\tx\n'; exit 0; }
+printf 'base\tx\n'
+cat <<'L'
+case	h1	1	-a "b" $(touch pwned) `c` | d.e (f) \'g\'
+case	h2	2	mode: ${name}, \u0041/1
+L
+SH
+git -C "$FAKE" -c user.name=t -c user.email=t@e commit -q --allow-empty -m listed
+RUN_ENV=""; run listed --runs 1 --browsers chromium --no-guard --listed "$(git -C "$FAKE" rev-parse HEAD)"
+assert_eq 0 "$rc" "$out"; assert_contains "$out" "run-board-spec: listed case h1 unmatched"; assert_contains "$out" "run-board-spec: listed case h2 unmatched"
+[[ "$out" != *'touch pwned'* && ! -e "$FAKE/pwned" ]] || fail "run-board-spec: a case title was printed or run: $out"
+grep_arg="$(sed 's/.*--grep //' "$WORK/state/npx-args")"
+cat > "$WORK/pattern-check.js" <<'JS'
+const m = process.argv[2].match(/^\/(.*)\/$/); if (!m) throw new Error('not a flagless /regex/: ' + process.argv[2]);
+const re = new RegExp(m[1]);
+const t = 'p f s -a "b" $(touch pwned) `c` | d.e (f) \'g\'';
+for (const s of [t, 'p f s mode: anything here, A/1']) if (!re.test(s)) throw new Error('missed ' + s);
+for (const s of [t.replace('-a', '-A'), t.replace('d.e', 'dxe'), t + ' more', 'mode: x, A/1 and more']) if (re.test(s)) throw new Error('matched ' + s);
+JS
+node "$WORK/pattern-check.js" "$grep_arg" || fail "run-board-spec: the --listed pattern is wrong: $grep_arg"
+RUN_ENV="NONE=1"; run listednone --runs 1 --browsers chromium --no-guard --listed "$(git -C "$FAKE" rev-parse HEAD)"; RUN_ENV=""
+assert_eq 0 "$rc" "$out"; assert_contains "$out" "names no board case"; [[ ! -e "$WORK/state/npx-args" ]] || fail "run-board-spec: ran with no listed case"
+run listedgrep --listed x --grep y; assert_eq 2 "$rc"
+
 echo "run-board-spec-isolation: ok"

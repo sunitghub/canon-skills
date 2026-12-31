@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # callers.sh — t-7f89: what else uses the names a change touched. The list `sprint callers`, `sprint approve`, `pre-gate-check` and the gate
-# prompts show. Bash + git + POSIX awk (Git Bash has all three). Advisory: it informs, it never judges.
+# prompts show. Bash + git + POSIX awk (Git Bash has all three). It informs; the one gate rule on it is
+# tools/evidence.sh's, before the evaluator (t-e2cf).
 #
 #   callers.sh --base <ref> [--head <ref>] [--tsv <file>]   names from the diff (no --head: the working tree, untracked files too)
+#   ... --tests <file>   (t-e2cf) also writes path, line, case title for each reference on a real line of a test file (title as written in
+#                        the source, empty when the scan gives none); `# incomplete` first at the time cap. --head is then always the diff's
+#                        end, even on a modified tree, so the gates' list never takes names from untracked files.
 #   callers.sh --plan <file> [--tsv <file>]                 names from the backticked identifiers, #ids, .classes and /api/ routes in <file>
 # --max-lines N prints the first N lines and a count of the rest (the pre-gate field and the gate prompts).
 #
@@ -15,14 +19,15 @@
 # Exit 0 (a list or a said reason for none), 1 (a git read or the write failed: no list, and --tsv is removed), 2 usage.
 set -euo pipefail
 
-base="" head="" plan="" tsv="" lines=0 max="${CANON_CALLERS_MAX_S:-5}"
-usage() { echo "usage: callers.sh --base <ref> [--head <ref>] | --plan <file>  [--tsv <file>] [--max-lines N]" >&2; exit 2; }
+base="" head="" plan="" tsv="" tests="" lines=0 max="${CANON_CALLERS_MAX_S:-5}"
+usage() { echo "usage: callers.sh --base <ref> [--head <ref>] | --plan <file>  [--tsv <file>] [--tests <file>] [--max-lines N]" >&2; exit 2; }
 while (( $# )); do
   case "$1" in
     --base) base="${2-}"; shift 2 || usage ;;
     --head) head="${2-}"; shift 2 || usage ;;
     --plan) plan="${2-}"; shift 2 || usage ;;
     --tsv) tsv="${2-}"; shift 2 || usage ;;
+    --tests) tests="${2-}"; shift 2 || usage ;;
     --max-lines) lines="${2-}"; shift 2 || usage; [[ "$lines" =~ ^[0-9]+$ ]] || usage ;;
     *) usage ;;
   esac
@@ -41,6 +46,7 @@ fi
 [[ -n "$base" || -n "$plan" ]] || usage
 [[ -z "$plan" ]] || { [[ -f "$plan" && -r "$plan" ]] || fail "cannot read $plan"; plan="$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")"; }
 [[ -z "$tsv" ]] || { mkdir -p "$(dirname "$tsv")" || fail "cannot create the folder for $tsv"; tsv="$(cd "$(dirname "$tsv")" && pwd -P)/$(basename "$tsv")"; }
+[[ -z "$tests" || "$tests" == /* ]] || tests="$PWD/$tests"
 root="$(git rev-parse --show-toplevel 2>/dev/null)" || fail "not a git repository"
 cd "$root"
 work="$(mktemp -d "${TMPDIR:-/tmp}/callers.XXXXXX")"
@@ -49,7 +55,7 @@ g() { git -c core.quotePath=false "$@"; }
 
 : > "$work/diff"; : > "$work/untracked"; : > "$work/late"
 # references are read from the checkout: --head's line numbers hold only while the tree matches it, else compare with the tree
-[[ -z "$head" ]] || git diff --quiet --no-ext-diff "$head" -- 2>/dev/null || head=""
+[[ -z "$head" || -n "$tests" ]] || git diff --quiet --no-ext-diff "$head" -- 2>/dev/null || head=""
 if [[ -n "$base" ]]; then
   range=("$base"); [[ -z "$head" ]] || range+=("$head")
   g diff -U0 --inter-hunk-context=0 --no-color --no-ext-diff --no-textconv --no-renames --no-relative --src-prefix=a/ --dst-prefix=b/ "${range[@]}" -- > "$work/diff" 2>"$work/err" \
@@ -232,6 +238,7 @@ function title(s,   q, i, c, r) {
   if (match(s, /^[ \t]*(test|it)(\.(only|skip|fixme))?\([ \t]*['"`]/)) {
     q = substr(s, RLENGTH, 1); r = substr(s, RLENGTH + 1)
     for (i = 1; i <= length(r); i++) { c = substr(r, i, 1); if (c == "\\") i++; else if (c == q) break }
+    if (substr(r, i + 1) !~ /^[ \t\r]*(,|$)/) return ""   # t-e2cf: a joined title ('a ' + b) is not the case's name
     return substr(r, 1, i - 1) }
   if (match(s, /^(func Test|[ \t]*def test_)[A-Za-z0-9_]*/)) { r = substr(s, 1, RLENGTH); sub(/.*[ \t]/, "", r); return r }
   if (s ~ /^[ \t]*test\.describe|^[ \t]?[ \t]?[ \t]?[ \t]?(async )?function /) return ""
@@ -289,6 +296,8 @@ BEGIN {
   }
   if (ENVIRON["CL_LATE"] != "") stopped = 1   # the untracked files were not all read
   if (tsv != "") { printf "" > tsv; if (stopped) print "# incomplete" > tsv }
+  tf = ENVIRON["CL_TESTS"]
+  if (tf != "") { printf "" > tf; if (stopped) print "# incomplete" > tf }
   for (i = 1; i <= nn; i++) {
     m = order[i]; if (!count[m]) continue
     if (count[m] > 20) {
@@ -303,6 +312,7 @@ BEGIN {
       g = gidx[key]; if (!((g, m) in gm)) { gm[g, m] = 1; gn[g]++; gnames[g] = gnames[g] " " shown(m) ":" hline[m, j] } else gnames[g] = gnames[g] "," hline[m, j]
       refs++; if (!(p1 in seenf)) { seenf[p1] = 1; nf++ }
       if (tsv != "" && p1 !~ /\t/) print saved(m) "\t" kind[m] "\t" p1 "\t" hline[m, j] > tsv
+      if (tf != "" && htest[m, j] && p1 !~ /\t/) print p1 "\t" hline[m, j] "\t" htitle[m, j] > tf
     }
   }
   for (g = 1; g <= ng; g++) if (gtest[g] && gtitle[g] != "") ntests++
@@ -329,9 +339,10 @@ BEGIN {
 AWK
 
 from="the diff"; [[ -z "$plan" ]] || from="the plan"
-CL_WORK="$work" CL_MAX="$max" CL_TSV="${tsv:+$work/tsv}" CL_FROM="$from" CL_LATE="$(head -n 1 "$work/late")" awk -f "$work/scan.awk" > "$work/out" || fail "the scan failed"
+CL_WORK="$work" CL_MAX="$max" CL_TSV="${tsv:+$work/tsv}" CL_TESTS="${tests:+$work/tests}" CL_FROM="$from" CL_LATE="$(head -n 1 "$work/late")" awk -f "$work/scan.awk" > "$work/out" || fail "the scan failed"
 if [[ -n "$tsv" ]]; then   # mktemp creates the sibling exclusively under a name nobody can plant
   sibling="$(mktemp "$(dirname "$tsv")/.callers.XXXXXX")" || fail "could not write $tsv"
   { cat "$work/tsv" > "$sibling" && mv -f "$sibling" "$tsv"; } || { rm -f -- "$sibling"; fail "could not write $tsv"; }
 fi
+[[ -z "$tests" ]] || cat "$work/tests" > "$tests" || fail "could not write $tests"
 awk -v n="$lines" '!n || NR <= n { print } END { if (n && NR > n) print "  ... " NR - n " more lines: sprint callers prints them all" }' "$work/out"

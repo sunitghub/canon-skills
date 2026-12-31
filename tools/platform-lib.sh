@@ -386,11 +386,11 @@ board_has() {
   case "$h" in *"$1"*) echo "$b" ;; *) return 1 ;; esac
 }
 # heavy_kind <stamp name> <its `$ <command>` line> — t-9cc4: the one rule for a heavy stamp (t-749b: the close runs it once, after the
-# evaluator's pass): `suite` for the full suite's stamp (test-sh), `board` for a full board spec (tests/run-board-spec.sh with no --grep) or a
+# evaluator's pass): `suite` for the full suite's stamp (test-sh), `board` for a full board spec (tests/run-board-spec.sh with no --grep or --listed) or a
 # guard over one (board-spec-guard.js with no --partial), whatever the stamp is called; exit 1 for any other.
 heavy_kind() {
   [[ "$1" != test-sh ]] || { echo suite; return 0; }
-  if [[ "$2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $2 " != *" --grep "* ]]; then echo board; return 0; fi
+  if [[ "$2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $2 " != *" --grep "* && " $2 " != *" --listed "* ]]; then echo board; return 0; fi
   if [[ "$2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $2 " != *" --partial "* ]]; then echo board; return 0; fi
   return 1
 }

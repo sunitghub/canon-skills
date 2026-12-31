@@ -527,4 +527,33 @@ printf 'oddfn\tfn\tsrc/odd.js\t1\n' > "$W/gates.tsv"
 got="$("$SPRINT_CHECK_BIN" gate-findings --report "$W/seen-eval.md" --role evaluator --table "$TOOLS_DIR/finding-classes.tsv" --root "$project" --callers "$W/gates.tsv" --seen "$t/evidence/callers-seen.tsv")"
 assert_eq $'missed-caller\x1ftests/txt2.spec.js\x1f1\x1fno\x1fline\nmissed-caller\x1fsrc/odd.js\x1f1\x1fline\x1fno' "$got"
 
+# 16. t-e2cf: --tests names each reference on a real line of a test file with its case title; a joined title is none, and a
+# title is written as it is in the source (the gate's list, never cut or cleaned)
+git checkout -q .; git add -A; git commit -q -m before-tests --allow-empty
+mkdir -p src tests; printf 'function hostfn() {}\n' > src/host.js
+cat > tests/host.spec.js <<'EOF'
+test('says "a" $(x) `y` | \'q\'', () => { hostfn(); });
+test('joined ' + name, () => { hostfn(); });
+EOF
+git add src/host.js tests/host.spec.js; git commit -q -m host
+sed -i.bak 's/()/(a)/' src/host.js; rm src/host.js.bak; git commit -q -am host2
+run --base HEAD~1 --head HEAD --tests "$W/tests.tsv"; assert_eq 0 "$code" "$err"
+want="$(cat <<'EOF'
+tests/host.spec.js	1	says "a" $(x) `y` | \'q\'
+tests/host.spec.js	2	
+EOF
+)"
+assert_eq "$want" "$(cat "$W/tests.tsv")"
+# --answer: one cleaned line saved with HEAD and the place count, one event with counts only
+git update-ref "refs/remotes/origin/$(git rev-parse --abbrev-ref HEAD)" HEAD~1
+long="$(printf 'x%.0s' $(seq 400))"
+out="$("$SPRINT" callers "$id" --answer "$(printf 'checked `a`\n\033b %s' "$long")")" || fail "callers --answer failed: $out"
+line="$(cat "$t/evidence/callers-answer.md")"
+assert_eq 1 "$(wc -l < "$t/evidence/callers-answer.md" | tr -d ' ')"
+assert_contains "$line" "$(git rev-parse HEAD) places="; assert_contains "$line" "checked a b xx"
+absent "$line" '`'; absent "$line" $'\033'; (( ${#line} < 370 )) || fail "the answer was not cut at 300: ${#line}"
+ev="$(cat "$CANON_HOME"/events/*.jsonl | grep -F '"when":"answered"' | tail -n 1)"
+assert_contains "$ev" '"kind":"callers.listed"'; absent "$ev" "checked"
+if "$SPRINT" callers "$id" --answer "  " >/dev/null 2>&1; then fail "an empty answer was taken"; fi
+
 echo "callers: OK"

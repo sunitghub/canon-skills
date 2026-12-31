@@ -46,7 +46,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] [--tsv] | evidence.sh fast-labels <ticket-id> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] [--tsv] | evidence.sh fast-labels <ticket-id> | evidence.sh listed <ticket-id> | evidence.sh listed --base <sha> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -72,11 +72,14 @@ mode="${1-}"
 # hand-off waits until the reuse check in stamp mode, so a matching pre-commit run is copied, not re-run
 CLEAN_COPY=0
 if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then CLEAN_COPY=1; set -- "${@:1:3}" "${@:5}"; fi
-[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to || "$mode" == keep || "$mode" == emit-run ]] || usage
+[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == listed || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to || "$mode" == keep || "$mode" == emit-run ]] || usage
 shift
-id=""
+id="" LISTED_BASE=""
 if [[ "$mode" == scope-audit || "$mode" == neutral ]]; then
   [[ $# -eq 0 ]] || usage
+elif [[ "$mode" == listed && "${1-}" == --base ]]; then   # t-e2cf: the board runner knows the base it was given, not a ticket
+  [[ $# -eq 2 && "$2" =~ ^[0-9a-f]{40,64}$ ]] || usage
+  LISTED_BASE="$2"; shift 2
 elif [[ "$mode" != precommit && "$mode" != stamp-to && "$mode" != keep && "$mode" != emit-run ]]; then   # t-e398: the id-less modes parse their own arguments below
   [[ $# -ge 1 && "${1-}" =~ $id_re ]] || usage
   id="$1"; shift
@@ -91,7 +94,7 @@ if ! git -C "$root" rev-parse --verify -q HEAD >/dev/null 2>&1; then
   [[ "$mode" != precommit ]] || nocache "no commit yet"
   die "this repository has no commit yet"
 fi
-if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to && "$mode" != keep && "$mode" != emit-run ]]; then
+if [[ "$mode" != scope-audit && "$mode" != neutral && "$mode" != precommit && "$mode" != stamp-to && "$mode" != keep && "$mode" != emit-run && -z "$LISTED_BASE" ]]; then
   (( TSV )) || "$SCRIPT_DIR/work-beat" touch || true   # t-187e
   tdir="${CANON_TICKETS_DIR:-$(tickets_dir)}"   # a plain clone has its own empty .tickets/: point this at the project's, and the stamp still names the clone's HEAD
   [[ -d "$tdir/$id" && ! -L "$tdir/$id" ]] || die "no ticket folder $id under $tdir"
@@ -509,15 +512,16 @@ if [[ "$mode" == emit-run ]]; then
   exit 0
 fi
 
-# --- check (and fast-labels, which grades HEAD) ---
-[[ "$mode" != fast-labels || $# -eq 0 ]] || usage
+# --- check (and fast-labels and listed, which grade HEAD) ---
+[[ ( "$mode" != fast-labels && "$mode" != listed ) || $# -eq 0 ]] || usage
 graded="${1-}"
 if [[ -z "$graded" ]]; then graded="HEAD"
 else
   [[ "$graded" != -* ]] || die "graded head must not start with '-'"
 fi
 graded="$(git -C "$root" rev-parse --verify -q "$graded^{commit}" 2>/dev/null)" || die "graded head '${1-HEAD}' is not a commit"
-[[ "$mode" == fast-labels || ( -d "$edir" && ! -L "$edir" ) ]] || exit 0
+# t-e2cf: a ticket with no evidence/ yet is still told which listed tests have not run (never the board's --tsv)
+[[ "$mode" != check ]] || { [[ ! -L "$edir" ]] && { [[ -d "$edir" ]] || (( ! TSV )); }; } || exit 0
 wt_dirty=0   # grading HEAD while tracked files are modified: a stamp cannot vouch for a tree it did not see
 if [[ "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] && tracked_dirty; then wt_dirty=1; fi
 nfile="$(mktemp)"; trap 'rm -f "$nfile"' EXIT
@@ -651,7 +655,7 @@ covered_by() {
   local run="$1" dir rdir recorded names actual="" fpath g a apath adir got i partial_ok=0 partial_seen
   local -a args
   [[ "$(line2_of "$run")" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) ]] || return 0
-  if [[ " $(line2_of "$run") " == *" --grep "* ]]; then partial_ok=1; fi
+  if [[ " $(line2_of "$run") " == *" --grep "* || " $(line2_of "$run") " == *" --listed "* ]]; then partial_ok=1; fi
   dir="$(LC_ALL=C grep -a -E '^run-board-spec: report dir ' -- "$run" | sed 's/^run-board-spec: report dir //' | tr -d '\r')" || dir=""
   rdir="$(cd "$dir" 2>/dev/null && pwd -P)" || return 0   # none, or a second folder line, is no real path
   [[ "$rdir" == "$REDIR"/* && "$dir" == "$rdir" ]] || return 0
@@ -776,6 +780,127 @@ suite_covered_by() {
   printf '%s|%s|%s' "$used" "$what" "$n"
 }
 
+# listed_want — t-e2cf: the tests the callers list names for the change, computed here and never read from .tickets/. Sets LISTED, one
+# tab-separated line per fact: `base <sha>`, `suite <label>` (a scripts/test.sh suite a listed test file needs), `case <hash of title>
+# <line> <title>` (a board spec case), `nosuite <path>` and `untitled <line>` (shown, never required), `incomplete` (the scan hit its
+# time cap), `unchecked <why>` (nothing to compare with) or `fail <why>` (the scan failed). On a clean tree the result is kept per HEAD,
+# base and script content under <git common dir>/canon/listed, with the trust of the hook's kept runs there (t-d729). Computed once.
+LISTED_DONE=0
+listed_want() {
+  (( ! LISTED_DONE )) || return 0
+  LISTED_DONE=1; LISTED=""
+  local base cache="" cdir key tf err line p n title
+  RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || { LISTED=$'unchecked\tthe project has no scripts/test.sh'; return 0; }
+  [[ "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] || { LISTED=$'unchecked\tthe graded commit is not the checked-out one'; return 0; }
+  base="${LISTED_BASE:-$(change_base)}"
+  [[ -n "$base" ]] || { LISTED=$'unchecked\tno base to compare with (no branch off main and no recorded ticket base)'; return 0; }
+  if ! tracked_dirty && cdir="$(cache_dir listed)"; then
+    key="$(cat "$SCRIPT_DIR/callers.sh" "$SCRIPT_DIR/evidence.sh" "$SCRIPT_DIR/covering-suites.sh" 2>/dev/null | git -C "$root" hash-object --stdin)" || key=""
+    if [[ -n "$key" && ! -L "$cdir" && ! -L "$(dirname "$cdir")" ]]; then cache="$cdir/$graded-$base-$key"; fi
+    if [[ -n "$cache" && -f "$cache" && ! -L "$cache" ]]; then LISTED="$(cat "$cache")"; return 0; fi
+  fi
+  tf="$(mktemp)" || { LISTED=$'fail\tno temporary file'; return 0; }
+  err="$(cd "$root" && bash "$SCRIPT_DIR/callers.sh" --base "$base" --head "$graded" --tests "$tf" 2>&1 >/dev/null)" \
+    || { rm -f "$tf"; LISTED=$'fail\t'"$(safe "${err##*$'\n'}")"; return 0; }
+  LISTED=$'base\t'"$base"
+  local paths=() others=() keep=() out labels="" cases="" untitled="" nosuite="" titles=$'\n' seen=$'\n' optional rf board=0
+  if git -C "$root" cat-file -e "$graded:tests/run-board-spec.sh" 2>/dev/null && git -C "$root" cat-file -e "$graded:tests/sprint-check-app.spec.js" 2>/dev/null; then board=1
+  else LISTED+=$'\nnoboard'; fi
+  while IFS= read -r line; do
+    [[ "$line" != "# incomplete" ]] || { LISTED+=$'\nincomplete'; continue; }
+    p="${line%%$'\t'*}"; line="${line#*$'\t'}"; n="${line%%$'\t'*}"; title="${line#*$'\t'}"
+    if [[ "$p" == tests/sprint-check-app.spec.js ]]; then
+      if [[ -z "$title" ]]; then untitled+="${untitled:+ }$n"
+      elif (( board )) && [[ "$titles" != *$'\n'"$title"$'\n'* ]]; then
+        titles+="$title"$'\n'
+        cases+=$'\n'"case"$'\t'"$(printf '%s' "$title" | git -C "$root" hash-object --stdin)"$'\t'"$n"$'\t'"$title"
+      fi
+    fi
+    [[ "$seen" == *$'\n'"$p"$'\n'* ]] || { seen+="$p"$'\n'; paths+=("$p"); }
+  done < "$tf"
+  rm -f "$tf"
+  optional="$(sed -n '/^OPTIONAL=(/,/^)/p' <<< "$RUNNER")"
+  for p in ${paths[@]+"${paths[@]}"}; do
+    if ! is_suite "$p"; then others+=("$p")
+    elif [[ "$optional" == *"\"\$ROOT/$p\""* ]]; then nosuite+=$'\n'"nosuite"$'\t'"$p"   # no full run starts an optional suite
+    else labels+="$p"$'\n'; fi
+  done
+  if (( ${#others[@]} )); then
+    rf="$(mktemp)" || { LISTED=$'fail\tno temporary file'; return 0; }
+    printf '%s\n' "$RUNNER" > "$rf"
+    while (( ${#others[@]} )); do
+      out="$(CANON_SUITE_RUNNER="$rf" bash "$SCRIPT_DIR/covering-suites.sh" "$root" "${others[@]}" 2>&1)" \
+        || { rm -f "$rf"; LISTED=$'fail\t'"$(safe "${out##*$'\n'}")"; return 0; }
+      if [[ $'\n'"$out" == *$'\nALL\t'* ]]; then   # drop the paths it maps to the full suite (a helper) and ask again
+        keep=()
+        for p in "${others[@]}"; do
+          if [[ $'\n'"$out" == *$'\nALL\t'"$p: "* ]]; then nosuite+=$'\n'"nosuite"$'\t'"$p"; else keep+=("$p"); fi
+        done
+        if (( ${#keep[@]} == ${#others[@]} )); then for p in "${others[@]}"; do nosuite+=$'\n'"nosuite"$'\t'"$p"; done; keep=(); fi
+        others=(${keep[@]+"${keep[@]}"})
+      else
+        labels+="$(awk -F'\t' '$1 == "LABEL" && $3 != "tests/pre-gate-suites.txt" { print $2 }' <<< "$out")"$'\n'
+        break
+      fi
+    done
+    rm -f "$rf"
+  fi
+  while IFS= read -r p; do [[ -z "$p" || "$optional" == *"\"\$ROOT/$p\""* ]] || LISTED+=$'\n'"suite"$'\t'"$p"; done <<< "$(sort -u <<< "$labels")"
+  p=$'\nnosuite\ttests/sprint-check-app.spec.js'; nosuite="${nosuite//"$p"/}"   # its cases are required or shown by line
+  LISTED+="$cases$nosuite"
+  [[ -z "$untitled" ]] || LISTED+=$'\n'"untitled"$'\t'"$untitled"
+  if [[ -n "$cache" ]] && mkdir -p "$cdir" 2>/dev/null && tf="$(mktemp "$cdir/.listed.XXXXXX" 2>/dev/null)"; then
+    { printf '%s\n' "$LISTED" > "$tf" && mv -f "$tf" "$cache"; } 2>/dev/null || rm -f -- "$tf"
+    { ls -t -- "$cdir" 2>/dev/null || true; } | { grep -E '^[0-9a-f-]+$' || true; } | tail -n +6 | while IFS= read -r p; do rm -f -- "$cdir/$p"; done
+  fi
+  return 0
+}
+listed_of() { awk -F'\t' -v k="$1" '$1 == k { print $2 }' <<< "$LISTED"; }
+
+# listed_check — t-e2cf: before the evaluator, the listed tests must have run green at the graded head. Turns a log that does not hold them
+# stale, or adds a stale line for a log that is missing; each carries the one command that fixes it. Reads LINES/KINDS/CODES.
+listed_check() {
+  local i fast=-1 board=-1 full=0 have=$'\n' l w="" miss="" cases want bad="" ok
+  listed_want
+  for i in ${FILES[@]+"${!FILES[@]}"}; do
+    case "${FILES[$i]##*/}" in test-sh-fast.log) fast=$i ;; board-spec-listed.log) board=$i ;; esac
+    ok=0; [[ ( "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ) || "${LINES[$i]}" == "covered "* ]] && ok=1
+    (( ok )) || continue
+    l="$(line2_of "${FILES[$i]}")"
+    if [[ "$l" =~ $full_re ]]; then full=1; elif [[ "$l" =~ $only_re ]]; then have+="$(only_labels "$l")"$'\n'; fi
+  done
+  local hint=$'\n'"  hint: sprint fast-evidence $id"
+  w="$(listed_of fail)"
+  if [[ -n "$w" ]]; then
+    bad="(the callers list could not be computed, so the tests it names are unknown: $w)"$'\n'"  hint: sprint callers $id"
+  elif (( ! full )); then
+    while IFS= read -r l; do [[ -z "$l" || "$have" == *$'\n'"$l"$'\n'* ]] || miss+=" $l"; done <<< "$(listed_of suite)"
+    [[ -z "$miss" ]] || bad="(no ok log at this commit ran the suite(s) the callers list names:$(safe "$miss"))$hint"
+  fi
+  # a fast log that is already ok was held to the same suites by fast_check; a missing one, or a failed scan, is said here
+  if [[ -n "$bad" ]]; then
+    if (( fast < 0 )); then LINES+=("stale test-sh-fast.log exit=? $bad")
+    elif [[ -n "$w" && "${KINDS[$fast]}" == fresh && "${CODES[$fast]}" == 0 ]]; then LINES[$fast]="stale test-sh-fast.log exit=0 $bad"; fi
+  fi
+  cases="$(listed_of case)"
+  [[ -n "$cases" ]] || return 0
+  want="\$ tests/run-board-spec.sh --runs 1 --browsers chromium --listed $(listed_of base)"
+  local n; n="$(grep -c . <<< "$cases")"
+  if (( board < 0 )); then
+    LINES+=("stale board-spec-listed.log exit=? (the callers list names $n board case(s) and none has run)$hint"); return 0
+  fi
+  if [[ ( "${KINDS[$board]}" == fresh && "${CODES[$board]}" == 0 ) || "${LINES[$board]}" == "covered "* ]]; then
+    bad=""
+    [[ "$(line2_of "${FILES[$board]}")" == "$want" ]] || bad="another command or base"
+    while IFS= read -r l; do
+      [[ -n "$bad" ]] || LC_ALL=C grep -a -q -E "^run-board-spec: listed case $l (ran|unmatched)\$" -- "${FILES[$board]}" || bad="not every case is recorded as run"
+    done <<< "$cases"
+    [[ -z "$bad" ]] || LINES[$board]="stale board-spec-listed.log exit=${CODES[$board]} (the callers list names $n board case(s): $bad)$hint"
+  elif [[ "${LINES[$board]}" != *$'\n'"  hint: sprint "* ]]; then
+    LINES[$board]+="$hint"
+  fi
+}
+
 # fast_want — t-749b: the suites the evaluator's fast evidence (test-sh-fast.log) must run at the graded head: the labels
 # tests/suite-map.txt selects (map_labels, pins included) for the tracked paths changed since change_base (the older of the merge
 # base with main and the ticket's own base). Sets FAST_WANT (one label per line), or FAST_ALL (why only the full suite will do). Computed once.
@@ -792,7 +917,10 @@ fast_want() {
   while IFS= read -r -d '' p; do paths+=("$p"); done < "$nfile"
   (( ${#paths[@]} )) || { FAST_ALL="no tracked change since ${base:0:7}"; return 0; }
   FAST_WANT="$(map_labels "${paths[@]}")" && [[ -n "$FAST_WANT" ]] \
-    || { FAST_WANT=""; FAST_ALL="tests/suite-map.txt selects the full suite for this change (a hub, an unmapped path, or the map itself)"; }
+    || { FAST_WANT=""; FAST_ALL="tests/suite-map.txt selects the full suite for this change (a hub, an unmapped path, or the map itself)"; return 0; }
+  listed_want   # t-e2cf: and the suites of the tests the callers list names
+  local l; l="$(listed_of suite)"
+  [[ -z "$l" ]] || FAST_WANT="$(printf '%s\n%s\n' "$FAST_WANT" "$l" | awk 'NF && !seen[$0]++')"
   return 0
 }
 # fast_check <i> — t-749b: a fresh exit-0 test-sh-fast.log counts only when it is a `scripts/test.sh --only` run of every label fast_want
@@ -820,18 +948,19 @@ hint_name_taken() {
   for j in "${!FILES[@]}"; do [[ "${FILES[$j]}" == "$1" ]] || continue; [[ "${KINDS[$j]}" == fresh && "${CODES[$j]}" == 0 ]] && return 0; return 1; done
   return 1
 }
+if [[ "$mode" == listed ]]; then listed_want; printf '%s\n' "$LISTED"; exit 0; fi
 if [[ "$mode" == fast-labels ]]; then   # t-749b: what `sprint fast-evidence` stamps: `ALL<TAB><why>`, or one label per line
   fast_want
   if [[ -n "$FAST_ALL" ]]; then printf 'ALL\t%s\n' "$FAST_ALL"; else printf '%s\n' "$FAST_WANT"; fi
   exit 0
 fi
-REDIR="$(cd "$edir" && pwd -P)"
+REDIR=""; [[ ! -d "$edir" ]] || REDIR="$(cd "$edir" && pwd -P)"
 FILES=(); KINDS=(); CODES=(); LINES=(); BASES=(); SPECQS=(); STAMPS=(); SHOWNS=(); CHGS=()
 for f in "$edir"/*.log; do
   classify_one "$f"
   FILES+=("$f"); KINDS+=("$KIND"); CODES+=("$CODE"); LINES+=("$LINE"); BASES+=("$BASEONLY"); SPECQS+=("$SPECQ"); STAMPS+=("$STAMP"); SHOWNS+=("$SHOWN"); CHGS+=("$CHG")
 done
-for i in "${!FILES[@]}"; do
+for i in ${FILES[@]+"${!FILES[@]}"}; do
   if [[ "${BASES[$i]}" == 1 && "${CODES[$i]}" =~ ^[01]$ ]]; then   # exit 2: the run itself failed, nothing to re-judge
     g="$(covered_by "${FILES[$i]}")"
     if [[ -n "$g" ]]; then
@@ -865,6 +994,11 @@ for i in "${!FILES[@]}"; do
   if [[ ! -e "$edir/test-sh.log" ]] && { [[ "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ]] || [[ "${LINES[$i]}" == "covered "* ]]; } && [[ "$(line2_of "${FILES[$i]}")" =~ $full_re ]]; then
     LINES[$i]+=$'\n'"  hint: test-stamp reads only test-sh.log: stamp the full suite as test-sh: sprint evidence stamp $id test-sh -- scripts/test.sh"
   fi
-  if (( TSV )); then printf '%s\t%s\t%s\n' "${LINES[$i]%% *}" "${CODES[$i]}" "$(safe "${FILES[$i]##*/}")"; else echo "${LINES[$i]}"; fi
 done
+if (( TSV )); then
+  for i in ${FILES[@]+"${!FILES[@]}"}; do printf '%s\t%s\t%s\n' "${LINES[$i]%% *}" "${CODES[$i]}" "$(safe "${FILES[$i]##*/}")"; done
+else
+  listed_check
+  for l in ${LINES[@]+"${LINES[@]}"}; do echo "$l"; done
+fi
 exit 0

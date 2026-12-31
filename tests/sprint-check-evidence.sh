@@ -103,7 +103,7 @@ for cmd in 'mutant-sweep --map x' 'tools/mutant-sweep --check' './tools/mutant-s
 done
 for cmd in "bash -c 'mutant-sweep --map x'" 'env mutant-sweep --map x' 'echo mutant-sweep' 'tools/mutant-sweepx' 'mutant-sweep.py' 'python3 mutant-sweep.py' 'bash tests/x.sh mutant-sweep'; do
   put sweep.log "HEAD $CS $T\n\$ $cmd\nexit 0\n"; before="$(evcount)"; ce "$ID"
-  assert_eq 1 "$code"; assert_contains "$out" "REFUSE  stale sweep.log"; [[ "$out" != *"  note "* ]] || fail "check-evidence noted a non-sweep ($cmd): $out"
+  assert_eq 1 "$code"; assert_contains "$out" "REFUSE  stale sweep.log"; [[ "$out" != *"non-binding sweep"* ]] || fail "check-evidence noted a non-sweep ($cmd): $out"
   [[ "$(evcount)" -gt "$before" ]] || fail "no stale_evidence event for a refused non-sweep ($cmd)"
 done
 put sweep.log "HEAD $CS $T\n\$ mutant-sweep --map x\nexit 1\n"; ce "$ID"; assert_eq 1 "$code"; assert_contains "$out" "REFUSE  stale sweep.log exit=1"
@@ -217,5 +217,106 @@ rlog "$(sum 49)"
 rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
 rm -rf "$ED" "$ACC"
 if [[ -n "$_ch0_set" ]]; then export CANON_HOME="$_ch0"; else unset CANON_HOME; fi
+
+# t-e2cf: the tests the callers list names must have run green before the evaluator. prod path: `sprint check-evidence` (the gate) and
+# `sprint fast-evidence` (its one fix). A fixture project with its own suites, suite map and a stub board runner.
+L="$WORK/listed"; mkdir -p "$L"; cd "$L"
+git init -q -b main . && git config user.name t && git config user.email t@t
+mkdir -p ".tickets/$ID/evidence" src tests scripts tools
+echo '# t' > ".tickets/$ID/ticket.md"; printf '.tickets/\n' > .gitignore
+printf 'function greetUser() { return 1; }\n' > src/app.js
+printf '#!/usr/bin/env bash\n# calls greetUser\nexit 0\n' > tests/a.sh
+printf '#!/usr/bin/env bash\nexit 0\n' > tests/b.sh
+printf '#!/usr/bin/env bash\n[ ! -f "$ROOT/red" ] || exit 1\nexit 0\n' > tests/c.sh
+printf 'greet_helper() { echo greetUser; }\n' > tests/helpers.sh
+cat > tests/sprint-check-app.spec.js <<'JS'
+test('greets "x" $(touch pwned) `y` | z (${n})', async () => {
+  greetUser();
+});
+test('joined ' + name, async () => {
+  greetUser();
+});
+test('other', async () => {});
+JS
+cat > tests/run-board-spec.sh <<'SH'
+#!/usr/bin/env bash
+# stub board runner: records each listed case as run, as the real one does from Playwright's report
+while (( $# )); do [[ "$1" != --listed ]] || base="$2"; shift; done
+[[ ! -f red ]] || { echo "stub: a listed case failed"; exit 1; }
+"$EVSH" listed --base "$base" | awk -F'\t' '$1 == "case" { print "run-board-spec: listed case " $2 " ran" }'
+SH
+cat > scripts/test.sh <<'SH'
+#!/usr/bin/env bash
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; export ROOT
+tests=(
+  "$ROOT/tests/a.sh"
+  "$ROOT/tests/b.sh"
+  "$ROOT/tests/c.sh"
+)
+[[ "${1:-}" != --list ]] || { printf 'tests/a.sh\ntests/b.sh\ntests/c.sh\n'; exit 0; }
+want=(); while (( $# )); do [[ "$1" != --only ]] || { want+=("$2"); shift; }; shift; done
+(( ${#want[@]} )) || want=(tests/a.sh tests/b.sh tests/c.sh)
+for t in "${want[@]}"; do bash "$ROOT/$t" || exit 1; echo "ran $t"; done
+SH
+printf 'src/*  tests/b.sh\n' > tests/suite-map.txt
+chmod +x scripts/test.sh tests/run-board-spec.sh
+git add .gitignore src tests scripts && git commit -qm base
+export EVSH="$ROOT/tools/evidence.sh"
+lce() { set +e; out="$(cd "$L" && bash "$ROOT/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e; }
+lfe() { set +e; out="$(cd "$L" && bash "$ROOT/tools/sprint" fast-evidence "$ID" 2>&1)"; code=$?; set -e; }
+led="$L/.tickets/$ID/evidence"
+
+# C6: on main itself there is no base: said, never refused
+lce; assert_eq 0 "$code" "$out"; assert_contains "$out" "the tests it names were not checked: no base to compare with"
+git checkout -qb work
+sed -i.bak 's/return 1/return 2/' src/app.js; rm src/app.js.bak; git commit -qam change
+
+# C4: nothing has run at all: refused, with the one fix
+lce; assert_eq 1 "$code" "$out"
+assert_contains "$out" "Next: sprint fast-evidence $ID"
+assert_contains "$out" "ran the suite(s) the callers list names: tests/a.sh"
+assert_contains "$out" "REFUSE  stale board-spec-listed.log exit=? (the callers list names 1 board case(s) and none has run)"
+# C7: the helper and the joined title are shown, never required
+assert_contains "$out" "listed but not required (no suite, or no case title): tests/helpers.sh and the board spec's line(s) 5"
+[[ ! -e pwned && ! -e "$L/.tickets/pwned" ]] || fail "check-evidence ran a case title"
+[[ "$out" != *'touch pwned'* ]] || fail "check-evidence printed a case title: $out"
+
+# C2, C3: fast-evidence stamps the map's suite, the listed one and the listed board case
+lfe; assert_eq 0 "$code" "$out"
+assert_contains "$(sed -n 2p "$led/test-sh-fast.log")" "--only tests/a.sh"
+assert_contains "$(sed -n 2p "$led/test-sh-fast.log")" "--only tests/b.sh"
+assert_eq "\$ tests/run-board-spec.sh --runs 1 --browsers chromium --listed $(git rev-parse main)" "$(sed -n 2p "$led/board-spec-listed.log")"
+lce; assert_eq 0 "$code" "$out"
+
+# C8: the list in evidence/ is not read: an empty one changes nothing
+: > "$led/callers.tsv"; rm "$led/board-spec-listed.log"; lce; assert_eq 1 "$code"; assert_contains "$out" "board-spec-listed.log"
+# C4: a log without the case, and a log stamped with another command
+lfe; assert_eq 0 "$code" "$out"
+sed -i.bak '/listed case/d' "$led/board-spec-listed.log"; rm "$led/board-spec-listed.log.bak"
+lce; assert_eq 1 "$code"; assert_contains "$out" "not every case is recorded as run"
+lfe; sed -i.bak '2s/chromium/webkit/' "$led/board-spec-listed.log"; rm "$led/board-spec-listed.log.bak"
+lce; assert_eq 1 "$code"; assert_contains "$out" "another command or base"
+
+# C4: a red board log: fix first, then the same command
+echo x > red; lfe; assert_eq 1 "$code" "$out"; rm red
+lce; assert_eq 1 "$code"; assert_contains "$out" "Next: sprint fast-evidence $ID: fix the failure in board-spec-listed.log (exit=1) first"
+
+# told, never refused: a Manual ticket, and a pipeline with fast-evidence off
+rm "$led/board-spec-listed.log"
+mkdir -p canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
+git add canon-config; git commit -qm off; lfe >/dev/null; rm "$led/board-spec-listed.log"
+lce; assert_eq 0 "$code" "$out"; assert_contains "$out" "(not required: this pipeline has fast-evidence off)"
+git reset -q --hard HEAD~1; rm -rf "$led"; mkdir -p "$led"
+
+# C3: the full suite standing in (an unmapped path) still stamps the board cases, and covers the listed suites
+echo 'x' > unmapped.txt2; git add unmapped.txt2; git commit -qm unmapped
+lfe; assert_eq 0 "$code" "$out"; [[ -f "$led/test-sh.log" && -f "$led/board-spec-listed.log" ]] || fail "full suite: a log is missing: $(ls "$led") $out"
+lce; assert_eq 0 "$code" "$out"
+
+# C6: a failed scan refuses and says why
+nc="$WORK/nocallers"; mkdir -p "$nc"; cp -R "$ROOT/tools" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
+set +e; out="$(cd "$L" && bash "$nc/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e
+assert_eq 1 "$code" "$out"; assert_contains "$out" "the callers list could not be computed"
+cd "$REPO"
 
 echo "sprint-check-evidence: ok"
