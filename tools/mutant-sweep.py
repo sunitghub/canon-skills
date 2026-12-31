@@ -21,6 +21,7 @@ every changed guard line no PROVED row touches. Exit 0 only when every row is PR
 Canary (t-eb40): after the sweep, the real ~/.canon is scanned for the
 temp root's path; a hit is printed as `mutant-sweep: LEAK <file>` and exits 4, after the report.
 """
+import difflib
 import argparse
 import json
 import os
@@ -381,9 +382,10 @@ def blank_sh(code):
     out = list(code)
 
     def skip(i, q):   # index of the quote that closes the one at i - 1, else None
+        ansi = code[:i].endswith("$'")   # $'...' takes backslash escapes
         while i < len(code):
             c = code[i]
-            if c == '\\' and q != "'":
+            if c == '\\' and (q != "'" or ansi):
                 i += 2
                 continue
             if c == q:
@@ -448,7 +450,7 @@ def closing(m, i):
     return None
 
 
-C_IF = re.compile(r'(?:^\s*|[;{})]\s*|\belse\s+)if\s*\(')
+C_IF = re.compile(r'(?:^\s*|[;{}):]\s*|\belse\s+)if\s*\(')
 TESTS = (('[[ ', ' ]]'), ('(( ', '))'), ('((', '))'), ('[ ', ' ]'))
 
 
@@ -462,7 +464,7 @@ def c_ifs(m):
             out.append((i + 1, len(m.rstrip().rstrip('{').rstrip())))
             continue
         rest = m[j + 1:]
-        if re.match(r'\s*(;|&&|\|\|)', rest) or (not rest.strip() and m[i + 1:i + 2] == '(' and closing(m, i + 1) == j - 1):
+        if re.match(r'\s*(;|&&|\|\||\d*[<>])', rest) or (not rest.strip() and m[i + 1:i + 2] == '(' and closing(m, i + 1) == j - 1):
             continue   # shell: `if (cmd) && ...` or `if (( n ))`
         out.append((i + 1, j))
     return out
@@ -549,7 +551,7 @@ def sh_conditions(m):
         out += parts
     inside = lambda k: any(a <= k < b for a, _, _, b in tests) or any(a <= k < b for a, b in cif)
     headers = []
-    for x in re.finditer(r'(?:^\s*|[;{(]\s*|\b(?:then|else|do)\s+)(if|elif|while)\s+', m):
+    for x in re.finditer(r'(?:^\s*|[;{()]\s*|\b(?:then|else|do)\s+)(if|elif|while)\s+', m):
         a = x.end()
         if m[a:a + 1] == '(' and (x.group(1) == 'while' or any(s == a + 1 for s, _ in cif)):
             continue   # awk's `while (` and `if (`
@@ -577,9 +579,11 @@ def sh_conditions(m):
 def conditions(line, lang):
     """(start, end) of each condition on a line: what one row has to change to cover it (t-6fa4; the shapes are in
     skills/mutation-test/SKILL.md)."""
-    code = line[:code_end(line, lang, string_spans(line, lang))]
     if lang == 'sh':
-        return sh_conditions(blank_sh(code))
+        m = blank_sh(line)   # quotes nest through $( ), so a `#` inside one is not a comment
+        x = re.search(r'(?<![^ \t;])#', m)
+        return sh_conditions(m[:x.start() if x else len(m)])
+    code = line[:code_end(line, lang, string_spans(line, lang))]
     m = list(code)
     for a, b in string_spans(code, lang):
         m[a + 1:b - 1] = 'x' * (b - a - 2)
@@ -590,8 +594,11 @@ def conditions(line, lang):
         x = re.match(r'\s*(?:el)?if\b', m)
         if not x:
             return []
-        stop = m.rfind(':')
-        return operands(m, x.end(), stop if stop > x.end() else len(m.rstrip()), r'\b(?:and|or)\b')
+        flat, n = m, 1
+        while n:
+            flat, n = re.subn(r'[(\[{][^()\[\]{}]*[)\]}]', lambda g: 'x' * len(g[0]), flat)
+        colon = re.compile(r':(?!=)').search(flat, x.end())
+        return operands(m, x.end(), colon.start() if colon else len(m.rstrip()), r'\b(?:and|or)\b')
     x = re.match(r'\s*(?:\}\s*else\s+)?if\b', m)
     if not x:
         return []
@@ -631,6 +638,16 @@ def edit_windows(head, at, old, new):
     return out
 
 
+def hunk_windows(head, at, old, new):
+    """edit_windows for each run of changed lines, so lines a row leaves as they were between two edits are not covered."""
+    a, b = old.splitlines(keepends=True), new.splitlines(keepends=True)
+    offsets = [at]
+    for x in a:
+        offsets.append(offsets[-1] + len(x))
+    return [edit_windows(head, offsets[i1], ''.join(a[i1:i2]), ''.join(b[j1:j2]))
+            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if tag != 'equal']
+
+
 BESIDE = re.compile(r'[\s\[\]()!&|;]*')
 
 
@@ -643,13 +660,13 @@ def touched(window, spans, head):
 
 
 def git(*args, cwd=None):
-    return subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
+    return subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True, errors='surrogateescape')
 
 
 def changed_lines(base, path, untracked):
     if path in untracked:
         return None  # every line
-    r = git('diff', '-U0', '--no-ext-diff', base, '--', path)
+    r = git('--literal-pathspecs', 'diff', '-U0', '--no-ext-diff', '--text', base, '--', path)
     if r.returncode:
         raise SystemExit(f'mutant-sweep: git diff failed for {path}: {r.stderr.strip()}')
     lines = set()
@@ -744,7 +761,7 @@ def load_rows(path, top):
         if text.find(row['from'], at + 1) >= 0:
             bad(f"row {n}{name}: 'from' is in {row['file']} more than once")
         row.update(file=f, text=text[:at] + row['to'] + text[at + len(row['from']):],
-                   windows=edit_windows(text, at, row['from'], row['to']))
+                   windows=hunk_windows(text, at, row['from'], row['to']))
     return rows
 
 
@@ -758,8 +775,7 @@ def unproven(base, proved):
         for path in sorted(x for x in r.stdout.split('\0') if x):
             if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
                 continue
-            with open(path, encoding='utf-8', errors='surrogateescape', newline='') as fh:
-                text = fh.read()
+            text = subprocess.run(['git', 'cat-file', 'blob', f'HEAD:{path}'], capture_output=True).stdout.decode('utf-8', 'surrogateescape')
             lang = lang_of(path, text)
             if lang is None:
                 continue
@@ -780,11 +796,14 @@ def unproven(base, proved):
                 if not spans and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
                                      for name, new in mutants_for_line(line, lang)):
                     spans = [(len(line) - len(line.lstrip()), len(line[:code_end(line, lang, string_spans(line, lang))].rstrip()))]
+                if not spans and i and src[i - 1].rstrip().endswith(('&&', '||', ' and', ' or')):
+                    spans = [(len(line) - len(line.lstrip()), len(line.rstrip()))]
                 found += [(i, a, line[a:b].strip(), (starts[i] + a, starts[i] + b)) for a, b in spans]
             every, covered = [f[3] for f in found], set()
             for r in proved:
                 if r['file'] == path:
-                    covered |= min((touched(w, every, text) for w in r['windows']), key=len)
+                    for hunk in r['windows']:
+                        covered |= min((touched(w, every, text) for w in hunk), key=len)
             out += [f'{path}:{i + 1}:{a + 1} {src_text[:120]}' for i, a, src_text, at in found if at not in covered]
     return out
 

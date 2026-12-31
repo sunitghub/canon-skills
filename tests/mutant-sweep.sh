@@ -662,5 +662,42 @@ EOF
 want="$(cat "$WORK/want")"
 assert_eq "$want" "$got"
 
+# t-6fa4 break-it: each of these left a changed condition unlisted, or crashed the list
+R4="$WORK/breakit"; mkdir -p "$R4" && cd "$R4"
+git init -q -b main . && git config user.name t && git config user.email t@t
+printf '*.crlf.sh text eol=crlf\nattr.sh -diff\n' > .gitattributes
+git add -A && git commit -q -m base
+B5="$(git rev-parse HEAD)"
+printf '#!/bin/bash\necho start\n[ "$1" != no ] || exit 1\necho end\n' > wide.sh
+cat > hash.sh <<'EOF'
+v="$(printf "%s" "a # b")"; [[ -n $v ]] || exit 1
+w=$'it\'s #'; [ -f nope ] && exit 5
+case $v in
+  a) if grep -q x f; then :; fi ;;
+esac
+if (cd /) 2>/dev/null && grep -q zz f; then :; fi
+if [ -n "$a" ] ||
+   test -f nope; then :; fi
+EOF
+printf 'switch (k) { case 1: if (ready) f(); }\nif (one &&\n    two) f();\n' > k.js
+printf 'if a and b: print("y"[0:])\n' > one.py
+printf '#!/bin/bash\n# \0 caf\xe9\n[ -f bin ] || exit 1\n' > nul.sh
+printf '#!/bin/bash\n[ -f attr ] || exit 1\n' > attr.sh
+printf '#!/bin/bash\n[ -f magic ] || exit 1\n' > ':x.sh'
+printf '#!/bin/bash\n#\n#\n#\n[ -f A ] || true\n[ -f B ] || true\n[ -f C ] || true\n' > e.crlf.sh
+git add -A && git --literal-pathspecs add ':x.sh' && git commit -q -m change
+rm "$R4/e.crlf.sh" && git -C "$R4" checkout -q e.crlf.sh
+hrow() { python3 -I -c 'import json,sys; print(json.dumps({"guard":sys.argv[1],"file":sys.argv[1],"from":sys.argv[2],"to":sys.argv[3],"test":"[[ \"$(git log -1 --format=%s)\" != revert ]] || { echo FAIL: changed; exit 1; }","expect":"FAIL: changed"}))' "$@"; }
+printf '[%s,%s]' "$(hrow wide.sh $'echo start\n[ "$1" != no ] || exit 1\necho end' $'echo START\n[ "$1" != no ] || exit 1\necho END')" \
+  "$(hrow e.crlf.sh '[ -f C ] || true' '[ -f C ] || exit 3')" > "$WORK/rows.json"
+bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B5" --jobs 4
+[[ "$code" == 0 ]] || fail "break-it: exit $code: $out"
+for want in 'wide.sh:3:1 ' 'hash.sh:1:29 ' 'hash.sh:2:17 ' 'hash.sh:4:9 ' 'hash.sh:6:26 ' 'hash.sh:8:4 ' 'k.js:1:26 ' 'k.js:3:5 ' \
+  'one.py:1:4 a' 'nul.sh:3:1 ' 'attr.sh:2:1 ' ':x.sh:2:1 ' 'e.crlf.sh:5:1 ' 'e.crlf.sh:6:1 '; do
+  grep -qF -- "unproven: $want" "$WORK/out" || fail "break-it: not listed: '$want': $out"
+done
+grep -qxF -- 'unproven: one.py:1:10 b' "$WORK/out" || fail "break-it: a python operand ran into its action: $out"
+[[ "$out" != *'e.crlf.sh:7:'* ]] || fail "break-it: a CRLF checkout moved the covered condition: $out"
+
 echo "PASS: mutant-sweep"
 

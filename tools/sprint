@@ -3007,7 +3007,7 @@ _reverts_unproven_check() {
         if (!at) next
         k_ = substr($0, 3, at - 3); rest = substr($0, at + 5)
         if (rest !~ /^(covered|message|system|not-a-check):[ \t]*[^ \t]/) next
-        sub(/^[a-z-]+:[ \t]*/, "", rest); gsub(/[.!;, \t]+$/, "", rest)
+        sub(/^[a-z-]+:[ \t]*/, "", rest); gsub(/^\(|[.!;, \t)]+$/, "", rest)
         if (tolower(rest) != "no failing test") answered[k_] = 1
       }
       END {

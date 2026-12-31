@@ -18,7 +18,7 @@ gate**: it reports surviving mutants and never blocks `sprint complete`. But it 
 Wrapup Gates row reads `ran | …` or `mutation-test | skipped | <reason>`. When every new guard in the diff has a proved revert
 row (see "Hand revert proofs"), the row may read `mutation-test | skipped | revert-proved by hand (N)`, N being the `PROVED`
 count in a stamped `evidence/reverts.log`. A count typed without that log is not a reason: `sprint check-evidence` refuses the row when the
-numbers differ or the log is missing or unusable. A stale sweep log is not re-stamped
+numbers differ or the log is missing, unusable or out of date. Without that row, a stale sweep log is not re-stamped
 (`complete.md` step 3, close-speed rules).
 It **complements, does not replace, the fresh-context evaluator**: the evaluator checks acceptance
 criteria against the code; mutation-test checks whether the tests protecting that code have teeth.
@@ -90,8 +90,10 @@ or `||` covers that operand, and inserted text (`false && `) covers the conditio
 A condition is: in shell, each `&&`/`||` operand inside `[[ ]]`, `(( ))` or an `if`/`elif`/`while`; a lone `[[ ]]`, `[ ]` or `(( ))`
 test; `X || <action>`, counted once with X (a row changing only the action covers it); a lone `if`/`elif <command>`. In awk inside a
 multi-line shell string and in Go, each operand of an `if` and a lone `if`. In Python and JS, each operand of an `if`. Any other line
-with a comparison, boolean, negation or dropped-operand mutant is one entry. Not seen: awk on one quoted line, a Python or JS bare
-truthiness test inside anything but an `if`, and any shape not named here. Give a guard the list cannot see its own row.
+with a comparison, boolean, negation or dropped-operand mutant is one entry, and so is a line after one ending in `&&`, `||`, `and`
+or `or`. A row that edits two places on one line also covers what lies between them. Not seen: a Go `if` body on its `if` line, awk on one
+quoted line, a Python or JS bare truthiness test inside anything but an `if`, and any shape not named here. Give a guard the list
+cannot see its own row.
 
 Answer each entry with a row, or with its own line in `.tickets/<id>/evidence/reverts-triage.md`:
 
