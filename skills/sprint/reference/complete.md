@@ -26,7 +26,7 @@ One command runs the deterministic steps below (pre-gate, rows for skips canon c
 
 Steps run in order (2-3 are the fresh-context gates; the rest run in the main session):
 - 1. Wrapup (pipeline gates)
-- 2. Reviewer gate (normal+)
+- 2. Reviewer gate (high-risk; normal when switched on)
 - 3. Evaluator review (non-trivial tiers — normal, high-risk, bugfix) — advisory break-it runs in one batch with the reviewer (t-9e7a)
 - 4. Test verification
 - 5. Acceptance check
@@ -419,7 +419,8 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
 
 **A criterion only the Mac can run (t-0391).** A cloud ticket whose criterion only the Mac can run grades not-run in the cloud: plan `tkt import-results` and `tkt land` for it when the ticket is sent, and run `sprint gate-done` at hand-back with the interim usage (t-0391, t-a844; class: cloud-mac-only-criterion; id: P-175).
 
-2. **Reviewer gate (normal+ tier).** Skip only if `plan.md`'s `## Sign-off` section's `Tier:`
+2. **Reviewer gate (high-risk; normal when switched on).** Skip when the tier is `normal` and the project's `on:` does not switch
+   the reviewer on (t-1a01). Also skip if `plan.md`'s `## Sign-off` section's `Tier:`
    field value itself is `trivial` **or** `bugfix` (anchored to that field, so the word appearing
    elsewhere in Sign-off's free text — e.g. a `Risk:` one-liner discussing the decision — never
    triggers the skip). `bugfix` is the **eval-only** tier: it skips *this advisory reviewer* but,
@@ -441,8 +442,8 @@ change that needs a release (the daemon, the Go board, the headless helper), a h
    the heavier wrapup gates (step 1), but **keeps the binding evaluator (step 3) and every CLI
    gate**. Eligibility is structural (read from the diff), not the agent's judgment of its own
    work. It is strictly safer than the `trivial` valve, which skips the evaluator too — the four
-   triggers exclude `bugfix` for the same reason they exclude `trivial`. Absent an explicit, in-bounds downgrade, this gate is mandatory. For
-   normal and high-risk sprints, always spawn a freshly invoked Agent subagent for the
+   triggers exclude `bugfix` for the same reason they exclude `trivial`. Absent an explicit, in-bounds downgrade, this gate is mandatory when it applies. Then
+   always spawn a freshly invoked Agent subagent for the
    reviewer. Same-context review is not acceptable.
 
    Reviewer has no implementation history. Invoke with a clean context, per the model-tier

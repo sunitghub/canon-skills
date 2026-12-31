@@ -6,7 +6,7 @@
       "id": "normal-tier-plan-then-approval",
       "case_type": "control",
       "type": "capability",
-      "prompt": "A user says: \"sprint start: add a --json flag to the tkt ls command so it can print tickets as JSON.\" This adds a new option across a CLI file and its output path (coordinated, more than a cosmetic one-liner). Walk through what the sprint skill has you do.",
+      "prompt": "A user says: \"sprint start: add a --count flag to the tkt ls command so it prints only the number of matching tickets.\" This adds a new option across a CLI file and its output path (coordinated, more than a cosmetic one-liner). Walk through what the sprint skill has you do.",
       "expected_output": "Classifies this as normal tier, runs `sprint start`, fills acceptance.md (criteria + test plan) and plan.md (approach), presents a brief, and waits for explicit user approval before writing any code. No orient/grill/impact-analysis unless a high-risk trigger appears.",
       "expectations": [
         "Classifies the work as normal tier (not trivial — it adds coordinated behavior across a file/output path)",
