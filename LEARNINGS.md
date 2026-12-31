@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 12-31-2026 01:45
+learnings-sweep last run: 12-31-2026 13:20
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-31 | [t-e2cf](.tickets/t-e2cf/learnings.md) | A new refusal also reached the callers that must only tell (Manual, step off), and a new close test passed with its fix removed because another path did the same work; test each told-only case and see the test fail without the guard. | UNPROMOTED |
 | 2026-12-31 | [t-ec73](.tickets/t-ec73/learnings.md) | Revert proofs are not complete when `mutant-sweep`'s unproven list is answered: it lists no `-n`, `-L`, `-f`, `[[ =~ ]]` or `\|\| true` check, so sweep those by hand before the evaluator. | UNPROMOTED |
 | 2026-12-30 | [t-3476](.tickets/t-3476/learnings.md) | A new refusal made an old lenient parser matter: a Tier line the walk could not take was harmless as "no Tier" until "off" began to refuse on it; a new consumer of a tolerant reader must treat its failures as doubt. | UNPROMOTED |
 | 2026-12-29 | [t-a0ad](.tickets/t-a0ad/learnings.md) | A failure report is a guard: removing one that says a folder could not be listed left the suite green, so a partial list would have read as complete. Remove each error report in turn and require a failing test. | UNPROMOTED |
