@@ -612,6 +612,12 @@ if x; then cp a b || true; fi
 athen b || true
 echo ${v} || true
 : "$(echo "}")"; rm d || true
+if ((n > 2))
+then :; fi
+if ((c) && (d))
+  z = 1
+if (e)
+  z = 2
 EOF
 git add q.sh && git commit -q -m quoting
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B4" --jobs 4
@@ -648,6 +654,10 @@ cat > "$WORK/want" <<'EOF'
 24:1 athen b || true
 25:1 echo ${v} || true
 26:18 rm d || true
+27:6 n > 2
+29:5 (c)
+29:12 (d)
+31:5 e
 EOF
 want="$(cat "$WORK/want")"
 assert_eq "$want" "$got"
