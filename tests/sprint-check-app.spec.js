@@ -28236,6 +28236,14 @@ test.describe('desktop shell (t-ac13)', () => {
       await expect(board.locator('.ck-topbar .ck-id')).toHaveText('s-ab12');
     });
 
+    test('running sessions are one list, the latest started first; one with no start time comes after them, then the rest', async ({ page }) => {
+      const at = m => new Date(Date.UTC(2026, 11, 30, 12, m)).toISOString();
+      const run = (ticket, started, agent = 'claude') => ({ session: 'x-' + ticket, ticket, project_root: PA.path, agent, status: 'running', state: 'working', state_secs: 5, started });
+      await openDesktop(page, { sessions: [run('s-ab12', at(10)), run('t-nd02', at(20)), run('s-tm01', at(30), 'term'), run('t-wk01', at(40)), run('s-old1')], realBoardTickets: false });
+      await expect.poll(() => page.locator('.dk-tk[data-pid="proj-a"]').evaluateAll(els => els.map(e => e.dataset.id || e.dataset.scr)))
+        .toEqual(['t-wk01', 's-tm01', 't-nd02', 's-ab12', 's-old1', 't-dn03', 't-ps04', 't-ps05']);
+    });
+
     test('New task, Ticket: a title line over the skeleton; the skeleton stays the body; Bug swaps in its skeleton; text under a heading is never the title', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });
       const posts = [];
@@ -28891,6 +28899,25 @@ test.describe('desktop shell (t-ac13)', () => {
       await boardReports(page, 'proj-a', 't-wk01', ['t-wk01']);   // the board dropped it and reports the rest
       await expect(strip).toHaveText(['Board', 't-wk01']);
       await expect(page.locator('.dk-frames [data-frame="t-wk01"]')).toHaveAttribute('aria-selected', 'true');   // a background close leaves the active frame alone
+    });
+    test('the title bar names the project in front of its tabs, and a scratch tab has the pencil, a Terminal its own icon, a ticket none @webkit', async ({ page }) => {
+      const term = { session: 's10', ticket: 's-tm01', project_root: PA.path, agent: 'term', status: 'running', state: 'idle', state_secs: 30 };
+      await openDesktop(page, { sessions: [...SESS, term], realBoardTickets: false });
+      await boardReady(page, 'proj-a');
+      await boardReports(page, 'proj-a', 's-ab12', ['t-wk01', 's-ab12', 's-tm01']);
+      const name = page.locator('#dk-stripname'), tab = id => page.locator(`.dk-frames [data-frame="${id}"]`);
+      await expect(name).toHaveText(PA.name);
+      await expect(tab('s-ab12').locator('svg[aria-label="Scratch session"]')).toBeVisible();
+      await expect(tab('s-tm01').locator('svg[aria-label="Terminal"]')).toBeVisible();
+      await expect(tab('t-wk01').locator('svg')).toHaveCount(0);
+      const n = await name.boundingBox(), b = await tab('board').boundingBox();
+      expect(n.x + n.width).toBeLessThanOrEqual(b.x);   // in front of the Board tab, not over it
+      await tab('board').click();
+      await expect(name).toBeVisible();   // the Board too
+      await page.locator('.dk-pname[data-board="proj-b"]').click();
+      await expect(name).toHaveText(PB.name);
+      await page.locator('#dk-gear').click();
+      await expect(name).toBeHidden();   // Settings belongs to no project
     });
     test('t-6f1d: the strip follows the project on screen, not the last ticket row picked (a prefix-key tab switch)', async ({ page }) => {
       await openDesktop(page, { realBoardTickets: false });

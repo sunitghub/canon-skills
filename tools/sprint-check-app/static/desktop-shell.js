@@ -7,7 +7,7 @@ import { prefixLabel } from './cockpit-keys.js';
 import { activateTab, closeSplit, isProjectTab, openMenu, openProject, openSessionInTab, postToBoard, activeTab, openTabs, split } from './cockpit-tabs.js';
 import { openSessionMenu } from './cockpit-end.js';
 import { activeFrame, frames } from './cockpit-frames.js';
-import { agentMark, agentName, ageShort, newScratchId, scratchIcon, startScratch, sessionView, taskText, suSpan, _projKey } from './cockpit-sessions.js';
+import { SCRATCH_ID_RE, agentMark, agentName, ageShort, newScratchId, scratchIcon, startScratch, sessionView, taskText, suSpan, _projKey } from './cockpit-sessions.js';
 import { cloudAge, cloudClass, cloudGlyphHTML, cloudMark, cloudRowsFor, cloudTabsChanged, cloudWhat, providerOf, showCloudTicket } from './cockpit-cloud.js';
 import { openLogbookFor } from './cockpit-logbook.js';
 import { restartDaemon, stopDaemon, fmtUptime } from './cockpit-admin.js';
@@ -19,6 +19,7 @@ import { workingTip } from './working-tip.js';
 import { WAIT_LABEL, sprintStage, waitingOn } from './sprint-progress-card.js';
 
 const ROWS_PER_PROJECT = 5;
+const FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5h6l2 2.5h10v10H3z"/></svg>';
 const SEEN_KEY = 'canon-desktop-seen';   // ticket keys (pid/id) the user has opened: a closed one not in here shows the green dot
 const FOLD_KEY = 'canon-desktop-folded';
 
@@ -96,6 +97,8 @@ const shownCloud = pid => { const live = new Set(liveFor(pid).map(s => s.ticket)
 const hasTag = (t, tag) => String(t.tags || '').split(',').map(s => s.trim()).includes(tag);
 // t-e7b9: an in-progress ticket an agent outside canon holds (the work beat's `working`): shown working, sorted with the live rows
 const beat = t => t.status === 'in_progress' && !!t.working;
+// A live row's place: its session's start, latest first; 0 (an old daemon, or an agent outside canon) sorts after the known ones.
+const startedMs = s => (s && Date.parse(s.started)) || 0;
 // t-73da: `cloud` is the project's shown cloud rows (shownCloud). A ticket out on GitHub is a cloud row, outside the five-row cap, and
 // never listed or counted again.
 export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
@@ -103,7 +106,7 @@ export function rowsFor(pid, list, live, seenSet, nowMs, cloud = []) {
   const out = new Set(cloud.map(r => r.id));
   list = list.filter(t => !out.has(t.id));
   const newest = (a, b) => createdMs(b) - createdMs(a);
-  const liveRows = list.filter(t => byTicket.has(t.id) || beat(t)).sort(newest);
+  const liveRows = list.filter(t => byTicket.has(t.id) || beat(t)).sort((a, b) => startedMs(byTicket.get(b.id)) - startedMs(byTicket.get(a.id)) || newest(a, b));
   const doneRows = list.filter(t => t.status === 'closed' && !byTicket.has(t.id) && !seenSet.has(tkey(pid, t.id))
     && nowMs - (Date.parse(t.closed) || 0) < 24 * 3600e3).sort(newest);
   const paused = list.filter(t => t.status === 'in_progress' && !byTicket.has(t.id) && !beat(t)).sort(newest);
@@ -282,27 +285,28 @@ function renderSidebar() {
     if (f) continue;
     // scratch sessions and Terminals (s-xxxx): no ticket, so rowsFor never lists them. Every running thing is a leaf under its
     // project with its own icon (user, VM walk: two Terminals had no place to be found), as the Cockpit's Agents list shows them
-    let scratchHTML = '';
+    const scratchRows = [];
     for (const s of liveFor(p.id)) {
       const v = sessionView(s); if (!v.scratch) continue;
       const on = frameOn(p.id, v.scratch, selected && selected.pid === p.id && selected.scratch === v.scratch);
-      scratchHTML += `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
+      const html = `<button type="button" class="dk-th dk-tk dk-scr${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-scr="${escAttr(v.scratch)}" title="${escAttr(v.scratch + ' · ' + (v.scrTitle || 'Scratch session') + ' · ' + v.label)}">`
         + `<span class="dk-agi" title="${escAttr(v.agent === 'term' ? 'Terminal' : agentName(v.agent) || v.agent)}">${v.agent === 'term' ? scratchIcon('term') : agentMark(v.agent || 'claude')}</span>${v.agent === 'term' ? `<span class="dk-scrw">${esc(v.scrTitle || 'Terminal')}</span>` : `${esc(v.scratch)}<span class="dk-stage">Scratch</span>`}`
         + `${v.agent === 'term' ? OPEN_ICON : ''}${ageSlot(null, s, now, p.id)}<span class="dk-st">${stateSlot(null, s, p.id)}</span>${suSpan(v)}</button>`;
+      scratchRows.push({ at: startedMs(s), html });
     }
     const cloudHTML = cloud.map(r => cloudRowHTML(p.id, r, now, frameOn(p.id, r.id, selected && selected.pid === p.id && selected.id === r.id))).join('');
-    // t-73da (user 12-09): everything running sits at the top: live ticket sessions, then live scratch sessions and Terminals, then the
-    // cloud rows, then the rest (done, paused, open)
-    const runningHTML = scratchHTML + cloudHTML;
-    if (!nLive) h += runningHTML;
-    for (const [i, { t, s }] of rows.entries()) {
+    const ticketRows = rows.map(({ t, s }) => {
       const on = frameOn(p.id, t.id, selected && selected.pid === p.id && selected.id === t.id);
       const agent = (s && s.agent) || t.agent || 'claude';
-      h += `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
+      const html = `<button type="button" class="dk-th dk-tk${on ? ' on' : ''}" data-pid="${escAttr(p.id)}" data-id="${escAttr(t.id)}" title="${escAttr(t.id + ' · ' + (t.title || '') + ' · ' + t.status)}">`
         + `<span class="dk-agi" title="${escAttr(agentName(agent) || agent)}">${agentMark(agent)}</span>${esc(t.id)}`
         + `${stageSlot(t, s, p.id)}${ageSlot(t, s, now, p.id)}<span class="dk-st">${stateSlot(t, s, p.id)}</span></button>`;
-      if (i + 1 === nLive) h += runningHTML;   // after the live ticket rows
-    }
+      return { at: startedMs(s), html };
+    });
+    // t-73da (user 12-09): everything running sits at the top. Ticket sessions, scratch sessions and Terminals are one list, the latest
+    // started first (user 12-30); then the cloud rows, then the rest (done, paused, open)
+    const running = [...ticketRows.slice(0, nLive), ...scratchRows].sort((a, b) => b.at - a.at);
+    h += running.map(r => r.html).join('') + cloudHTML + ticketRows.slice(nLive).map(r => r.html).join('');
     // what the rows leave out, by status (VM walk: "+1 on the board" did not say what it was)
     const moreText = [moreOpen ? `+${moreOpen} open` : '', moreProg ? `+${moreProg} in progress` : ''].filter(Boolean).join(' · ');
     if (more) h += `<button type="button" class="dk-th dk-more" data-board="${escAttr(p.id)}" title="Open the board: ${more} more to do">${moreText}</button>`;
@@ -352,13 +356,16 @@ function frameProject() { return isProjectTab(activeTab) ? activeTab : selected 
 function renderFrames() {
   const box = $('dk-frames'); if (!box) return;
   const pid = stripProject();
-  box.hidden = (!!mainPage && mainPage !== 'compose') || !pid || !getProjects().some(p => p.id === pid);
+  const proj = getProjects().find(p => p.id === pid), name = $('dk-stripname');
+  name.hidden = box.hidden = (!!mainPage && mainPage !== 'compose') || !proj;
   if (box.hidden) return;
+  name.title = proj.path || ''; setHTML(name, `${FOLDER_ICON}<b>${esc(proj.name)}</b>`);   // outside the strip, so scrolling the tabs never hides it
   // t-af32: one folder tab per frame (the web Cockpit's .tab look): the label and, for a session, its x live inside it
-  const cur = mainPage === 'compose' ? 'compose' : activeFrame(pid), tab = (id, label, title, x) => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)}">×</button>` : ''}</span>`;
+  const cur = mainPage === 'compose' ? 'compose' : activeFrame(pid), tab = (id, label, title, x, icon = '') => `<span class="dk-ft${cur === id ? ' on' : ''}"><button type="button" role="tab" class="dk-fl" data-frame="${escAttr(id)}" aria-selected="${cur === id}"${title ? ` title="${escAttr(title)}"` : ''}>${icon}${esc(label)}</button>${x ? `<button type="button" class="dk-fx" data-fclose="${escAttr(id)}" aria-label="Close ${escAttr(id)}" title="Close ${escAttr(id)}">×</button>` : ''}</span>`;
   setHTML(box, tab('board', 'Board', '', false) + frames(pid).map(id => {
     const row = sessions.map(sessionView).find(v => v.pid === pid && (v.ticket === id || v.scratch === id));
-    return tab(id, id, row && row.label ? row.label : '', true);
+    const icon = SCRATCH_ID_RE.test(id) ? scratchIcon(row && row.agent === 'term' ? 'term' : '') : '';   // the plain pencil, or the Terminal's own icon
+    return tab(id, id, row && row.label ? row.label : '', true, icon);
   }).join('') + (draftPid() === pid ? tab('compose', 'New task', 'Your unsent New task draft', true) : ''));   // t-73da: the shell's own tab, in its project's strip
 }
 // t-73da: the New task tab's x ends the draft; words in it are asked about first (canon's dialog, Cancel keeps them)
@@ -495,6 +502,7 @@ function build() {
   tb.innerHTML = '<div class="dk-brand">'
     + '<span class="dk-name"><span class="dk-app">canon</span><span class="dk-ver" id="dk-ver"></span></span>'
     + '<button type="button" class="dk-coll" id="dk-coll" aria-label="Collapse sidebar" title="Collapse sidebar">‹</button></div>'
+    + '<span class="dk-stripname" id="dk-stripname" hidden></span>'
     + '<nav class="dk-frames" id="dk-frames" role="tablist" aria-label="Frames" hidden></nav>'
     + '<nav class="dk-crumb" id="dk-crumb" aria-label="Where you are" hidden></nav>'
     + '<button type="button" class="dk-b dk-unsplit" id="dk-unsplit" hidden title="Show one project again">× Close split</button>';
