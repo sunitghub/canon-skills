@@ -331,9 +331,14 @@ lce; assert_eq 0 "$code" "$out"
 
 # C6: a failed scan refuses and says why
 nc="$WORK/nocallers"; mkdir -p "$nc"; cp -R "$ROOT/tools" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
+# one ticket's failing list leaves another ticket's answer as it was
+other=t-zzzz; mkdir -p ".tickets/$other/evidence"; echo '# o' > ".tickets/$other/ticket.md"
+oce() { set +e; out="$(cd "$L" && bash "$ROOT/tools/sprint" check-evidence "$other" 2>&1)"; code=$?; set -e; }
+oce; obefore="$code $out"
 set +e; out="$(cd "$L" && bash "$nc/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e
 assert_eq 1 "$code" "$out"; assert_contains "$out" "the callers list could not be computed"
 lce; assert_eq 0 "$code" "a failed scan stuck to the next answer: $out"
+oce; assert_eq "$obefore" "$code $out"; rm -rf ".tickets/$other"
 # a Manual ticket is told, never refused for the listed tests (its own manual-QA rule still applies)
 printf -- '---\nmanual: true\n---\n# t\n' > ".tickets/$ID/ticket.md"; mv "$led/test-sh.log" "$WORK/test-sh.keep"; rm "$led/board-spec-listed.log"
 lce; assert_contains "$out" "note    stale board-spec-listed.log"; assert_contains "$out" "(not required: a Manual ticket"
