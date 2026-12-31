@@ -233,6 +233,12 @@ fails() { grep '^eval_fail_count:' "$t/ticket.md" || true; }
 s0="$(started)"; f0="$(fails)"; gp evaluator
 assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "revert-proved by hand (22) but reverts.log says PROVED 49"
 assert_eq "$s0" "$(started)"; assert_eq "$f0" "$(fails)"; [[ ! -e "$t/gate-snapshot.txt" ]] || fail "t-5814: a refused evaluator left a snapshot"
+# 5b. t-6fa4: the count matches, but a condition has no answer: no prompt, no gate, no retry spent
+sed -i.bak 's/by hand (22)/by hand (49)/' "$t/acceptance.md"; rm -f "$t/acceptance.md.bak"
+printf 'HEAD %s 2026-11-22T00:00:00Z\n$ mutant-sweep --reverts x\nPROVED 49  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0\nunproven: tools/g.sh:3:11 -n x\nunproven total: 1 (per condition)\nexit 0\n' "$(git rev-parse HEAD)" > "$t/evidence/reverts.log"
+gp evaluator
+assert_eq 1 "$code"; assert_eq "" "$out"; assert_contains "$err" "have no answer (reverts-triage.md is missing): tools/g.sh:3:11"
+assert_eq "$s0" "$(started)"; assert_eq "$f0" "$(fails)"; [[ ! -e "$t/gate-snapshot.txt" ]] || fail "t-6fa4: a refused evaluator left a snapshot"
 rm -f "$t/evidence/reverts.log"; cp "$W/acc.5a" "$t/acceptance.md"
 
 # 6. Manual mode (complete.md): the evaluator is told it is read-only; the reviewer is not

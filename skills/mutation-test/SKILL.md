@@ -82,10 +82,27 @@ mutant-sweep --reverts .tickets/<id>/evidence/reverts.json
 `reverts.json` is a list of rows, one per guard: `guard` (a name), `file`, `from` (text found exactly once in the committed file),
 `to` (empty deletes it), `test` (a command) and `expect` (the failure text of the assertion that guards it). Each row runs in its
 own clone of `HEAD`, so commit first. Only `PROVED` counts. `SURVIVED`: no test fails. `ELSEWHERE`: something else failed first, so
-the guard is masked. `BAD-EXPECT`: the unchanged run already prints `expect`. It then lists `unproven:` changed guard lines no proved
-row touches: give each a row, or a reason in `.tickets/<id>/evidence/reverts-triage.md`. The list knows comparison, boolean,
-negation and dropped-operand operators only, so also give a row to any guard it cannot see (a `-L` or `-ef` test, a guard inside a
-test file).
+the guard is masked. `BAD-EXPECT`: the unchanged run already prints `expect`. It then lists
+`unproven: <file>:<line>:<col> <text>`, one entry for each changed condition no proved row changes, and
+`unproven total: <n> (per condition)`. A row covers only what differs between its `from` and `to`: dropping one operand with its `&&`
+or `||` covers that operand, and inserted text (`false && `) covers the condition it sits in or beside.
+
+A condition is: in shell, each `&&`/`||` operand inside `[[ ]]`, `(( ))` or an `if`/`elif`/`while`; a lone `[[ ]]`, `[ ]` or `(( ))`
+test; `X || <action>`, counted once with X (a row changing only the action covers it); a lone `if`/`elif <command>`. In awk inside a
+multi-line shell string and in Go, each operand of an `if` and a lone `if`. In Python and JS, each operand of an `if`. Any other line
+with a comparison, boolean, negation or dropped-operand mutant is one entry. Not seen: awk on one quoted line, a Python or JS bare
+truthiness test inside anything but an `if`, and any shape not named here. Give a guard the list cannot see its own row.
+
+Answer each entry with a row, or with its own line in `.tickets/<id>/evidence/reverts-triage.md`:
+
+```
+- tools/g.sh:12:4 — system: cd into the checkout fails only when the disk does
+```
+
+The word is one of `covered` (a second check covers it), `message` (it only changes a message), `system` (it fires only when git or
+the system fails) or `not-a-check` (it refuses, skips and catches nothing). A reason for several lines, a whole file, or that says only
+`no failing test` answers nothing. With the `revert-proved by hand (N)` row, `sprint check-evidence` refuses while any entry is
+unanswered, or `reverts.log` is not fresh and green at the commit. The evaluator still judges whether each reason is true.
 
 Run it unstamped before the reviewer. After the last reviewer or security-review fix is committed, stamp it once:
 

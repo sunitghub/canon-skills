@@ -155,7 +155,7 @@ lastreason() { cat "$CANON_HOME"/events/*.jsonl 2>/dev/null | grep '"kind":"gate
 git -C "$REPO" checkout -q -- . ; rm -rf "$ED"; mkdir -p "$ED"; ACC="$REPO/.tickets/$ID/acceptance.md"; H="$(git -C "$REPO" rev-parse HEAD)"
 row() { printf '# Acceptance\n\n## Criteria\n- [x] c\n\n## Wrapup Gates\n| Gate | Status | Notes |\n|---|---|---|\n%b\n' "$1" > "$ACC"; }
 rv() { row "| mutation-test | skipped | revert-proved by hand $1 |"; }
-sum() { printf 'PROVED %s  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0' "$1"; }
+sum() { printf 'PROVED %s  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0\nunproven total: 0 (per condition)' "$1"; }
 rlog() { local body="$1" head="${2:-$H}"; printf 'HEAD %s %s\n$ mutant-sweep --reverts .tickets/%s/evidence/reverts.json\n%b\nexit 0\n' "$head" "$T" "$ID" "$body" > "$ED/reverts.log"; }
 quiet() { [[ "$out" != *"line "*": "* && "$out" != *"syntax error"* && "$out" != *"No such file"* && "$out" != *"Permission denied"* ]] || fail "t-5814: shell error text: $out"; }
 W_CMD="sprint wrapup-row $ID mutation-test skipped \"revert-proved by hand (49)\""
@@ -213,8 +213,69 @@ rv '(0)'; rlog "$(sum 0)"; ce "$ID"; quiet; rc 0 "zero: $out"
 rv '(1)'; ce "$ID"; rc 1 "one against zero: $out"; assert_contains "$out" "says PROVED 0"
 rv '(49)'; rlog "$(sum 049)"; ce "$ID"; quiet; rc 0 "padded log count: $out"
 rlog "$(sum 49)"
-# a stale log with equal counts stays a note, as today
-rv '(49)'; rlog "$(sum 49)"; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after; ce "$ID"; rc 0 "stale equal: $out"; assert_contains "$out" "note    stale reverts.log"
+# t-6fa4: every `unproven:` condition needs its own line in reverts-triage.md. Protects `sprint check-evidence` (and so gate-prompt
+# evaluator, sprint close and sprint complete) from an evaluator run that fails on a condition nobody answered.
+TRI="$ED/reverts-triage.md"
+ulog() { local total="$1"; shift; rlog "$(printf 'PROVED 49  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0\n'; (( $# )) && printf 'unproven: %s\n' "$@"; printf 'unproven total: %s (per condition)' "$total")"; }
+two() { ulog 2 'tools/g.sh:3:11 -n "$secret"' 'tools/h x.sh:5:4 ! -L "$d"'; }
+ans() { printf -- '- tools/g.sh:3:11 — %b\n- tools/h x.sh:5:4 — system: cd fails\n' "$1" > "$TRI"; }
+refused() { ce "$ID"; quiet; rc 1 "$1: $out"; assert_contains "$out" "REFUSE  mutation-test row says revert-proved by hand but $1"; }
+rv '(49)'; rm -f "$TRI"; two
+refused "2 unproven condition(s) have no answer (reverts-triage.md is missing): tools/g.sh:3:11 tools/h?x.sh:5:4"
+assert_contains "$(head -n1 <<< "$out")" "Next: give each a row"; assert_eq '"reason":"revert_unproven"' "$(lastreason)"
+[[ "$out" != *secret* && "$out" != *'-L "'* ]] || fail "t-6fa4: source text repeated: $out"
+ce "$ID" --close; rc 1 "unanswered --close: $out"; assert_contains "$out" "have no answer"
+# answered: every allowed word
+for w in covered message system not-a-check; do ans "$w: a second check does it"; ce "$ID"; quiet; rc 0 "answered $w: $out"; done
+# a reason may mention the phrase inside a longer one
+ans 'covered: no failing test is possible, line 9 checks it first'; ce "$ID"; rc 0 "longer reason: $out"
+# not an answer: each leaves tools/g.sh:3:11 unanswered
+one="1 unproven condition(s) have no answer: tools/g.sh:3:11"
+for r in 'covered: no failing test' 'covered: No failing test.' 'covered:' 'covered:   ' 'because: a second check' 'a second check covers it'; do
+  ans "$r"; refused "$one"
+done
+printf -- '- tools/h x.sh:5:4 — system: cd fails\n' > "$TRI"; base="$(cat "$TRI")"
+for l in '- tools/g.sh:3 — covered: x' '- tools/g.sh — covered: x' '- tools/g.sh:3:12 — covered: x' '- tools/g.sh:4:11 — covered: x' \
+  '- tools/other.sh:3:11 — covered: x' '- tools/g.sh:3:11, tools/h x.sh:5:4 — covered: x' '- tools/g.sh:3:11 - covered: x' 'tools/g.sh:3:11 — covered: x'; do
+  printf '%s\n%s\n' "$base" "$l" > "$TRI"; refused "$one"
+done
+# unusable triage file
+rm -f "$TRI"; ans 'covered: x'; mv "$TRI" "$WORK/tri.md"; ln -s "$WORK/tri.md" "$TRI"
+refused "2 unproven condition(s) have no answer (reverts-triage.md is a symlink)"; rm "$TRI"
+ans 'covered: x'; chmod 000 "$TRI"
+if [[ ! -r "$TRI" ]]; then refused "2 unproven condition(s) have no answer (reverts-triage.md cannot be read)"; fi
+chmod 644 "$TRI"
+# CRLF, a NUL and a byte that is not UTF-8 change no answer
+printf -- '- tools/g.sh:3:11 — covered: caf\xe9 \0x\r\n- tools/h x.sh:5:4 — system: cd fails\r\n' > "$TRI"; LC_ALL=en_US.UTF-8 ce "$ID"; quiet; rc 0 "CRLF, NUL, bad byte: $out"
+# unusable log: each refuses with the stamp command, whatever the triage says
+ans 'covered: x'
+old="reverts.log is from an older mutant-sweep (lines not listed per condition)"
+badlog() { rlog "$1"; refused "$2"; assert_eq "Next: $S_CMD: $2" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_unproven"' "$(lastreason)"; }
+P='PROVED 49  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0'
+badlog "$P\nunproven total: 0" "$old"
+badlog "$P\nunproven: tools/g.sh:3 x\nunproven total: 1 (per condition)" "$old"
+badlog "$P" "reverts.log has 0 unproven total lines"
+badlog "$P\nunproven total: 0 (per condition)\nunproven total: 0 (per condition)" "reverts.log has 2 unproven total lines"
+badlog "$P\nunproven: tools/g.sh:3:11 x\nunproven total: 0 (per condition)" "reverts.log lists 1 unproven lines but its total says 0"
+# silent: no row of this kind, or nothing unproven
+rm -f "$TRI"; two
+for r in '| mutation-test | ran | revert-proved by hand (49) |' '| mutation-test | skipped | 49 reverts proved, evidence/reverts.log |' '| doc-audit | ran | x |'; do
+  row "$r"; ce "$ID"; rc 0 "silent: $r: $out"
+done
+rv '(49)'; ulog 0; ce "$ID"; quiet; rc 0 "total 0, no triage: $out"
+# another refusal keeps its reason and Next:; this one is still listed
+two; printf 'HEAD %s %s\nexit 0\n' "$C1" "$T" > "$ED/c.log"; ce "$ID"; rc 1 "t-6fa4 with c.log: $out"
+assert_contains "$(head -n1 <<< "$out")" "changed since c.log ran"; assert_contains "$out" "have no answer"; assert_eq '"reason":"stale_evidence"' "$(lastreason)"
+rm "$ED/c.log"
+# C7: with the row, a log that is not fresh and green refuses, answered or not
+ulog 0; echo e >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after
+stale="reverts.log is not fresh with exit 0 at this commit"
+refused "$stale"; assert_eq "Next: $S_CMD: $stale" "$(head -n1 <<< "$out")"; assert_eq '"reason":"revert_unproven"' "$(lastreason)"
+ce "$ID" --close; rc 1 "stale --close: $out"; assert_contains "$out" "$stale"
+[[ "$out" != *"note    stale reverts.log"* ]] || fail "t-6fa4: a stale reverts.log was also noted as non-binding: $out"
+H="$(git -C "$REPO" rev-parse HEAD)"; rlog "$P\nunproven total: 0 (per condition)"; sed -i.bak 's/^exit 0$/exit 1/' "$ED/reverts.log"; rm "$ED/reverts.log.bak"; refused "$stale"
+# without the row, a stale sweep log is still a note
+row '| mutation-test | ran | swept |'; ulog 0; echo f >> "$REPO/src/a.txt"; git -C "$REPO" commit -qam after2; ce "$ID"; rc 0 "stale, no row: $out"; assert_contains "$out" "note    stale reverts.log"
 rm -rf "$ED" "$ACC"
 if [[ -n "$_ch0_set" ]]; then export CANON_HOME="$_ch0"; else unset CANON_HOME; fi
 

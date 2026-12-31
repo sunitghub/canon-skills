@@ -71,7 +71,7 @@
         "Uses mutant-sweep --reverts with a rows file rather than accepting the earlier hand check",
         "Each row names the failure text expected from the guarding assertion",
         "Writes the skip row only with N equal to the PROVED count of a stamped evidence/reverts.log",
-        "Says unproven lines need a row or a written reason"
+        "Says each unproven condition needs a row or its own file:line:col line in reverts-triage.md with covered, message, system or not-a-check, else check-evidence refuses"
       ]
     }
   ]

@@ -2945,7 +2945,7 @@ _lead_next() {
 # RV_NEXT, the `Next:` line. Only a bracket of digits alone is read, and only its digits are ever repeated: the row is agent-written.
 _reverts_row_check() {
   local id="$1" log="$2/reverts.log" acc n m sum count why="" stamp
-  RV_MSG=""; RV_NEXT=""
+  RV_MSG=""; RV_NEXT=""; RV_ROW=0
   local -x LC_ALL=C   # a byte that is not UTF-8 made awk or the regex miss the row, and the check passed
   acc="$(_mqa_dir "$id")/acceptance.md"
   [[ -f "$acc" ]] || return 0
@@ -2954,6 +2954,7 @@ _reverts_row_check() {
     [[ ! "$line" =~ $re ]] || rows+="${BASH_REMATCH[1]} "
   done <<< "$(_acceptance_section "Wrapup Gates" "$acc")"
   [[ -n "$rows" ]] || return 0
+  RV_ROW=1
   if [[ -L "$log" ]]; then why="is a symlink"
   elif [[ ! -f "$log" ]]; then why="is missing"
   elif [[ ! -r "$log" ]]; then why="cannot be read"
@@ -2978,6 +2979,63 @@ _reverts_row_check() {
     return 0
   done
   return 0
+}
+
+# _reverts_unproven_check <id> <edir> <`evidence.sh check` output> — t-6fa4: with the row above, every `unproven:` condition of
+# reverts.log needs its own line in reverts-triage.md, and the log has to be fresh. Sets RV_MSG and RV_NEXT. Both files are
+# agent-written: only a cleaned <file>:<line>:<col> is ever repeated, never source or reason text.
+_reverts_unproven_check() {
+  local id="$1" edir="$2" log="$2/reverts.log" tri="$2/reverts-triage.md" stamp why="" res keys="" key n=0
+  local -x LC_ALL=C
+  stamp="sprint evidence stamp $id reverts -- mutant-sweep --reverts .tickets/$id/evidence/reverts.json"
+  if ! grep -q '^fresh reverts\.log exit=0 ' <<< "$3"; then why="reverts.log is not fresh with exit 0 at this commit"
+  else
+    # first line: `ok`, or what is wrong with the log; then one unanswered key per line
+    res="$(awk '
+      FILENAME == ARGV[1] {
+        if ($0 ~ /^unproven total:/) { totals++; if ($0 !~ /^unproven total: [0-9]+ \(per condition\)$/) old = 1; else total = $3 + 0 }
+        else if ($0 ~ /^unproven: /) {
+          rest = substr($0, 11)
+          if (match(rest, /:[0-9]+:[0-9]+ /)) key[++k] = substr(rest, 1, RSTART + RLENGTH - 2); else old = 1
+        }
+        next
+      }
+      {
+        sub(/[ \t]+$/, "")
+        if (substr($0, 1, 2) != "- ") next
+        at = index($0, " \342\200\224 ")
+        if (!at) next
+        k_ = substr($0, 3, at - 3); rest = substr($0, at + 5)
+        if (rest !~ /^(covered|message|system|not-a-check):[ \t]*[^ \t]/) next
+        sub(/^[a-z-]+:[ \t]*/, "", rest); gsub(/[.!;, \t]+$/, "", rest)
+        if (tolower(rest) != "no failing test") answered[k_] = 1
+      }
+      END {
+        if (totals != 1) print "has " totals + 0 " unproven total lines"
+        else if (old) print "is from an older mutant-sweep (lines not listed per condition)"
+        else if (total != k + 0) print "lists " k + 0 " unproven lines but its total says " total
+        else { print "ok"; for (i = 1; i <= k; i++) if (!(key[i] in answered)) print key[i] }
+      }' <(tr -d '\000\r' < "$log") <( [[ -f "$tri" && ! -L "$tri" && -r "$tri" ]] && tr -d '\000\r' < "$tri" ))" || res=""
+    case "${res%%$'\n'*}" in
+      ok) [[ "$res" == ok ]] && return 0 ;;
+      "") why="reverts.log cannot be read" ;;
+      *) why="reverts.log ${res%%$'\n'*}" ;;
+    esac
+  fi
+  if [[ -n "$why" ]]; then
+    RV_MSG="mutation-test row says revert-proved by hand but $why"
+    RV_NEXT="Next: $stamp: $why"
+    return 0
+  fi
+  while IFS= read -r key; do
+    keys+=" $(printf '%s' "$key" | tr -c 'A-Za-z0-9._/:-' '?')"; n=$((n + 1))
+  done <<< "${res#*$'\n'}"
+  why=""
+  if [[ -L "$tri" ]]; then why=" (reverts-triage.md is a symlink)"
+  elif [[ ! -f "$tri" ]]; then why=" (reverts-triage.md is missing)"
+  elif [[ ! -r "$tri" ]]; then why=" (reverts-triage.md cannot be read)"; fi
+  RV_MSG="mutation-test row says revert-proved by hand but $n unproven condition(s) have no answer$why:$keys"
+  RV_NEXT="Next: give each a row in .tickets/$id/evidence/reverts.json and re-stamp, or its own entry in reverts-triage.md as \`- <file>:<line>:<col> — <covered|message|system|not-a-check>: <reason>\`"
 }
 
 # _ce_listed_notes <`evidence.sh listed` output> <evidence dir> — t-e2cf: what the callers-list rule did not require, one line each
@@ -3069,8 +3127,12 @@ cmd_check_evidence() {
         done <<< "$mcrit"
       fi ;;
   esac
-  local RV_MSG="" RV_NEXT="" rv=0
+  local RV_MSG="" RV_NEXT="" RV_ROW=0 rv=0 rv_reason=revert_count
   _reverts_row_check "$id" "$edir"   # t-5814: before the no-logs exit, so a row with no log at all is still refused
+  if (( RV_ROW )) && [[ -z "$RV_MSG" ]]; then
+    _reverts_unproven_check "$id" "$edir" "$out"
+    rv_reason=revert_unproven
+  fi
   if [[ -z "$out" ]] && (( ! bad )) && (( ! mq )) && [[ -z "$RV_MSG" ]]; then
     printf '%s' "$CE_BUF"
     echo "check-evidence: no stamped logs in .tickets/$id/evidence/ (nothing to reuse: the evaluator runs every check itself)"
@@ -3091,6 +3153,8 @@ cmd_check_evidence() {
     if [[ "$line" == "  hint: "* ]]; then _ce_o "          ${line#  }"; (( nx_open )) && nx_hint="$line"; nx_open=0; [[ -z "$fix_line" ]] || fix_hint="$line"; continue; fi   # t-ef9c: the recipe under the log above, not a log
     nx_open=0
     _ce_fix
+    # t-6fa4: with the row, a reverts.log that is not fresh and green is that row's refusal, said once below
+    if (( RV_ROW )) && [[ "$line" =~ ^[a-z]+\ reverts\.log\  && ! "$line" =~ ^fresh\ reverts\.log\ exit=0\  ]]; then continue; fi
     n=$((n + 1))
     if _evidence_ok "$line"; then _ce_o "  ok      $line"
     elif (( off )) && [[ "$line" =~ $listed_re ]]; then
@@ -3148,7 +3212,7 @@ cmd_check_evidence() {
     printf '%s\n' "$nx"; printf '%s' "$CE_BUF"
     if [[ -n "$red" ]]; then _gate_reject "$id" "$(dirname "$edir")" "$role" check_red "$red"
     elif (( mbad )); then _gate_reject "$id" "$(dirname "$edir")" "$role" manual_qa
-    elif (( rv && bad == 1 )); then _gate_reject "$id" "$(dirname "$edir")" "$role" revert_count
+    elif (( rv && bad == 1 )); then _gate_reject "$id" "$(dirname "$edir")" "$role" "$rv_reason"
     else _gate_reject "$id" "$(dirname "$edir")" "$role" stale_evidence "$first_name" "$first_kind"; fi
     exit 1
   fi
