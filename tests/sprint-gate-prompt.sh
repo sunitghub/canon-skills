@@ -88,6 +88,10 @@ rm "$t/evidence/board-spec-listed.log" "$t/evidence/callers-answer.md"
 rm -f "$CANON_HOME/cockpit/model-tiers.json"; signoff "Tier: normal | Risk: x"
 # a missing callers.sh says so: the reviewer still goes out; the evaluator does not (t-e2cf: it cannot know which tests must have run)
 nc="$W/nocallers"; mkdir -p "$nc"; cp -R "$TOOLS_DIR" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
+# with a test command the reviewer's own check carries a stale listed-tests line (the same shape as for tests not yet run): it still goes out
+mkdir -p scripts; printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; git add scripts; git commit -q -m runner
+for s in pre-gate test-sh; do "$SPRINT" evidence stamp "$id" "$s" -- true >/dev/null 2>&1 || fail "the $s stamp failed"; done
+assert_contains "$("$nc/tools/evidence.sh" check "$id")" "stale test-sh-fast.log exit=? (the callers list could not be computed"
 set +e; out="$("$nc/tools/sprint" gate-prompt "$id" reviewer 2>"$W/err")"; code=$?; set -e
 assert_eq 0 "$code" "gate-prompt without callers.sh: $(cat "$W/err")"; assert_contains "$out" "callers: the list is missing"; assert_eq failed "$(cl_result reviewer)"
 reg '{"defaults":{"evaluator2":{"claude":"claude-opus-5-5"}},'"$MODELS"'}'; signoff "Tier: normal | Risk: x | Second eval: on"   # evaluator2 runs only when asked for

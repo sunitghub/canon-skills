@@ -320,6 +320,12 @@ lce; assert_eq 0 "$code" "$out"
 nc="$WORK/nocallers"; mkdir -p "$nc"; cp -R "$ROOT/tools" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 set +e; out="$(cd "$L" && bash "$nc/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e
 assert_eq 1 "$code" "$out"; assert_contains "$out" "the callers list could not be computed"
+lce; assert_eq 0 "$code" "a failed scan stuck to the next answer: $out"
+# a Manual ticket is told, never refused for the listed tests (its own manual-QA rule still applies)
+printf -- '---\nmanual: true\n---\n# t\n' > ".tickets/$ID/ticket.md"; mv "$led/test-sh.log" "$WORK/test-sh.keep"; rm "$led/board-spec-listed.log"
+lce; assert_contains "$out" "note    stale board-spec-listed.log"; assert_contains "$out" "(not required: a Manual ticket"
+[[ "$out" != *"REFUSE  stale board-spec-listed"* ]] || fail "a Manual ticket was refused for the listed tests: $out"
+echo '# t' > ".tickets/$ID/ticket.md"; mv "$WORK/test-sh.keep" "$led/test-sh.log"
 # the kept list: an entry that skips the base lookup is written only when the lookup gave a base
 tb_stub() { printf '#!/usr/bin/env bash\ncase "$1" in --help) echo "  ticket-base --project <root> <id>";; ticket-base) %s;; *) exit 9;; esac\n' "$1" > "$WORK/tbstub"; chmod +x "$WORK/tbstub"; }
 kept() { rm -rf "$L/.git/canon/listed"; (cd "$L" && SPRINT_CHECK_BIN="$WORK/tbstub" bash "$ROOT/tools/evidence.sh" listed "$ID" >/dev/null); ls "$L/.git/canon/listed" | wc -l | tr -d ' '; }
