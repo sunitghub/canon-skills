@@ -1425,11 +1425,16 @@ cmd_callers() {
   cp -- "$tdir/evidence/callers.tsv" "$tdir/evidence/callers-seen.tsv" 2>/dev/null || true
 }
 
+# _callers_clean — one line without control characters (C1 too), line separators, bidi overrides or backticks: callers.sh clean()'s bytes
+_callers_clean() {
+  LC_ALL=C awk '{ gsub(/[[:cntrl:]`]/, ""); while (gsub(/\302[\200-\237]|\342\200[\216\217\250-\256]|\330\234|\342\201[\246-\251]/, "")) {}; print }'
+}
+
 # _callers_answer <repo> <ticket dir> <text> — t-e2cf: the builder's line on the listed places that are not tests ("changed" or
 # "checked, no change needed"), shown to the evaluator. It informs; nothing refuses for it.
 _callers_answer() {
   local repo="$1" tdir="$2" text head base places=0 f="$2/evidence/callers-answer.md"
-  text="$(printf '%s' "$3" | LC_ALL=C tr '\n\t' '  ' | LC_ALL=C tr -d '\000-\037\177`')"
+  text="$(printf '%s' "$3" | LC_ALL=C tr '\n\t' '  ' | _callers_clean)"
   text="${text:0:300}"
   [[ -n "${text// /}" ]] || { echo "sprint callers: --answer needs a text" >&2; exit 2; }
   head="$(git -C "$repo" rev-parse --verify -q HEAD)" && base="$(gate_base "$repo")" || { echo "sprint callers: no git baseline to answer against" >&2; exit 1; }
@@ -1444,7 +1449,7 @@ _callers_answer() {
 # _callers_answer_line <ticket dir> — the evaluator prompt's line; the file is one an agent can write, so it is bounded and cleaned here
 _callers_answer_line() {
   local f="$1/evidence/callers-answer.md" l=""
-  [[ ! -f "$f" || -L "$f" || -L "$1/evidence" ]] || l="$(head -c 500 -- "$f" | LC_ALL=C tr -d '\000-\011\013-\037\177`' | sed -n 1p)"
+  [[ ! -f "$f" || -L "$f" || -L "$1/evidence" ]] || l="$(head -c 500 -- "$f" | sed -n 1p | _callers_clean)"
   printf 'other places: %s' "${l:-not answered}"
 }
 
@@ -2862,6 +2867,7 @@ cmd_fast_evidence() {
 _fast_board() {
   local out base
   out="$("$SCRIPT_DIR/evidence.sh" listed "$1" 2>/dev/null)" || return 0
+  [[ $'\n'"$out" == *$'\nbase\t'* ]] || return 0   # no list (a failed scan, nothing to compare with): leave the logs alone
   if [[ $'\n'"$out" != *$'\ncase\t'* ]]; then
     # no case is named any more: an older log would stay stale with nothing to rewrite it, so it moves to history/
     local edir; edir="$(ticket_dir_for "$1")/evidence"

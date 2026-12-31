@@ -296,6 +296,14 @@ sed -i.bak '/listed case/d' "$led/board-spec-listed.log"; rm "$led/board-spec-li
 lce; assert_eq 1 "$code"; assert_contains "$out" "not every case is recorded as run"
 lfe; sed -i.bak '2s/chromium/webkit/' "$led/board-spec-listed.log"; rm "$led/board-spec-listed.log.bak"
 lce; assert_eq 1 "$code"; assert_contains "$out" "another command or base"
+# that log is never deferred as a heavy one, whatever command was stamped under its name
+EVSH="$EVSH" bash "$ROOT/tools/evidence.sh" stamp "$ID" board-spec-listed -- tests/run-board-spec.sh >/dev/null 2>&1 || true
+lce; assert_eq 1 "$code" "a bare board command passed as the listed run: $out"; assert_contains "$out" "REFUSE  stale board-spec-listed.log"
+# a scan cut short is never kept: the next one, with time, names the suite again
+rm -rf "$L/.git/canon/listed"
+out="$(cd "$L" && CANON_CALLERS_MAX_S=0 bash "$ROOT/tools/evidence.sh" listed "$ID")"; assert_contains "$out" "incomplete"
+out="$(cd "$L" && bash "$ROOT/tools/evidence.sh" listed "$ID")"; assert_contains "$out" "tests/a.sh" "the cut list stuck"
+lfe
 
 # C4: a red board log: fix first, then the same command
 echo x > red; lfe; assert_eq 1 "$code" "$out"; rm red

@@ -238,6 +238,7 @@ function title(s,   q, i, c, r) {
   if (match(s, /^[ \t]*(test|it)(\.(only|skip|fixme))?\([ \t]*['"`]/)) {
     q = substr(s, RLENGTH, 1); r = substr(s, RLENGTH + 1)
     for (i = 1; i <= length(r); i++) { c = substr(r, i, 1); if (c == "\\") i++; else if (c == q) break }
+    if (i > length(r)) return ""   # a title that goes on to the next line
     if (substr(r, i + 1) !~ /^[ \t\r]*(,|$)/) return ""   # t-e2cf: a joined title ('a ' + b) is not the case's name
     return substr(r, 1, i - 1) }
   if (match(s, /^(func Test|[ \t]*def test_)[A-Za-z0-9_]*/)) { r = substr(s, 1, RLENGTH); sub(/.*[ \t]/, "", r); return r }

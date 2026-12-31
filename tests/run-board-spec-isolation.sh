@@ -155,6 +155,7 @@ printf 'base\tx\n'
 cat <<'L'
 case	h1	1	-a "b" $(touch pwned) `c` | d.e (f) \'g\'
 case	h2	2	mode: ${name}, \u0041/1
+case	h3	3	brace ${x ? '}' : 'y'} end
 L
 SH
 git -C "$FAKE" -c user.name=t -c user.email=t@e commit -q --allow-empty -m listed
@@ -166,7 +167,7 @@ cat > "$WORK/pattern-check.js" <<'JS'
 const m = process.argv[2].match(/^\/(.*)\/$/); if (!m) throw new Error('not a flagless /regex/: ' + process.argv[2]);
 const re = new RegExp(m[1]);
 const t = 'p f s -a "b" $(touch pwned) `c` | d.e (f) \'g\'';
-for (const s of [t, 'p f s mode: anything here, A/1']) if (!re.test(s)) throw new Error('missed ' + s);
+for (const s of [t, 'p f s mode: anything here, A/1', 'p f s brace y end']) if (!re.test(s)) throw new Error('missed ' + s);
 for (const s of [t.replace('-a', '-A'), t.replace('d.e', 'dxe'), t + ' more', 'mode: x, A/1 and more']) if (re.test(s)) throw new Error('matched ' + s);
 JS
 node "$WORK/pattern-check.js" "$grep_arg" || fail "run-board-spec: the --listed pattern is wrong: $grep_arg"

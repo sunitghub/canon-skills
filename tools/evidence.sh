@@ -866,7 +866,7 @@ listed_want() {
 # listed_keep <cache file> — writes LISTED there (nothing with no name, as on a dirty tree) and keeps the folder's newest 10
 listed_keep() {
   local d t p
-  [[ -n "$1" ]] || return 0
+  [[ -n "$1" && $'\n'"$LISTED"$'\n' != *$'\nincomplete\n'* ]] || return 0   # a scan cut short must not stick
   d="$(dirname "$1")"
   mkdir -p "$d" 2>/dev/null && t="$(mktemp "$d/.listed.XXXXXX" 2>/dev/null)" || return 0
   { printf '%s\n' "$LISTED" > "$t" && mv -f "$t" "$1"; } 2>/dev/null || rm -f -- "$t"

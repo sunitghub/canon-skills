@@ -18,10 +18,13 @@ function pieces(src) {
       if (hex) { out[out.length - 1] += String.fromCodePoint(parseInt(hex[1] || hex[2] || hex[3], 16)); i += hex[0].length; }
       else { out[out.length - 1] += Object.prototype.hasOwnProperty.call(ESC, src[i + 1]) ? ESC[src[i + 1]] : src[i + 1]; i++; }
     } else if (c === '$' && src[i + 1] === '{') {
-      let depth = 0, j = i + 1;
+      let depth = 0, quote = '', j = i + 1;
       for (; j < src.length; j++) {
-        if (src[j] === '{') depth++;
-        else if (src[j] === '}' && --depth === 0) break;
+        const d = src[j];
+        if (quote) { if (d === '\\') j++; else if (d === quote) quote = ''; }   // a brace in a string closes nothing
+        else if (d === "'" || d === '"' || d === '`') quote = d;
+        else if (d === '{') depth++;
+        else if (d === '}' && --depth === 0) break;
       }
       out.push('');
       i = j;

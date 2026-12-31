@@ -390,6 +390,8 @@ board_has() {
 # guard over one (board-spec-guard.js with no --partial), whatever the stamp is called; exit 1 for any other.
 heavy_kind() {
   [[ "$1" != test-sh ]] || { echo suite; return 0; }
+  # t-e2cf: the evaluator's own two logs are never deferred, whatever command was stamped under their names
+  [[ "$1" != test-sh-fast && "$1" != board-spec-listed ]] || return 1
   if [[ "$2" =~ ^\$\ (bash\ )?(\./)?tests/run-board-spec\.sh(\ |$) && " $2 " != *" --grep "* && " $2 " != *" --listed "* ]]; then echo board; return 0; fi
   if [[ "$2" =~ ^\$\ node\ tests/board-spec-guard\.js\  && " $2 " != *" --partial "* ]]; then echo board; return 0; fi
   return 1
