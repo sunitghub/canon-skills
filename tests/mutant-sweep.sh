@@ -582,5 +582,75 @@ shapes "$(anyrow outside '[[ -n $w ]]' 'false && [[ -n $w ]]')"
 [[ "$out" != *'t.sh:5:4 '* ]] || fail "insertion outside the brackets: still listed: $out"
 [[ "$out" == *'t.sh:2:4 '* ]] || fail "insertion: another line was covered: $out"
 
+# the line reader: quotes, nesting, escapes, redirections, groups and a test split over lines. The list for q.sh is exact.
+cd "$R3"
+B4="$(git rev-parse HEAD)"
+cat > q.sh <<'EOF'
+[[ "a && b" == "$x" ]]
+[[ "a\"b || c" == "$x" ]]
+echo 'a\' || true
+[[ "$(f "a) || (" )" == x ]]
+v="$(g ")" && h)" || return 1
+v="$(a $(b) "c && d")" || return 2
+echo a\" && [[ -n $p ]]
+[[ ( -n a || -n b ) && -n c ]]
+if (cd d) && (ls); then :; fi
+if ((n > 1)); then :; fi
+if ((a) && (b)) z = 1
+if ((a || b)) z = 1
+arr[ 1 ]=2
+  && -z $q ]] || return 1
+((cd e && ls) || true)
+x=1; cp a b || true
+f() { cp a b; } && { rm c || true; }
+{ cp a b && mv b c; } || true
+cp a b 2>&1 || true
+cp a b &>/dev/null || true
+cp a b >| c || true
+sleep 1 & wait || true
+if x; then cp a b || true; fi
+athen b || true
+echo ${v} || true
+: "$(echo "}")"; rm d || true
+EOF
+git add q.sh && git commit -q -m quoting
+bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B4" --jobs 4
+got="$(grep '^unproven: q\.sh:' "$WORK/out" | sed 's/^unproven: q\.sh://')"
+cat > "$WORK/want" <<'EOF'
+1:4 "a && b" == "$x"
+2:4 "a\"b || c" == "$x"
+3:1 echo 'a\' || true
+4:4 "$(f "a) || (" )" == x
+5:1 v="$(g ")" && h)" || return 1
+6:1 v="$(a $(b) "c && d")" || return 2
+7:16 -n $p
+8:6 -n a
+8:14 -n b
+8:24 -n c
+9:4 (cd d)
+9:14 (ls)
+10:6 n > 1
+11:5 (a)
+11:12 (b)
+12:6 a
+12:11 b
+14:6 -z $q
+15:2 (cd e && ls) || true
+16:6 cp a b || true
+17:22 rm c || true
+18:1 { cp a b && mv b c; } || true
+19:1 cp a b 2>&1 || true
+20:1 cp a b &>/dev/null || true
+21:1 cp a b >| c || true
+22:11 wait || true
+23:4 x
+23:12 cp a b || true
+24:1 athen b || true
+25:1 echo ${v} || true
+26:18 rm d || true
+EOF
+want="$(cat "$WORK/want")"
+assert_eq "$want" "$got"
+
 echo "PASS: mutant-sweep"
 

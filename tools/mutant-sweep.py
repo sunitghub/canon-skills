@@ -461,8 +461,9 @@ def c_ifs(m):
         if j is None:
             out.append((i + 1, len(m.rstrip().rstrip('{').rstrip())))
             continue
-        if m[i + 1:i + 2] == '(' and closing(m, i + 1) == j - 1 and re.match(r'\s*(;|&&|\|\||$)', m[j + 1:]):
-            continue
+        rest = m[j + 1:]
+        if re.match(r'\s*(;|&&|\|\|)', rest) or (not rest.strip() and m[i + 1:i + 2] == '(' and closing(m, i + 1) == j - 1):
+            continue   # shell: `if (cmd) && ...` or `if (( n ))`
         out.append((i + 1, j))
     return out
 
@@ -471,24 +472,25 @@ def sh_tests(m, taken):
     """(start, inside-start, inside-end, end) of each `[[ ]]`, `(( ))` and `[ ]` outside the C-like ifs in `taken`."""
     out, i = [], 0
     while i < len(m):
-        skip = next((b for a, b in taken if a <= i < b), None)
+        skip = next((b for a, b in taken if a - 1 <= i < b), None)   # a - 1: the `if`'s own paren
         if skip is not None:
             i = skip
             continue
         before = m[i - 1] if i else ''
         for op, cl in TESTS:
-            if not m.startswith(op, i) or (before and before not in ' \t;({!&|') or re.search(r'\bfor\s*$', m[:i]):
+            if not m.startswith(op, i) or before not in ' \t;({!&|' or re.search(r'\bfor\s*$', m[:i]):
                 continue
             j = m.find(cl, i + len(op))
+            if j < 0 and op.startswith('(('):
+                continue   # a subshell in a subshell, not arithmetic
             out.append((i, i + len(op), len(m.rstrip()) if j < 0 else j, len(m.rstrip()) if j < 0 else j + len(cl)))
             i = out[-1][3] - 1
             break
         i += 1
-    if not out or ' ]]' in m[out[-1][3]:]:   # the close of a test a line above opened
-        x = re.search(r' \]\]', m)
-        if x and not any(a <= x.start() < b for a, _, _, b in out) and '[[ ' not in m[:x.start()]:
-            a = len(m) - len(m.lstrip())
-            out.append((a, a, x.start(), x.end()))
+    x = re.search(r' \]\]', m)
+    if x and '[[ ' not in m[:x.start()]:   # the close of a test a line above opened
+        a = len(m) - len(m.lstrip())
+        out.append((a, a, x.start(), x.end()))
     return out
 
 
@@ -504,10 +506,6 @@ def sh_chains(m):
 
     while i < len(m):
         two, c = m[i:i + 2], m[i]
-        if two in ('[[', '((') and m[i + 2:i + 3] in (' ', ''):
-            j = m.find(' ]]' if two == '[[' else '))', i + 3)
-            i = len(m) if j < 0 else j + (3 if two == '[[' else 2)
-            continue
         brace = c in '{}' and (not i or m[i - 1] in ' \t;') and (i + 1 == len(m) or m[i + 1] in ' \t;)')
         if c == '(' or (brace and c == '{'):
             stack.append(start)
@@ -551,8 +549,10 @@ def sh_conditions(m):
         out += parts
     inside = lambda k: any(a <= k < b for a, _, _, b in tests) or any(a <= k < b for a, b in cif)
     headers = []
-    for x in re.finditer(r'(?:^\s*|[;{(]\s*|\b(?:then|else|do)\s+)(if|elif|while)\s+(?!\()', m):
+    for x in re.finditer(r'(?:^\s*|[;{(]\s*|\b(?:then|else|do)\s+)(if|elif|while)\s+', m):
         a = x.end()
+        if m[a:a + 1] == '(' and (x.group(1) == 'while' or any(s == a + 1 for s, _ in cif)):
+            continue   # awk's `while (` and `if (`
         stop = next((k for k in range(a, len(m)) if m[k] == ';' and not inside(k) and re.match(r';\s*(then|do)\b', m[k:])), len(m.rstrip()))
         headers.append((a, stop))
         parts = operands(m, a, stop, r'&&|\|\|')
