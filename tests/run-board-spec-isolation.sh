@@ -82,10 +82,10 @@ assert_contains "$out" "board-spec-guard:"; assert_eq 2 "$rc"
 kill_leaks
 # t-1311: --no-guard never judges failures, but a report where no test ran, with a top-level error or without stats exits 1 and is named
 R="$WORK/reports"; mkdir -p "$R"
-stats() { printf '{"suites":[],"errors":[%s],"stats":{"expected":%s,"skipped":%s,"unexpected":%s,"flaky":0}}\n' "$4" "$1" "$2" "$3"; }   # stats <expected> <skipped> <unexpected> <errors>
+stats() { printf '{"suites":[],"errors":[%s],"stats":{"expected":%s,"skipped":%s,"unexpected":%s,"flaky":%s}}\n' "$4" "$1" "$2" "$3" "${5:-0}"; }   # stats <expected> <skipped> <unexpected> <errors> [flaky]
 stats 0 0 0 '{"message":"Error: No tests found.\nMake sure that arguments are regular expressions matching test files."}' > "$R/zero"   # what Playwright writes for a --grep that matches no title
 stats 0 3 0 '' > "$R/skipped"; stats 1 0 0 '{"message":"\u001b[31mError: broken \u0007hook\u001b[39m\nsecond line"}' > "$R/toperror"
-stats 0 0 1 '' > "$R/failed"; echo 'not json' > "$R/notjson"; echo '{}' > "$R/empty"
+stats 0 0 1 '' > "$R/failed"; stats 0 0 0 '' 1 > "$R/flaky"; echo 'not json' > "$R/notjson"; echo '{}' > "$R/empty"
 noguard() {   # noguard <report> <expected rc> [text the output holds]
   RUN_ENV="REPORT=$R/$1"; run "ng-$1" --runs 1 --browsers chromium --no-guard; RUN_ENV=""
   assert_eq "$2" "$rc" "$1: $out"; [ -z "${3:-}" ] || assert_contains "$out" "$3"
@@ -97,6 +97,7 @@ noguard toperror 1 "run-board-spec: board-spec-chromium-run1.json: Playwright re
 noguard notjson 1 "run-board-spec: board-spec-chromium-run1.json: the report is not readable JSON"
 noguard empty 1 "run-board-spec: board-spec-chromium-run1.json: the report has no stats"
 noguard failed 0
+noguard flaky 0
 RUN_ENV="REPORT_WEBKIT=$R/skipped"; run ng-webkit --runs 1 --browsers chromium,webkit --no-guard
 assert_eq 1 "$rc"; assert_contains "$out" "run-board-spec: board-spec-webkit-run1.json: no test ran"
 [[ "$out" != *"board-spec-chromium-run1.json: "* ]] || fail "run-board-spec: the chromium report was rejected too: $out"

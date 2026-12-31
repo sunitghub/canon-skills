@@ -315,10 +315,10 @@ ran_check() {   # ran_check <report>
     const file = process.argv[1], name = require("path").basename(file);
     const bad = (why) => { console.error("run-board-spec: " + name + ": " + why); process.exit(1); };
     let r; try { r = JSON.parse(require("fs").readFileSync(file, "utf8")); } catch { bad("the report is not readable JSON"); }
-    const s = r && r.stats;
-    if (!s || typeof s !== "object") bad("the report has no stats");
-    if (Array.isArray(r.errors) && r.errors.length) {
-      const e = r.errors[0], first = String((e && (e.message || e.value)) || "no message").split(/\r?\n/)[0];
+    const s = r?.stats;
+    if (!s) bad("the report has no stats");
+    if (r.errors?.length) {
+      const e = r.errors[0], first = String(e?.message || e?.value || "no message").split(/\r?\n/)[0];
       bad("Playwright reported an error: " + first.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x1f\x7f-\x9f]/g, ""));
     }
     if (!(s.expected + s.unexpected + s.flaky > 0)) bad("no test ran");
