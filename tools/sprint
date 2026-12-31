@@ -3074,6 +3074,8 @@ cmd_check_evidence() {
     _ce_o "          fix: ${f#Next: }"
     fix_line=""; fix_hint=""
   }
+  # anchored to what evidence.sh itself writes: the rest of a line holds the log's own command, which an agent can write
+  local listed_re='^(stale test-sh-fast\.log exit=[^ ]+ \((no ok log at this commit ran the suite\(s\) the callers list names:|the callers list could not be computed)|[a-z]+ board-spec-listed\.log )'
   if [[ -n "$out" ]]; then
   while IFS= read -r line; do
     [[ "$line" =~ ^[a-z]+\ ([^\ ]+)\  ]] && [[ ! "${BASH_REMATCH[1]}" =~ ^[a-z0-9][a-z0-9._-]*\.log$ ]] && continue   # refused above by name
@@ -3082,7 +3084,7 @@ cmd_check_evidence() {
     _ce_fix
     n=$((n + 1))
     if _evidence_ok "$line"; then _ce_o "  ok      $line"
-    elif (( off )) && [[ "$line" == *"callers list names"* || "$line" == *"callers list could not"* || "$line" =~ ^[a-z]+\ board-spec-listed\.log\  ]]; then
+    elif (( off )) && [[ "$line" =~ $listed_re ]]; then
       _ce_o "  note    $line (not required: this pipeline has fast-evidence off)"
     elif [[ "$line" =~ ^stale\ ([a-z0-9][a-z0-9._-]*\.log)\ exit=0\ \( ]] && _is_sweep_log "$edir/${BASH_REMATCH[1]}"; then
       _ce_o "  note    $line (non-binding sweep from an older commit: not re-stamped, not reused)"   # t-2ce8

@@ -306,6 +306,9 @@ rm "$led/board-spec-listed.log"
 mkdir -p canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
 git add canon-config; git commit -qm off; lfe >/dev/null; rm "$led/board-spec-listed.log"
 lce; assert_eq 0 "$code" "$out"; assert_contains "$out" "(not required: this pipeline has fast-evidence off)"
+# only canon's own lines are excused: a stale log whose command merely holds the words is refused as any other
+printf 'HEAD %s %s\n$ echo callers list names\nexit 0\n' "$(git rev-parse HEAD~1)" "$T" > "$led/forged.log"
+lce; assert_eq 1 "$code" "a log's own words excused it: $out"; assert_contains "$out" "REFUSE  stale forged.log"; rm "$led/forged.log"
 git reset -q --hard HEAD~1; rm -rf "$led"; mkdir -p "$led"
 
 # C3: the full suite standing in (an unmapped path) still stamps the board cases, and covers the listed suites
