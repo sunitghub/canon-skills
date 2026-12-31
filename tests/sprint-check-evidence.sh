@@ -320,6 +320,11 @@ lce; assert_eq 0 "$code" "$out"
 nc="$WORK/nocallers"; mkdir -p "$nc"; cp -R "$ROOT/tools" "$nc/tools"; cp -R "$ROOT/skills" "$nc/skills"; rm "$nc/tools/callers.sh"
 set +e; out="$(cd "$L" && bash "$nc/tools/sprint" check-evidence "$ID" 2>&1)"; code=$?; set -e
 assert_eq 1 "$code" "$out"; assert_contains "$out" "the callers list could not be computed"
+# the kept list: an entry that skips the base lookup is written only when the lookup gave a base
+tb_stub() { printf '#!/usr/bin/env bash\ncase "$1" in --help) echo "  ticket-base --project <root> <id>";; ticket-base) %s;; *) exit 9;; esac\n' "$1" > "$WORK/tbstub"; chmod +x "$WORK/tbstub"; }
+kept() { rm -rf "$L/.git/canon/listed"; (cd "$L" && SPRINT_CHECK_BIN="$WORK/tbstub" bash "$ROOT/tools/evidence.sh" listed "$ID" >/dev/null); ls "$L/.git/canon/listed" | wc -l | tr -d ' '; }
+tb_stub 'exit 1'; assert_eq 1 "$(kept)" "a failed ticket-base lookup left an entry that skips it"
+tb_stub "git -C '$L' rev-parse main"; assert_eq 2 "$(kept)"
 cd "$REPO"
 
 echo "sprint-check-evidence: ok"

@@ -804,6 +804,8 @@ listed_want() {
   fi
   base="${LISTED_BASE:-$(change_base)}"
   [[ -n "$base" ]] || { LISTED=$'unchecked\tno base to compare with (no branch off main and no recorded ticket base)'; return 0; }
+  # the ticket-named entry skips the base lookup, so only a base the lookup did give may be kept there: a failed one must not stick
+  [[ -z "$tcache" || -n "$(ticket_base)" ]] || tcache=""
   if [[ -n "$key" ]]; then
     cache="$cdir/$graded-$base-$key"
     if [[ -f "$cache" && ! -L "$cache" ]]; then LISTED="$(cat "$cache")"; listed_keep "$tcache"; return 0; fi
