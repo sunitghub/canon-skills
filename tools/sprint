@@ -2992,8 +2992,11 @@ _ce_listed_notes() {
   [[ -z "$lines" ]] || left+=" and the board spec's line(s) ${lines// /,}"
   [[ -z "$left" ]] || _ce_o "  note    callers list: listed but not required (no suite, or no case title):$left"
   [[ -f "$2/board-spec-listed.log" && ! -L "$2/board-spec-listed.log" ]] || return 0
-  n="$(LC_ALL=C grep -a -c -E '^run-board-spec: listed case [0-9a-f]+ unmatched$' -- "$2/board-spec-listed.log")" || return 0
-  _ce_o "  note    callers list: $n listed title(s) matched no board case in the last run"
+  n="$(LC_ALL=C grep -a -c -E '^run-board-spec: listed case [0-9a-f]+ unmatched$' -- "$2/board-spec-listed.log")" \
+    && _ce_o "  note    callers list: $n listed title(s) matched no board case in the last run"
+  n="$(LC_ALL=C grep -a -c -E '^run-board-spec: listed case [0-9a-f]+ skipped$' -- "$2/board-spec-listed.log")" \
+    && _ce_o "  note    callers list: $n listed board case(s) are marked skip or fixme and did not run"
+  return 0
 }
 
 # _fast_evidence_off <id> — t-e2cf: 0 when the ticket's pipeline has no fast-evidence step, so the callers-list rule tells and never refuses

@@ -5,7 +5,7 @@
 #   tests/run-board-spec.sh [--runs N] [--browsers chromium,webkit] [--out DIR] [--grep PATTERN | --listed BASE] [--strict] [--no-guard] [--keep] [--allow-busy]
 #                           [--classify [--solo-runs N] [--base REF]] [--record-map FILE]
 # --listed BASE (t-e2cf): only the cases the callers list names for BASE..HEAD (tools/evidence.sh listed); the pattern is built here, so
-# no case title is ever part of a command. Prints `listed case <hash> ran|unmatched` for each.
+# no case title is ever part of a command. Prints `listed case <hash> ran|skipped|unmatched` for each.
 # --record-map FILE (t-d997): one Chromium pass of the committed HEAD that also records the spec map (tests/board-spec-scope.js):
 # a coverage board with the flush route (-tags boardcover) and tests/board-spec-record.js in the spec. Maps live in tests/.board-spec-map/
 # (gitignored, never copied into a run). Slice 1: the map is measured (board-spec-scope.js replay), it selects nothing yet.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // t-e2cf: the board cases the callers list names (`tools/evidence.sh listed`), for tests/run-board-spec.sh --listed.
 //   pattern <list>            the --grep that runs them: each title literal and anchored at the end, `${...}` as any text
-//   record <list> <report>    one `run-board-spec: listed case <hash> ran|unmatched` line per case, from a Playwright JSON report
+//   record <list> <report>    one `run-board-spec: listed case <hash> ran|skipped|unmatched` line per case, from a Playwright JSON report
 'use strict';
 const fs = require('fs');
 
@@ -47,7 +47,7 @@ const pattern = (list) => '/(?:' + cases(list).map((c) => one(c.title)).join('|'
 
 function titles(report) {
   const out = [];
-  const walk = (s) => { for (const sp of s.specs || []) out.push(sp.title); for (const c of s.suites || []) walk(c); };
+  const walk = (s) => { for (const sp of s.specs || []) out.push({ title: sp.title, skipped: (sp.tests || []).length > 0 && sp.tests.every((t) => t.status === 'skipped') }); for (const c of s.suites || []) walk(c); };
   for (const s of JSON.parse(fs.readFileSync(report, 'utf8')).suites || []) walk(s);
   return out;
 }
@@ -58,6 +58,7 @@ else if (mode === 'record' && list && report) {
   const ran = titles(report);
   for (const c of cases(list)) {
     const re = new RegExp(one(c.title));
-    console.log(`run-board-spec: listed case ${c.hash} ${ran.some((t) => re.test(t)) ? 'ran' : 'unmatched'}`);
+    const hits = ran.filter((t) => re.test(t.title));
+    console.log(`run-board-spec: listed case ${c.hash} ${!hits.length ? 'unmatched' : hits.every((t) => t.skipped) ? 'skipped' : 'ran'}`);
   }
 } else { console.error('usage: board-spec-listed.js pattern <list> | record <list> <report>'); process.exit(2); }

@@ -318,6 +318,11 @@ lce; assert_eq 0 "$code" "$out"; assert_contains "$out" "(not required: this pip
 printf 'HEAD %s %s\n$ echo callers list names\nexit 0\n' "$(git rev-parse HEAD~1)" "$T" > "$led/forged.log"
 lce; assert_eq 1 "$code" "a log's own words excused it: $out"; assert_contains "$out" "REFUSE  stale forged.log"; rm "$led/forged.log"
 git reset -q --hard HEAD~1; rm -rf "$led"; mkdir -p "$led"
+mkdir -p canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
+"$ROOT/tools/evidence.sh" stamp "$ID" test-sh-fast -- scripts/test.sh --only tests/b.sh >/dev/null 2>&1
+lce; assert_eq 0 "$code" "fast-evidence off, a fast log short of a listed suite: $out"
+assert_contains "$out" "the callers list names: tests/a.sh"; rm "$led/test-sh-fast.log"
+rm -rf canon-config "$led"; mkdir -p "$led"
 
 # C3: the full suite standing in (an unmapped path) still stamps the board cases, and covers the listed suites
 echo 'x' > unmapped.txt2; git add unmapped.txt2; git commit -qm unmapped

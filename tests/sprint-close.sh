@@ -202,6 +202,13 @@ printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; git commit -q -am "sui
 # t-e2cf: a stale board-spec-listed.log with the evaluator next: close runs fast-evidence itself; the change names no board case, so it moves aside
 printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$t/evidence/board-spec-listed.log"
 cl; assert_contains "$out" "dispatch the evaluator"; [[ ! -e "$t/evidence/board-spec-listed.log" ]] || fail "close did not run fast-evidence for a stale board-spec-listed.log: $out"
+# with fast-evidence off the listed tests are only told: the same stale log asks close for no run
+printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$t/evidence/board-spec-listed.log"
+keep="$(mktemp -d)"; cp -R "$t/." "$keep"   # this case dispatches under another pipeline: the ticket goes back as it was after it
+mkdir canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
+rm -f "$t"/gate-snapshot.txt*   # the evaluator is next again, not open
+cl; assert_contains "$out" "dispatch the evaluator"; [[ -e "$t/evidence/board-spec-listed.log" ]] || fail "close ran fast-evidence although it is off: $out"
+rm -rf canon-config "$t"; mv "$keep" "$t"
 # 7. a fail, a fix and a new dispatch; the same report is counted once; a third run needs the person's words
 eval_report fail
 "$SPRINT" eval-verdict "$id" >/dev/null   # as a gate-done killed after the count and before the row would have

@@ -911,7 +911,7 @@ listed_check() {
     bad=""
     [[ "$(line2_of "${FILES[$board]}")" == "$want" ]] || bad="another command or base"
     while IFS= read -r l; do
-      [[ -n "$bad" ]] || LC_ALL=C grep -a -q -E "^run-board-spec: listed case $l (ran|unmatched)\$" -- "${FILES[$board]}" || bad="not every case is recorded as run"
+      [[ -n "$bad" ]] || LC_ALL=C grep -a -q -E "^run-board-spec: listed case $l (ran|skipped|unmatched)\$" -- "${FILES[$board]}" || bad="not every case is recorded as run"
     done <<< "$cases"
     [[ -z "$bad" ]] || LINES[$board]="stale board-spec-listed.log exit=${CODES[$board]} (the callers list names $n board case(s): $bad)$hint"
   elif [[ "${LINES[$board]}" != *$'\n'"  hint: sprint "* ]]; then
@@ -936,6 +936,7 @@ fast_want() {
   (( ${#paths[@]} )) || { FAST_ALL="no tracked change since ${base:0:7}"; return 0; }
   FAST_WANT="$(map_labels "${paths[@]}")" && [[ -n "$FAST_WANT" ]] \
     || { FAST_WANT=""; FAST_ALL="tests/suite-map.txt selects the full suite for this change (a hub, an unmapped path, or the map itself)"; return 0; }
+  FAST_MAP="$FAST_WANT"
   listed_want   # t-e2cf: and the suites of the tests the callers list names
   local l; l="$(listed_of suite)"
   [[ -z "$l" ]] || FAST_WANT="$(printf '%s\n%s\n' "$FAST_WANT" "$l" | awk 'NF && !seen[$0]++')"
@@ -944,7 +945,7 @@ fast_want() {
 # fast_check <i> — t-749b: a fresh exit-0 test-sh-fast.log counts only when it is a `scripts/test.sh --only` run of every label fast_want
 # selects; else its line turns stale with a hint (the fast log a builder wrote by hand cannot skip a covering suite).
 fast_check() {
-  local i="$1" g p a=0 got="" miss=""
+  local i="$1" g p a=0 got="" miss="" mapped=""
   g="$(line2_of "${FILES[$i]}")"
   if [[ ! "$g" =~ $only_re ]]; then
     LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (not a scripts/test.sh --only run)${SHOWNS[$i]}"$'\n'"  hint: sprint fast-evidence $id"; return 0
@@ -955,7 +956,10 @@ fast_check() {
   fi
   for p in $g; do if (( a )); then got+="$p"$'\n'; fi; if [[ "$p" == --only ]]; then a=1; else a=0; fi; done
   while IFS= read -r p; do [[ -z "$p" ]] || grep -Fxq -e "$p" <<< "$got" || miss+=" --only $p"; done <<< "$FAST_WANT"
-  if [[ -n "$miss" ]]; then
+  while IFS= read -r p; do [[ -z "$p" ]] || grep -Fxq -e "$p" <<< "$got" || mapped=1; done <<< "$FAST_MAP"
+  if [[ -n "$miss" && -z "$mapped" ]]; then
+    LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (no ok log at this commit ran the suite(s) the callers list names:$(safe "${miss//--only /}"))${SHOWNS[$i]}"$'\n'"  hint: sprint fast-evidence $id"
+  elif [[ -n "$miss" ]]; then
     LINES[$i]="stale test-sh-fast.log exit=${CODES[$i]} (misses suite(s) tests/suite-map.txt selects for this change:$miss)${SHOWNS[$i]}"$'\n'"  hint: sprint fast-evidence $id"
   fi
 }

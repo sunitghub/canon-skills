@@ -316,9 +316,13 @@ _close_stop_waiting() {
 }
 
 _close_stop_gate() {
-  local role="$1" err out rc=0
+  local role="$1" err out rc=0 pat='^stale (test-sh-fast|board-spec-listed)\.log '
+  # t-e2cf: where the listed tests are only told (Manual, fast-evidence off), a log that is not there asks for no run
+  if [[ "$(get_field "$CLOSE_TDIR/ticket.md" manual 2>/dev/null)" == true ]] || _fast_evidence_off "$CLOSE_ID"; then
+    pat='^stale test-sh-fast\.log exit=[0-9]'
+  fi
   # the two logs canon owns are refreshed here: pre-gate by close-step, a stale test-sh-fast or board-spec-listed here
-  if [[ "$role" == evaluator ]] && grep -qE '^stale (test-sh-fast|board-spec-listed)\.log ' <<< "$CLOSE_EVCHECK"; then
+  if [[ "$role" == evaluator ]] && grep -qE "$pat" <<< "$CLOSE_EVCHECK"; then
     _close_sprint fast-evidence "$CLOSE_ID" || { _close_fail fast-evidence $?; return 1; }
   fi
   err="$(mktemp)" || return 1

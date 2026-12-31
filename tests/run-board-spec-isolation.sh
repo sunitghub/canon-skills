@@ -174,5 +174,10 @@ node "$WORK/pattern-check.js" "$grep_arg" || fail "run-board-spec: the --listed 
 RUN_ENV="NONE=1"; run listednone --runs 1 --browsers chromium --no-guard --listed "$(git -C "$FAKE" rev-parse HEAD)"; RUN_ENV=""
 assert_eq 0 "$rc" "$out"; assert_contains "$out" "names no board case"; [[ ! -e "$WORK/state/npx-args" ]] || fail "run-board-spec: ran with no listed case"
 run listedgrep --listed x --grep y; assert_eq 2 "$rc"
+# record: a case that ran, one Playwright skipped, one the report does not hold
+printf 'case\th1\t1\talpha\ncase\th2\t2\tbeta\ncase\th3\t3\tgamma\n' > "$WORK/rec.list"
+printf '{"suites":[{"specs":[{"title":"alpha","tests":[{"status":"expected"}]},{"title":"beta","tests":[{"status":"skipped"}]}]}]}' > "$WORK/rec.json"
+assert_eq $'run-board-spec: listed case h1 ran\nrun-board-spec: listed case h2 skipped\nrun-board-spec: listed case h3 unmatched' \
+  "$(node "$ROOT/tests/board-spec-listed.js" record "$WORK/rec.list" "$WORK/rec.json")"
 
 echo "run-board-spec-isolation: ok"
