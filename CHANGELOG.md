@@ -6,6 +6,10 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.166] - 2026-12-31
+
+- Before the evaluator runs, the tests that use the names your change touched must have run green: `sprint fast-evidence` now runs them too, board cases included, and `sprint check-evidence` refuses until they have (a `manual: true` ticket, or a pipeline with fast-evidence off, is only told). `sprint callers <id> --answer "..."` records what you did about the other listed places.
+
 ## [0.91.165] - 2026-12-31
 
 - Desktop: the title bar names the project in front of its tabs, and a scratch session's tab carries the pencil (a Terminal's tab its own icon).
