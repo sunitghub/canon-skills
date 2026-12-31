@@ -199,16 +199,6 @@ cl "${ROWS[@]}"; assert_eq 1 "$code" "a killed test command: $out"; assert_conta
 ! grep -qx 'exit 0' "$t/evidence/test-sh.log" 2>/dev/null || fail "a killed run left an exit-0 log"
 [[ "$out" != *"dispatch the evaluator"* ]] || fail "the evaluator was dispatched over a failed run"
 printf '#!/usr/bin/env bash\nexit 0\n' > scripts/test.sh; git commit -q -am "suite back"
-# t-e2cf: a stale board-spec-listed.log with the evaluator next: close runs fast-evidence itself; the change names no board case, so it moves aside
-printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$t/evidence/board-spec-listed.log"
-cl; assert_contains "$out" "dispatch the evaluator"; [[ ! -e "$t/evidence/board-spec-listed.log" ]] || fail "close did not run fast-evidence for a stale board-spec-listed.log: $out"
-# with fast-evidence off the listed tests are only told: the same stale log asks close for no run
-printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$t/evidence/board-spec-listed.log"
-keep="$(mktemp -d)"; cp -R "$t/." "$keep"   # this case dispatches under another pipeline: the ticket goes back as it was after it
-mkdir canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
-rm -f "$t"/gate-snapshot.txt*   # the evaluator is next again, not open
-cl; assert_contains "$out" "dispatch the evaluator"; [[ -e "$t/evidence/board-spec-listed.log" ]] || fail "close ran fast-evidence although it is off: $out"
-rm -rf canon-config "$t"; mv "$keep" "$t"
 # 7. a fail, a fix and a new dispatch; the same report is counted once; a third run needs the person's words
 eval_report fail
 "$SPRINT" eval-verdict "$id" >/dev/null   # as a gate-done killed after the count and before the row would have
@@ -474,6 +464,31 @@ set +e; out="$("$SPRINT" gate-prompt "$id" reviewer --check 2>&1)"; set -e
 [[ "$out" != *"git cannot"* ]] || fail "a new repository was refused at the reviewer: $out"
 cl; [[ "$out" != *"git cannot"* ]] || fail "a new repository was refused at the close: $out"
 assert_eq 0 "$code" "no commit: $out"
+
+# t-e2cf: with the fast-evidence step already recorded, a missing or stale board-spec-listed.log still makes close run it before the
+# evaluator (without that, the walk never runs it again); with fast-evidence off the log is only told and close asks for no run
+new_project listed; mkdir -p tests
+printf '#!/usr/bin/env bash\ncloseProbeFn() { echo 1; }\n' > lib.sh
+printf "test('probe', async () => {\n  closeProbeFn();\n});\n" > tests/sprint-check-app.spec.js
+cat > tests/run-board-spec.sh <<'SH'
+#!/usr/bin/env bash
+while (( $# )); do [[ "$1" != --listed ]] || base="$2"; shift; done
+"$EVSH" listed --base "$base" | awk -F'\t' '$1 == "case" { print "run-board-spec: listed case " $2 " ran" }'
+SH
+chmod +x tests/run-board-spec.sh; git add -A; git commit -q -m spec; git update-ref refs/remotes/origin/main HEAD
+export EVSH="$ROOT/tools/evidence.sh"
+new_ticket normal
+printf '#!/usr/bin/env bash\ncloseProbeFn() { echo 2; }\n' > lib.sh; git commit -q -am change
+cl; assert_eq 0 "$code" "$out"; rows_listed "$(listed)"
+cl "${ROWS[@]}"; assert_eq 0 "$code" "$out"; assert_contains "$out" "dispatch the evaluator"
+log="$t/evidence/board-spec-listed.log"; [[ -f "$log" ]] || fail "the listed case was not stamped: $out"
+again() { rm -f "$t"/gate-snapshot.txt*; cl; assert_eq 0 "$code" "$out"; assert_contains "$out" "dispatch the evaluator"; }
+rm "$log"; again; [[ -f "$log" ]] || fail "close did not run fast-evidence for a missing board-spec-listed.log: $out"
+printf 'HEAD %s 2026-01-01T00:00:00Z\n$ tests/run-board-spec.sh --listed x\nexit 0\n' "$(git rev-list --max-parents=0 HEAD)" > "$log"
+again; assert_grep 'listed case .* ran' "$log"
+mkdir canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml
+rm "$log"; again; [[ ! -e "$log" ]] || fail "close ran fast-evidence although it is off: $out"
+rm -rf canon-config
 
 DONE=1
 echo "sprint-close: ok"
