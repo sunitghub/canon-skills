@@ -391,13 +391,14 @@ assert_contains "$out" "PROVED g.sh pos"
 assert_contains "$out" "PROVED g.sh small"
 assert_contains "$out" "PROVED 2  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0"
 # C4: the two proved lines are covered, the uncovered one is named, comments and test files are not
-assert_contains "$out" 'unproven: g.sh:5 dup() {'
+assert_contains "$out" 'unproven: g.sh:5:12 $1 == x'
+assert_contains "$out" 'unproven: g.sh:5:23 $1 == x'
 for none in 'unproven: g.sh:2' 'unproven: g.sh:3' 'unproven: g.sh:4' 'unproven: tests/' 'unproven: .tickets/'; do
   [[ "$out" != *"$none"* ]] || fail "reverts: '$none' should not be listed: $out"
 done
 [[ "$out" != *'unproven: notes.md'* ]] || fail "reverts: a non-code file was listed: $out"
 [[ "$out" != *'unproven: loop.py'* ]] || fail "reverts: a line with no parsing mutant was listed: $out"
-assert_eq "unproven total: 1" "$(tail -n 1 "$WORK/out")"
+assert_eq "unproven total: 2 (per condition)" "$(tail -n 1 "$WORK/out")"
 
 rows '{"guard":"a\u001b[31mb"}'
 reverts
@@ -413,7 +414,7 @@ for want in 'PROVED g.sh pos' 'SURVIVED g.sh small' 'ELSEWHERE g.sh elsewhere' '
   'PROVED 1  SURVIVED 1  ELSEWHERE 1  TIMEOUT 1  BAD-EXPECT 1'; do
   assert_contains "$out" "$want"
 done
-assert_contains "$out" 'unproven: g.sh:3 small()'   # a row that is not PROVED covers nothing
+assert_contains "$out" 'unproven: g.sh:3:11 [[ $1 -lt 10 ]] || { echo big; return 1; }'   # a row that is not PROVED covers nothing
 
 MARK="$WORK/reverts-ran"
 rows '{"test":"touch '"$MARK"'; exit 3"}'
@@ -512,4 +513,74 @@ done < "$PIDS"
 leftover="$(find "$TMPDIR" -mindepth 1 -maxdepth 1 -name 'mutant-sweep.*')"
 [[ -z "$leftover" ]] || fail "reverts: temp root left behind after TERM: $leftover"
 
+# t-6fa4: coverage is per condition. One fixture per shape; the column and text are exact, so a shape dropped from the scan (which
+# falls back to the whole line, or lists nothing) fails here.
+R3="$WORK/shapes"; mkdir -p "$R3" && cd "$R3"
+git init -q -b main . && git config user.name t && git config user.email t@t
+put s.sh '#!/usr/bin/env bash'; put t.sh '#!/usr/bin/env bash'
+git add -A && git commit -q -m base
+B3="$(git rev-parse HEAD)"
+cat >> s.sh <<'EOF'
+[[ -n "$x" ]]
+[ -f "$x" ]
+(( n > 1 ))
+[[ ! -L "$x" && $x =~ ^a ]]
+if grep -q a f; then :; fi
+if a; then :; elif grep -q b f; then :; fi
+while read -r a && [[ -n $a ]]; do :; done
+cp a b || true
+[[ -z $x ]] || return 0
+if a && b; then :; fi
+[[ -d a && -e b ]] || return 1
+awk 'BEGIN {
+  if (length(t) >= 3 && t ~ /a/) x = 1
+  for (t in r) if (!(t in q)) out(t)
+}'
+while read -r z; do :; done
+EOF
+printf 'if (a && b) x();\nif (c) x();\n' > j.js
+printf 'package g\n\nfunc f() {\n\tif a && b {\n\t}\n\tif x := g(); x != nil {\n\t}\n}\n' > g.go
+printf 'if a and b:\n    pass\nelif c or d:\n    pass\n' > p.py
+cat >> t.sh <<'EOF'
+[[ ! -e "$mark" && ! -L "$mark" ]] || return 0
+cp c d || true
+[[ -n $y && -z $z ]] || exit 1
+[[ -n $w ]] && :
+EOF
+git add -A && git commit -q -m change
+anyrow() { python3 -I -c 'import json,sys; print(json.dumps({"guard":sys.argv[1],"file":"t.sh","from":sys.argv[2],"to":sys.argv[3],"test":"[[ \"$(git log -1 --format=%s)\" != revert ]] || { echo FAIL: changed; exit 1; }","expect":"FAIL: changed"}))' "$@"; }
+shapes() { local IFS=,; printf '[%s]' "$*" > "$WORK/rows.json"; bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B3" --jobs 4; }
+
+shapes "$(anyrow action 'cp c d || true' 'cp c d || false')"
+[[ "$code" == 0 ]] || fail "shapes: exit $code: $out"
+for want in 's.sh:2:4 -n "$x"' 's.sh:3:3 -f "$x"' 's.sh:4:4 n > 1' 's.sh:5:4 ! -L "$x"' 's.sh:5:17 $x =~ ^a' 's.sh:6:4 grep -q a f' \
+  's.sh:7:4 a' 's.sh:7:20 grep -q b f' 's.sh:8:7 read -r a' 's.sh:8:23 -n $a' 's.sh:9:1 cp a b || true' 's.sh:10:1 [[ -z $x ]] || return 0' \
+  's.sh:11:4 a' 's.sh:11:9 b' 's.sh:12:4 -d a' 's.sh:12:12 -e b' 's.sh:14:7 length(t) >= 3' 's.sh:14:25 t ~ /a/' 's.sh:15:20 !(t in q)' \
+  'j.js:1:5 a' 'j.js:1:10 b' 'j.js:2:5 c' 'g.go:4:5 a' 'g.go:4:10 b' 'g.go:6:15 x != nil' 'p.py:1:4 a' 'p.py:1:10 b' 'p.py:3:6 c' 'p.py:3:11 d'; do
+  grep -qxF -- "unproven: $want" "$WORK/out" || fail "shapes: not listed as '$want': $out"
+done
+[[ "$out" != *'s.sh:17:'* ]] || fail "shapes: a lone while command was listed: $out"
+[[ "$out" != *'t.sh:3:'* ]] || fail "shapes: a row that changes only the action did not cover 'X || action': $out"
+
+# the tie-break: a dropped operand with its && covers only that operand (t-ec73's tools/sprint line), in either direction
+shapes "$(anyrow first '[[ ! -e "$mark" && ! -L "$mark" ]] || return 0' '[[ ! -L "$mark" ]] || return 0')"
+grep -qxF -- 'unproven: t.sh:2:20 ! -L "$mark"' "$WORK/out" || fail "tie-break: the kept operand was covered: $out"
+[[ "$out" != *'t.sh:2:4 '* ]] || fail "tie-break: the dropped operand is still listed: $out"
+shapes "$(anyrow second '[[ ! -e "$mark" && ! -L "$mark" ]] || return 0' '[[ ! -e "$mark" ]] || return 0')"
+grep -qxF -- 'unproven: t.sh:2:4 ! -e "$mark"' "$WORK/out" || fail "tie-break: the kept operand was covered: $out"
+[[ "$out" != *'t.sh:2:20 '* ]] || fail "tie-break: the dropped operand is still listed: $out"
+# an action-only change of a compound test covers no operand
+shapes "$(anyrow act '|| exit 1' '|| exit 0')"
+assert_contains "$out" 'unproven: t.sh:4:4 -n $y'
+assert_contains "$out" 'unproven: t.sh:4:13 -z $z'
+# a row that only inserts covers the condition it is inserted into or beside, on either side
+shapes "$(anyrow before '[[ -n $w ]]' '[[ false && -n $w ]]')"
+[[ "$out" != *'t.sh:5:4 '* ]] || fail "insertion before: still listed: $out"
+shapes "$(anyrow after '-n $w ]]' '-n $w && false ]]')"
+[[ "$out" != *'t.sh:5:4 '* ]] || fail "insertion after: still listed: $out"
+shapes "$(anyrow outside '[[ -n $w ]]' 'false && [[ -n $w ]]')"
+[[ "$out" != *'t.sh:5:4 '* ]] || fail "insertion outside the brackets: still listed: $out"
+[[ "$out" == *'t.sh:2:4 '* ]] || fail "insertion: another line was covered: $out"
+
 echo "PASS: mutant-sweep"
+

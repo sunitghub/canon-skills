@@ -374,6 +374,274 @@ def mutants_for_line(line, lang):
     return [(name, new) for new, name in seen.items()]
 
 
+# --- t-6fa4: conditions, the unit of --reverts coverage -----------------------------------------------------------------------
+def blank_sh(code):
+    """`code` with the inside of every quoted string turned to `x`, same length. Quotes nest through `$( )`; an unclosed quote is
+    left as it is (a line of a multi-line awk program)."""
+    out = list(code)
+
+    def skip(i, q):   # index of the quote that closes the one at i - 1, else None
+        while i < len(code):
+            c = code[i]
+            if c == '\\' and q != "'":
+                i += 2
+                continue
+            if c == q:
+                return i
+            if q == '"' and code.startswith('$(', i):
+                depth, i = 1, i + 2
+                while i < len(code) and depth:
+                    if code[i] in '"\'':
+                        j = skip(i + 1, code[i])
+                        i = i if j is None else j
+                    else:
+                        depth += (code[i] == '(') - (code[i] == ')')
+                    i += 1
+                continue
+            i += 1
+        return None
+
+    i = 0
+    while i < len(code):
+        if code[i] == '\\':
+            i += 2
+            continue
+        if code[i] in '"\'`':
+            j = skip(i + 1, code[i])
+            if j is not None:
+                out[i + 1:j] = 'x' * (j - i - 1)
+                i = j
+        i += 1
+    return ''.join(out)
+
+
+def operands(m, lo, hi, ops):
+    """(start, end) of each operand of m[lo:hi] split at `ops`, without the brackets the split leaves unbalanced."""
+    cuts = [x for x in re.finditer(ops, m[lo:hi])]
+    edges = [lo] + [e for x in cuts for e in (lo + x.start(), lo + x.end())] + [hi]
+    out = []
+    for a, b in zip(edges[::2], edges[1::2]):
+        while True:
+            while a < b and m[a].isspace():
+                a += 1
+            while b > a and m[b - 1].isspace():
+                b -= 1
+            extra = m[a:b].count('(') - m[a:b].count(')')
+            if extra > 0 and m[a:a + 1] == '(':
+                a += 1
+            elif extra < 0 and m[b - 1:b] == ')':
+                b -= 1
+            else:
+                break
+        if a < b:
+            out.append((a, b))
+    return out
+
+
+def closing(m, i):
+    """Index of the `)` matching the `(` at i, else None."""
+    depth = 0
+    for j in range(i, len(m)):
+        depth += (m[j] == '(') - (m[j] == ')')
+        if not depth:
+            return j
+    return None
+
+
+C_IF = re.compile(r'(?:^\s*|[;{})]\s*|\belse\s+)if\s*\(')
+TESTS = (('[[ ', ' ]]'), ('(( ', '))'), ('((', '))'), ('[ ', ' ]'))
+
+
+def c_ifs(m):
+    """(inside-start, inside-end) of each C-like `if (...)`: JS, and awk in a multi-line shell string. A shell `if (( ))` is not one."""
+    out = []
+    for x in C_IF.finditer(m):
+        i = x.end() - 1
+        j = closing(m, i)
+        if j is None:
+            out.append((i + 1, len(m.rstrip().rstrip('{').rstrip())))
+            continue
+        if m[i + 1:i + 2] == '(' and closing(m, i + 1) == j - 1 and re.match(r'\s*(;|&&|\|\||$)', m[j + 1:]):
+            continue
+        out.append((i + 1, j))
+    return out
+
+
+def sh_tests(m, taken):
+    """(start, inside-start, inside-end, end) of each `[[ ]]`, `(( ))` and `[ ]` outside the C-like ifs in `taken`."""
+    out, i = [], 0
+    while i < len(m):
+        skip = next((b for a, b in taken if a <= i < b), None)
+        if skip is not None:
+            i = skip
+            continue
+        before = m[i - 1] if i else ''
+        for op, cl in TESTS:
+            if not m.startswith(op, i) or (before and before not in ' \t;({!&|') or re.search(r'\bfor\s*$', m[:i]):
+                continue
+            j = m.find(cl, i + len(op))
+            out.append((i, i + len(op), len(m.rstrip()) if j < 0 else j, len(m.rstrip()) if j < 0 else j + len(cl)))
+            i = out[-1][3] - 1
+            break
+        i += 1
+    if not out or ' ]]' in m[out[-1][3]:]:   # the close of a test a line above opened
+        x = re.search(r' \]\]', m)
+        if x and not any(a <= x.start() < b for a, _, _, b in out) and '[[ ' not in m[:x.start()]:
+            a = len(m) - len(m.lstrip())
+            out.append((a, a, x.start(), x.end()))
+    return out
+
+
+def sh_chains(m):
+    """(start of the command, index of its `||`, end of the action) for each `X || action`, groups and `;` respected."""
+    out, stack, start, i = [], [], 0, 0
+    waiting = []   # (command start, `||` index, group depth)
+
+    def end_at(k, depth):
+        while waiting and waiting[-1][2] >= depth:
+            a, op, _ = waiting.pop()
+            out.append((a, op, k))
+
+    while i < len(m):
+        two, c = m[i:i + 2], m[i]
+        if two in ('[[', '((') and m[i + 2:i + 3] in (' ', ''):
+            j = m.find(' ]]' if two == '[[' else '))', i + 3)
+            i = len(m) if j < 0 else j + (3 if two == '[[' else 2)
+            continue
+        brace = c in '{}' and (not i or m[i - 1] in ' \t;') and (i + 1 == len(m) or m[i + 1] in ' \t;)')
+        if c == '(' or (brace and c == '{'):
+            stack.append(start)
+            start = i + 1
+        elif c == ')' or (brace and c == '}'):
+            end_at(i, len(stack))
+            start = stack.pop() if stack else i + 1
+        elif two == '||':
+            end_at(i, len(stack))
+            waiting.append((start, i, len(stack)))
+            i += 2
+            continue
+        elif two == '&&':
+            end_at(i, len(stack))
+            i += 2
+            continue
+        elif c == ';' or (c == '|' and m[i - 1:i] != '>') or (c == '&' and m[i - 1:i] not in ('>', '<') and m[i + 1:i + 2] != '>'):
+            end_at(i, len(stack))
+            start = i + 1
+        else:
+            word = re.match(r'(then|do|else)(?![\w-])', m[i:])
+            if word and (not i or m[i - 1] in ' \t;'):
+                start = i + word.end()
+                i = start
+                continue
+        i += 1
+    end_at(len(m.rstrip()), 0)
+    return out
+
+
+def sh_conditions(m):
+    """The spans of the shell (and embedded awk) conditions on a blanked line."""
+    cif = c_ifs(m)
+    out = [s for a, b in cif for s in operands(m, a, b, r'&&|\|\|')]
+    tests = sh_tests(m, cif)
+    lone = {}   # test start -> its index in out, for a `[[ x ]] || action` counted once
+    for a, ia, ib, b in tests:
+        parts = operands(m, ia, ib, r'&&|\|\|')
+        if len(parts) == 1:
+            lone[a] = (len(out), b)
+        out += parts
+    inside = lambda k: any(a <= k < b for a, _, _, b in tests) or any(a <= k < b for a, b in cif)
+    headers = []
+    for x in re.finditer(r'(?:^\s*|[;{(]\s*|\b(?:then|else|do)\s+)(if|elif|while)\s+(?!\()', m):
+        a = x.end()
+        stop = next((k for k in range(a, len(m)) if m[k] == ';' and not inside(k) and re.match(r';\s*(then|do)\b', m[k:])), len(m.rstrip()))
+        headers.append((a, stop))
+        parts = operands(m, a, stop, r'&&|\|\|')
+        for pa, pb in parts:
+            if not any(pa <= t[0] < pb for t in tests) and (len(parts) > 1 or x.group(1) != 'while'):
+                out.append((pa, pb))
+    for a, op, end in sh_chains(m):
+        if inside(op) or any(h <= op < s for h, s in headers):
+            continue
+        a += len(m[a:op]) - len(m[a:op].lstrip())
+        end = len(m[:end].rstrip())
+        x = m[a:op].rstrip()
+        within = [t for t in tests if a <= t[0] < op]
+        if not within:
+            out.append((a, end))
+        elif len(within) == 1 and within[0][0] in lone and a + len(x) == within[0][3] and x.lstrip('! ').startswith(('[', '(')):
+            k, _ = lone[within[0][0]]
+            out[k] = (a, end)
+    return sorted(set(out))
+
+
+def conditions(line, lang):
+    """(start, end) of each condition on a line: what one row has to change to cover it (t-6fa4; the shapes are in
+    skills/mutation-test/SKILL.md)."""
+    code = line[:code_end(line, lang, string_spans(line, lang))]
+    if lang == 'sh':
+        return sh_conditions(blank_sh(code))
+    m = list(code)
+    for a, b in string_spans(code, lang):
+        m[a + 1:b - 1] = 'x' * (b - a - 2)
+    m = ''.join(m)
+    if lang == 'js':
+        return sorted({s for a, b in c_ifs(m) for s in operands(m, a, b, r'&&|\|\|')})
+    if lang == 'py':
+        x = re.match(r'\s*(?:el)?if\b', m)
+        if not x:
+            return []
+        stop = m.rfind(':')
+        return operands(m, x.end(), stop if stop > x.end() else len(m.rstrip()), r'\b(?:and|or)\b')
+    x = re.match(r'\s*(?:\}\s*else\s+)?if\b', m)
+    if not x:
+        return []
+    stop = len(m.rstrip())
+    if m[:stop].endswith('{'):
+        stop -= 1
+    a = max(x.end(), m.rfind(';', 0, stop) + 1)
+    return operands(m, a, stop, r'&&|\|\|')
+
+
+def edit_windows(head, at, old, new):
+    """Every (start, end) of `head` that the row's change can be read as: `old` at `at` without the start and end it shares with
+    `new`. A pure deletion or insertion has one reading per place it can slide to (t-6fa4)."""
+    p = len(os.path.commonprefix([old, new]))
+    q = len(os.path.commonprefix([old[p:][::-1], new[p:][::-1]]))
+    a, b = at + p, at + len(old) - q
+    out = [(a, b)]
+    if a == b:
+        mid = new[p:len(new) - q]
+        lo, m = a, mid
+        while lo > 0 and m and head[lo - 1] == m[-1]:
+            lo, m = lo - 1, m[-1] + m[:-1]
+            out.append((lo, lo))
+        hi, m = a, mid
+        while hi < len(head) and m and head[hi] == m[0]:
+            hi, m = hi + 1, m[1:] + m[0]
+            out.append((hi, hi))
+    elif p + q == len(new):
+        lo, hi = a, b
+        while lo > 0 and head[lo - 1] == head[hi - 1]:
+            lo, hi = lo - 1, hi - 1
+            out.append((lo, hi))
+        lo, hi = a, b
+        while hi < len(head) and head[lo] == head[hi]:
+            lo, hi = lo + 1, hi + 1
+            out.append((lo, hi))
+    return out
+
+
+BESIDE = re.compile(r'[\s\[\]()!&|;]*')
+
+
+def touched(window, spans, head):
+    """The conditions, as file offsets, that one reading of a change touches."""
+    a, b = window
+    if a < b:
+        return {s for s in spans if a < s[1] and b > s[0]}
+    return {(x, y) for x, y in spans if x <= a <= y or (a < x and BESIDE.fullmatch(head, a, x)) or (a > y and BESIDE.fullmatch(head, y, a))}
+
+
 def git(*args, cwd=None):
     return subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
 
@@ -476,13 +744,12 @@ def load_rows(path, top):
         if text.find(row['from'], at + 1) >= 0:
             bad(f"row {n}{name}: 'from' is in {row['file']} more than once")
         row.update(file=f, text=text[:at] + row['to'] + text[at + len(row['from']):],
-                   lines=range(text.count('\n', 0, at), text.count('\n', 0, at + len(row['from']) - 1) + 1))
+                   windows=edit_windows(text, at, row['from'], row['to']))
     return rows
 
 
 def unproven(base, proved):
-    """`file:line source` for each changed guard line of a non-test logic file that no proved row touches."""
-    covered = {(r['file'], i) for r in proved for i in r['lines']}
+    """`file:line:col source` for each changed condition of a non-test logic file that no proved row changes (t-6fa4)."""
     r = git('diff', '-z', '--name-only', '--no-renames', base, 'HEAD')
     if r.returncode:
         raise SystemExit(f'mutant-sweep: git diff failed: {r.stderr.strip()}')
@@ -491,7 +758,7 @@ def unproven(base, proved):
         for path in sorted(x for x in r.stdout.split('\0') if x):
             if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
                 continue
-            with open(path, errors='replace') as fh:
+            with open(path, encoding='utf-8', errors='surrogateescape', newline='') as fh:
                 text = fh.read()
             lang = lang_of(path, text)
             if lang is None:
@@ -500,14 +767,25 @@ def unproven(base, proved):
             probe = os.path.join(tmp, os.path.basename(path))
 
             def mutant_parses(i, new):
-                with open(probe, 'w') as fh:
+                with open(probe, 'w', encoding='utf-8', errors='surrogateescape', newline='') as fh:
                     fh.write('\n'.join(src[:i] + [new] + src[i + 1:]))
                 return parses(probe, lang)
 
+            starts = [0]
+            for x in src:
+                starts.append(starts[-1] + len(x) + 1)
+            found = []   # (line index, column index, text, (file offset, file offset))
             for i, line in candidate_lines(text, lang, changed_lines(base, path, set())):
-                if (path, i) not in covered and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
-                                                    for name, new in mutants_for_line(line, lang)):
-                    out.append(f'{path}:{i + 1} {line.strip()[:120]}')
+                spans = conditions(line, lang)
+                if not spans and any(name.split(':')[0] in GUARD_FAMILIES and mutant_parses(i, new)
+                                     for name, new in mutants_for_line(line, lang)):
+                    spans = [(len(line) - len(line.lstrip()), len(line[:code_end(line, lang, string_spans(line, lang))].rstrip()))]
+                found += [(i, a, line[a:b].strip(), (starts[i] + a, starts[i] + b)) for a, b in spans]
+            every, covered = [f[3] for f in found], set()
+            for r in proved:
+                if r['file'] == path:
+                    covered |= min((touched(w, every, text) for w in r['windows']), key=len)
+            out += [f'{path}:{i + 1}:{a + 1} {src_text[:120]}' for i, a, src_text, at in found if at not in covered]
     return out
 
 
@@ -589,7 +867,7 @@ def run_reverts(a, base, top, real_home):
     missing = unproven(base, proved)
     for m in missing:
         print(f'unproven: {shown(m)}')
-    print(f'unproven total: {len(missing)}')
+    print(f'unproven total: {len(missing)} (per condition)')
     if leaks:
         return 4
     return 0 if counts['PROVED'] == len(rows) else 1
