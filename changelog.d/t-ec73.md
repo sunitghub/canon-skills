@@ -1,3 +1,0 @@
-- Added: a sprint's first commit shows the callers list (what else uses the changed names), once, before the tests; every run is logged as a `callers.listed` event, and `gate.finding` records `seen` for findings on the list the builder had (t-ec73).
-- Added: the callers list also finds quoted text and numbers a change removes (t-ec73).
-- Changed: `tkt current` is much faster in a project with many tickets (t-ec73).

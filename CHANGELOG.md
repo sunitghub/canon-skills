@@ -6,6 +6,13 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.164] - 2026-12-31
+
+- Added: a sprint's first commit shows the callers list (what else uses the changed names), once, before the tests; every run is logged as a `callers.listed` event, and `gate.finding` records `seen` for findings on the list the builder had (t-ec73).
+- Added: the callers list also finds quoted text and numbers a change removes (t-ec73).
+- Changed: `tkt current` is much faster in a project with many tickets (t-ec73).
+- The daemon changed: restart it after updating (Admin > Restart Daemon).
+
 ## [0.91.163] - 2026-12-30
 
 - Fixed: `sprint gate-prompt <id> speccheck` refuses when the ticket's tier or the project's pipeline has the spec check off, before it records anything; `--anyway` runs it regardless. In canon's own log, 9 of 33 spec checks in 25 days were on normal-tier tickets. Restart the board after updating; the daemon is unchanged (t-3476).
