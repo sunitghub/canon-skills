@@ -64,6 +64,9 @@ assert_eq 0 "$code"
 assert_contains "$out" "callers (advisory): the list is missing (callers: boom)" "pre-gate-check: failing callers"
 assert_eq failed "$(cl_result pre-gate)" "pre-gate-check: a failed scan's event"
 reset
+# the checks run directly, with no ticket, write no event
+rm -f "$CANON_HOME"/events/*.jsonl; SPRINT_CHECK_NO_BROWSER=1 SPRINT_CHECK_BIN="$eb" run --run
+[[ -z "$(cl_result pre-gate)" ]] || fail "pre-gate-check: an event with no ticket"
 # a symlinked ticket folder gets no callers.tsv, also when evidence.sh checks another one (CANON_TICKETS_DIR)
 printf '#!/usr/bin/env bash\nshared_helper() { :; }\n' > tools/clean.sh; commit
 mkdir -p "$WORK/pt"; cp -R "$R/.tickets/$ID" "$WORK/pt/$ID"; mv "$R/.tickets/$ID" "$WORK/linked"; ln -s "$WORK/linked" "$R/.tickets/$ID"; rm -f "$WORK/linked/evidence/callers.tsv"

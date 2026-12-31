@@ -418,6 +418,11 @@ absent "$out" " 4321:"
 [[ "$out" != *"spec only text"* ]] || fail "a test file's own removal was looked up"
 git checkout -q .; git rm -qf src/lim.js tests/lim.spec.js tests/lim2.spec.js tests/lim3.spec.js; git commit -q -m nolim
 
+# a key comparison in a test file is not a name
+printf 'x();\n' > tests/k.spec.js; git add -A; git commit -q -m key
+printf "if (k === 'q') x();\n" > tests/k.spec.js; run --base HEAD; assert_eq "callers: no names found in the diff" "$out" "a test file's key comparison"
+git checkout -q .; git rm -qf tests/k.spec.js; git commit -q -m nokey
+
 # 12. the limits hold for the new kinds: over 20 uses is a count, the time cap marks the list, no backtick or long line (C2)
 printf 'const A = "often `said` here";\n' > src/often.js; for i in $(seq 21); do echo "f('often \`said\` here'); // $i"; done > tests/often.spec.js
 printf 'const B = "%s";\n' "$(printf 'w%.0s' $(seq 70))" >> src/often.js; printf "g('%s');\n" "$(printf 'w%.0s' $(seq 70))" >> tests/often.spec.js
