@@ -27,7 +27,9 @@ cat > "$WORK/bin/npx" <<'STUB'
 [ -n "${LEAK:-}" ] && { bash -c 'sleep 20; :' "spec-isolation-leakmark" "$PWD" >/dev/null 2>&1 & echo "$!" >> "$STATE/../leakpids"; }
 echo "$*" >> "$STATE/npx-args"
 ls .tickets > "$STATE/copy-tickets" 2>/dev/null || :   # t-fff4: what tickets the copy got
-echo '{"suites":[]}' > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+# t-1311: the report is $REPORT's file (webkit's: $REPORT_WEBKIT, when set), else one passing test
+r="${REPORT:-}"; case "$*" in *--browser=webkit*) r="${REPORT_WEBKIT:-$r}" ;; esac
+if [ -n "$r" ]; then cat "$r"; else echo '{"suites":[],"errors":[],"stats":{"expected":1,"skipped":0,"unexpected":0,"flaky":0}}'; fi > "$PLAYWRIGHT_JSON_OUTPUT_NAME"
 exit 0
 STUB
 printf '#!/bin/sh\nexit 1\n' > "$WORK/bin/pgrep"   # t-8627: no other run (the suite running this test must not make the machine "busy")
@@ -77,6 +79,29 @@ assert_eq 2 "$rc"; assert_contains "$out" "processes from the copy are still run
 kill_leaks
 run leakguard --runs 1 --browsers chromium
 assert_contains "$out" "board-spec-guard:"; assert_eq 2 "$rc"
+kill_leaks
+# t-1311: --no-guard never judges failures, but a report where no test ran, with a top-level error or without stats exits 1 and is named
+R="$WORK/reports"; mkdir -p "$R"
+stats() { printf '{"suites":[],"errors":[%s],"stats":{"expected":%s,"skipped":%s,"unexpected":%s,"flaky":0}}\n' "$4" "$1" "$2" "$3"; }   # stats <expected> <skipped> <unexpected> <errors>
+stats 0 0 0 '{"message":"Error: No tests found.\nMake sure that arguments are regular expressions matching test files."}' > "$R/zero"   # what Playwright writes for a --grep that matches no title
+stats 0 3 0 '' > "$R/skipped"; stats 1 0 0 '{"message":"\u001b[31mError: broken \u0007hook\u001b[39m\nsecond line"}' > "$R/toperror"
+stats 0 0 1 '' > "$R/failed"; echo 'not json' > "$R/notjson"; echo '{}' > "$R/empty"
+noguard() {   # noguard <report> <expected rc> [text the output holds]
+  RUN_ENV="REPORT=$R/$1"; run "ng-$1" --runs 1 --browsers chromium --no-guard; RUN_ENV=""
+  assert_eq "$2" "$rc" "$1: $out"; [ -z "${3:-}" ] || assert_contains "$out" "$3"
+}
+noguard zero 1 "run-board-spec: board-spec-chromium-run1.json: Playwright reported an error: Error: No tests found."
+[[ "$out" != *"Make sure that"* ]] || fail "run-board-spec: printed more than the error's first line: $out"
+noguard skipped 1 "run-board-spec: board-spec-chromium-run1.json: no test ran"
+noguard toperror 1 "run-board-spec: board-spec-chromium-run1.json: Playwright reported an error: Error: broken hook"$'\n'
+noguard notjson 1 "run-board-spec: board-spec-chromium-run1.json: the report is not readable JSON"
+noguard empty 1 "run-board-spec: board-spec-chromium-run1.json: the report has no stats"
+noguard failed 0
+RUN_ENV="REPORT_WEBKIT=$R/skipped"; run ng-webkit --runs 1 --browsers chromium,webkit --no-guard
+assert_eq 1 "$rc"; assert_contains "$out" "run-board-spec: board-spec-webkit-run1.json: no test ran"
+[[ "$out" != *"board-spec-chromium-run1.json: "* ]] || fail "run-board-spec: the chromium report was rejected too: $out"
+RUN_ENV="LEAK=1 REPORT=$R/zero"; run ng-leak --runs 1 --browsers chromium --no-guard; RUN_ENV=""
+assert_eq 2 "$rc"; assert_contains "$out" "board-spec-chromium-run1.json: Playwright reported an error"   # a leak outranks it
 kill_leaks
 # t-8627: a busy machine is waited out and then refused (exit 2, nothing started, no copy left behind); --allow-busy runs anyway
 echo "99.0 99.0 99.0 1/100 999" > "$WORK/loadavg"

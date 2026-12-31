@@ -6,6 +6,7 @@
 #                           [--classify [--solo-runs N] [--base REF]] [--record-map FILE]
 # --listed BASE (t-e2cf): only the cases the callers list names for BASE..HEAD (tools/evidence.sh listed); the pattern is built here, so
 # no case title is ever part of a command. Prints `listed case <hash> ran|skipped|unmatched` for each.
+# --no-guard: failed tests do not fail the run, but a report where no test ran, or with a top-level Playwright error, exits 1 (t-1311).
 # --record-map FILE (t-d997): one Chromium pass of the committed HEAD that also records the spec map (tests/board-spec-scope.js):
 # a coverage board with the flush route (-tags boardcover) and tests/board-spec-record.js in the spec. Maps live in tests/.board-spec-map/
 # (gitignored, never copied into a run). Slice 1: the map is measured (board-spec-scope.js replay), it selects nothing yet.
@@ -45,7 +46,7 @@ while [ $# -gt 0 ]; do
     --base) BASE="$2"; shift 2 ;;
     --record-map) RECORD="$2"; shift 2 ;;
     --listed) LISTED="$2"; shift 2 ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "run-board-spec: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -307,6 +308,23 @@ classify() {
     ${BASE:+--base-ref "$BASE" --base-sha "$BASE_SHA"} "$OUT"/board-spec-*-run*.json || STATUS=2
 }
 
+# t-1311: --no-guard skips judging failures, never whether anything ran: a report with no test run, a top-level error or no readable
+# stats prints one line and fails.
+ran_check() {   # ran_check <report>
+  node -e '
+    const file = process.argv[1], name = require("path").basename(file);
+    const bad = (why) => { console.error("run-board-spec: " + name + ": " + why); process.exit(1); };
+    let r; try { r = JSON.parse(require("fs").readFileSync(file, "utf8")); } catch { bad("the report is not readable JSON"); }
+    const s = r && r.stats;
+    if (!s || typeof s !== "object") bad("the report has no stats");
+    if (Array.isArray(r.errors) && r.errors.length) {
+      const e = r.errors[0], first = String((e && (e.message || e.value)) || "no message").split(/\r?\n/)[0];
+      bad("Playwright reported an error: " + first.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").replace(/[\x00-\x1f\x7f-\x9f]/g, ""));
+    }
+    if (!(s.expected + s.unexpected + s.flaky > 0)) bad("no test ran");
+  ' "$1"
+}
+
 machine_load end "$OUT/machine-load.txt" "$$"
 STATUS=0; GUARD_STATUS=0
 if [ "$CLASSIFY" = 1 ]; then
@@ -320,6 +338,7 @@ else
     node "$ROOT/tests/board-spec-guard.js" ${GREP:+--partial} ${STRICT} "$OUT"/board-spec-*-run*.json || GUARD_STATUS=$?
   else
     echo "run-board-spec: guard skipped (--no-guard); reports are in $OUT"
+    for r in "$OUT"/board-spec-*-run*.json; do ran_check "$r" || GUARD_STATUS=1; done
   fi
 fi
 if [ -n "$LISTED" ]; then
