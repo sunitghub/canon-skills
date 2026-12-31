@@ -9,7 +9,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -3002,5 +3004,89 @@ func TestDocReadLoadsOneTicketWhenMainOwnsIt(t *testing.T) {
 	ticketCache.Range(func(_, _ any) bool { listed++; return true })
 	if mainOwnedDoc("t-aaa1/plan.md", root) || listed != 2 {
 		t.Errorf("linked folder: shortcut taken or loader listed %d, want 2", listed)
+	}
+}
+
+// t-f4ea: `canon-go board <port>` takes 1-65535 only; no argument or a non-number keeps the default port.
+func TestPortArg(t *testing.T) {
+	for _, bad := range []string{"0", "-1", "65536", "70000", "99999999999999999999"} {
+		p, err := portArg([]string{bad})
+		if err == nil {
+			t.Errorf("portArg(%q) = %d, want an error", bad, p)
+			continue
+		}
+		if m := err.Error(); !strings.Contains(m, " "+bad+" ") || !strings.Contains(m, "1-65535") || strings.Contains(m, "\n") {
+			t.Errorf("portArg(%q) error = %q, want one line naming the value and 1-65535", bad, m)
+		}
+	}
+	for _, c := range []struct {
+		args []string
+		want int
+	}{{[]string{"1"}, 1}, {[]string{"65535"}, 65535}, {[]string{"abc"}, 8423}, {nil, 8423}} {
+		if p, err := portArg(c.args); err != nil || p != c.want {
+			t.Errorf("portArg(%q) = %d, %v; want %d", c.args, p, err, c.want)
+		}
+	}
+}
+
+// t-f4ea: the search for a free port ends at 65535. The fake frees any port above it, so a lost bound fails here instead of looping.
+func TestPortSearchStopsAtTheLastPort(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		from   int
+		taken  []int
+		want   int
+		wantOK bool
+	}{
+		{"free at once", 8423, nil, 8423, true},
+		{"first taken", 8423, []int{8423}, 8424, true},
+		{"only the last free", 65534, []int{65534}, 65535, true},
+		{"last taken", 65535, []int{65535}, 0, false},
+		{"all taken", 65533, []int{65533, 65534, 65535}, 0, false},
+	} {
+		got, ok := firstFreePort(c.from, func(p int) bool {
+			if p > 65535 {
+				t.Errorf("%s: asked about port %d", c.name, p)
+				return false
+			}
+			for _, x := range c.taken {
+				if x == p {
+					return true
+				}
+			}
+			return false
+		})
+		if got != c.want || ok != c.wantOK {
+			t.Errorf("%s: firstFreePort(%d) = %d, %v; want %d, %v", c.name, c.from, got, ok, c.want, c.wantOK)
+		}
+	}
+}
+
+// t-f4ea: the exit code and the one stderr line the `canon` launcher sees when the board cannot start on the port.
+func TestPortRunRefuses(t *testing.T) {
+	// Hold the last port, so "none free" is real. A failed listen means that something else holds it already.
+	if ln, err := net.Listen("tcp", "127.0.0.1:65535"); err == nil {
+		defer ln.Close()
+	}
+	oldVersion, oldCommit, oldKey, oldStderr := version, commit, daemonKey, os.Stderr
+	t.Cleanup(func() { version, commit, daemonKey, os.Stderr = oldVersion, oldCommit, oldKey, oldStderr })
+	for _, c := range []struct {
+		arg  string
+		code int
+		want string
+	}{{"70000", 2, "1-65535"}, {"0", 2, "1-65535"}, {"65535", 1, "no free port"}} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = w
+		code := Run(oldVersion, oldCommit, oldKey, []string{c.arg})
+		os.Stderr = oldStderr
+		w.Close()
+		out, _ := io.ReadAll(r)
+		r.Close()
+		if line := string(out); code != c.code || strings.Count(line, "\n") != 1 || !strings.Contains(line, " "+c.arg+" ") || !strings.Contains(line, c.want) {
+			t.Errorf("Run(%q) = %d with stderr %q; want %d and one line naming the port and %q", c.arg, code, line, c.code, c.want)
+		}
 	}
 }

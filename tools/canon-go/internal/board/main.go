@@ -146,14 +146,15 @@ func Run(buildVersion, buildCommit, buildDaemonKey string, args []string) int {
 		return code
 	}
 
-	port := 8423
-	if len(args) > 0 {
-		if p, err := strconv.Atoi(args[0]); err == nil {
-			port = p
-		}
+	wanted, err := portArg(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 2
 	}
-	for portInUse(port) {
-		port++
+	port, ok := firstFreePort(wanted, portInUse)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "canon-go: no free port from %d to %d\n", wanted, maxPort)
+		return 1
 	}
 	boardPort = port
 
@@ -4366,6 +4367,37 @@ func copyWorktreeIncludeFiles(dest, root string) []string {
 		}
 	}
 	return copied
+}
+
+const (
+	defaultPort = 8423
+	maxPort     = 65535
+)
+
+// portArg reads the board's port argument. No argument, or one that is not a whole number, is the default port; a whole number
+// outside 1-65535 is an error, never a port to listen on (t-f4ea).
+func portArg(args []string) (int, error) {
+	if len(args) == 0 {
+		return defaultPort, nil
+	}
+	p, err := strconv.Atoi(args[0])
+	if errors.Is(err, strconv.ErrRange) || (err == nil && (p < 1 || p > maxPort)) {
+		return 0, fmt.Errorf("canon-go: port %s is out of range: use 1-%d", args[0], maxPort)
+	}
+	if err != nil {
+		return defaultPort, nil
+	}
+	return p, nil
+}
+
+// firstFreePort is the first port from `from` up that inUse does not claim; false when all of them to maxPort are taken.
+func firstFreePort(from int, inUse func(int) bool) (int, bool) {
+	for port := from; port <= maxPort; port++ {
+		if !inUse(port) {
+			return port, true
+		}
+	}
+	return 0, false
 }
 
 func portInUse(port int) bool {
