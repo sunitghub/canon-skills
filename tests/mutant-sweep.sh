@@ -620,6 +620,7 @@ if (e)
   z = 2
 if [[ -n $a && -n $b ]]; then :; fi
 while [[ -n $c || -n $d ]]; do :; done
+if ((n > 3)) z = 1
 EOF
 git add q.sh && git commit -q -m quoting
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B4" --jobs 4
@@ -664,6 +665,7 @@ cat > "$WORK/want" <<'EOF'
 33:16 -n $b
 34:10 -n $c
 34:19 -n $d
+35:5 (n > 3)
 EOF
 want="$(cat "$WORK/want")"
 assert_eq "$want" "$got"
