@@ -684,6 +684,8 @@ esac
 if (cd /) 2>/dev/null && grep -q zz f; then :; fi
 if [ -n "$a" ] ||
    test -f nope; then :; fi
+if a ||
+   [[ -n $p && -n $q ]]; then :; fi
 EOF
 printf 'switch (k) { case 1: if (ready) f(); }\nif (one &&\n    two) f();\n' > k.js
 printf 'if a and b: print("y"[0:])\n' > one.py
@@ -698,7 +700,7 @@ printf '[%s,%s]' "$(hrow wide.sh $'echo start\n[ "$1" != no ] || exit 1\necho en
   "$(hrow e.crlf.sh '[ -f C ] || true' '[ -f C ] || exit 3')" > "$WORK/rows.json"
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B5" --jobs 4
 [[ "$code" == 0 ]] || fail "break-it: exit $code: $out"
-for want in 'wide.sh:3:1 ' 'hash.sh:1:29 ' 'hash.sh:2:17 ' 'hash.sh:4:9 ' 'hash.sh:6:26 ' 'hash.sh:8:4 ' 'k.js:1:26 ' 'k.js:3:5 ' \
+for want in 'wide.sh:3:1 ' 'hash.sh:1:29 ' 'hash.sh:2:17 ' 'hash.sh:4:9 ' 'hash.sh:6:26 ' 'hash.sh:8:4 ' 'hash.sh:10:7 ' 'hash.sh:10:16 ' 'k.js:1:26 ' 'k.js:3:5 ' \
   'one.py:1:4 a' 'nul.sh:3:1 ' 'attr.sh:2:1 ' ':x.sh:2:1 ' 'e.crlf.sh:5:1 ' 'e.crlf.sh:6:1 '; do
   grep -qF -- "unproven: $want" "$WORK/out" || fail "break-it: not listed: '$want': $out"
 done
