@@ -435,7 +435,7 @@ er check "$id"; assert_eq 0 "$code" "an ancestor of HEAD was refused: $out$err"
 
 # 9k. t-836a (C5): a row with no reason is not written, alone or beside a good one, whatever the gate's name
 before="$(cat "$t/acceptance.md")"; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
-for bad in "" "   " "$(printf '\302\240')" "-" "—" " - "; do
+for bad in "" "   " "$(printf '\302\240')" "-" "—" " - " "$(printf '\342\200\203')" "$(printf '\343\200\200')" "$(printf '\342\200\213')"; do
   for st in ran skipped; do
     for g in doc-audit reviewer eval; do
       set +e; out="$("$SPRINT" wrapup-row "$id" skill-eval ran "fine" "$g" "$st" "$bad" 2>&1)"; code=$?; set -e
@@ -445,6 +445,11 @@ for bad in "" "   " "$(printf '\302\240')" "-" "—" " - "; do
   done
 done
 set +e; out="$("$SPRINT" wrapup-row "$id" doc-audit ran "-" 2>&1)"; code=$?; set -e; assert_eq 1 "$code" "one empty row alone was written"
+# the same under a C locale, where [[:space:]] knows ASCII only
+for bad in "$(printf '\342\200\203')" "$(printf '\342\200\257')" "—"; do
+  set +e; out="$(LC_ALL=C "$SPRINT" wrapup-row "$id" doc-audit ran "$bad" 2>&1)"; code=$?; set -e
+  assert_eq 1 "$code" "blank reason '$bad' was written under LC_ALL=C"
+done
 assert_eq "$before" "$(cat "$t/acceptance.md")"; assert_eq "$n" "$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
 
 # 10. t-e201 (C5): a folder without git records no snapshot, so the age rule holds beside the E-to-M check

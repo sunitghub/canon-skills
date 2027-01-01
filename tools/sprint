@@ -3451,7 +3451,10 @@ _docs_unlock() {
 # is checked before any is written, so a bad one writes nothing.
 # a row's notes say something: not empty, blank (a no-break space included), `-` or `—` (what canon-go walk reads as no reason)
 _rule_row_reason() {
-  local t="${1//$'\xc2\xa0'/}"; t="${t//[[:space:]]/}"
+  local LC_ALL=C t="$1" b   # bytes, so the caller's locale does not decide what counts as blank
+  # no-break, U+2000 to U+200B (zero width), narrow no-break, medium mathematical and ideographic spaces
+  for b in $'\xc2\xa0' $'\xe2\x80'{$'\x80',$'\x81',$'\x82',$'\x83',$'\x84',$'\x85',$'\x86',$'\x87',$'\x88',$'\x89',$'\x8a',$'\x8b',$'\xaf'} $'\xe2\x81\x9f' $'\xe3\x80\x80'; do t="${t//$b/}"; done
+  t="${t//[[:space:]]/}"
   [[ -n "$t" && "$t" != - && "$t" != — ]]
 }
 cmd_wrapup_row() {
