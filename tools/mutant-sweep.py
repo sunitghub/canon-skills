@@ -16,7 +16,7 @@ environment and passed through.
 --reverts (t-713e) runs hand-picked revert proofs: each row of the JSON list {guard, file, from, to, test, expect} replaces `from`
 with `to` in its own clone of HEAD (push disabled), commits it and runs `test`, which must fail and print `expect`. Verdicts:
 PROVED, SURVIVED, ELSEWHERE (failed without `expect`), TIMEOUT, BAD-EXPECT (`expect` prints on the unchanged clone). It then lists
-every changed guard line no PROVED row touches. Exit 0 only when every row is PROVED, 1 otherwise, 2 on a bad row or a dirty tree.
+every changed condition no PROVED row changes. Exit 0 only when every row is PROVED, 1 otherwise, 2 on a bad row or a dirty tree.
 
 Canary (t-eb40): after the sweep, the real ~/.canon is scanned for the
 temp root's path; a hit is printed as `mutant-sweep: LEAK <file>` and exits 4, after the report.
@@ -559,7 +559,7 @@ def sh_conditions(m):
         headers.append((a, stop))
         parts = operands(m, a, stop, r'&&|\|\|')
         for pa, pb in parts:
-            if not any(pa <= t[0] < pb for t in tests) and (len(parts) > 1 or x.group(1) != 'while'):
+            if not any(t[0] < pb and pa < t[3] for t in tests) and (len(parts) > 1 or x.group(1) != 'while'):
                 out.append((pa, pb))
     for a, op, end in sh_chains(m):
         if inside(op) or any(h <= op < s for h, s in headers):
@@ -775,7 +775,10 @@ def unproven(base, proved):
         for path in sorted(x for x in r.stdout.split('\0') if x):
             if path.startswith('.tickets/') or is_test_path(path) or not os.path.isfile(path) or os.path.islink(path):
                 continue
-            text = subprocess.run(['git', 'cat-file', 'blob', f'HEAD:{path}'], capture_output=True).stdout.decode('utf-8', 'surrogateescape')
+            blob = subprocess.run(['git', 'cat-file', 'blob', f'HEAD:{path}'], capture_output=True)
+            if blob.returncode:
+                raise SystemExit(f'mutant-sweep: git cat-file failed for {shown(path)}')
+            text = blob.stdout.decode('utf-8', 'surrogateescape')
             lang = lang_of(path, text)
             if lang is None:
                 continue

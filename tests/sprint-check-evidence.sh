@@ -231,7 +231,7 @@ for w in covered message system not-a-check; do ans "$w: a second check does it"
 ans 'covered: no failing test is possible, line 9 checks it first'; ce "$ID"; rc 0 "longer reason: $out"
 # not an answer: each leaves tools/g.sh:3:11 unanswered
 one="1 unproven condition(s) have no answer: tools/g.sh:3:11"
-for r in 'covered: no failing test' 'system: (no failing test)' 'covered: No failing test.' 'covered:' 'covered:   ' 'because: a second check' 'a second check covers it'; do
+for r in 'covered: no failing test' 'system: (no failing test)' 'covered: .' 'covered: No failing test.' 'covered:' 'covered:   ' 'because: a second check' 'a second check covers it'; do
   ans "$r"; refused "$one"
 done
 printf -- '- tools/h x.sh:5:4 — system: cd fails\n' > "$TRI"; base="$(cat "$TRI")"

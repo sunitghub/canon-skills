@@ -618,6 +618,8 @@ if ((c) && (d))
   z = 1
 if (e)
   z = 2
+if [[ -n $a && -n $b ]]; then :; fi
+while [[ -n $c || -n $d ]]; do :; done
 EOF
 git add q.sh && git commit -q -m quoting
 bounded "$TOOL" --reverts "$WORK/rows.json" --base "$B4" --jobs 4
@@ -658,6 +660,10 @@ cat > "$WORK/want" <<'EOF'
 29:5 (c)
 29:12 (d)
 31:5 e
+33:7 -n $a
+33:16 -n $b
+34:10 -n $c
+34:19 -n $d
 EOF
 want="$(cat "$WORK/want")"
 assert_eq "$want" "$got"
