@@ -91,8 +91,8 @@ A condition is: in shell, each `&&`/`||` operand inside `[[ ]]`, `(( ))` or an `
 test; `X || <action>`, counted once with X (a row changing only the action covers it); a lone `if`/`elif <command>`. In awk inside a
 multi-line shell string and in Go, each operand of an `if` and a lone `if`. In Python and JS, each operand of an `if`. Any other line
 with a comparison, boolean, negation or dropped-operand mutant is one entry, and so is a line after one ending in `&&`, `||`, `and`
-or `or`. A row that edits two places on one line also covers what lies between them. Not seen: a Go `if` body on its `if` line, awk on one
-quoted line, a Python or JS bare truthiness test inside anything but an `if`, and any shape not named here. Give a guard the list
+or `or`. A row that edits two places on one line also covers what lies between them. Not seen: a Go `if` body on its `if` line, shell on a line
+that closes a string opened on an earlier line or inside `"$( )"`, awk on one quoted line, a Python or JS bare truthiness test inside anything but an `if`, and any shape not named here. Give a guard the list
 cannot see its own row.
 
 Answer each entry with a row, or with its own line in `.tickets/<id>/evidence/reverts-triage.md`:
