@@ -6,6 +6,12 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.167] - 2027-01-01
+
+- Fixed: `tests/run-board-spec.sh --no-guard` exits 1 when no test ran, instead of reading as green (t-1311).
+- Changed: where the mutation-test row reads `revert-proved by hand (N)`, `sprint check-evidence` and the evaluator's prompt refuse while a changed condition has neither a proved revert row nor a reason in `evidence/reverts-triage.md`, or while `reverts.log` is out of date (t-6fa4). `mutant-sweep --reverts` lists unproven items per condition, each with its column.
+- Fixed: `canon-go board` refuses a port outside 1-65535 with one line, instead of spinning forever or listening on a port it did not sign for (t-f4ea).
+
 ## [0.91.166] - 2026-12-31
 
 - Before the evaluator runs, the tests that use the names your change touched must have run green: `sprint fast-evidence` now runs them too, board cases included, and `sprint check-evidence` refuses until they have (a `manual: true` ticket, or a pipeline with fast-evidence off, is only told). `sprint callers <id> --answer "..."` records what you did about the other listed places.

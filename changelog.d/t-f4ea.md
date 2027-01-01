@@ -1,1 +1,0 @@
-- Fixed: `canon-go board` refuses a port outside 1-65535 with one line, instead of spinning forever or listening on a port it did not sign for (t-f4ea).
