@@ -10,6 +10,7 @@ package board
 
 import (
 	"bytes"
+	"canon/internal/walk"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -383,7 +384,7 @@ func pipelineModelFor(id string) *pipelineModel {
 // reader run starts Git Bash, and three in series made a project switch take seconds.
 func pipelineView(root string) map[string]any {
 	exists, text, problem := pipelineFileState(root)
-	out := map[string]any{"ok": true, "file": "canon-config/pipeline.yaml", "exists": exists, "text": text, "can_reset": exists && problem == ""}
+	out := map[string]any{"ok": true, "file": "canon-config/pipeline.yaml", "exists": exists, "text": text, "can_reset": exists && problem == "", "rules": walk.AllRules()}
 	if problem != "" {
 		out["ok"], out["error"] = false, problem
 		return out

@@ -277,6 +277,10 @@ func ListSession(w io.Writer, s *Session, notHere string) {
 		}
 		fmt.Fprintf(w, "  %-13s state: %s · last fired: %s\n", "", state, last)
 	}
+	fmt.Fprintln(w, "Node rules:")
+	for _, r := range NodeRules {
+		fmt.Fprintf(w, "  %-18s step: %s\n  %-18s checked: %s\n  %-18s %s\n", r.ID, strings.Join(r.Nodes, ", "), "", r.When, "", r.Does)
+	}
 }
 
 var sessionIDRe = regexp.MustCompile(`^[0-9a-zA-Z-]{1,64}$`)

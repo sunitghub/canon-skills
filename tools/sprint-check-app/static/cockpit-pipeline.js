@@ -60,7 +60,14 @@ function pipeLoading(pid) {
   $('fac-pipe-src').innerHTML = `<span class="spin" aria-hidden="true"></span>Loading ${esc(p ? p.name : pid)}\u2026`;
 }
 
+// t-836a: the rules canon checks (GET /api/pipeline's `rules`, the table `sprint rules` prints). Read only: no switch, button or input.
+function renderRules(rules) {
+  $('fac-pipe-rules').hidden = !rules.length;
+  $('fac-pipe-rule-rows').innerHTML = rules.map(r => `<div class="pl-rule" data-pl-rule="${escAttr(r.id)}"><div class="pl-rule-at">${esc(r.nodes.length ? r.nodes.map(checkName).join(', ') : 'Session')}</div><div><span class="pl-n">${esc(r.id)}</span><span class="pl-w">${esc(r.does)}</span><span class="pl-w">Checked: ${esc(r.when)}</span></div></div>`).join('');
+}
+
 function renderEmpty() {
+  renderRules([]);
   pipeData = null;
   $('fac-pipe-rows').innerHTML = '';
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: a card for a project that is gone must not stay
@@ -131,6 +138,7 @@ function render(d) {
   yaml.textContent = d.exists && d.text ? d.text : `extends: ${d.tier || 'balanced'}\n# a change adds only what differs, for example:\n# off: [mutation-test]\n# wrapup-order: [doc-audit, code-reviewer, code-simplifier]\n`;
   sum.textContent = d.exists ? 'The file in canon-config/' : 'The file a first change would write';
   $('fac-pipe-cardprev').innerHTML = '';   // t-2755: cleared first, so an unreadable file never leaves the last project's card
+  renderRules(d.rules || []);   // canon's own table, so it draws also beside an unreadable project file
   $('fac-pipe-follow').innerHTML = '';   // an unreadable file says nothing of a tier
   $('fac-pipe-use').hidden = true;
   $('fac-pipe-commit').hidden = true; $('fac-pipe-steps-n').textContent = 'Steps and gates'; $('fac-pipe-steps-sum').textContent = '';

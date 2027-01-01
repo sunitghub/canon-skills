@@ -481,4 +481,22 @@ while IFS=$'\t' read -r _ id kind _ lk _ _ _ _ _ _ _ _ _ about; do              
 done < <("$P" resolve --full)
 # t-e8fe: canon's own canon-config/pipeline.yaml is valid. Prod path: every `sprint` command in this repo reads it, and no other suite does.
 "$P" check --project "$ROOT" >/dev/null || fail "pipeline: canon's own canon-config/pipeline.yaml is not valid"
+# t-836a (C1, C2): `verifies` names what canon checks when a node's step ends, from canon's default only. Protects every `sprint`
+# command that runs a node's rules.
+want="spec-check report.model|approve-plan plan.clean-text|code-simplifier row.reason|code-reviewer row.reason|doc-audit row.reason|skill-eval row.reason|break-it row.reason|reviewer report.model|security-review row.reason|mutation-test row.reason|fast-evidence suites.optional|eval report.transcript,report.graded-head,report.model|"
+assert_eq "$want" "$("$P" verifies | tr '\t\n' ' |')"
+assert_eq "$(printf 'eval\treport.transcript,report.graded-head,report.model')" "$("$P" verifies eval)"
+assert_eq "" "$("$P" verifies build)"
+rc=0; out="$("$P" verifies nope 2>&1)" || rc=$?; [[ $rc == 2 && "$out" == *"unknown node 'nope'"* ]] || fail "pipeline: verifies nope exited $rc: $out"
+rc=0; out="$("$P" check --project "$(mkproj 'extends: balanced\nverifies: report.model\n')" 2>&1)" || rc=$?
+[[ $rc == 2 && "$out" == *"unsupported line"* ]] || fail "pipeline: a project verifies: was not refused ($rc): $out"
+refuse_default "verifies must be node rule ids" "nodes:\n  - id: a\n    kind: step\n    order: 1\n    locked: false\n    verifies: Bad id\n"
+# every id has a checker in tools/sprint or tools/evidence.sh, and only gate-done, eval-report check and approve run the node runner
+for r in $("$P" verifies | cut -f2 | tr ',' ' '); do
+  fn="_rule_${r//[.-]/_}"; grep -q "^$fn() {" "$ROOT/tools/sprint" "$ROOT/tools/evidence.sh" || fail "pipeline: no $fn() checks the rule $r"
+done
+# the runner's callers: approve, gate-done (the other gates) and the eval hand-back, which gate-done and eval-report check alone call
+calls() { grep -v '^ *#' "$ROOT/tools/sprint" | grep -oE "$1" | LC_ALL=C sort | tr '\n' '|'; }
+assert_eq '_verify_node "$(|_verify_node approve-plan|_verify_node eval|' "$(calls '_verify_node (eval|approve-plan|"\$\()')"
+assert_eq '_eval_handback "$id" "$tdir" |_eval_handback "$id" "$tdir" "$name" report.model|' "$(calls '_eval_handback "\$id" "\$tdir"( "\$name" report\.model| )')"
 echo "PASS: pipeline ($CASES fuzz cases)"

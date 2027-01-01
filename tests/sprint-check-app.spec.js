@@ -26033,6 +26033,14 @@ test.describe('Factory Pipeline (t-3a58)', () => {
   const TIER_NAMES = { economy: 'Economy', balanced: 'Balanced', max: 'Max quality', 'checker-not-builder': 'Checker \u2260 builder' };
   const tierFixed = (tier, id) => (tier === 'max' || tier === 'checker-not-builder') && (id === 'spec-check' || id === 'reviewer');
 
+  // t-836a: the rule list GET /api/pipeline answers with (walk.AllRules; the Go route test pins the real table)
+  const RULES = [
+    { id: 'stop-ignored', nodes: [], when: 'a sprint step command, after canon asked for a fresh session', does: 'refuses the step until the agent ends its turn or a new prompt arrives' },
+    { id: 'report.model', nodes: ['spec-check', 'reviewer', 'eval'], when: 'sprint gate-done', does: 'refuses a report whose Model line names another model than sprint gate-prompt dispatched' },
+    { id: 'row.reason', nodes: ['code-simplifier', 'code-reviewer', 'doc-audit', 'skill-eval', 'break-it', 'security-review', 'mutation-test'], when: 'sprint wrapup-row, for any gate name', does: 'refuses a Wrapup Gates row with no reason' },
+    { id: 'plan.clean-text', nodes: ['approve-plan'], when: 'sprint approve', does: 'refuses control characters in plan.md or acceptance.md <img src=x onerror=window.__pwn=1>' },
+  ];
+
   // one project's state and the routes that serve it; `log` collects every call
   function board(page, per = {}) {
     const st = {}; const log = [];
@@ -26061,7 +26069,7 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       return { ok: true, file: 'canon-config/pipeline.yaml', exists: s.exists, text: s.text, can_reset: s.exists, changed, nodes, created,
         tier: s.tier, tier_name: TIER_NAMES[s.tier], user_tier: utier, user_tier_name: TIER_NAMES[utier], follows: s.tier === utier, light: s.light,
         untouched: !s.text.split('\n').some(l => l.trim() && !l.trim().startsWith('#') && !l.startsWith('extends:')),   // t-114e: as the board's pipelineUntouched
-        committed: !s.exists || s.committed !== false };   // t-323f: a write leaves the file uncommitted until the test commits it
+        committed: !s.exists || s.committed !== false, rules: RULES };   // t-323f: a write leaves the file uncommitted until the test commits it
     };
     const render = s => { s.text = 'extends: ' + s.tier + '\n' + (s.off.size ? `off: [${[...s.off].join(', ')}]\n` : '') + (s.wrapup.join() !== wrapupIds.join() ? `wrapup-order: [${s.wrapup.join(', ')}]\n` : ''); };
     return page.route('**/api/pipeline**', async r => {
@@ -26157,6 +26165,45 @@ test.describe('Factory Pipeline (t-3a58)', () => {
 
   // t-4cf5: a tier-gated node switched off still runs on high-risk sprints, so its row is not struck (the Sprint progress card says the same);
   // a plain switched-off node keeps the strike. Protects the Factory > Pipeline list's rows.
+  // t-836a (C9): protects Factory > Pipeline's read-only Rules section: closed by default, every rule with all its node names, no control
+  test('Rules is a closed, read-only section under the steps, opened by keyboard, listing every rule (t-836a) @webkit', async ({ page }) => {
+    await board(page);
+    await open(page);
+    const box = page.locator('#fac-pipe-rules'), rows = box.locator('.pl-rule');
+    await expect(box).not.toHaveAttribute('open', /.*/);
+    await expect(rows.first()).toBeHidden();
+    await box.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(rows).toHaveCount(RULES.length);
+    await expect(rows.nth(0).locator('.pl-rule-at')).toHaveText('Session');
+    for (const r of RULES) {
+      const row = box.locator(`[data-pl-rule="${r.id}"]`);
+      await expect(row).toContainText(r.does);
+      await expect(row).toContainText('Checked: ' + r.when);
+    }
+    expect((await rows.nth(2).locator('.pl-rule-at').textContent()).split(', ')).toHaveLength(7);
+    await expect(box.locator('button, input, select, textarea, [role="switch"], a')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
+    await expect(page.locator('[role="tab"]', { hasText: /^Rules$/ })).toHaveCount(0);
+    for (const width of [1280, 760]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), theme);
+        const bad = await box.evaluate(el => [...el.querySelectorAll('summary, summary *, .pl-rule > div, .pl-rule span')]
+          .filter(n => n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).display !== 'inline').map(n => n.textContent.slice(0, 40)));
+        expect(bad, `${theme} ${width}: cut off`).toEqual([]);
+        const boxes = await rows.evaluateAll(els => els.map(e => { const [a, b] = [...e.children].map(c => c.getBoundingClientRect()); return { top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom, right: Math.max(a.right, b.right), over: a.right > b.left + 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1 }; }));
+        boxes.forEach((b, i) => {
+          expect(b.over, `${theme} ${width}: row ${i} columns overlap`).toBe(false);
+          expect(b.right, `${theme} ${width}: row ${i} runs off the page`).toBeLessThanOrEqual(width);
+          if (i) expect(b.top, `${theme} ${width}: row ${i} overlaps the one above`).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 1);
+        });
+      }
+    }
+    await page.locator('#nav-admin').click();
+    await expect(page.getByText('What canon checks, and when')).toBeHidden();
+  });
+
   test('a switched-off tier-gated row says high-risk only and is not struck (t-4cf5)', async ({ page }) => {
     const b = await board(page);
     b.of('proj-a').off.add('reviewer'); b.of('proj-a').off.add('mutation-test');

@@ -205,6 +205,14 @@ rules_start notice; turn "$(prompt $NEW '<task-notification> done')"; ask
 rules_start lifted2; turn; ask; event session.fresh stage=close outcome=skipped reason=prompt; runs "an outcome"
 rules_start lifted3; turn; ask; event close.asked; runs "a later close.asked"
 rules_start lifted4; turn; ask; event sprint.started; runs "a newer sprint"
+# t-836a (C8): `sprint rules` lists the session rules and every node rule, with and without a ticket. Protects `sprint rules`.
+for out in "$(cd "$P" && "$ROOT/tools/sprint" rules)" "$(cd "$P" && "$ROOT/tools/sprint" rules "$id")"; do
+  for r in stop-ignored stage-model plan.clean-text report.transcript report.graded-head report.model row.reason suites.optional spec.on suites.listed proofs.answered; do
+    [[ "$out" == *"  $r "* ]] || fail "sprint rules does not list $r: $out"
+  done
+  assert_contains "$out" "step: spec-check, reviewer, eval"; assert_contains "$out" "checked: sprint wrapup-row, for any gate name"
+done
+[[ "$(cd "$P" && "$ROOT/tools/sprint" rules "$id")" == *"state: "* ]] || fail "sprint rules <id> lost the session rules' state lines"
 rules_start lifted5; session; ask; runs "no assistant line in the transcript"
 rules_start lifted6; rm -rf "$CFG/projects"; ask; runs "no transcript"
 rules_start lifted7; turn; ask
