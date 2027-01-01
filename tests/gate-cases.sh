@@ -413,7 +413,7 @@ done
 assert_contains "$out" "recorded  reviewer-mirror-push-false-positive"; assert_contains "$out" "  ok        eval-verdict-worktree-copy (guard)"   # t-6be7: a run case since the warning exists
 
 # a scratch tree of the guards, weakened one line each: the case that records the miss must fail
-copy_tree() { mkdir -p "$1"; (cd "$ROOT" && tar -cf - --exclude=tools/canon-go --exclude=tools/canon-go-bin tools tests/board-spec-guard.js tests/board-spec-baseline.json) | tar -xf - -C "$1"; }
+copy_tree() { mkdir -p "$1"; (cd "$ROOT" && tar -cf - --exclude=tools/canon-go --exclude=tools/canon-go-bin tools skills/sprint/pipeline.yaml tests/board-spec-guard.js tests/board-spec-baseline.json) | tar -xf - -C "$1"; }
 weak="$WORK/weak-guard"; copy_tree "$weak"
 sed -i.bak 's/^\(.*\)!Object.keys(r.tests).length) violations.push(/\1false) violations.push(/' "$weak/tests/board-spec-guard.js"; rm -f "$weak/tests/board-spec-guard.js.bak"
 cmp -s "$ROOT/tests/board-spec-guard.js" "$weak/tests/board-spec-guard.js" && fail "gate-cases: the weakened board-spec guard is identical to the real one"

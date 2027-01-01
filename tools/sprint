@@ -1270,7 +1270,8 @@ cmd_repair_escapes() {
 # --ready ask the same question). 0 when it may be approved, 1 when refused, 2 when a check cannot run; why goes to stderr. Writes nothing.
 _approve_refusals() {
   local id="$1" root="$2" plan="$3" signoff wout wrc=0
-  _gate_ctrl_chars "$id" "$root/.tickets/$id" "sprint approve" || return 1   # t-7d5a: never pin corrupted text
+  # an install with no pipeline.sh has no rule list; the walk below refuses it, so nothing passes unchecked
+  [[ ! -f "$SCRIPT_DIR/pipeline.sh" ]] || _verify_node approve-plan "$id" "$root/.tickets/$id" || return 1
   signoff="$(_acceptance_section "Sign-off" "$plan")"
   grep -qE '^[[:space:]]*[-*] \[[ xX]\] Plan approved' <<< "$signoff" \
     || { echo "sprint approve: plan.md has no '- [ ] Plan approved' box under ## Sign-off" >&2; return 1; }
@@ -3536,16 +3537,35 @@ _eval_report_shape() {
   return "$bad"
 }
 
-# _eval_handback <id> <ticket dir> [<report name>] — t-87bd: the close's own checks on the evaluator's report, run as it hands back (gate-done,
-# `sprint eval-report check`): a transcript of a real run backs it (Claude Code; Copilot's relay-report copies the report from the session
-# record, and elsewhere the close skips the check too), then the graded commit is whole. Each failure prints the close's message and is recorded.
-_eval_handback() {
-  local id="$1" tdir="$2" name="${3:-eval-report.md}"
-  if [[ "$(_report_harness)" == claude ]]; then
-    _gate_eval_report_transcript "$id" "$tdir" "$name" || { _gate_reject "$id" "$tdir" evaluator missing_transcript; return 1; }
-  fi
-  _gate_eval_report_fresh "$id" "$tdir" "$name" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; return 1; }
+# _verify_node <node> <id> <ticket dir> [<report name> [<skip ids>]] — t-836a: the rules pipeline.yaml's `verifies:` names for <node>, run
+# as its step ends, in that order; the first failure stops. One function per id, `_rule_<id>`, which prints its own refusal and records it.
+# <skip ids>: rules this caller does not run, space separated. An id with no checker refuses: it never passes unchecked.
+_verify_node() {
+  local node="$1" id="$2" tdir="$3" name="${4:-}" skip=" ${5:-} " out ids r fn
+  out="$("$SCRIPT_DIR/pipeline.sh" verifies "$node")" || { echo "sprint: cannot read the rules of the $node step, so $id is not accepted" >&2; return 1; }
+  ids="${out#*$'\t'}"
+  for r in ${ids//,/ }; do
+    [[ "$skip" != *" $r "* ]] || continue
+    fn="_rule_${r//[.-]/_}"
+    declare -F "$fn" >/dev/null || { echo "sprint: the $node step names the rule '$r', which nothing checks, so $id is not accepted (run canon update)" >&2; return 1; }
+    "$fn" "$id" "$tdir" "$name" "$node" || return 1
+  done
 }
+
+# a transcript of a real run backs the report (Claude Code; Copilot's relay-report copies the report from the session record, and
+# elsewhere the close skips the check too)
+_rule_report_transcript() {
+  [[ "$(_report_harness)" == claude ]] || return 0
+  _gate_eval_report_transcript "$1" "$2" "$3" || { _gate_reject "$1" "$2" evaluator missing_transcript; return 1; }
+}
+_rule_report_graded_head() {
+  _gate_eval_report_fresh "$1" "$2" "$3" || { _gate_reject "$1" "$2" evaluator graded_head_stale; return 1; }
+}
+_rule_plan_clean_text() { _gate_ctrl_chars "$1" "$2" "sprint approve"; }   # t-7d5a: never pin corrupted text
+
+# _eval_handback <id> <ticket dir> [<report name> [<skip ids>]] — t-87bd: the close's own checks on the evaluator's report, run as it hands
+# back (gate-done, `sprint eval-report check`): the eval step's rules.
+_eval_handback() { _verify_node eval "$1" "$2" "${3:-eval-report.md}" "${4:-}"; }
 
 # sprint eval-report <show|check> <id> [--second] — t-87bd. `show` prints the evaluator's report and checks its shape (the evaluator's last
 # command, eval.md step 8: it puts the run-id in its transcript, which the close reads); `check` runs the hand-back checks alone. Read-only.

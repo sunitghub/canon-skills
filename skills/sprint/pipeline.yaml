@@ -16,6 +16,8 @@
 #       produces: <rule id>     optional; the node's postcondition, an internal/artifact rule (`canon-go walk`; t-2bfe). A node's preconditions are every
 #                               earlier ON node's produces (derived from order, never listed): sprint next names a miss and sprint approve refuses on one
 #       about: "<one line>"    optional; what the check does, in plain words: the Admin > Model tiers check list shows it (t-1d4a; every check has one: tests/pipeline.sh)
+#       verifies: <ids>         optional, canon's default only; rules checked when the node's step ends, comma-joined (t-836a: walk.NodeRules
+#                               owns each one; tools/sprint and tools/evidence.sh hold its _rule_<id> checker)
 #       note: "<what to do>"    optional; what sprint next prints when the node's produces does not hold
 #       with: <node id>         optional; a later node this one is dispatched beside (t-a4e8: skill-eval and break-it go out in the reviewer's batch),
 #                               so it is not one of that node's preconditions (sprint gate-prompt); it still is one of every node after
@@ -51,6 +53,7 @@ nodes:
   - id: approve-plan
     kind: you
     order: 30
+    verifies: plan.clean-text
     locked: true
     reason: "Always runs: no code before the user approves the plan."
     produces: plan.approved-stamp
@@ -164,6 +167,7 @@ nodes:
     kind: agent
     about: "A fresh agent grades each acceptance criterion against the code; it decides whether the sprint closes."
     order: 100
+    verifies: report.transcript,report.graded-head
     locked: true
     reason: "Always runs: the binding evaluator is the floor of every close."
     prompt: skills/sprint/reference/eval.md

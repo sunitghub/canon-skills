@@ -7,6 +7,7 @@
 #                                                    a node with `only:` (it exists for one ticket option) or `before_approval: true` (it runs before the plan is approved,
 #                                                    so it cannot change after it; t-9b13) is left out of the plain list, so the approve-time pin is unchanged)
 #   pipeline.sh ids                                  the default's node ids, one per line
+#   pipeline.sh verifies [<node>]                    <node><TAB><rule ids> canon checks when that node's step ends (t-836a)
 #   pipeline.sh check [--project <dir>]              validate; prints "pipeline: ok (N nodes)"
 #   pipeline.sh light [--project <dir>]              the project's light check, on or off (t-7a51; absent: off; economy: on unless the file says off; max: off)
 #   pipeline.sh tier [--project <dir>] [--nodes]     the project's tier id (t-84b1); --nodes: `tier <id>`, then one line per node, <id> <locked|tier|open> <on|off> (who fixes the node, and the tier's default)
@@ -35,7 +36,7 @@ MAX_BYTES=65536
 SEED_FILE="${PIPELINE_SEED:-$SCRIPT_DIR/sprint-check-app/model-tiers.json}"   # t-525d: the tier ids are this file's presets (the test points it at a copy)
 TIER_IDS=""; TIER_DEFAULT=""
 
-usage() { sed -n '2,16p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$_SOURCE" | sed 's/^# \{0,1\}//'; }
 die() { echo "pipeline: $*" >&2; exit 2; }
 
 # read -d '' (not $(cat <<…)): bash 3.2 mis-parses a quote inside a heredoc in a command substitution; read returns 1 at EOF, hence || true
@@ -74,7 +75,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if (line ~ /^    [a-z_]+: /) {
       if (N == 0) fail(f, ln, "a field before any '- id:'")
       k = line; sub(/^    /, "", k); idx = index(k, ": "); key = substr(k, 1, idx - 1); v = val(f, ln, substr(k, idx + 2))
-      if (key !~ /^(kind|order|locked|reason|group|when|prompt|skip_on|only|before_approval|produces|note|with|about)$/) fail(f, ln, "unknown field '" key "'")
+      if (key !~ /^(kind|order|locked|reason|group|when|prompt|skip_on|only|before_approval|produces|note|with|about|verifies)$/) fail(f, ln, "unknown field '" key "'")
       if ((N, key) in HAVE) fail(f, ln, "field '" key "' twice in node '" ID[N] "'")
       HAVE[N, key] = 1; F[N, key] = v; continue
     }
@@ -94,6 +95,7 @@ function parse_default(f,   st, innodes, k, idx, key, v, i) {
     if ((i, "only") in HAVE && F[i, "only"] != "manual") fail(f, 0, "node '" ID[i] "': only must be manual")
     if ((i, "before_approval") in HAVE && F[i, "before_approval"] != "true") fail(f, 0, "node '" ID[i] "': before_approval must be true")
     if ((i, "produces") in HAVE && F[i, "produces"] !~ /^[a-z]+\.[a-z-]+$/) fail(f, 0, "node '" ID[i] "': produces must be an artifact rule id (internal/artifact)")
+    if ((i, "verifies") in HAVE && F[i, "verifies"] !~ /^[a-z]+\.[a-z-]+(,[a-z]+\.[a-z-]+)*$/) fail(f, 0, "node '" ID[i] "': verifies must be node rule ids (walk.NodeRules), comma-joined")
   }
   # t-a4e8: `with` names a later node this one is dispatched beside (it is not that node's precondition: canon-go walk --at)
   for (i = 1; i <= N; i++) if ((i, "with") in HAVE) {
@@ -186,6 +188,12 @@ BEGIN {
   dflt = ENVIRON["PIPE_DEFAULT"]; proj = ENVIRON["PIPE_PROJECT"]; full = ENVIRON["PIPE_FULL"]
   TIERID = "balanced"
   parse_default(dflt)
+  if (ENVIRON["PIPE_VERIFIES"] != "") {   # t-836a: canon's default only; a project file cannot hold the field
+    one = ENVIRON["PIPE_VERIFIES"]
+    if (one != "*" && !(one in SEEN)) { printf "pipeline: unknown node '%s'\n", one > "/dev/stderr"; exit 2 }
+    for (i = 1; i <= N; i++) if (((i, "verifies") in HAVE) && (one == "*" || one == ID[i])) print ID[i] "\t" F[i, "verifies"]
+    exit 0
+  }
   if (proj != "") {
     parse_override(proj)
     for (id in ONSET) if (id in OFFSET) fail(proj, ONLN[id], "node '" id "' is in both on and off")
@@ -340,6 +348,10 @@ case "$cmd" in
     if [[ -n "$astier" ]]; then load_tiers; tier_valid "$astier" || die "--as: not a tier: $astier"; fi
     [[ -z "$astier" || -z "$project" ]] || die "--as takes no --project"
     run_resolve "$project" "" "" "$([[ -n "$nodes" ]] && echo nodes || echo id)" "$astier" ;;
+  verifies)   # t-836a: <node><TAB><rule ids>, what canon checks when a node's step ends; the check's own owner is walk.NodeRules
+    [[ $# -le 1 ]] || die "verifies takes at most one node id"
+    [[ -f "$DEFAULT_FILE" ]] || die "canon's default pipeline is missing: $DEFAULT_FILE"
+    PIPE_DEFAULT="$DEFAULT_FILE" PIPE_VERIFIES="${1:-*}" awk "$PROG" </dev/null ;;
   tiers)   # t-525d: the tier ids (one per line), or --default: the seed's default
     [[ $# -eq 0 || ( $# -eq 1 && "$1" == --default ) ]] || die "tiers takes at most --default"
     load_tiers
