@@ -974,12 +974,12 @@ optional_want() {
   RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || return 0
   grep -q '^OPTIONAL=(' <<< "$RUNNER" || return 0
   base="$(change_base)"; [[ -n "$base" ]] || return 0
-  git -C "$root" diff --name-only -z --no-renames "$base" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" 2>/dev/null || return 1
+  git -C "$root" diff --name-only -z --no-renames "$base" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" || return 1
   while IFS= read -r -d '' p; do paths+=("$p"); done < "$nfile"
   (( ${#paths[@]} )) || return 0
   rf="$(mktemp)" || return 1
   printf '%s\n' "$RUNNER" > "$rf"
-  out="$(CANON_SUITE_RUNNER="$rf" bash "$SCRIPT_DIR/covering-suites.sh" "$root" --optional "${paths[@]}" 2>/dev/null)" || { rm -f "$rf"; return 1; }
+  out="$(CANON_SUITE_RUNNER="$rf" bash "$SCRIPT_DIR/covering-suites.sh" "$root" --optional "${paths[@]}")" || { rm -f "$rf"; return 1; }
   rm -f "$rf"
   OPT_WANT="$out"
 }

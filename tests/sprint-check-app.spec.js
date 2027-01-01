@@ -26201,7 +26201,8 @@ test.describe('Factory Pipeline (t-3a58)', () => {
       }
     }
     await page.locator('#nav-admin').click();
-    await expect(page.getByText('What canon checks, and when')).toBeHidden();
+    await expect(page.locator('#mt-step-evaluator')).toBeVisible();   // Admin > Model tiers still draws, with no rule list in it
+    await expect(page.locator('#view-admin .pl-rule, #view-admin #fac-pipe-rules')).toHaveCount(0);
   });
 
   test('a switched-off tier-gated row says high-risk only and is not struck (t-4cf5)', async ({ page }) => {

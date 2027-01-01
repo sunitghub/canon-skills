@@ -428,6 +428,11 @@ assert_contains "$out$err" "graded-head ${side:0:7} is not HEAD or an ancestor";
 assert_eq "$before" "$(state)"; assert_eq "$(( n + 1 ))" "$(rejected graded_head_stale)"
 er check "$id"; assert_eq 1 "$code"; assert_contains "$out$err" "is not HEAD or an ancestor"
 
+# an ancestor of HEAD passes: a commit that changes nothing came after the grading
+graded="$(git rev-parse HEAD)"; git commit -q --allow-empty -m after
+gp evaluator; printf 'evaluator-run-id: %s-13\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: x\n' "$(date +%s)" "$graded" > "$t/eval-report.md"
+er check "$id"; assert_eq 0 "$code" "an ancestor of HEAD was refused: $out$err"
+
 # 9k. t-836a (C5): a row with no reason is not written, alone or beside a good one, whatever the gate's name
 before="$(cat "$t/acceptance.md")"; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
 for bad in "" "   " "$(printf '\302\240')" "-" "—" " - "; do
