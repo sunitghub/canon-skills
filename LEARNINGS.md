@@ -1,10 +1,12 @@
 # Learnings
 
-learnings-sweep last run: 01-01-2027 12:20
+learnings-sweep last run: 01-01-2027 06:22
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2026-12-31 | [t-1311](.tickets/t-1311/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
+| 2026-12-31 | [t-f4ea](.tickets/t-f4ea/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
 | 2027-01-01 | [t-6fa4](.tickets/t-6fa4/learnings.md) | Proving every new check by hand cannot be finished from a list that reads shell by regex: three evaluators each found a different unlisted or misjudged one, and a `system:` triage reason was false for a file dropped from git but kept on disk | UNPROMOTED |
 | 2026-12-31 | [t-e2cf](.tickets/t-e2cf/learnings.md) | A new refusal also reached the callers that must only tell (Manual, step off), and a new close test passed with its fix removed because another path did the same work; test each told-only case and see the test fail without the guard. | UNPROMOTED |
 | 2026-12-31 | [t-ec73](.tickets/t-ec73/learnings.md) | Revert proofs are not complete when `mutant-sweep`'s unproven list is answered: it lists no `-n`, `-L`, `-f`, `[[ =~ ]]` or `\|\| true` check, so sweep those by hand before the evaluator. | UNPROMOTED |
