@@ -3,6 +3,7 @@
 # tests/suite-map.txt (the one owner of the map). The pre-commit hook runs only these; the close's full stamp stays the gate.
 #
 # Usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>...
+#        covering-suites.sh <project root> --optional <path>...   (the optional suites the paths need, one label per line; t-836a)
 #
 # Prints one of:
 #   ALL<TAB><reason>                  (one or more lines): run the full suite; each line names a path that forced it
@@ -26,9 +27,10 @@
 set -euo pipefail
 shopt -s extglob   # t-e8fe: map patterns may use !(...) and @(...)
 
-usage() { echo "usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>..." >&2; exit 2; }
+usage() { echo "usage: covering-suites.sh <project root> [--precommit] --staged | <project root> [--precommit] <path>... | <project root> --optional <path>..." >&2; exit 2; }
 [[ $# -ge 2 ]] || usage
 ROOT="$1"; shift
+OPTIONAL=0; if [[ "$1" == "--optional" ]]; then OPTIONAL=1; shift; [[ $# -ge 1 ]] || usage; fi
 PRECOMMIT=0; if [[ "$1" == "--precommit" ]]; then PRECOMMIT=1; shift; [[ $# -ge 1 ]] || usage; fi
 [[ -d "$ROOT" ]] || { echo "covering-suites: no such folder: $ROOT" >&2; exit 2; }
 MAP_NAME="tests/suite-map.txt"   # one literal: evidence.sh scope-audit reads a tests path followed by a variable as a suite built at run time
@@ -43,11 +45,13 @@ else
   PATHS="$(printf '%s\n' "$@")"
 fi
 
-if [[ ! -f "$MAP" ]]; then printf 'ALL\tno tests/suite-map.txt\n'; exit 0; fi
+if [[ ! -f "$MAP" ]]; then (( OPTIONAL )) || printf 'ALL\tno tests/suite-map.txt\n'; exit 0; fi
 
 # t-ef9c: evidence.sh check names a copy of the graded runner instead, because check runs nothing from the tree it judges: the labels are
 # its `"$ROOT/<label>"` lines (the OPTIONAL list's too) and `suite <label> …` lines, read as text (tests/evidence.sh pins that they include every --list label on canon's runner).
+OPT_LABELS=""
 if [[ -n "${CANON_SUITE_RUNNER:-}" ]]; then
+  OPT_LABELS="$(sed -nE -e '/^OPTIONAL=\(/,/^\)/s#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
   LABELS="$(sed -nE -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
   [[ -n "$LABELS" ]] || { echo "covering-suites: $CANON_SUITE_RUNNER names no suite" >&2; exit 1; }
   RUN_LABELS="$(sed -nE -e '/^OPTIONAL=\(/,/^\)/d' -e 's#^  "\$ROOT/([A-Za-z0-9._/-]+)"$#\1#p' -e 's#^  suite ([A-Za-z0-9._/-]+) .*#\1#p' -- "$CANON_SUITE_RUNNER")" || { echo "covering-suites: cannot read $CANON_SUITE_RUNNER" >&2; exit 1; }
@@ -58,7 +62,7 @@ else
   if grep -qF -- '--list-optional' "$ROOT/scripts/test.sh" 2>/dev/null; then
     _opt="$(bash "$ROOT/scripts/test.sh" --list-optional 2>/dev/null)" || { echo "covering-suites: scripts/test.sh --list-optional failed" >&2; exit 1; }
   fi
-  if [[ -n "$_opt" ]]; then LABELS+="$NL$_opt"; fi
+  if [[ -n "$_opt" ]]; then LABELS+="$NL$_opt"; OPT_LABELS="$_opt"; fi
 fi
 [[ -n "$LABELS" ]] || { echo "covering-suites: scripts/test.sh --list printed no suites" >&2; exit 1; }
 is_label() { grep -qxF -- "$1" <<<"$LABELS"; }
@@ -79,6 +83,25 @@ while read -r pat toks; do
     esac
   done
 done <<<"$ROWS"
+
+# --optional (t-836a): the optional suites (no full run starts them) that these paths' rows name by label, or that are a changed path
+# themselves, whatever else the change selects; one label per line, nothing when there is none.
+if (( OPTIONAL )); then
+  [[ -n "$OPT_LABELS" ]] || exit 0
+  is_opt() { grep -qxF -- "$1" <<<"$OPT_LABELS"; }
+  found=""
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    if is_opt "$p"; then found+="$p$NL"; fi
+    while read -r pat toks; do
+      # shellcheck disable=SC2254
+      case "$p" in $pat) ;; *) continue ;; esac
+      for t in $toks; do if is_opt "$t"; then found+="$t$NL"; fi; done
+    done <<<"$ROWS"
+  done <<<"$PATHS"
+  printf '%s' "$found" | awk '!seen[$0]++'
+  exit 0
+fi
 
 # Suites whose source names <path>: the path as written, or its last two parts (`reference/complete.md` from a skill folder).
 # named_text <text>...: suites whose source contains any <text> (t-1941: `@named:<text>`).

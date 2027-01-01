@@ -1349,4 +1349,11 @@ rm -rf "$ED"; ev check "$ID" --tsv; assert_eq 0 "$code"; assert_eq "" "$out"
 rm -f .tickets/ACTIVE .tickets/ACTIVE.beat
 echo "evidence: check --tsv gives the same verdicts and records no work beat (t-bdba)"
 
+# t-836a: `--optional` names the optional suites the paths' rows or the paths themselves pick, also where the rest means the full suite
+opt_of() { bash "$ROOT/tools/covering-suites.sh" "$ROOT" --optional "$@"; }
+assert_eq "tests/bench-vs-plain.sh" "$(opt_of bench/vs-plain/README.md tools/sprint)"
+assert_eq "tests/bench-vs-plain.sh" "$(opt_of tools/sprint tests/bench-vs-plain.sh)"
+assert_eq "" "$(opt_of tools/sprint)"
+assert_eq "tests/bench-vs-plain.sh" "$(CANON_SUITE_RUNNER="$ROOT/scripts/test.sh" opt_of bench/vs-plain/README.md)"
+
 echo "evidence: ok"

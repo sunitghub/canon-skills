@@ -221,10 +221,10 @@ assert_contains "$err" "verdict line in the wrong shape"; assert_eq "$before" "$
 # 7d. a NO review logs outcome fail and keeps the reason; a Model line with no (source) writes none; a verdict word on the reason line is dropped
 gp reviewer; review "x"
 awk '/^## Verdict/ { print; print "NO — the guard is untested"; exit } { print }' "$t/review-notes.md" > "$W/rn"; cat "$W/rn" > "$t/review-notes.md"
-sed -i.bak -e 's/^Model: .*/Model: opus/' -e 's/^Act On: none$/Act On: the guard is untested, plan.md:1/' "$t/review-notes.md"; rm -f "$t/review-notes.md.bak"
+sed -i.bak -e 's/^Model: .*/Model: sonnet/' -e 's/^Act On: none$/Act On: the guard is untested, plan.md:1/' "$t/review-notes.md"; rm -f "$t/review-notes.md.bak"
 gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "NO review: $err"
 assert_contains "$(tail -1 .claude/subagent-runs.jsonl)" '"outcome":"fail"'
-assert_eq "| reviewer | ran | verdict: NO — the guard is untested (model: opus) |" "$(row reviewer)"
+assert_eq "| reviewer | ran | verdict: NO — the guard is untested (model: sonnet) |" "$(row reviewer)"
 
 # 8. the close checklist leaves the gates' steps to sprint close (t-ca5c; t-2756 folded them into gate-done, which close runs)
 cl="$ROOT/skills/sprint/reference/complete-checklist.md"
@@ -369,6 +369,66 @@ er show "$id" --second; assert_eq 0 "$code" "$err"; assert_contains "$out" "pass
 rm -f "$t/eval-report-2.md"; er show "$id" --second; assert_eq 1 "$code"; assert_contains "$err" "eval-report: no "; assert_contains "$err" "/$t/eval-report-2.md"
 er show "$id" --bogus; assert_eq 1 "$code"; assert_contains "$err" "Usage: sprint eval-report"
 assert_eq "$listing" "$(ls -A "$t")"
+
+# 9i. t-836a (C3): a report's Model line must name what gate-prompt dispatched; a refusal logs the role's reason and writes nothing
+rejected() { cat "$CANON_HOME"/events/*.jsonl | grep -F '"kind":"gate.rejected"' | grep -F "\"ticket\":\"$id\"" | grep -cF "\"reason\":\"$1\"" || true; }
+state() { cat .claude/subagent-runs.jsonl "$t/acceptance.md"; ls "$t"/gate-done.* 2>/dev/null || true; }
+rn() { review "ok"; printf '%s\n' "$1" > "$W/m"; awk -v f="$W/m" 'BEGIN { getline m < f } /^Model:/ { print m; next } { print }' "$t/review-notes.md" > "$W/rn"; cat "$W/rn" > "$t/review-notes.md"; }
+spec() { printf '# Spec check: %s\n%s\n\n## Verdict\nREADY — fine\n' "$id" "$1" > "$t/spec-review.md"; }
+ev() { printf 'evaluator-run-id: %s-11\ngraded-head: %s\n%s\n\n## Verdict\npass: m\n' "$(date +%s)" "$(git rev-parse HEAD)" "$1" > "$t/eval-report.md"; }
+rm -f "$TXD"/*
+rm -f "$t/gate-model.reviewer"; "$SPRINT" gate-prompt "$id" reviewer --check >/dev/null 2>&1 || true
+[[ ! -e "$t/gate-model.reviewer" ]] || fail "gate-prompt --check recorded a model"
+gp reviewer; assert_grep '^sonnet' "$t/gate-model.reviewer"
+for role in reviewer evaluator speccheck; do
+  case "$role" in reviewer) w=rn reason=review_model; gp reviewer ;; evaluator) w=ev reason=report_model; gp evaluator ;; speccheck) w=spec reason=report_model; "$SPRINT" gate-prompt "$id" speccheck --again >/dev/null 2>&1 || fail "gate-prompt speccheck" ;; esac
+  for bad in 'Model: haiku (x)' 'Model:' 'Model:   ' 'No such line' "Model: sonnet$(printf '\302\240')x" "Model: %s$(printf '\033')[31m$(head -c 10000 /dev/zero | tr '\0' a)"; do
+    "$w" "$bad"; before="$(state)"; n="$(rejected "$reason")"
+    gd "$role" "${TOK[@]}"; assert_eq 1 "$code" "$role accepted Model line '${bad:0:40}': $out"
+    assert_contains "$err" "cannot accept the $role's report"; assert_contains "$err" "Next: sprint gate-prompt $id $role"
+    assert_eq "$before" "$(state)" "$role: a refused gate-done wrote something"
+    assert_eq "$(( n + 1 ))" "$(rejected "$reason")" "$role: no gate.rejected $reason"
+    [[ "$err" != *$'\033'* && ${#err} -lt 1000 ]] || fail "$role: report text reached the terminal uncleaned"
+  done
+  want="$(awk '{ print $1; exit }' "$t/gate-model.$role")"
+  "$w" "Model: $want"$'\r'; gd "$role" "${TOK[@]}"; assert_eq 0 "$code" "$role with the dispatched model (CRLF): $err"
+done
+# a pick changed after the dispatch does not refuse; no record is said and goes on
+gp reviewer; sed -i.bak 's/^Tier: high-risk.*/& | Gate model: haiku/' "$t/plan.md"; rm -f "$t/plan.md.bak"
+rn 'Model: sonnet'; gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "a changed pick refused the dispatched model: $err"
+sed -i.bak 's/ | Gate model: haiku//' "$t/plan.md"; rm -f "$t/plan.md.bak"
+gp reviewer; rm -f "$t/gate-model.reviewer"; rn 'Model: anything'
+gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "$err"; assert_contains "$out" "Model line is not checked"
+# Gate model: session takes any model id, never the placeholder
+sed -i.bak 's/^Tier: high-risk.*/& | Gate model: session/' "$t/plan.md"; rm -f "$t/plan.md.bak"
+gp reviewer; assert_grep '^<your' "$t/gate-model.reviewer"
+rn 'Model: <your model id> (Gate model override — session)'; gd reviewer "${TOK[@]}"; assert_eq 1 "$code" "the placeholder was accepted"
+rn 'Model: claude-x-1 (Gate model override — session)'; gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "$err"
+sed -i.bak 's/ | Gate model: session//' "$t/plan.md"; rm -f "$t/plan.md.bak"
+# eval-report check does not run the rule
+gp evaluator; ev 'Model: haiku'; er check "$id"; assert_eq 0 "$code" "eval-report check compared the model: $out$err"
+
+# 9j. t-836a (C4): a graded commit that is not HEAD or an ancestor is refused at hand-back, also when its tree is the same
+side="$(git commit-tree 'HEAD^{tree}' -p HEAD -m side)"
+gp evaluator; now="$(date +%s)"; printf 'evaluator-run-id: %s-12\ngraded-head: %s\nModel: sonnet\n\n## Verdict\npass: x\n' "$now" "$side" > "$t/eval-report.md"
+before="$(state)"; n="$(rejected graded_head_stale)"
+gd evaluator "${TOK[@]}"; assert_eq 1 "$code" "a sibling commit was accepted"
+assert_contains "$out$err" "graded-head ${side:0:7} is not HEAD or an ancestor"; assert_contains "$out$err" "Next: sprint gate-prompt $id evaluator"
+assert_eq "$before" "$(state)"; assert_eq "$(( n + 1 ))" "$(rejected graded_head_stale)"
+er check "$id"; assert_eq 1 "$code"; assert_contains "$out$err" "is not HEAD or an ancestor"
+
+# 9k. t-836a (C5): a row with no reason is not written, alone or beside a good one, whatever the gate's name
+before="$(cat "$t/acceptance.md")"; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
+for bad in "" "   " "$(printf '\302\240')" "-" "—" " - "; do
+  for st in ran skipped; do
+    for g in doc-audit reviewer eval; do
+      set +e; out="$("$SPRINT" wrapup-row "$id" skill-eval ran "fine" "$g" "$st" "$bad" 2>&1)"; code=$?; set -e
+      assert_eq 1 "$code" "empty reason '$bad' was written for $g"
+      assert_contains "$out" "the $g row needs a reason"; assert_contains "$out" "sprint wrapup-row $id $g $st \"<reason>\""
+    done
+  done
+done
+assert_eq "$before" "$(cat "$t/acceptance.md")"; assert_eq "$n" "$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
 
 # 10. t-e201 (C5): a folder without git records no snapshot, so the age rule holds beside the E-to-M check
 nogit="$W/nogit"; mkdir "$nogit"; cd "$nogit"

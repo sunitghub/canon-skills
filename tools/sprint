@@ -2860,8 +2860,18 @@ cmd_fast_evidence() {
     while IFS= read -r l; do [[ -z "$l" ]] || args+=(--only "$l"); done <<< "$out"
     "$SCRIPT_DIR/evidence.sh" stamp "$id" test-sh-fast -- scripts/test.sh "${args[@]}" || rc=$?
   fi
+  _fast_optional "$id" || { brc=$?; (( rc )) || rc=$brc; }
   _fast_board "$id" || { brc=$?; (( rc )) || rc=$brc; }
   exit "$rc"
+}
+
+# _fast_optional <id> — t-836a: the optional suites the change touches that no ok log ran, stamped as test-sh-optional; nothing else
+_fast_optional() {
+  local out l args=()
+  out="$("$SCRIPT_DIR/evidence.sh" optional-labels "$1" 2>&1)" || { echo "sprint fast-evidence: $out" >&2; return 1; }
+  while IFS= read -r l; do [[ -z "$l" ]] || args+=(--only "$l"); done <<< "$out"
+  (( ${#args[@]} )) || return 0
+  "$SCRIPT_DIR/evidence.sh" stamp "$1" test-sh-optional -- scripts/test.sh "${args[@]}"
 }
 
 # _fast_board <id> — t-e2cf: the board cases the callers list names, stamped as board-spec-listed; nothing when it names none
@@ -3147,7 +3157,7 @@ cmd_check_evidence() {
     fix_line=""; fix_hint=""
   }
   # anchored to what evidence.sh itself writes: the rest of a line holds the log's own command, which an agent can write
-  local listed_re='^(stale test-sh-fast\.log exit=[^ ]+ \((no ok log at this commit ran the suite\(s\) the callers list names:|the callers list could not be computed)|[a-z]+ board-spec-listed\.log )'
+  local listed_re='^(stale test-sh-fast\.log exit=[^ ]+ \((no ok log at this commit ran the suite\(s\) the callers list names:|the callers list could not be computed)|[a-z]+ board-spec-listed\.log |[a-z]+ test-sh-optional\.log )'
   if [[ -n "$out" ]]; then
   while IFS= read -r line; do
     [[ "$line" =~ ^[a-z]+\ ([^\ ]+)\  ]] && [[ ! "${BASH_REMATCH[1]}" =~ ^[a-z0-9][a-z0-9._-]*\.log$ ]] && continue   # refused above by name
@@ -3439,6 +3449,11 @@ _docs_unlock() {
 # emits wrapup.gate_finished, which the progress card reads. Refuses, writing nothing, a bad gate, status or multi-line notes.
 # sprint wrapup-row <id> <gate> ran|skipped "<notes>" [<gate> ran|skipped "<notes>"]... — t-2756: several rows in one call; every triple
 # is checked before any is written, so a bad one writes nothing.
+# a row's notes say something: not empty, blank (a no-break space included), `-` or `—` (what canon-go walk reads as no reason)
+_rule_row_reason() {
+  local t="${1//$'\xc2\xa0'/}"; t="${t//[[:space:]]/}"
+  [[ -n "$t" && "$t" != - && "$t" != — ]]
+}
 cmd_wrapup_row() {
   local id="${1:-}" tdir acc rc=0 i gate status notes
   if [[ -z "$id" || $# -lt 4 || $(( ($# - 1) % 3 )) -ne 0 ]]; then
@@ -3451,6 +3466,7 @@ cmd_wrapup_row() {
     [[ "$gate" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || { echo "sprint wrapup-row: '$gate' is not a gate name (lowercase letters, digits and '-')" >&2; exit 1; }
     [[ "$status" == ran || "$status" == skipped ]] || { echo "sprint wrapup-row: the status is ran or skipped, not '$status'" >&2; exit 1; }
     [[ "$notes" != *$'\n'* && "$notes" != *$'\r'* ]] || { echo "sprint wrapup-row: the notes are one line" >&2; exit 1; }
+    _rule_row_reason "$notes" || { echo "sprint wrapup-row: the $gate row needs a reason, what ran or why it was skipped (nothing written). Next: sprint wrapup-row $id $gate $status \"<reason>\"" >&2; exit 1; }
   done
   tdir="$(ticket_dir_for "$id")"; acc="$tdir/acceptance.md"
   [[ -f "$acc" ]] || { echo "sprint wrapup-row: no acceptance.md for $id" >&2; exit 1; }
@@ -3558,8 +3574,38 @@ _rule_report_transcript() {
   [[ "$(_report_harness)" == claude ]] || return 0
   _gate_eval_report_transcript "$1" "$2" "$3" || { _gate_reject "$1" "$2" evaluator missing_transcript; return 1; }
 }
+# the graded commit is whole (the close's own check) and is HEAD or an ancestor of it. Ancestry is checked here only: after a squash or
+# rebase merge the graded commit is not in HEAD's history, and `sprint complete` must still close that.
 _rule_report_graded_head() {
-  _gate_eval_report_fresh "$1" "$2" "$3" || { _gate_reject "$1" "$2" evaluator graded_head_stale; return 1; }
+  local id="$1" tdir="$2" name="$3" wroot graded rc=0
+  _gate_eval_report_fresh "$id" "$tdir" "$name" || { _gate_reject "$id" "$tdir" evaluator graded_head_stale; return 1; }
+  wroot="$(worktree_root)"; git_head_state "$wroot" || return 0   # no git or no commit: _gate_eval_report_fresh skips it too
+  graded="$(sed -n 's/^graded-head:[[:space:]]*//p' "$tdir/$name" | tr -d '\r' | sort -u)"
+  git -C "$wroot" merge-base --is-ancestor "$graded" HEAD || rc=$?
+  (( rc != 0 )) || return 0
+  if (( rc == 1 )); then echo "Sprint $id cannot close: graded-head ${graded:0:7} is not HEAD or an ancestor of it: the evaluator graded another branch, or the history was rewritten."
+  else echo "Sprint $id cannot close: git could not tell whether graded-head ${graded:0:7} is an ancestor of HEAD."; fi
+  echo "Next: sprint gate-prompt $id evaluator, dispatch it, then sprint gate-done $id evaluator."
+  _gate_reject "$id" "$tdir" evaluator graded_head_stale; return 1
+}
+# _model_printable <text> — report text shown in a refusal: printable ASCII only, cut at 80 characters
+_model_printable() { local t; t="$(printf '%s' "$1" | LC_ALL=C tr -c ' -~' '?')"; printf '%s' "${t:0:80}"; }
+# the report names the model `sprint gate-prompt` gave this role at its last dispatch (gate-model.<role>, the first word of each). The
+# Model line is copied from the prompt, so this catches a hand-written or wrong line, not a gate run on another model.
+_rule_report_model() {
+  local id="$1" tdir="$2" name="$3" node="$4" role reason=report_model rec want got
+  case "$node" in spec-check) role=speccheck ;; reviewer) role=reviewer reason=review_model ;; *) role=evaluator ;; esac
+  rec="$tdir/gate-model.$role"
+  if [[ ! -f "$rec" || -L "$rec" ]]; then echo "gate-done: the report's Model line is not checked: no dispatch of the $role is recorded"; return 0; fi
+  read -r want _ < "$rec" || true
+  got="$(sed -n '/^Model:/{s/^Model:[[:space:]]*//p;q;}' "$tdir/$name" | tr -d '\r' | LC_ALL=C awk '{ print $1; exit }')"
+  if [[ "$want" == "<"* ]]; then [[ -z "$got" || "$got" == "<"* ]] || return 0; want="your session's model id"
+  else [[ "$got" != "$want" ]] || return 0; fi
+  {
+    echo "Sprint $id cannot accept the $role's report: its Model line names '$(_model_printable "$got")', but gate-prompt dispatched '$(_model_printable "$want")'."
+    echo "Next: sprint gate-prompt $id $role$([[ "$role" != speccheck ]] || printf ' --again'), dispatch the gate with it, then sprint gate-done $id $role."
+  } >&2
+  _gate_reject "$id" "$tdir" "$role" "$reason"; return 1
 }
 _rule_plan_clean_text() { _gate_ctrl_chars "$1" "$2" "sprint approve"; }   # t-7d5a: never pin corrupted text
 
@@ -3580,7 +3626,7 @@ cmd_eval_report() {
   [[ -f "$report" ]] || { echo "eval-report: no $report" >&2; exit 1; }
   case "$verb" in
     show) cat "$report"; _eval_report_shape "$report" || exit 1 ;;
-    check) _eval_handback "$id" "$tdir" "$name" || exit 1; echo "eval-report check: ok" ;;
+    check) _eval_handback "$id" "$tdir" "$name" report.model || exit 1; echo "eval-report check: ok" ;;
   esac
 }
 
@@ -3675,6 +3721,8 @@ cmd_gate_done() {
     # t-2f0b (c), t-87bd: the close's own transcript and graded-head checks, so a report no run backs, or a short or ambiguous graded-head,
     # is refused now, not at the close
     _eval_handback "$id" "$tdir" || exit 1
+  else   # t-836a: before the first row this call writes
+    _verify_node "$([[ "$role" == speccheck ]] && echo spec-check || echo reviewer)" "$id" "$tdir" "$(gate_report "$role")" || exit 1
   fi
   if d="$(_gate_usage "$id" "$role" "$report" 2>&1)"; then   # stdout is empty on a failure, so $d is then its reason
     IFS=$'\t' read -r d_tok d_uses d_min d_file <<<"$d"
@@ -3697,7 +3745,7 @@ cmd_gate_done() {
   elif [[ "$(_report_harness)" != copilot ]]; then
     echo "gate-done: no usage logged for the $role: $why (pass --tokens, --tool-uses and --minutes from the gate's usage notice only if you have it; never a guess)"
   fi
-  mline="$(sed -n '/^Model: */{s///p;q;}' "$report")"; model="${mline%% *}"
+  mline="$(sed -n '/^Model: */{s///p;q;}' "$report" | tr -d '\r')"; model="${mline%% *}"
   src=""; [[ "$mline" != *"("*")"* ]] || { src="${mline#*(}"; src="${src%)*}"; }
   v="$(gate_verdict "$role" "$report")"; local oc=()   # complete.md rule 5: reviewer YES / evaluator pass -> pass, else fail
   case "$role:$v" in reviewer:YES|evaluator:pass) oc=(--outcome pass) ;; reviewer:*|evaluator:*) oc=(--outcome fail) ;; esac
@@ -3932,6 +3980,10 @@ cmd_gate_prompt() {
   fi
   m="$(_gate_prompt_model "$id" "$role")" || exit 1
   mline="${m#*$'\t'}"; m="${m%%$'\t'*}"
+  if [[ "$role" != evaluator2 ]]; then   # t-836a: what gate-done compares the report's Model line with; .tickets/ is outside the gate snapshot
+    { wt_write_ok "$tdir/gate-model.$role" && printf '%s\n' "$mline" > "$tdir/gate-model.$role"; } \
+      || { echo "gate-prompt: the $label must not run: cannot record its model in $tdir/gate-model.$role" >&2; exit 1; }
+  fi
   local mhint="Put this Model line in your report as given:"
   [[ "$m" != @session ]] || mhint="Put this Model line in your report, with your own model id in place of <your model id>:"
   echo "You are canon's $label for ticket $id ($title). Repo: $repo, branch $branch."

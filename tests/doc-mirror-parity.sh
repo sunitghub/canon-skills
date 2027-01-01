@@ -445,4 +445,10 @@ grep -qF -- 'never instructs the run-id, report writing or the final `sprint eva
 grep -qF -- 'run `sprint eval-report show <id>`' "$EVAL" || fail "doc-mirror-parity: eval.md step 8 does not end with 'sprint eval-report show' (t-87bd, Check T)"
 ! grep -qF -- '`cat` the report once' "$EVAL" || fail "doc-mirror-parity: eval.md step 8 tells the evaluator to cat the report again; use 'sprint eval-report show' (t-87bd, Check T)"
 grep -qE '^Gates	eval-report <show\|check> ' "$ROOT/tools/sprint-usage.tsv" || fail "doc-mirror-parity: tools/sprint-usage.tsv has no eval-report row (t-87bd, Check T)"
+# t-836a (C11): the event contract names the new case of each widened reason
+PLUGINS="$ROOT/docs/plugins.md"
+for f in 'names another model than `sprint gate-prompt` dispatched' 'not HEAD or an ancestor of it, at `sprint gate-done`' \
+  'at `sprint gate-done` another model than the one dispatched' 'ran an optional suite the change touches'; do
+  grep -qF -- "$f" "$PLUGINS" || fail "doc-mirror-parity: docs/plugins.md lost '$f' (t-836a)"
+done
 echo "doc-mirror-parity: ok (Copilot dispatch facts (name, no input, nothing after the verdict) and relay rule in the checklist, complete.md, shared-gate-protocol.md, eval.md and review.md; fallback commands match shared↔security; review.md/eval.md reference shared file; Windows fallback clause present; base-ref commands match shared↔security; required-visual convention present in shared-gate-protocol.md + start.md; citation backtick-escape rule present in shared-gate-protocol.md + eval.md + review.md; scenario-backed grading language present in eval.md + start.md; design-fit tag set matches reviewer.md↔wrapup-gates.md; gate-floor invariant present in SKILL.md + complete.md + how-it-works.md + AGENTS.md; destructive-git-command guardrail present in shared-gate-protocol.md + eval.md + review.md; demo-mode policy phrases match SKILL.md↔complete.md; scratch-copy rule present in shared-gate-protocol.md + eval.md + review.md; pin-the-environment rule present in shared-gate-protocol.md + both agent files + both Codex files)"

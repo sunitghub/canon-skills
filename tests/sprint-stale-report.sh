@@ -126,6 +126,11 @@ STUB
   git add -f -A .tickets AGENTS.md CLAUDE.md docs/CLAUDE.md; git commit -qm "ticket docs and convention files"
   assert_contains "$(fr_complete)" "Sprint completed: $fid"
 
+  # t-836a (C4): a squash or rebase merge leaves the graded commit outside HEAD's history. `sprint complete` gains no ancestor rule
+  # (eval-report check has it: tests/sprint-gate-done.sh 9j), so a sibling commit with the same tree still closes
+  fr_ticket sibling; fr_report "$(git commit-tree 'HEAD^{tree}' -p HEAD -m sibling)"
+  assert_contains "$(fr_complete)" "Sprint completed: $fid"
+
   # a rename counts through its old path; a non-ASCII code path is named verbatim; a long change list still gets the full message
   fr_ticket rename; fr_report "$(git rev-parse HEAD)"
   git mv src/app.js dist/app.js; git commit -qm "move code into dist"

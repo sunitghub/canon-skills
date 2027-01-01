@@ -44,6 +44,7 @@ nodes:
     kind: agent
     about: "Checks the plan against the code before you approve it, so a wrong plan is caught before any code."
     order: 25
+    verifies: report.model
     locked: false
     before_approval: true
     prompt: skills/sprint/reference/spec-check.md
@@ -74,6 +75,7 @@ nodes:
     kind: gate
     about: "Looks over the changed code for needless complexity and trims it before review."
     order: 50
+    verifies: row.reason
     locked: false
     group: wrapup
     when: "code changed (not docs, comments or config only)"
@@ -85,6 +87,7 @@ nodes:
     kind: gate
     about: "A fresh agent reads the diff for bugs and rule breaks and lists what to fix."
     order: 52
+    verifies: row.reason
     locked: false
     group: wrapup
     when: "not a single-line or mechanical change"
@@ -96,6 +99,7 @@ nodes:
     kind: gate
     about: "Checks user-facing docs for overstated claims, missing steps and broken links or commands."
     order: 54
+    verifies: row.reason
     locked: false
     group: wrapup
     when: "user-facing docs or skill frontmatter changed"
@@ -107,6 +111,7 @@ nodes:
     kind: gate
     about: "Re-runs a skill's own eval cases when the skill or a gate agent changed."
     order: 60
+    verifies: row.reason
     locked: false
     when: "a skill or gate agent changed (tools/skill-eval-scope.sh)"
     prompt: skills/skill-eval/SKILL.md
@@ -118,6 +123,7 @@ nodes:
     kind: agent
     about: "Tries to break the change on purpose with hostile and edge-case input."
     order: 62
+    verifies: row.reason
     locked: false
     when: "high-risk or untrusted-input sprint"
     prompt: skills/sprint/reference/break-it.md
@@ -129,6 +135,7 @@ nodes:
     kind: agent
     about: "A second fresh agent reads the change for quality and scope before the evaluator grades it."
     order: 70
+    verifies: report.model
     locked: false
     prompt: skills/sprint/reference/review.md
     skip_on: light,manual,normal
@@ -138,6 +145,7 @@ nodes:
     kind: gate
     about: "Reviews the change for security problems before the close."
     order: 80
+    verifies: row.reason
     locked: true
     reason: "Always runs: it reviews the final diff for input, secrets and trust-boundary problems."
     prompt: skills/wrapup/gates/security-review.md
@@ -147,6 +155,7 @@ nodes:
     kind: gate
     about: "Mutates the changed lines and flags tests that still pass, so every test can fail."
     order: 90
+    verifies: row.reason
     locked: false
     when: "shell, JS, Python or Go logic files changed; needs python3 (skipped with a reason when it is missing)"
     prompt: skills/mutation-test/SKILL.md
@@ -155,6 +164,7 @@ nodes:
     note: "no mutation-test row: sprint wrapup-start <id> mutation-test, run the sweep (skills/mutation-test/SKILL.md) or record the skip and its reason with sprint wrapup-row <id> mutation-test (complete-checklist.md step 3)"
   - id: fast-evidence
     kind: step
+    verifies: suites.optional
     about: "The narrowed test run the evaluator reads, from the project's own test command."
     order: 95
     locked: false
@@ -167,7 +177,7 @@ nodes:
     kind: agent
     about: "A fresh agent grades each acceptance criterion against the code; it decides whether the sprint closes."
     order: 100
-    verifies: report.transcript,report.graded-head
+    verifies: report.transcript,report.graded-head,report.model
     locked: true
     reason: "Always runs: the binding evaluator is the floor of every close."
     prompt: skills/sprint/reference/eval.md

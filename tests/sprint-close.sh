@@ -53,9 +53,10 @@ rows_listed() { local -a g; IFS=, read -r -a g <<< "$1"; rows "${g[@]}"; }
 listed() { sed -n 's/^Then: sprint close [^ ]* //p' <<< "$out" | grep -oE -- '--row [a-z-]+' | awk '{print $2}' | paste -sd, -; }
 
 eval_report() {   # <pass|fail> — the fixture evaluator: its report, after the dispatch's snapshot
-  local v="$1"
-  printf 'evaluator-run-id: %s-%s\ngraded-head: %s\nModel: sonnet (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Criteria\n| Criterion | Status | Evidence |\n|---|---|---|\n| C1: the thing works | %s | x |\n\n## Test Plan\n| Item | Status | Notes |\n|---|---|---|\n| C1: `bash scripts/test.sh` (protects the close) | %s | x |\n\n## Verdict\n%s: fixture\n' \
-    "$(date +%s)" "$RANDOM" "$(git rev-parse HEAD)" "$v" "$v" "$v" > "$t/eval-report.md"
+  local v="$1" m=sonnet
+  [[ ! -f "$t/gate-model.evaluator" ]] || m="$(awk '{ print $1; exit }' "$t/gate-model.evaluator")"   # a gate copies the dispatched Model line
+  printf 'evaluator-run-id: %s-%s\ngraded-head: %s\nModel: %s (Admin Evaluator default, claude)\n\n# Eval Report\n\n## Criteria\n| Criterion | Status | Evidence |\n|---|---|---|\n| C1: the thing works | %s | x |\n\n## Test Plan\n| Item | Status | Notes |\n|---|---|---|\n| C1: `bash scripts/test.sh` (protects the close) | %s | x |\n\n## Verdict\n%s: fixture\n' \
+    "$(date +%s)" "$RANDOM" "$(git rev-parse HEAD)" "$m" "$v" "$v" "$v" > "$t/eval-report.md"
 }
 review() {   # [YES|NO]
   local act=none; [[ "${1:-YES}" == YES ]] || act="README.md:1 is wrong"

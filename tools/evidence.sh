@@ -46,7 +46,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_SOURCE")" && pwd)"
 source "$SCRIPT_DIR/ticket-root.sh"
 source "$SCRIPT_DIR/platform-lib.sh"   # machine_line (t-c542)
 
-usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] [--tsv] | evidence.sh fast-labels <ticket-id> | evidence.sh listed <ticket-id> | evidence.sh listed --base <sha> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
+usage() { echo "usage: evidence.sh stamp <ticket-id> <name> [--clean-copy] -- <command...> | evidence.sh check <ticket-id> [<graded-head>] [--tsv] | evidence.sh fast-labels <ticket-id> | evidence.sh optional-labels <ticket-id> | evidence.sh listed <ticket-id> | evidence.sh listed --base <sha> | evidence.sh precommit -- scripts/test.sh (the pre-commit hook) | evidence.sh stamp-to <log> -- <command...> (evidence-copy.sh --at) | evidence.sh emit-run <pre-commit-in-place|manual> <log> <exit> [only] | evidence.sh scope-audit | evidence.sh neutral" >&2; exit 2; }
 refuse() { echo "evidence: $*" >&2; exit 125; }
 die() { echo "evidence: $*" >&2; exit 2; }
 
@@ -72,7 +72,7 @@ mode="${1-}"
 # hand-off waits until the reuse check in stamp mode, so a matching pre-commit run is copied, not re-run
 CLEAN_COPY=0
 if [[ "$mode" == stamp && "${4-}" == --clean-copy && "${5-}" == -- ]]; then CLEAN_COPY=1; set -- "${@:1:3}" "${@:5}"; fi
-[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == listed || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to || "$mode" == keep || "$mode" == emit-run ]] || usage
+[[ "$mode" == stamp || "$mode" == check || "$mode" == fast-labels || "$mode" == listed || "$mode" == optional-labels || "$mode" == scope-audit || "$mode" == neutral || "$mode" == precommit || "$mode" == stamp-to || "$mode" == keep || "$mode" == emit-run ]] || usage
 shift
 id="" LISTED_BASE=""
 if [[ "$mode" == scope-audit || "$mode" == neutral ]]; then
@@ -513,7 +513,7 @@ if [[ "$mode" == emit-run ]]; then
 fi
 
 # --- check (and fast-labels and listed, which grade HEAD) ---
-[[ ( "$mode" != fast-labels && "$mode" != listed ) || $# -eq 0 ]] || usage
+[[ ( "$mode" != fast-labels && "$mode" != listed && "$mode" != optional-labels ) || $# -eq 0 ]] || usage
 graded="${1-}"
 if [[ -z "$graded" ]]; then graded="HEAD"
 else
@@ -964,6 +964,62 @@ fast_check() {
   fi
 }
 
+# optional_want — t-836a: the optional suites (scripts/test.sh --list-optional: no full run starts them) that the tracked paths changed
+# since change_base need, read from the map. Sets OPT_WANT; returns 1 when they cannot be computed. None in a project with no
+# scripts/test.sh or no suite map, or with no base to diff from.
+optional_want() {
+  OPT_WANT=""
+  local base p rf out paths=()
+  [[ -f "$root/tests/suite-map.txt" && "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] || return 0
+  RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || return 0
+  grep -q '^OPTIONAL=(' <<< "$RUNNER" || return 0
+  base="$(change_base)"; [[ -n "$base" ]] || return 0
+  git -C "$root" diff --name-only -z --no-renames "$base" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" 2>/dev/null || return 1
+  while IFS= read -r -d '' p; do paths+=("$p"); done < "$nfile"
+  (( ${#paths[@]} )) || return 0
+  rf="$(mktemp)" || return 1
+  printf '%s\n' "$RUNNER" > "$rf"
+  out="$(CANON_SUITE_RUNNER="$rf" bash "$SCRIPT_DIR/covering-suites.sh" "$root" --optional "${paths[@]}" 2>/dev/null)" || { rm -f "$rf"; return 1; }
+  rm -f "$rf"
+  OPT_WANT="$out"
+}
+
+# optional_scan — after the logs are classified: OPT_MISS, the wanted suites no ok log at this commit ran; OPT_STAMP, those no ok log
+# other than test-sh-optional.log ran (what one new test-sh-optional stamp must hold, so it never drops one it held).
+optional_scan() {
+  local i l ok have=$'\n' other=$'\n' got
+  OPT_MISS=""; OPT_STAMP=""
+  for i in ${FILES[@]+"${!FILES[@]}"}; do
+    ok=0; [[ ( "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ) || "${LINES[$i]}" == "covered "* ]] && ok=1
+    (( ok )) || continue
+    l="$(line2_of "${FILES[$i]}")"; [[ "$l" =~ $only_re ]] || continue
+    got="$(only_labels "$l")"$'\n'; have+="$got"
+    [[ "${FILES[$i]##*/}" == test-sh-optional.log ]] || other+="$got"
+  done
+  while IFS= read -r l; do
+    [[ -n "$l" ]] || continue
+    [[ "$have" == *$'\n'"$l"$'\n'* ]] || OPT_MISS+=" $l"
+    [[ "$other" == *$'\n'"$l"$'\n'* ]] || OPT_STAMP+="$l"$'\n'
+  done <<< "$OPT_WANT"
+}
+
+# the rule fast-evidence's verifies list names (t-836a): an optional suite the change touches is not skipped silently. A stale line for
+# test-sh-optional.log, which `sprint check-evidence` refuses like any other log.
+_rule_suites_optional() {
+  local i at=-1 bad
+  (( ! wt_dirty || ! ${#FILES[@]} )) || return 0   # tracked edits: every log is already stale
+  if ! optional_want; then
+    LINES+=("stale test-sh-optional.log exit=? (the optional suites this change needs could not be computed)"$'\n'"  hint: sprint fast-evidence $id"); return 0
+  fi
+  [[ -n "$OPT_WANT" ]] || return 0
+  optional_scan
+  [[ -n "$OPT_MISS" ]] || return 0
+  for i in ${FILES[@]+"${!FILES[@]}"}; do [[ "${FILES[$i]##*/}" != test-sh-optional.log ]] || at=$i; done
+  bad="(the change touches an optional suite no full run starts, and no ok log at this commit ran it:$(safe "$OPT_MISS"))"$'\n'"  hint: sprint fast-evidence $id"
+  if (( at < 0 )); then LINES+=("stale test-sh-optional.log exit=? $bad")
+  else LINES[$at]="stale test-sh-optional.log exit=${CODES[$at]} $bad"; fi
+}
+
 # hint_name_taken <log> — t-ef9c: a hint never names a log that already counts (fresh, exit 0); a stale or failing one is reused.
 hint_name_taken() {
   local j
@@ -1017,10 +1073,16 @@ for i in ${FILES[@]+"${!FILES[@]}"}; do
     LINES[$i]+=$'\n'"  hint: test-stamp reads only test-sh.log: stamp the full suite as test-sh: sprint evidence stamp $id test-sh -- scripts/test.sh"
   fi
 done
+if [[ "$mode" == optional-labels ]]; then   # what `sprint fast-evidence` stamps as test-sh-optional: nothing when all have run
+  optional_want || die "the optional suites this change needs could not be computed"
+  if [[ -n "$OPT_WANT" ]]; then optional_scan; [[ -z "$OPT_MISS" ]] || printf '%s' "$OPT_STAMP"; fi
+  exit 0
+fi
 if (( TSV )); then
   for i in ${FILES[@]+"${!FILES[@]}"}; do printf '%s\t%s\t%s\n' "${LINES[$i]%% *}" "${CODES[$i]}" "$(safe "${FILES[$i]##*/}")"; done
 else
   listed_check
+  _rule_suites_optional
   for l in ${LINES[@]+"${LINES[@]}"}; do echo "$l"; done
 fi
 exit 0

@@ -316,7 +316,7 @@ _close_stop_waiting() {
 }
 
 _close_stop_gate() {
-  local role="$1" err out rc=0 pat='^stale (test-sh-fast|board-spec-listed)\.log '
+  local role="$1" err out rc=0 pat='^stale (test-sh-fast|board-spec-listed|test-sh-optional)\.log '
   # t-e2cf: where the listed tests are only told (Manual, fast-evidence off), a log that is not there asks for no run
   if [[ "$(get_field "$CLOSE_TDIR/ticket.md" manual 2>/dev/null)" == true ]] || _fast_evidence_off "$CLOSE_ID"; then
     pat='^stale test-sh-fast\.log exit=[0-9]'

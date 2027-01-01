@@ -420,4 +420,62 @@ tb_stub 'exit 1'; assert_eq 1 "$(kept)" "a failed ticket-base lookup left an ent
 tb_stub "git -C '$L' rev-parse main"; assert_eq 2 "$(kept)"
 cd "$REPO"
 
+# t-836a (C6): an optional suite (no full run starts it) the change touches needs an ok log of its own, whatever else the change selects
+O="$WORK/opt"; oid=t-abcd; oed="$O/.tickets/$oid/evidence"
+mkdir -p "$O/.tickets/$oid" "$O/scripts" "$O/tests" "$O/bench" "$O/src"; cd "$O"
+git init -q -b main . && git config user.name t && git config user.email t@t
+echo '.tickets/' > .gitignore; echo '# t' > ".tickets/$oid/ticket.md"; echo a > src/a; echo a > bench/a; echo a > hub
+cat > scripts/test.sh <<'SH'
+#!/usr/bin/env bash
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+tests=(
+  "$ROOT/tests/a.sh"
+)
+OPTIONAL=(
+  "$ROOT/tests/opt.sh"
+)
+[[ "${1:-}" != --list ]] || { echo tests/a.sh; exit 0; }
+[[ "${1:-}" != --list-optional ]] || { echo tests/opt.sh; exit 0; }
+want=(); while (( $# )); do [[ "$1" != --only ]] || { want+=("$2"); shift; }; shift; done
+(( ${#want[@]} )) || want=(tests/a.sh)
+for t in "${want[@]}"; do bash "$ROOT/$t" || exit 1; done
+SH
+echo 'exit 0' > tests/a.sh; printf '[ ! -f red ] || exit 1\n' > tests/opt.sh
+printf 'bench/* tests/opt.sh\nhub ALL\nsrc/* tests/a.sh\n' > tests/suite-map.txt
+chmod +x scripts/test.sh
+git add .gitignore scripts tests bench src hub && git commit -qm base
+git checkout -qb work
+oce() { set +e; out="$(cd "$O" && bash "$ROOT/tools/sprint" check-evidence "$oid" "$@" 2>&1)"; code=$?; set -e; }
+ofe() { set +e; out="$(cd "$O" && bash "$ROOT/tools/sprint" fast-evidence "$oid" 2>&1)"; code=$?; set -e; }
+change() { git reset -q --hard main; rm -rf "$oed"; for f in "$@"; do echo b >> "$f"; done; git commit -qam change; }
+miss='the change touches an optional suite no full run starts, and no ok log at this commit ran it: tests/opt.sh'
+
+change bench/a
+oce; assert_eq 1 "$code" "$out"; assert_contains "$out" "$miss"; assert_contains "$out" "Next: sprint fast-evidence $oid"
+change bench/a hub   # the hub selects the full suite, which never starts the optional one
+oce; assert_eq 1 "$code" "$out"; assert_contains "$out" "$miss"
+ofe; assert_eq 0 "$code" "$out"; assert_contains "$(sed -n 2p "$oed/test-sh-optional.log")" "--only tests/opt.sh"
+oce; assert_eq 0 "$code" "$out"; oce --close; assert_eq 0 "$code" "$out"
+change tests/opt.sh hub   # the suite's own file, no map row for it
+oce; assert_eq 1 "$code" "$out"; assert_contains "$out" "$miss"
+oce --close; assert_eq 1 "$code" "--close passed a missing optional suite: $out"; assert_contains "$out" "$miss"
+change bench/a; ofe; assert_eq 0 "$code" "$out"
+echo c >> src/a; git commit -qam later   # stale
+oce; assert_eq 1 "$code" "$out"; assert_contains "$out" "test-sh-optional.log"
+change bench/a; touch red; ofe; assert_eq 1 "$code" "$out"; rm red
+oce; assert_eq 1 "$code" "a red optional log passed: $out"; assert_contains "$out" "$miss"
+change src/a; oce; [[ "$out" != *"optional suite"* ]] || fail "an untouched optional suite was asked for: $out"
+
+# told, never refused: a Manual ticket, and fast-evidence off
+change bench/a
+printf -- '---\nmanual: true\n---\n# t\n' > ".tickets/$oid/ticket.md"; oce
+assert_contains "$out" "note    stale test-sh-optional.log"; [[ "$out" != *"REFUSE  stale test-sh-optional"* ]] || fail "a Manual ticket was refused: $out"
+echo '# t' > ".tickets/$oid/ticket.md"
+mkdir -p canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > canon-config/pipeline.yaml; git add canon-config; git commit -qm off
+oce; assert_eq 0 "$code" "$out"; assert_contains "$out" "note    stale test-sh-optional.log"
+# no change at all for a project with no suite map, or no scripts/test.sh
+change bench/a; git rm -q tests/suite-map.txt; git commit -qm nomap; oce; [[ "$out" != *"optional suite"* ]] || fail "no map: $out"
+change bench/a; git rm -q scripts/test.sh; git commit -qm norunner; oce; [[ "$out" != *"optional suite"* ]] || fail "no runner: $out"
+cd "$REPO"
+
 echo "sprint-check-evidence: ok"
