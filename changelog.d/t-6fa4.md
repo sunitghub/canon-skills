@@ -1,0 +1,1 @@
+- Changed: where the mutation-test row reads `revert-proved by hand (N)`, `sprint check-evidence` and the evaluator's prompt refuse while a changed condition has neither a proved revert row nor a reason in `evidence/reverts-triage.md`, or while `reverts.log` is out of date (t-6fa4). `mutant-sweep --reverts` lists unproven items per condition, each with its column.
