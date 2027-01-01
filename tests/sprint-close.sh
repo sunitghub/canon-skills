@@ -491,5 +491,25 @@ mkdir canon-config; printf 'extends: canon-default\noff: [fast-evidence]\n' > ca
 rm "$log"; again; [[ ! -e "$log" ]] || fail "close ran fast-evidence although it is off: $out"
 rm -rf canon-config
 
+# 19. t-836a (C6): a touched optional suite that no run covered is stamped by close itself, and the close goes on to the evaluator
+new_project optional
+cat > scripts/test.sh <<'SH'
+#!/usr/bin/env bash
+tests=(
+  "$ROOT/tests/a.sh"
+)
+OPTIONAL=(
+  "$ROOT/tests/opt.sh"
+)
+[[ "${1:-}" != --list ]] || { echo tests/a.sh; exit 0; }
+[[ "${1:-}" != --list-optional ]] || { echo tests/opt.sh; exit 0; }
+exit 0
+SH
+mkdir -p tests; echo 'exit 0' > tests/a.sh; echo 'exit 0' > tests/opt.sh; printf 'README.md tests/opt.sh\n' > tests/suite-map.txt
+git add -A; git commit -q -m suites; git update-ref refs/remotes/origin/main HEAD
+new_ticket normal; cl; rows_listed "$(listed)"; cl "${ROWS[@]}"; assert_eq 0 "$code" "$out"
+assert_contains "$out" "dispatch the evaluator"
+assert_contains "$(sed -n 2p "$t/evidence/test-sh-optional.log")" "--only tests/opt.sh"
+
 DONE=1
 echo "sprint-close: ok"

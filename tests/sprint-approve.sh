@@ -161,6 +161,14 @@ mv ".tickets/$id/spec-review.md" "$project/keep.md"; ready; assert_eq 1 "$rc"; a
 rc=0; out="$(SPRINT_CHECK_BIN="$project/no-such-board" "$SPRINT" approve "$id" --ready 2>&1)" || rc=$?; assert_eq 2 "$rc"
 sed -i.bak '/Plan approved/d' "$plan"; rm -f "$plan.bak"; ready; assert_eq 1 "$rc"; assert_contains "$out" "no '- [ ] Plan approved' box"
 
+# 7c. t-836a (C7): control characters in plan.md or acceptance.md refuse approve and --ready, through approve-plan's verifies list
+for bad in "$plan" ".tickets/$id/acceptance.md"; do
+  cp "$bad" "$project/keep.md"; printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nAdd \a x\n' > "$bad"
+  ready; assert_eq 1 "$rc"; assert_contains "$out" "sprint approve: $id's planning files hold control characters"
+  out="$(run_fail "$SPRINT" approve "$id")"; assert_contains "$out" "hold control characters"; assert_contains "$out" "sprint repair-escapes $id"
+  mv "$project/keep.md" "$bad"
+done
+
 # 8. trailing spaces on Approach lines do not change the pin
 printf '# Plan\n\n## Sign-off\n- [ ] Plan approved\n\n## Approach\nstep one\n' > "$plan"
 "$SPRINT" approve "$id" >/dev/null

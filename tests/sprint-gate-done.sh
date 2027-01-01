@@ -405,6 +405,17 @@ gp reviewer; assert_grep '^<your' "$t/gate-model.reviewer"
 rn 'Model: <your model id> (Gate model override — session)'; gd reviewer "${TOK[@]}"; assert_eq 1 "$code" "the placeholder was accepted"
 rn 'Model: claude-x-1 (Gate model override — session)'; gd reviewer "${TOK[@]}"; assert_eq 0 "$code" "$err"
 sed -i.bak 's/ | Gate model: session//' "$t/plan.md"; rm -f "$t/plan.md.bak"
+# a refusal leaves another ticket's files as they were
+mkdir -p .tickets/t-zzzz; echo '# other' > .tickets/t-zzzz/acceptance.md; other="$(find .tickets/t-zzzz -type f -exec cksum {} +)"
+gp reviewer; rn 'Model: nope'; gd reviewer "${TOK[@]}"; assert_eq 1 "$code"
+assert_eq "$other" "$(find .tickets/t-zzzz -type f -exec cksum {} +)"; rm -rf .tickets/t-zzzz
+# a rule id nothing checks refuses and names it, never a pass
+bogus="$W/bogus"; copy_canon_tree "$bogus"
+sed -i.bak 's/^    verifies: report.model$/    verifies: report.model,no.such/' "$bogus/skills/sprint/pipeline.yaml"
+gp reviewer; review "ok"; sed -i.bak "s/^Model: .*/Model: $(awk '{ print $1; exit }' "$t/gate-model.reviewer")/" "$t/review-notes.md"; rm -f "$t/review-notes.md.bak"
+before="$(state)"; set +e; out="$("$bogus/tools/sprint" gate-done "$id" reviewer "${TOK[@]}" 2>&1)"; code=$?; set -e
+assert_eq 1 "$code" "an unchecked rule id passed: $out"; assert_contains "$out" "names the rule 'no.such', which nothing checks"; assert_eq "$before" "$(state)"
+rm -rf "$bogus"
 # eval-report check does not run the rule
 gp evaluator; ev 'Model: haiku'; er check "$id"; assert_eq 0 "$code" "eval-report check compared the model: $out$err"
 
@@ -428,6 +439,7 @@ for bad in "" "   " "$(printf '\302\240')" "-" "—" " - "; do
     done
   done
 done
+set +e; out="$("$SPRINT" wrapup-row "$id" doc-audit ran "-" 2>&1)"; code=$?; set -e; assert_eq 1 "$code" "one empty row alone was written"
 assert_eq "$before" "$(cat "$t/acceptance.md")"; assert_eq "$n" "$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
 
 # 10. t-e201 (C5): a folder without git records no snapshot, so the age rule holds beside the E-to-M check
