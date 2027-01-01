@@ -987,19 +987,19 @@ optional_want() {
 # optional_scan — after the logs are classified: OPT_MISS, the wanted suites no ok log at this commit ran; OPT_STAMP, those no ok log
 # other than test-sh-optional.log ran (what one new test-sh-optional stamp must hold, so it never drops one it held).
 optional_scan() {
-  local i l ok have=$'\n' other=$'\n' got
+  local i l ok have=$'\n' elsewhere=$'\n' got
   OPT_MISS=""; OPT_STAMP=""
   for i in ${FILES[@]+"${!FILES[@]}"}; do
     ok=0; [[ ( "${KINDS[$i]}" == fresh && "${CODES[$i]}" == 0 ) || "${LINES[$i]}" == "covered "* ]] && ok=1
     (( ok )) || continue
     l="$(line2_of "${FILES[$i]}")"; [[ "$l" =~ $only_re ]] || continue
     got="$(only_labels "$l")"$'\n'; have+="$got"
-    [[ "${FILES[$i]##*/}" == test-sh-optional.log ]] || other+="$got"
+    [[ "${FILES[$i]##*/}" == test-sh-optional.log ]] || elsewhere+="$got"
   done
   while IFS= read -r l; do
     [[ -n "$l" ]] || continue
     [[ "$have" == *$'\n'"$l"$'\n'* ]] || OPT_MISS+=" $l"
-    [[ "$other" == *$'\n'"$l"$'\n'* ]] || OPT_STAMP+="$l"$'\n'
+    [[ "$elsewhere" == *$'\n'"$l"$'\n'* ]] || OPT_STAMP+="$l"$'\n'
   done <<< "$OPT_WANT"
 }
 
