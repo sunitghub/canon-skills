@@ -247,6 +247,14 @@ if [[ ! -r "$TRI" ]]; then refused "2 unproven condition(s) have no answer (reve
 chmod 644 "$TRI"
 # CRLF, a NUL and a byte that is not UTF-8 change no answer
 printf -- '- tools/g.sh:3:11 — covered: caf\xe9 \0x\r\n- tools/h x.sh:5:4 — system: cd fails\r\n' > "$TRI"; LC_ALL=en_US.UTF-8 ce "$ID"; quiet; rc 0 "CRLF, NUL, bad byte: $out"
+# the clean-up of both files: a CR or a NUL neither hides an answer nor makes one (tools/sprint, _reverts_unproven_check)
+printf -- '- tools/g.sh:3:11 \xe2\x80\x94 covered: no failing test\r\n- tools/h x.sh:5:4 \xe2\x80\x94 system: cd fails\r\n' > "$TRI"; refused "1 unproven condition(s) have no answer: tools/g.sh:3:11"
+printf -- '- tools/g.sh:3\0:11 \xe2\x80\x94 covered: x\n- tools/h x.sh:5:4 \xe2\x80\x94 system: cd fails\n' > "$TRI"; ce "$ID"; quiet; rc 0 "NUL in a triage key: $out"
+ans 'covered: x'
+P2='PROVED 49  SURVIVED 0  ELSEWHERE 0  TIMEOUT 0  BAD-EXPECT 0'
+rlog "$P2\nunproven: tools/g.sh:3:11 x\r\nunproven total: 1 (per condition)\r"; ce "$ID"; quiet; rc 0 "CRLF log: $out"
+rlog "$P2\nunproven: tools/g.sh:3:11 x\nunproven total: 1\0000 (per condition)"; ce "$ID"; quiet; rc 0 "NUL in the log: $out"
+two
 # unusable log: each refuses with the stamp command, whatever the triage says
 ans 'covered: x'
 old="reverts.log is from an older mutant-sweep (lines not listed per condition)"
