@@ -6,6 +6,11 @@ All notable changes to canon are listed here, newest first, in [Keep a Changelog
 
 ## [Unreleased]
 
+## [0.91.168] - 2027-01-02
+
+- Added: a step's result is checked when it ends. `sprint gate-done` refuses a gate report whose `Model:` line names another model than the one dispatched, and an evaluator commit outside HEAD's history; `sprint wrapup-row` refuses a row with no reason; `sprint check-evidence` refuses when an optional test suite the change touches never ran (`sprint fast-evidence` runs it). Each refusal names the next command (t-836a).
+- Added: `sprint rules` and a read-only Rules section on Factory > Pipeline list every rule and when it is checked (t-836a).
+
 ## [0.91.167] - 2027-01-01
 
 - Fixed: `tests/run-board-spec.sh --no-guard` exits 1 when no test ran, instead of reading as green (t-1311).
