@@ -1,10 +1,11 @@
 # Learnings
 
-learnings-sweep last run: 01-01-2027 06:22
+learnings-sweep last run: 01-01-2027 22:08
 
 <!-- canon:learnings:BEGIN -->
 | Date | Ticket | Finding | Status |
 |---|---|---|---|
+| 2027-01-01 | [t-836a](.tickets/t-836a/learnings.md) | A break-it agent told only by its prompt to stay in a snapshot ran a fixture script with no set -e in the real checkout and committed stubs there; scratch scripts need a checked cd and a dispatch needs a snapshot around it | UNPROMOTED |
 | 2026-12-31 | [t-1311](.tickets/t-1311/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
 | 2026-12-31 | [t-f4ea](.tickets/t-f4ea/learnings.md) | Lesson from the noticed lines above | UNPROMOTED |
 | 2027-01-01 | [t-6fa4](.tickets/t-6fa4/learnings.md) | Proving every new check by hand cannot be finished from a list that reads shell by regex: three evaluators each found a different unlisted or misjudged one, and a `system:` triage reason was false for a file dropped from git but kept on disk | UNPROMOTED |
