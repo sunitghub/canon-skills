@@ -972,7 +972,8 @@ optional_want() {
   local base p rf out paths=()
   [[ -f "$root/tests/suite-map.txt" && "$graded" == "$(git -C "$root" rev-parse HEAD)" ]] || return 0
   RUNNER="$(git -C "$root" show "$graded:scripts/test.sh" 2>/dev/null)" || return 0
-  grep -q '^OPTIONAL=(' <<< "$RUNNER" || return 0
+  # only a runner that lists them the way covering-suites reads them (`  "$ROOT/<path>"`): any other shape sees no change
+  [[ -n "$(sed -n '/^OPTIONAL=(/,/^)/{/^  "\$ROOT\//p;}' <<< "$RUNNER")" ]] || return 0
   base="$(change_base)"; [[ -n "$base" ]] || return 0
   git -C "$root" diff --name-only -z --no-renames "$base" "$graded" -- . "${NEUTRAL[@]}" > "$nfile" || return 1
   while IFS= read -r -d '' p; do paths+=("$p"); done < "$nfile"

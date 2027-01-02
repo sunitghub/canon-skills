@@ -589,7 +589,7 @@ func TestPipelineRefusesARegisteredPathThatIsNotAbsolute(t *testing.T) {
 	_, _ = pipelineEnv(t)
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	os.MkdirAll(filepath.Join(cwd, "rel", "canon-config"), 0o755) // a write relative to the cwd would succeed, so only the refusal keeps the tree still
+	os.MkdirAll(filepath.Join(cwd, "rel", "canon-config"), 0o755)   // a write relative to the cwd would succeed, so only the refusal keeps the tree still
 	reg, _ := json.Marshal([]registryProject{{ID: "emptyempty01", Path: "", Name: "n"}, {ID: "relativerel02", Path: "rel", Name: "n"}})
 	os.WriteFile(registryFile(), reg, 0o644)
 	before := treeDigest(t, cwd)
@@ -1378,12 +1378,12 @@ func TestPipelineUseTierKeepsWhatTheTierAllows(t *testing.T) {
 // t-90c6: use-tier carries a project's switches to the new tier's table, one filter. Protects the button's result.
 func TestPipelineKeepSwitchesFilter(t *testing.T) {
 	nodes := []pipelineNode{
-		{ID: "mutation-test", On: false},                  // switched off by the project
+		{ID: "mutation-test", On: false}, // switched off by the project
 		{ID: "code-simplifier", On: false, TierOff: true}, // off by the tier: not a switch
 		{ID: "reviewer", Tier: true, All: true, On: true}, // switched on for every tier
-		{ID: "skill-eval", On: false, By: "tier"},         // fixed by the old tier: not the project's
-		{ID: "break-it", On: false},                       // switched off, but the new tier runs it
-		{ID: "doc-audit", On: true},                       // untouched
+		{ID: "skill-eval", On: false, By: "tier"}, // fixed by the old tier: not the project's
+		{ID: "break-it", On: false}, // switched off, but the new tier runs it
+		{ID: "doc-audit", On: true}, // untouched
 	}
 	by := map[string]string{"mutation-test": "open", "reviewer": "open", "break-it": "tier", "code-simplifier": "open"}
 	off := map[string]bool{"code-simplifier": true}

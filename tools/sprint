@@ -2836,12 +2836,7 @@ cmd_fast_evidence() {
   if [[ "$out" == ALL$'\t'* ]]; then
     # t-ca5c: the full suite stands in, so an older test-sh-fast.log moves to evidence/history/ (check reads the top level only):
     # left there stale, it would refuse the evaluator with a fix that never rewrites it
-    local edir; edir="$(ticket_dir_for "$id")/evidence"
-    if [[ -f "$edir/test-sh-fast.log" ]]; then
-      l="$edir/history/test-sh-fast-$(date +%s).log"
-      { wt_write_ok "$edir/test-sh-fast.log" "$l" && mkdir -p "$edir/history" && mv -- "$edir/test-sh-fast.log" "$l"; } \
-        || { echo "sprint fast-evidence: cannot move the old test-sh-fast.log into $edir/history" >&2; exit 1; }
-    fi
+    _retire_log "$id" test-sh-fast || exit 1
     # t-4c25: a fresh exit-0 full test-sh.log already is this evidence (the cloud has no pre-commit cache to reuse). evidence.sh check
     # owns freshness (classify_one and its --only post-pass); its output is read, never printed. No event: nothing ran, nothing was written.
     l="$(grep -m1 '^fresh test-sh\.log exit=0 (HEAD [0-9a-f]\{7\}' <<< "$("$SCRIPT_DIR/evidence.sh" check "$id" 2>/dev/null)")" || true
@@ -2865,12 +2860,26 @@ cmd_fast_evidence() {
   exit "$rc"
 }
 
-# _fast_optional <id> — t-836a: the optional suites the change touches that no ok log ran, stamped as test-sh-optional; nothing else
+# _retire_log <id> <name> — an evidence log nothing will rewrite moves to evidence/history/ (check reads the top level only)
+_retire_log() {
+  local edir to; edir="$(ticket_dir_for "$1")/evidence"
+  [[ -f "$edir/$2.log" ]] || return 0
+  to="$edir/history/$2-$(date +%s).log"
+  { wt_write_ok "$edir/$2.log" "$to" && mkdir -p "$edir/history" && mv -- "$edir/$2.log" "$to"; } \
+    || { echo "sprint fast-evidence: cannot move the old $2.log into $edir/history" >&2; return 1; }
+}
+
+# _fast_optional <id> — t-836a: the optional suites the change touches that no ok log ran, stamped as test-sh-optional. With none, an old
+# test-sh-optional.log that is not a fresh pass is retired: left there, it would be refused with nothing to rewrite it
 _fast_optional() {
   local out l args=()
   out="$("$SCRIPT_DIR/evidence.sh" optional-labels "$1" 2>&1)" || { echo "sprint fast-evidence: $out" >&2; return 1; }
   while IFS= read -r l; do [[ -z "$l" ]] || args+=(--only "$l"); done <<< "$out"
-  (( ${#args[@]} )) || return 0
+  if (( ! ${#args[@]} )); then
+    out="$("$SCRIPT_DIR/evidence.sh" check "$1" 2>/dev/null)" || true
+    [[ $'\n'"$out" == *$'\nfresh test-sh-optional.log exit=0 '* ]] || _retire_log "$1" test-sh-optional || return 1
+    return 0
+  fi
   "$SCRIPT_DIR/evidence.sh" stamp "$1" test-sh-optional -- scripts/test.sh "${args[@]}"
 }
 
@@ -2881,9 +2890,7 @@ _fast_board() {
   [[ $'\n'"$out" == *$'\nbase\t'* ]] || return 0   # no list (a failed scan, nothing to compare with): leave the logs alone
   if [[ $'\n'"$out" != *$'\ncase\t'* ]]; then
     # no case is named any more: an older log would stay stale with nothing to rewrite it, so it moves to history/
-    local edir; edir="$(ticket_dir_for "$1")/evidence"
-    [[ ! -f "$edir/board-spec-listed.log" ]] || { wt_write_ok "$edir/board-spec-listed.log" && mkdir -p "$edir/history" \
-      && mv -- "$edir/board-spec-listed.log" "$edir/history/board-spec-listed-$(date +%s).log"; } || return 1
+    _retire_log "$1" board-spec-listed || return 1
     return 0
   fi
   base="$(awk -F'\t' '$1 == "base" { print $2 }' <<< "$out")"
@@ -3452,8 +3459,8 @@ _docs_unlock() {
 # a row's notes say something: not empty, blank (a no-break space included), `-` or `—` (what canon-go walk reads as no reason)
 _rule_row_reason() {
   local LC_ALL=C t="$1" b   # bytes, so the caller's locale does not decide what counts as blank
-  # no-break, U+2000 to U+200B (zero width), narrow no-break, medium mathematical and ideographic spaces
-  for b in $'\xc2\xa0' $'\xe2\x80'{$'\x80',$'\x81',$'\x82',$'\x83',$'\x84',$'\x85',$'\x86',$'\x87',$'\x88',$'\x89',$'\x8a',$'\x8b',$'\xaf'} $'\xe2\x81\x9f' $'\xe3\x80\x80'; do t="${t//$b/}"; done
+  # every Unicode space and zero-width mark: U+0085, U+00A0, U+00AD, U+1680, U+2000-200D, U+2028-9, U+202F, U+205F-2060, U+3000, U+FEFF
+  for b in $'\xc2\xa0' $'\xe2\x80'{$'\x80',$'\x81',$'\x82',$'\x83',$'\x84',$'\x85',$'\x86',$'\x87',$'\x88',$'\x89',$'\x8a',$'\x8b',$'\x8c',$'\x8d',$'\xa8',$'\xa9',$'\xaf'} $'\xc2\x85' $'\xc2\xad' $'\xe1\x9a\x80' $'\xe2\x81\x9f' $'\xe2\x81\xa0' $'\xe3\x80\x80' $'\xef\xbb\xbf'; do t="${t//$b/}"; done
   t="${t//[[:space:]]/}"
   [[ -n "$t" && "$t" != - && "$t" != — ]]
 }

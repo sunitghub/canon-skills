@@ -435,7 +435,7 @@ er check "$id"; assert_eq 0 "$code" "an ancestor of HEAD was refused: $out$err"
 
 # 9k. t-836a (C5): a row with no reason is not written, alone or beside a good one, whatever the gate's name
 before="$(cat "$t/acceptance.md")"; n="$(cat "$CANON_HOME"/events/*.jsonl | grep -cF '"kind":"wrapup.gate_finished"')"
-for bad in "" "   " "$(printf '\302\240')" "-" "—" " - " "$(printf '\342\200\203')" "$(printf '\343\200\200')" "$(printf '\342\200\213')"; do
+for bad in "" "   " "$(printf '\302\240')" "-" "—" " - " "$(printf '\342\200\203')" "$(printf '\343\200\200')" "$(printf '\342\200\213')" "$(printf '\302\205')" "$(printf '\341\232\200')" "$(printf '\342\200\250')" "$(printf '\342\200\215')" "$(printf '\357\273\277')"; do
   for st in ran skipped; do
     for g in doc-audit reviewer eval; do
       set +e; out="$("$SPRINT" wrapup-row "$id" skill-eval ran "fine" "$g" "$st" "$bad" 2>&1)"; code=$?; set -e

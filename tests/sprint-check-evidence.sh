@@ -466,6 +466,32 @@ change bench/a; touch red; ofe; assert_eq 1 "$code" "$out"; rm red
 oce; assert_eq 1 "$code" "a red optional log passed: $out"; assert_contains "$out" "$miss"
 change src/a; oce; [[ "$out" != *"optional suite"* ]] || fail "an untouched optional suite was asked for: $out"
 
+# a leftover optional log nothing needs any more is retired by fast-evidence, whether the change stopped touching the suite or the
+# fast run now runs it itself
+change bench/a hub; ofe; assert_eq 0 "$code" "$out"
+git checkout -q main -- bench/a; git commit -qm unbench; ofe; assert_eq 0 "$code" "$out"
+[[ ! -e "$oed/test-sh-optional.log" ]] || fail "the optional log nothing needs was left: $out"
+oce; [[ "$out" != *"test-sh-optional"* ]] || fail "a retired optional log is still refused: $out"
+change bench/a hub; ofe; assert_eq 0 "$code" "$out"
+git checkout -q main -- hub; git commit -qm unhub; ofe; assert_eq 0 "$code" "$out"
+[[ ! -e "$oed/test-sh-optional.log" ]] || fail "the optional log the fast run replaced was left: $out"
+oce; assert_eq 0 "$code" "$out"
+# a new optional stamp keeps the suite the old one held: two optional suites, needed one after the other
+git reset -q --hard main; rm -rf "$oed"; first_main="$(git rev-parse main)"; git checkout -qb two
+sed -i.bak -e 's|^  "\$ROOT/tests/opt.sh"$|&\
+  "$ROOT/tests/opt2.sh"|' -e 's|echo tests/opt.sh;|printf "%s\\n" tests/opt.sh tests/opt2.sh;|' scripts/test.sh; rm -f scripts/test.sh.bak
+echo 'exit 0' > tests/opt2.sh; mkdir -p bench2; echo a > bench2/a; echo 'bench2/* tests/opt2.sh' >> tests/suite-map.txt
+git add scripts tests bench2; git commit -qm two-base; git branch -qf main HEAD
+echo b >> bench/a; echo b >> bench2/a; echo b >> hub; git commit -qam both
+(cd "$O" && bash "$ROOT/tools/sprint" evidence stamp "$oid" test-sh-optional -- scripts/test.sh --only tests/opt.sh >/dev/null 2>&1) || fail "stamp one optional suite"
+ofe; assert_eq 0 "$code" "$out"   # only opt2 is missing; the new log must still hold opt
+assert_contains "$(sed -n 2p "$oed/test-sh-optional.log")" "tests/opt.sh"; assert_contains "$(sed -n 2p "$oed/test-sh-optional.log")" "tests/opt2.sh"
+oce; assert_eq 0 "$code" "$out"
+git checkout -q work; git branch -qf main "$first_main"; git branch -qD two
+# a runner that spells its optional suites another way sees no change
+change bench/a; printf '#!/usr/bin/env bash\nALL=(unit)\nOPTIONAL=(slow)\n[[ "${1:-}" != --list ]] || echo unit\n[[ "${1:-}" != --list-optional ]] || echo slow\n' > scripts/test.sh
+git commit -qam shape; oce; [[ "$out" != *"optional suite"* && "$out" != *"test-sh-optional"* ]] || fail "another runner shape was refused: $out"
+
 # told, never refused: a Manual ticket, and fast-evidence off
 change bench/a
 printf -- '---\nmanual: true\n---\n# t\n' > ".tickets/$oid/ticket.md"; oce
